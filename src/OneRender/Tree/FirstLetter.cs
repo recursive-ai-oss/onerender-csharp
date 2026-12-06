@@ -51,6 +51,16 @@ public sealed partial class HtmlFrontEnd
 
             if (_letterSegments.Count == 1 && _tree.Styles[sid].Ext.InitialLetterSize >= 1)
             {
+                // CSS Pseudo-Elements 4 section 2.2: the letter is part of the first line and inherits from ::first-line, so a colour it
+                // takes from its parent is the first-line colour.
+                if (Takes(fl, "color") && styles.GetPseudoStyle(owner, PseudoElementKind.FirstLine) is { } lineRules && lineRules.IsDeclared("color"))
+                {
+                    var lineColor = _tree.Styles[Resolve(lineRules, _tree.StyleOf(ownerIdx), true, false)].Color;
+                    ComputedValues cv = _tree.Styles[sid];
+                    cv.Color = lineColor;
+                    sid = _tree.Styles.Derive(sid, in cv);
+                }
+
                 sid = MakeInitialLetter(sid, ownerIdx);
             }
 
@@ -100,10 +110,27 @@ public sealed partial class HtmlFrontEnd
             return letterStyle;
         }
 
+        // A tab-size given as a number counts spaces of the font it is used in; the letter's font is far larger than the block's, so the
+        // width is fixed from the block's font (the reference sizes the tab at 8 spaces of the block text).
+        if (l.TabSize.Kind == LengthKind.Number)
+        {
+            double ls = o.LetterSpacing.Kind == LengthKind.Px ? o.LetterSpacing.Value : 0;
+            double ws = o.WordSpacing.Kind == LengthKind.Px ? o.WordSpacing.Value : 0;
+            l.TabSize = Length.FromPx(Math.Max(0, l.TabSize.Value) * (fonts.Shape(" ", in o).Width + ls + ws));
+        }
+
         l.FontSize = size;
         FontMetricsInfo fm = fonts.GetMetrics(in l);
         Layout.InlineWorker.RoundMetrics(fm, dpr, out double af, out double df, out _);
         double capF = fm.CapHeight > 0 ? fm.CapHeight : size * ratio;
+
+        // The letter's underline sits where the block's own font would put it, not where the enlarged font would: an automatic offset
+        // becomes the block-font position (the centre of the underline half a descent below the baseline).
+        if ((l.TextDecorationLine & TextDecorationLines.Underline) != 0 && l.TextUnderlineOffset.Kind is not (LengthKind.Px or LengthKind.Percent or LengthKind.Calc))
+        {
+            double thick = l.TextDecorationThickness.Kind == LengthKind.Px ? l.TextDecorationThickness.Value : Math.Max(om.UnderlineThickness, 1.0 / dpr);
+            l.TextUnderlineOffset = Length.FromPx(Math.Floor(((om.Descent / 2) - (thick / 2)) * dpr) / dpr);
+        }
 
         // A line height that puts the baseline one cap height below the top of the float's box.
         double boxH = Math.Floor(df - af + (2 * capF));
@@ -123,8 +150,17 @@ public sealed partial class HtmlFrontEnd
         double padEnd = Px(startOnRight ? l.PaddingLeft : vertical ? l.PaddingRight : l.PaddingBottom);
         double borderStart = startOnRight ? l.BorderRightWidth : vertical ? l.BorderLeftWidth : l.BorderTopWidth;
         double borderEnd = startOnRight ? l.BorderLeftWidth : vertical ? l.BorderRightWidth : l.BorderBottomWidth;
-        double borderBottom = capTop0 + userStart + borderStart + padStart + boxH + padEnd + borderEnd;
-        Length marginStart = Length.FromPx(capTop0 + userStart - shift);
+        double startOffset = capTop0 + userStart - shift;
+        double borderBottom = startOffset + shift + borderStart + padStart + boxH + padEnd + borderEnd; // the wrap below the letter does not follow the nudge
+        if (wm is WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr && sink > 1 && Math.Abs((n - sink) - 1) < 1e-9)
+        {
+            // Measured against Chrome 156 and the css-inline sunk tests (3 2): in the left-to-right vertical modes a letter that hangs one line
+            // below the first sits half a line further along (vertical-lr) or a quarter line back (sideways-lr) than centred; the
+            // mirrored right-to-left modes and other sinks sit at the centred position.
+            startOffset += centered ? lineH / 2 : -lineH / 4;
+        }
+
+        Length marginStart = Length.FromPx(startOffset);
         Length marginEnd = Length.FromPx(Math.Max(userEnd, shift + (sink * lineH) - borderBottom));
         if (startOnRight)
         {
@@ -238,7 +274,8 @@ public sealed partial class HtmlFrontEnd
                         break;
                     }
 
-                    if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int start, out int length, _flDutch))
+                    if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int start, out int length, _flDutch,
+                            _tree.Styles[_tree.StyleOf(_tree.ParentOf(n))].WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve))
                     {
                         found.Add((n, start, length));
                     }
@@ -390,14 +427,14 @@ internal static class FirstLetterExtent
     /// (Unicode classes P*) before it and after it; leading white space stays outside. Punctuation that ends the text hands the search on to
     /// the next text. False when nothing of this text is taken.
     /// </summary>
-    public static bool Step(ReadOnlySpan<char> text, ref Phase phase, out int start, out int length, bool dutch = false)
+    public static bool Step(ReadOnlySpan<char> text, ref Phase phase, out int start, out int length, bool dutch = false, bool preserveTabs = false)
     {
         int i = 0;
         start = 0;
         length = 0;
         if (phase == Phase.Start)
         {
-            while (i < text.Length && IsSpace(text[i]))
+            while (i < text.Length && IsSpace(text[i]) && !(preserveTabs && text[i] == '\t'))
             {
                 i++;
             }
@@ -426,6 +463,12 @@ internal static class FirstLetterExtent
         start = i;
         if (phase == Phase.Start)
         {
+            // A preserved tab is not collapsible white space: it belongs to the letter, which sizes it from the block's own font.
+            while (preserveTabs && i < text.Length && text[i] == '\t')
+            {
+                i++;
+            }
+
             // Punctuation before the letter, and the no-break spaces between it and the letter (CSS Pseudo-Elements 4 section 2.2).
             while (i < text.Length)
             {

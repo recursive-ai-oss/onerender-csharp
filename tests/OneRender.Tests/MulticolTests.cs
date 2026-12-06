@@ -568,6 +568,58 @@ public class MulticolTests
     }
 
     [Fact]
+    public void APositionedBoxBreaksByItsOwnContentAndGrowsByWhatMoved()
+    {
+        // Position 3 section 4.1 / Break 3 section 5.1: the 50px box that must not break would cross the end of the 100px column, so it
+        // starts the next column and the positioned box, which holds its content, becomes 10px taller.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'><div style='position:relative;height:190px;width:50px'>"
+            + "<div id=x style='position:absolute;bottom:0;width:50px'><div style='height:90px'></div>" + Block("b", 50) + "<div style='height:50px'></div></div></div></div>");
+        Rect[] p = l.Pieces("x");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(100, p[0].Height, 2);
+        Assert.Equal(100, p[1].Height, 2);
+        Assert.Equal(0, l.Pieces("b")[0].Y, 2);
+    }
+
+    [Fact]
+    public void ARelativeOffsetMovesEveryPieceAfterTheColumnsAreCut()
+    {
+        // Position 3 section 3.1 with Break 3 section 5.3: the 150px box breaks where it would unshifted (100px columns), and each of its two pieces is then moved by the offset.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:200px;height:100px'><div id=r style='position:relative;left:7px;top:20px;height:150px'></div></div>");
+        Rect[] p = l.Pieces("r");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(100, p[0].Height, 2);
+        Assert.Equal(50, p[1].Height, 2);
+        Assert.Equal(20, p[0].Y, 2);
+        Assert.Equal(7, p[0].X, 2);
+        Assert.Equal(107, p[1].X, 2);
+    }
+
+    [Fact]
+    public void ForcedBreaksBeyondTheColumnCountMakeTheContainerAsTallAsItsTallestColumn()
+    {
+        // Multicol 1 section 8: three forced columns in a two-column container leave nothing to balance; the height is the tallest column's.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:100px'><div style='height:20px'></div><div style='break-before:column;height:40px'></div><div style='break-before:column;height:100px'></div></div>");
+        Assert.Equal(100, l["m"].Height, 2);
+    }
+
+    [Fact]
+    public void ARowBelowASpannerIsAsTallAsWhatIsLeftOfItsGridRow()
+    {
+        // Multicol 2 section 4.4: the rows lie on a grid from the container's top (20px columns, 10px gaps). The row before the spanner is
+        // balanced (5px), the spanner follows it, and the content after it fills the rest of the first grid row (10px) before the next row begins at 30px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:100px;column-height:20px;column-wrap:wrap;row-gap:10px'><div style='height:10px'></div>"
+            + "<div id=s style='column-span:all;height:5px'></div><div id=b style='height:30px'></div></div>");
+        Assert.Equal(5, l["s"].Y, 2);
+        Rect[] p = l.Pieces("b");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(10, p[0].Y, 2);
+        Assert.Equal(10, p[0].Height, 2);
+        Assert.Equal(30, p[2].Y, 2);
+        Assert.Equal(5, p[2].Height, 2);
+    }
+
+    [Fact]
     public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
     {
         // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
@@ -870,5 +922,45 @@ public class MulticolTests
         Lay l = Run("<div id=m style='column-count:2;column-gap:0;min-height:200px;width:200px'>" + Block("a", 30) + Block("b", 30) + "</div>");
         Assert.Equal(200, l["m"].Height, 2);
         Assert.Equal(100, l["b"].X, 2);
+    }
+
+    // CSS Overflow 4 section 5.3.3: continue: discard keeps the columns that fit the container and drops the rest; the columns
+    // before the overflow still fill to the container height.
+    [Fact]
+    public void DiscardKeepsFullColumnsAndDropsOverflow()
+    {
+        Lay l = Run("<div id=m style='column-count:3;column-gap:0;height:40px;width:300px;continue:discard'>" + Block("a", 20) + Block("b", 20) + Block("c", 20) + Block("d", 20) + Block("e", 20) + Block("f", 20) + Block("g", 20) + "</div>");
+        Assert.Equal(new Rect(0, 0, 100, 20), l["a"]);
+        Assert.Equal(new Rect(0, 20, 100, 20), l["b"]);
+        Assert.Equal(new Rect(100, 0, 100, 20), l["c"]);
+        Assert.Equal(new Rect(100, 20, 100, 20), l["d"]);
+        Assert.Equal(new Rect(200, 0, 100, 20), l["e"]);
+        Assert.Equal(new Rect(200, 20, 100, 20), l["f"]);
+        Assert.Equal(40, l["m"].Height, 2);
+        Assert.Equal(3, l.Columns("m").Length);
+    }
+
+    [Fact]
+    public void DiscardIgnoresWidowsInTheLastKeptColumn()
+    {
+        Lay l = Run("<div id=m style='column-count:3;column-gap:0;height:2px;width:300px;continue:discard;font-size:1px;line-height:1px'>1234567</div>");
+        Assert.Equal(3, l.Columns("m").Length);
+        int lines = 0;
+        for (Fragment c = l.Columns("m")[2].FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            lines += c.Kind == FragmentKind.Line ? 1 : 0;
+        }
+
+        Assert.Equal(2, lines);
+    }
+
+    [Fact]
+    public void FloatBelowItsBlockInTheLastColumnMovesToTheNextColumn()
+    {
+        // Fragmentation 3 section 5.1: the float starts where the block ends, which is also where the first column ends.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;column-fill:auto;height:100px;width:100px'><div><div style='height:100px'></div><div id=f style='float:left;width:50px;height:100px'></div></div></div>");
+        Assert.Equal(2, l.Columns("m").Length);
+        Assert.False(l.Columns("m")[1].FirstChild.IsNull);
+        Assert.Equal(l["m"].X + 50, l["f"].X, 2);
     }
 }

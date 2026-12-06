@@ -1,4 +1,5 @@
 using System.Text;
+using OneRender.Style;
 using OneRender.Tree;
 using OneFont;
 using RecursiveAI.OneHtml;
@@ -86,6 +87,7 @@ public sealed partial class FragmentTree
         _version++;
         _count = 0;
         _copyShifted = false;
+        DeferredRootFrame = FlowFrame.HorizontalTb;
         _runCount = 0;
         _glyphCount = 0;
         ClearTableBorders();
@@ -191,7 +193,7 @@ public sealed partial class FragmentTree
         AddGlyphRun(face, fontSize, textStart, textLength, rightToLeft, glyphIds, x, y, clusters, false, 0f);
 
     // The same, with what the painter fakes because the family lacks the face asked for: bold, and a slant in degrees (0 for none).
-    internal GlyphRunId AddGlyphRun(FontFace face, double fontSize, int textStart, int textLength, bool rightToLeft, ReadOnlySpan<int> glyphIds, ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<int> clusters, bool syntheticBold, float syntheticSlant)
+    internal GlyphRunId AddGlyphRun(FontFace face, double fontSize, int textStart, int textLength, bool rightToLeft, ReadOnlySpan<int> glyphIds, ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<int> clusters, bool syntheticBold, float syntheticSlant, bool upright = false)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (x.Length != glyphIds.Length || y.Length != glyphIds.Length || clusters.Length != glyphIds.Length)
@@ -217,7 +219,7 @@ public sealed partial class FragmentTree
         x.CopyTo(_glyphX.AsSpan(_glyphCount));
         y.CopyTo(_glyphY.AsSpan(_glyphCount));
         clusters.CopyTo(_glyphCluster.AsSpan(_glyphCount));
-        _runs[_runCount] = new GlyphRun(face, fontSize, _glyphCount, glyphIds.Length, textStart, textLength, rightToLeft) { SyntheticBold = syntheticBold, SyntheticSlant = syntheticSlant };
+        _runs[_runCount] = new GlyphRun(face, fontSize, _glyphCount, glyphIds.Length, textStart, textLength, rightToLeft) { SyntheticBold = syntheticBold, SyntheticSlant = syntheticSlant, Upright = upright };
         _glyphCount += glyphIds.Length;
         return new GlyphRunId(_runCount++);
     }
@@ -322,6 +324,40 @@ public sealed partial class FragmentTree
         }
 
         _last[p] = i;
+    }
+
+    /// <summary>Moves the last child of a fragment to stand just before another of its children, so paint order follows document order.</summary>
+    internal void MoveLastBefore(int parent, int before)
+    {
+        int i = _last[parent];
+        if (i < 0 || i == before || _parent[before] != parent)
+        {
+            return;
+        }
+
+        int prev = _prev[i];
+        _last[parent] = prev;
+        if (prev >= 0)
+        {
+            _next[prev] = -1;
+        }
+        else
+        {
+            _first[parent] = -1;
+        }
+
+        int bp = _prev[before];
+        _prev[i] = bp;
+        _next[i] = before;
+        _prev[before] = i;
+        if (bp >= 0)
+        {
+            _next[bp] = i;
+        }
+        else
+        {
+            _first[parent] = i;
+        }
     }
 
     /// <summary>

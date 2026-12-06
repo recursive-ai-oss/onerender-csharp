@@ -14,6 +14,9 @@ internal sealed partial class Fragmenter
     // Page planning: the block sizes of the first fragmentainers repeat their last two entries alternately when set, so a left/right
     // pattern continues past the explicit entries; and a forced break to a left or right page may insert a blank page.
     private bool _cyclic;
+
+    /// <summary>Whether an inset on the block-end side also fixes a box's block position (a vertical root, whose physical right or left inset is its block-end or block-start one).</summary>
+    internal bool BlockEndOffsets { get; set; }
     private bool _sidesOn;
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
@@ -151,6 +154,7 @@ internal sealed partial class Fragmenter
         double s = rowStart, t = 0;
         int p = c0;
         int k = 0;
+        int lastCut = -1;
         int cap = _cap;
         while (true)
         {
@@ -218,6 +222,30 @@ internal sealed partial class Fragmenter
                         int i1 = _last1[e];
                         cut = i1 >= lo ? i1 : e;
                     }
+
+                    // Break 3 section 3.3 counts the lines of the block left in the fragment the break ends, so a block continued from
+                    // the previous fragmentainer starts its count there. A break that leaves too few is a violation like any other: prefer
+                    // one that leaves enough, else the latest allowed by the other rules.
+                    if (_c[cut].IsLine && !_c[cut].Forced && _c[cut].Level == 0 && OrphansShort(cut, lastCut))
+                    {
+                        int better = -1;
+                        for (int j = cut - 1; j >= lo && better < 0; j--)
+                        {
+                            if (!_c[j].Forced && _c[j].Level == 0 && !(_c[j].IsLine && OrphansShort(j, lastCut)))
+                            {
+                                better = j;
+                            }
+                        }
+
+                        if (better >= 0)
+                        {
+                            cut = better;
+                        }
+                        else if (_last1[e] > cut)
+                        {
+                            cut = _last1[e];
+                        }
+                    }
                 }
 
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
@@ -254,7 +282,7 @@ internal sealed partial class Fragmenter
                 if (cut < 0 && !filler)
                 {
                     int n = Math.Max(e + 1, lo);
-                    if (n < c1 && _kind == FragmentationKind.Page && _c[n].Ye > limit + Eps && h >= 1)
+                    if (_kind == FragmentationKind.Page && h >= 1 && (n < c1 ? _c[n].Ye > limit + Eps : rowEnd > limit + Eps))
                     {
                         // Content that cannot break (a monolithic box or a line taller than the page) runs on through the following
                         // pages, which are filled by its overflow; what comes after it starts on the page its end reaches (CSS Break 4
@@ -313,6 +341,7 @@ internal sealed partial class Fragmenter
                 }
 
                 p = cut + 1;
+                lastCut = filler ? -1 : cut;
             }
 
             res.Count++;
@@ -445,6 +474,34 @@ internal sealed partial class Fragmenter
             return hiU / 64.0;
         }
 
+        // Forced breaks can need more columns than the container has at any block size. The columns then run on past the last one
+        // (Multicol 1 section 8), and the row is as tall as the least height that needs no more columns than the forced breaks do.
+        int needed = Slice(c0, c1, rowStart, rowEnd, hi, int.MaxValue, false).Count;
+        if (needed > columns && double.IsInfinity(upper))
+        {
+            long lo2 = 63;
+            long hi2 = (long)Math.Ceiling(hi * 64);
+            if (lo2 >= hi2)
+            {
+                lo2 = hi2 - 1;
+            }
+
+            for (int it = 0; it < 40 && hi2 - lo2 > 1; it++)
+            {
+                long mid = lo2 + ((hi2 - lo2) >> 1);
+                if (Fits(c0, c1, rowStart, rowEnd, mid / 64.0, needed, false))
+                {
+                    hi2 = mid;
+                }
+                else
+                {
+                    lo2 = mid;
+                }
+            }
+
+            return hi2 / 64.0;
+        }
+
         return hi;
     }
 
@@ -475,4 +532,9 @@ internal sealed partial class Fragmenter
 
         return r.Count <= columns && !r.Overflow && (!strict || r.MaxLevel == 0);
     }
+
+    // Whether breaking after line candidate i leaves fewer lines of its block in the fragmentainer than the block's orphans, when the
+    // previous break (prev, or -1) fell inside the same block.
+    private bool OrphansShort(int i, int prev) =>
+        prev >= 0 && _c[prev].IsLine && _c[prev].Block == _c[i].Block && _c[i].LineNo - _c[prev].LineNo < _c[i].Orphans;
 }

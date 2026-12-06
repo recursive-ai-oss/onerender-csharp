@@ -153,4 +153,113 @@ public class RasterDeviationTests
 
         Assert.True(max <= 66, "fringe " + max);
     }
+
+    [Fact]
+    public void CalcSizeGivesAFlexColumnItsMainSizeAfterLineBreaking()
+    {
+        // Flexbox section 9.2: lines break against the indefinite size; the calc-size() result (100px, from min(size, 100px) with a 120px
+        // content size) is then the size the two 60px items shrink into, so they end at 100px and not at 120px.
+        RgbaImage img = Render(
+            "<div style='display:flex;flex-direction:column;flex-wrap:wrap;width:100px;height:calc-size(auto, min(size, 100px));background:red'>"
+            + "<div style='width:100px;height:60px;background:lime'></div><div style='width:100px;height:60px;background:lime'></div></div>");
+        AssertColor(img, 50, 95, "0,255,0");
+        AssertColor(img, 50, 105, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeScalesItsLengthsByTheEffectiveZoom()
+    {
+        // CSS Viewport 1 section 4: with zoom 2 the 40px child is 80px wide and the calculation's own 10px is 20px, so the box is 100px.
+        RgbaImage img = Render(
+            "<div style='zoom:2;float:left;background:red;width:calc-size(fit-content, size + 10px)'><div style='width:40px;height:10px'></div></div>");
+        AssertColor(img, 95, 5, "255,0,0");
+        AssertColor(img, 105, 5, "255,255,255");
+    }
+
+    [Fact]
+    public void BorderAreaClipFollowsTheStripesOfADoubleBorder()
+    {
+        // Backgrounds 4 section 3.7: the border area is where the border is drawn, so the gap of a double border shows nothing.
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:100px;border:30px double transparent;background:lime;background-clip:border-area'></div>");
+        AssertColor(img, 5, 50, "0,255,0");
+        AssertColor(img, 15, 50, "255,255,255");
+        AssertColor(img, 25, 50, "0,255,0");
+        AssertColor(img, 50, 50, "255,255,255");
+    }
+
+    [Fact]
+    public void BorderAreaTextIsTheUnionOfTheBorderAndTheText()
+    {
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:60px;border:10px solid transparent;color:transparent;background:lime;background-clip:border-area text'></div>");
+        AssertColor(img, 5, 30, "0,255,0");
+        AssertColor(img, 50, 30, "255,255,255");
+    }
+
+    [Fact]
+    public void PlanesOfAPreserve3dContextPaintBackToFront()
+    {
+        // Transforms 2 section 8: the blue sibling is 20px behind the plane of the red box, so red covers it where they overlap although the
+        // sibling comes later in the document.
+        RgbaImage img = Render(
+            "<style>div{position:absolute;width:60px;height:60px;left:0;top:0}</style>"
+            + "<div style='transform-style:preserve-3d'><div style='background:red'></div>"
+            + "<div style='background:blue;transform:translate3d(30px,30px,-20px)'></div></div>");
+        AssertColor(img, 40, 40, "255,0,0");
+        AssertColor(img, 75, 75, "0,0,255");
+    }
+
+    [Fact]
+    public void FilterNamingAFilterInADataAddressBlurs()
+    {
+        // Filter Effects 1 section 4.2: url() may name a <filter> in another document, here one given as a data address.
+        RgbaImage img = Render(
+            "<div style=\"margin:20px;width:50px;height:50px;background:lime;filter:url(&quot;data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'>"
+            + "<filter id='b'><feGaussianBlur stdDeviation='4' /></filter></svg>#b&quot;)\"></div>");
+        string edge = Px(img, 69, 45);
+        Assert.NotEqual("0,255,0", edge);
+        Assert.True(img.Pixels[((45 * img.Width) + 45) * 4 + 1] > 250, "centre " + Px(img, 45, 45));
+    }
+
+    [Fact]
+    public void MinHeightCalculationCountsPercentagesAsZeroInAnAutoHeightContainer()
+    {
+        // CSS2 section 10.7: the percentage has nothing to refer to, so calc(25px + 50%) is 25px.
+        RgbaImage img = Render("<div style='width:50px'><div style='background:red;min-height:calc(25px + 50%)'></div></div>");
+        AssertColor(img, 10, 20, "255,0,0");
+        AssertColor(img, 10, 30, "255,255,255");
+    }
+
+    [Fact]
+    public void LightDarkPicksAnImageByTheColorScheme()
+    {
+        // CSS Color 5 section 4: light-dark() also takes images.
+        RgbaImage img = Render(
+            "<style>div{width:40px;height:40px;background-image:light-dark(linear-gradient(lime), linear-gradient(red))}</style>"
+            + "<div style='color-scheme:light'></div><div style='color-scheme:dark'></div>");
+        AssertColor(img, 20, 20, "0,255,0");
+        AssertColor(img, 20, 60, "255,0,0");
+    }
+
+    [Fact]
+    public void CoverScalesAgainstAZeroWidthPositioningArea()
+    {
+        // CSS Backgrounds 3 section 3.9: with a zero-width content box the height decides the cover scale, and the border box clips the image.
+        RgbaImage img = Render(
+            "<div style=\"height:50px;width:0;padding-right:50px;background-origin:content-box;background-repeat:no-repeat;background-size:cover;"
+            + "background-image:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22><rect width=%2210%22 height=%2210%22 fill=%22lime%22/></svg>')\"></div>");
+        AssertColor(img, 25, 25, "0,255,0");
+    }
+
+    [Fact]
+    public void BorderImageDrawsWithoutABorder()
+    {
+        // CSS Backgrounds 3 section 6.2: the border image area exists whatever the border style and width, here outside a box with none.
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:40px;height:40px;border-style:none;border-image-source:linear-gradient(lime,lime);"
+            + "border-image-slice:1;border-image-width:10px;border-image-outset:10px'></div>");
+        AssertColor(img, 15, 40, "0,255,0");
+        AssertColor(img, 40, 40, "255,255,255");
+    }
 }

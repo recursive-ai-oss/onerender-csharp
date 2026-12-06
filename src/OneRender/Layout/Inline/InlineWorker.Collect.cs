@@ -79,6 +79,8 @@ internal sealed partial class InlineWorker
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
         public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
         public double Over;  // Atomic: how much of the box above its base row is annotation, which the line's height ignores (ruby, CSS Ruby 1 section 3.6)
+        public double RubyTop; // after the move: the column's top to its base row's top
+        public bool RubyMoved; // the column's annotation rows were already moved against the base content area
         public bool NoLine;  // Atomic ruby column whose base row holds no line: it sits on the strut of the box around it
         public double Under; // Atomic: the same below the base row
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line
@@ -295,6 +297,31 @@ internal sealed partial class InlineWorker
         return ref e;
     }
 
+    /// <summary>
+    /// CSS Text 3 section 4.1.2: a collapsible space at the very end of the paragraph is removed before the text is shaped, so it cannot
+    /// kern against the letter before it and change that letter's advance (which the line's trailing-space removal would not undo).
+    /// Only a space that ends a text run with other characters in it is dropped, and only past nothing but inline box edges.
+    /// </summary>
+    private void DropFinalCollapsibleSpace()
+    {
+        for (int i = _rawN - 1; i >= 0; i--)
+        {
+            ref Elem e = ref _raw[i];
+            if (e.Kind == EK.Close)
+            {
+                continue;
+            }
+
+            if (e.Kind == EK.Text && e.Len > 1 && e.Start + e.Len == _n && _t[_n - 1] == ' ' && (_cf[_n - 1] & CfCollapsible) != 0)
+            {
+                e.Len--;
+                _n--;
+            }
+
+            return;
+        }
+    }
+
     private static double Edge(Length l, double basis) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : 0;
 
     private static bool IsSpaceChar(char c) => c is ' ' or '\u00A0';
@@ -434,6 +461,7 @@ internal sealed partial class InlineWorker
             }
         }
 
+        DropFinalCollapsibleSpace();
         if (containerUpright || cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
         {
             Put('\u202C', -1, 0);

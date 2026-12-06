@@ -6,6 +6,12 @@ namespace OneRender.Layout;
 // into the page's own axes (CSS Writing Modes 4 §7.1). The turn is a reflection or rotation of each rectangle inside its parent.
 public sealed partial class FragmentTree
 {
+    /// <summary>When set, layout leaves the root element's own flow unturned (see <see cref="DeferredRootFrame"/>) so paged output can cut it in that flow's frame.</summary>
+    internal bool DeferRootMap { get; init; }
+
+    /// <summary>The frame the root element's content is still in, or <see cref="FlowFrame.HorizontalTb"/> when it was turned into the page's axes.</summary>
+    internal FlowFrame DeferredRootFrame { get; set; }
+
     private int[] _mapStack = new int[64];
     private double[] _mapW = new double[64];
     private double[] _mapH = new double[64];

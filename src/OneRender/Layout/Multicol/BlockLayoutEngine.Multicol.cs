@@ -167,6 +167,13 @@ public sealed partial class BlockLayoutEngine
 
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
+        // Multicol 1 with Box Alignment 3 section 9.1: the container's baseline comes from the columns, not from the strip they are cut from.
+        double columnBaseline = _frag.FirstBaseline(_out, in plan);
+        if (!double.IsNaN(columnBaseline))
+        {
+            t.FirstBaseline = t.ContentTop + columnBaseline;
+        }
+
         double firstRow = _frag.FirstRowHeight(in plan);
         if (v.Ext.Continue == 1 && !double.IsNaN(firstRow) && double.IsNaN(t.SpecH))
         {
@@ -318,6 +325,8 @@ public sealed partial class BlockLayoutEngine
         {
             _frag.Apply(_out, i, _token);
         }
+
+        _frag.ApplyRelative(_out);
 
         if (_frag.PieceLimitHit)
         {

@@ -3,7 +3,7 @@ using OneRender.Tree;
 
 namespace OneRender.Layout;
 
-public sealed partial class BlockLayoutEngine
+public sealed partial class BlockLayoutEngine : IFloatMover
 {
     // Bounds on hostile input. A block formatting context that needs more than MaxFloatWork float visits to place floats and
     // answer line queries, or holds more than MaxFloats floats, stops searching: later floats are stacked below everything
@@ -23,6 +23,8 @@ public sealed partial class BlockLayoutEngine
 
         // Index into the engine's pool of float shapes, or -1: the float area is the margin box (CSS Shapes 1 §1.3).
         public int Shape;
+
+        public int Frag;
     }
 
     /// <summary>Per block formatting context state; the floats are the tail of <see cref="_floats"/> from <see cref="FloatBase"/>.</summary>
@@ -37,6 +39,10 @@ public sealed partial class BlockLayoutEngine
         public double MaxBottomLeft;
         public double MaxBottomRight;
         public double MaxBottom;
+
+        // The outer bottom of the latest initial letter. Later left floats and letters go below it rather than beside it, and `clear` does
+        // not see it (measured against Chrome 156, css-inline initial-letter float and short-paragraph tests).
+        public double LetterBottom;
 
         // Union of the float border boxes, for the scrollable overflow of the root.
         public double OvL;
@@ -71,6 +77,9 @@ public sealed partial class BlockLayoutEngine
 
         // The float's shape-outside area, or -1 (see FloatRect.Shape).
         public int Shape;
+
+        // The float is an initial letter (CSS Inline 3 section 7), which rule 5 of CSS2 section 9.5.1 does not hold below earlier floats.
+        public bool InitialLetter;
     }
 
     private FloatRect[] _floats = new FloatRect[64];
@@ -109,6 +118,7 @@ public sealed partial class BlockLayoutEngine
             MaxBottomLeft = double.NegativeInfinity,
             MaxBottomRight = double.NegativeInfinity,
             MaxBottom = double.NegativeInfinity,
+            LetterBottom = double.NegativeInfinity,
             OvL = double.PositiveInfinity,
             OvT = double.PositiveInfinity,
             OvR = double.NegativeInfinity,
@@ -430,7 +440,15 @@ public sealed partial class BlockLayoutEngine
         double cbL = r.OwnerBfcLeft, cbR = cbL + r.OwnerWidth;
 
         // Rule 4 and 5: not above the top of the containing block (minTop) nor above any earlier float. CSS2 §9.5.2: clear.
-        double y = Math.Max(minTop, s.TopFloor);
+        // An initial letter takes the place of the first line's start: it sits level with the line, beside any earlier floats that the
+        // line is beside, rather than below the lowest of them.
+        bool letter = r.InitialLetter && !s.Capped;
+        double y = letter ? minTop : Math.Max(minTop, s.TopFloor);
+        if (r.Left && s.LetterBottom > y)
+        {
+            y = s.LetterBottom;
+        }
+
         if (r.Clear != ClearKind.None)
         {
             y = Math.Max(y, ClearEdge(in s, r.Clear));
@@ -439,7 +457,28 @@ public sealed partial class BlockLayoutEngine
         double x = r.Left ? cbL : cbR - w;
         if (!s.Capped)
         {
-            PruneLive(ref s, y);
+            if (letter)
+            {
+                // Earlier floats that ended above the lowest float's top are no longer live, but this float starts above that.
+                _liveCount = s.LiveBase;
+                for (int k = s.FloatBase; k < _floatCount; k++)
+                {
+                    if (_floats[k].Bottom > y)
+                    {
+                        if (_liveCount == _live.Length)
+                        {
+                            Array.Resize(ref _live, _live.Length * 2);
+                        }
+
+                        _live[_liveCount++] = k;
+                    }
+                }
+            }
+            else
+            {
+                PruneLive(ref s, y);
+            }
+
             while (true)
             {
                 BandLive(ref s, y, h, cbL, cbR, out double bandLeft, out double bandRight, out double next, out double rawLeft, out double rawRight);
@@ -494,9 +533,14 @@ public sealed partial class BlockLayoutEngine
             s.MaxBottom = bottom;
         }
 
+        if (letter && bottom > s.LetterBottom)
+        {
+            s.LetterBottom = bottom;
+        }
+
         if (r.Left)
         {
-            if (bottom > s.MaxBottomLeft)
+            if (!letter && bottom > s.MaxBottomLeft)
             {
                 s.MaxBottomLeft = bottom;
             }
@@ -524,8 +568,41 @@ public sealed partial class BlockLayoutEngine
                     Array.Resize(ref _live, _live.Length * 2);
                 }
 
-                _floats[_floatCount] = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left, Shape = r.Shape };
-                _live[_liveCount++] = _floatCount++;
+                var rect = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left, Shape = r.Shape, Frag = r.Frag };
+                if (letter && y < s.TopFloor)
+                {
+                    // The scans stop at the first float that starts below the band, so the floats stay sorted by top.
+                    int at = s.FloatBase;
+                    while (at < _floatCount && _floats[at].Top <= y)
+                    {
+                        at++;
+                    }
+
+                    Array.Copy(_floats, at, _floats, at + 1, _floatCount - at);
+                    _floats[at] = rect;
+                    _floatCount++;
+                    int q = s.LiveBase;
+                    for (int k = s.LiveBase; k < _liveCount; k++)
+                    {
+                        if (_live[k] >= at)
+                        {
+                            _live[k]++;
+                        }
+                        else
+                        {
+                            q = k + 1;
+                        }
+                    }
+
+                    Array.Copy(_live, q, _live, q + 1, _liveCount - q);
+                    _live[q] = at;
+                    _liveCount++;
+                }
+                else
+                {
+                    _floats[_floatCount] = rect;
+                    _live[_liveCount++] = _floatCount++;
+                }
             }
         }
 
@@ -570,6 +647,7 @@ public sealed partial class BlockLayoutEngine
             Dx = dx,
             Dy = dy,
             Shape = MakeShape(in v, frag, bw, bh, mt, mr, mb, ml, p.ContentWidth),
+            InitialLetter = v.Ext.InitialLetterSize >= 1,
         };
         if ((p.Flags & FrameFlags.TopPending) != 0)
         {
@@ -633,6 +711,42 @@ public sealed partial class BlockLayoutEngine
         rangeEnd = Math.Max(rangeStart, right);
     }
 
+    void IFloatMover.MoveFloat(int fragment, double dy, double dTop)
+    {
+        if (_bsp == 0 || (!(dy > 0) && dTop == 0))
+        {
+            return;
+        }
+
+        ref BfcState s = ref _bfcs[_bsp - 1];
+        for (int i = s.FloatBase; i < _floatCount; i++)
+        {
+            if (_floats[i].Frag != fragment)
+            {
+                continue;
+            }
+
+            // Moving the box down is the same as a larger top margin: the margin box grows at the bottom and starts where the line it
+            // belongs to now starts (dTop), so the lines beside it stay indented.
+            _floats[i].Bottom += dy;
+            _floats[i].Top += dTop;
+            if (_floats[i].Bottom > s.MaxBottom)
+            {
+                s.MaxBottom = _floats[i].Bottom;
+            }
+
+            if (_floats[i].Bottom > s.LetterBottom)
+            {
+                s.LetterBottom = _floats[i].Bottom;
+            }
+
+            s.OvB = Math.Max(s.OvB, _floats[i].Bottom);
+            Rect b = _out.BorderBoxOf(fragment);
+            _out.SetBorderBox(new Fragment(_out, fragment), new Rect(b.X, b.Y + dy, b.Width, b.Height));
+            return;
+        }
+    }
+
     Fragment IExclusionSpace.PlaceFloat(in InlineLayoutRequest request, Fragment container, Box floatBox, double minBfcTop, out Rect marginBox)
     {
         marginBox = default;
@@ -678,6 +792,7 @@ public sealed partial class BlockLayoutEngine
             Dx = relDx,
             Dy = relDy,
             Shape = MakeShape(in floatBox.Values, frag.Index, bb.Width, bb.Height, m.Top, m.Right, m.Bottom, m.Left, request.AvailableWidth),
+            InitialLetter = floatBox.Values.Ext.InitialLetterSize >= 1,
         };
         marginBox = PlaceFloatRecord(in rec, request.BfcTop, minBfcTop);
         return frag;

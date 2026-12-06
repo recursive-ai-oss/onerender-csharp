@@ -88,6 +88,7 @@ internal sealed partial class Fragmenter
         _spanN = 0;
         _pN = 0;
         _fgN = 0;
+        ClearRelative();
         if (_bmUsed)
         {
             Array.Clear(_bm);
@@ -104,6 +105,7 @@ internal sealed partial class Fragmenter
     /// <summary>Drops the plans of containers whose fragments were discarded by a trial layout (index at or after <paramref name="fragmentCount"/>).</summary>
     internal void DropPlansFrom(int fragmentCount)
     {
+        DropRelativeFrom(fragmentCount);
         while (_fgN > 0 && _fg[_fgN - 1].Frag >= fragmentCount)
         {
             _fgN--;
@@ -137,6 +139,7 @@ internal sealed partial class Fragmenter
     internal double Plan(FragmentTree tree, in PlanInput input, CancellationToken ct)
     {
         PlanInput inp = input;
+        UnshiftRelative(tree, inp.Frag, inp.ColW);
         if (!inp.Nested)
         {
             inp.StripH += LiftSpanners(tree, inp.Frag);
@@ -162,6 +165,23 @@ internal sealed partial class Fragmenter
             _pN = pMark;
         }
     }
+
+    // Multicol 2 section 4.4: the rows of a wrapped container lie on a grid from the container's top, a column-height plus a row gap
+    // apart; an offset that falls in the gap (or at the end of a row) belongs to the next row.
+    private static double SnapToRow(double y, double colH, double gap)
+    {
+        double period = colH + gap;
+        if (!(period > 0) || !(colH > 0))
+        {
+            return y;
+        }
+
+        double j = Math.Floor((y + Eps) / period);
+        double within = y - (j * period);
+        return within >= colH - Eps && within > Eps ? (j + 1) * period : y;
+    }
+
+    private double[] _wsz = new double[8];
 
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
@@ -205,14 +225,13 @@ internal sealed partial class Fragmenter
             RowGap = inp.RowGap,
             DefiniteH = definite,
         };
-        bool placed = false;
         double stripPos = 0, cursor = 0, stripReach = 0;
         bool prevSpanner = false;
         int colBase = 0;
         for (int r = 0; r <= spans; r++)
         {
             bool last = r == spans;
-            var row = new RowRecord { FkStart = _pN, ColBase = colBase, LastH = double.NaN, Room = double.NaN };
+            var row = new RowRecord { FkStart = _pN, ColBase = colBase, LastH = double.NaN, Room = double.NaN, FirstH = double.NaN };
             double balancedRowH = double.NaN;
             if (RowHasChildren(r))
             {
@@ -224,10 +243,6 @@ internal sealed partial class Fragmenter
                 if (!wrap)
                 {
                     cursor += rs - stripPos;
-                }
-                else if (placed)
-                {
-                    cursor += inp.RowGap;
                 }
 
                 int c0 = r == 0 ? 0 : LowerBound(SpannerAt(r - 1).Bottom - Eps);
@@ -254,18 +269,39 @@ internal sealed partial class Fragmenter
                     // Multicol 2 section 4.2: every column is column-height tall; the content of the last row is balanced among that
                     // row's columns when column-fill asks for it, and the row keeps its full height with the space left empty.
                     h = inp.ColHeight;
+                    // Multicol 2 section 4.4: the rows lie on a grid that starts at the container's top (a column-height plus a row gap
+                    // apart), so a row that starts after a spanner, inside a grid row, is only as tall as what is left of that row.
+                    double period = h + inp.RowGap;
+                    double rowTop = cursor;
+                    double within = period > 0 ? rowTop - (Math.Floor((rowTop + Eps) / period) * period) : 0;
+                    double firstH = within > Eps && within < h - Eps ? h - within : double.NaN;
+                    row.FirstH = firstH;
+                    int perRow = Math.Min(Math.Max(1, inp.Columns), 4096);
+                    if (_wsz.Length < perRow + 1)
+                    {
+                        _wsz = new double[perRow + 1];
+                    }
+
+                    double[] wsz = _wsz;
+                    for (int q = 0; q < perRow; q++)
+                    {
+                        wsz[q] = double.IsNaN(firstH) ? h : firstH;
+                    }
+
+                    wsz[perRow] = h;
                     ClearRecord();
-                    SliceResult wr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
+                    SliceResult wr = Slice(c0, c1, rs, ce, new ReadOnlySpan<double>(wsz, 0, perRow + 1), int.MaxValue, true);
                     if (balance && wr.Count > 0)
                     {
                         int first = (wr.Count - 1) / inp.Columns * inp.Columns;
                         double ys = first == 0 ? rs : _fkYs[first];
+                        double cap = first == 0 ? wsz[0] : h;
                         _fkN = first;
                         _skipStartForced = first > 0;
-                        double hb = Balance(c0, c1, ys, ce, inp.Columns, h);
-                        Slice(c0, c1, ys, ce, Math.Min(hb, h), int.MaxValue, true);
+                        double hb = Balance(c0, c1, ys, ce, inp.Columns, cap);
+                        Slice(c0, c1, ys, ce, Math.Min(hb, cap), int.MaxValue, true);
                         _skipStartForced = false;
-                        balancedRowH = last ? Math.Min(hb, h) : double.NaN;
+                        balancedRowH = Math.Min(hb, cap);
                     }
 
                     count = _fkN;
@@ -314,6 +350,12 @@ internal sealed partial class Fragmenter
                     {
                         h = sr.MaxExtent;
                     }
+                    else if (balance && last && double.IsNaN(inp.ColHeight) && inp.Columns > 0 && sr.Count > inp.Columns && sr.MaxExtent >= 1 && h > sr.MaxExtent + Eps)
+                    {
+                        // Multicol 1 section 8: forced breaks that make more columns than the container has leave nothing to balance; the
+                        // columns are as tall as the tallest of them, not as the whole content (the overflow columns exist whatever the height).
+                        h = sr.MaxExtent;
+                    }
 
                     count = sr.Count;
                 }
@@ -339,15 +381,24 @@ internal sealed partial class Fragmenter
                 ClearRecord();
                 row.FkCount = count;
                 row.H = h;
-                row.LastH = balancedRowH;
+                row.LastH = last ? balancedRowH : double.NaN;
                 row.OutY = cursor;
                 colBase += count;
                 plan.MaxRowColumns = Math.Max(plan.MaxRowColumns, count);
                 if (wrap)
                 {
                     int rowsHere = Math.Max(1, (count + inp.Columns - 1) / inp.Columns);
-                    cursor += (rowsHere * h) + ((rowsHere - 1) * inp.RowGap);
-                    placed = true;
+                    double s0 = double.IsNaN(row.FirstH) ? h : row.FirstH;
+                    double lastSlot = rowsHere == 1 ? s0 : h;
+                    double lastOff = rowsHere == 1 ? 0 : s0 + inp.RowGap + ((rowsHere - 2) * (h + inp.RowGap));
+                    // A row before a spanner ends where its content does (balanced); the last row keeps its full height.
+                    double lastDraw = !last && !double.IsNaN(balancedRowH) ? Math.Min(balancedRowH, lastSlot) : lastSlot;
+                    cursor += lastOff + lastDraw;
+                    if (!last && lastDraw < lastSlot - Eps)
+                    {
+                        row.LastH = balancedRowH;
+                    }
+
                     stripPos = ce;
                 }
                 else
@@ -385,21 +436,23 @@ internal sealed partial class Fragmenter
                 SpannerRecord sp = SpannerAt(r);
                 if (wrap)
                 {
-                    // Multicol 2 section 4.2: the spanner starts a row and, when taller than the columns, crosses the gap into the
-                    // rows below it; what follows starts in the next free row.
-                    if (placed)
+                    // Multicol 2 section 4.2 and 4.4: a spanner starts at the end of the row above it (or at the next grid row when that
+                    // row was full), and what follows starts where the spanner ends, inside a grid row or at the next one.
+                    cursor = SnapToRow(cursor, inp.ColHeight, inp.RowGap);
+                    double spanPeriod = inp.ColHeight + inp.RowGap;
+                    if (spanPeriod > 0 && inp.ColHeight > 0)
                     {
-                        cursor += inp.RowGap;
+                        // A spanner that does not fit in what is left of the grid row it would start in starts the next one.
+                        double rowAt = Math.Floor((cursor + Eps) / spanPeriod) * spanPeriod;
+                        double within = cursor - rowAt;
+                        if (within > Eps && sp.Bottom - sp.Top > inp.ColHeight - within + Eps)
+                        {
+                            cursor = rowAt + spanPeriod;
+                        }
                     }
 
                     sp.OutY = cursor;
-                    double spH = sp.Bottom - sp.Top;
-                    double period = inp.ColHeight + inp.RowGap;
-                    // The spanner uses every row it reaches into, and what follows starts in the next row of the grid, so a spanner
-                    // that ends in a row gap leaves the row below it as the next free one (Multicol 2 section 4.2).
-                    double rowsUsed = spH <= inp.ColHeight || !(period > 0) ? 1 : Math.Ceiling(spH / period);
-                    cursor += spH <= inp.ColHeight || !(period > 0) ? Math.Max(spH, inp.ColHeight) : ((rowsUsed - 1) * period) + inp.ColHeight;
-                    placed = true;
+                    cursor = SnapToRow(cursor + (sp.Bottom - sp.Top), inp.ColHeight, inp.RowGap);
                 }
                 else
                 {

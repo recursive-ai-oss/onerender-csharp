@@ -203,6 +203,20 @@ internal sealed partial class InlineWorker
                 m.HB += v.FontSize / 2;
             }
         }
+        else if (v.Ext.EmphasisShape != 0)
+        {
+            // Horizontal text: the mark row sits against the content area, inside the half-leading, so the line grows only by what the row
+            // needs beyond it (CSS Text Decoration 4 section 3.4, CSS Ruby 1 section 3.6).
+            bool chinese = (v.Ext.EmphasisPosition & TextExt.EmphasisAuto) != 0 && _boxes.Styled.LanguageOf(bx.Node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            if (TextExt.EmphasisOver(in v, chinese))
+            {
+                m.HL = Math.Max(m.HL, v.FontSize / 2);
+            }
+            else
+            {
+                m.HB = Math.Max(m.HB, v.FontSize / 2);
+            }
+        }
 
         m.XH = xh;
         m.Size = v.FontSize;
@@ -548,11 +562,17 @@ internal sealed partial class InlineWorker
             Box ab = _boxes.Make(el.Box);
             ref readonly ComputedValues av = ref ab.Values;
             ref BM ob = ref _bm[BmOf(p.Owner)];
+            if (!el.RubyMoved && (el.Over > 0 || el.Under > 0) && el.Frag >= 0 && (ab.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                el.RubyMoved = true;
+                RubyOverlap(_out.Make(el.Frag), Math.Max(0, ob.HL), Math.Max(0, ob.HB), ref el);
+            }
+
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
             if (el.NoLine)
             {
                 // A ruby column with nothing in its base row takes the height of an empty line of the ruby container around it.
-                a = ob.A + ob.HL;
+                a = ob.A + ob.HL + el.RubyTop;
                 d = ob.D + ob.HL;
                 el.Base = el.Over + a;
             }
@@ -1237,7 +1257,8 @@ internal sealed partial class InlineWorker
                 _gid[j] = ids[g];
                 _gx[j] = cx + (gxs[g] - pen);
                 _gy[j] = gys[g] + ob.Abs;
-                _gc[j] = 0;
+                // The ellipsis has no source text; each cluster gets its own ordinal so text-overflow can cut it between clusters.
+                _gc[j] = v;
             }
 
             cx += cl.Advance;
@@ -1291,7 +1312,13 @@ internal sealed partial class InlineWorker
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
         Box tb = _boxes.Make(el.Box);
-        ShapedText st = hyphen ? _fonts.Shape("-", in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        string hyphenText = HyphenText(in el);
+        if (hyphen && hyphenText.Length == 0)
+        {
+            return;
+        }
+
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
@@ -1405,6 +1432,15 @@ internal sealed partial class InlineWorker
                 }
             }
 
+            if (sg.IsUpright)
+            {
+                // An upright glyph's y is its origin's distance from the line's centre; the painter's baseline lies Central below it.
+                for (int j = gs; j < ge; j++)
+                {
+                    _gy[j] -= ob.Central;
+                }
+            }
+
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
                 st.Size * sg.SizeScale,
@@ -1416,7 +1452,8 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                sg.IsUpright);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)
