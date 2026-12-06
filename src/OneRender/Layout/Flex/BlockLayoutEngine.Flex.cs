@@ -622,7 +622,8 @@ public sealed partial class BlockLayoutEngine
             double bl = LastBaselineFromFragment(a, ra.Height);
             if (double.IsNaN(bl))
             {
-                bl = ra.Height;
+                // An item with no baseline of its own adds none to the set; with none at all the container synthesizes one from its border box.
+                continue;
             }
 
             double v = ra.Y + bl;
