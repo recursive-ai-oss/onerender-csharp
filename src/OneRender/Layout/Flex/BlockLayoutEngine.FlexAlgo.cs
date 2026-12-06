@@ -437,7 +437,7 @@ public sealed partial class BlockLayoutEngine
         double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
         double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
         double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
-        if (row && k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
+        if (k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
         {
             // CSS Tables 3 section 4.1 and 5: a table is never narrower than its min-content width, whatever width, min-width or max-width
             // (or flexing) asks for.
@@ -680,6 +680,20 @@ public sealed partial class BlockLayoutEngine
             it.MinM = double.IsNaN(minMain) ? 0 : minMain;
         }
 
+        if (!row && k.Kind == BoxKind.Container && k.Context == FormattingContext.Table && !scroll)
+        {
+            // CSS Tables 3 §3.2 and §4: a table is never shorter than its rows need, whatever min-height and height say, so the content
+            // height is a floor for it (on top of an explicit minimum).
+            it.Flags |= NeedMinTrial | TableMinFlag;
+            double def = double.IsNaN(basis) ? (iv.FlexBasisContent || iv.FlexBasis.Kind != LengthKind.Auto ? double.NaN : mainS) : basis;
+            if (!double.IsNaN(def))
+            {
+                it.Flags |= NeedBaseTrial | TableCapFlag;
+                it.TableDef = def;
+            }
+            it.MinExplicit = double.IsNaN(minMain) ? 0 : minMain;
+        }
+
         if (needBaseTrial || (it.Flags & BasisCalcFlag) != 0)
         {
             it.Flags |= NeedBaseTrial;
@@ -779,7 +793,7 @@ public sealed partial class BlockLayoutEngine
                 double content = Math.Max(0, it.TrialH - it.PBMain);
                 if ((it.Flags & NeedBaseTrial) != 0)
                 {
-                    it.Base = (it.Flags & BasisCalcFlag) != 0 ? CalcBasisColumn(in it, content, fx.SpecH) : content;
+                    it.Base = (it.Flags & TableCapFlag) != 0 ? it.TableDef + it.TrialCaps : (it.Flags & BasisCalcFlag) != 0 ? CalcBasisColumn(in it, content, fx.SpecH) : content;
                 }
 
                 if ((it.Flags & NeedMinTrial) != 0)
@@ -787,7 +801,9 @@ public sealed partial class BlockLayoutEngine
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
                     // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
                     double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
-                    it.MinM = ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
+                    it.MinM = (it.Flags & TableMinFlag) != 0
+                        ? Math.Max(it.MinExplicit, content)
+                        : ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
                 }
             }
 

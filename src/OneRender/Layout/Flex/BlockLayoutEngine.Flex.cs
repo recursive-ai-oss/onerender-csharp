@@ -30,6 +30,8 @@ public sealed partial class BlockLayoutEngine
     private const int ScrollFlag = 256;
     private const int ReplacedFlag = 512;
     private const int CollapsedFlag = 8192;
+    private const int TableMinFlag = 16384;
+    private const int TableCapFlag = 32768;
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;
@@ -120,6 +122,9 @@ public sealed partial class BlockLayoutEngine
         public double Base;
         public double Hypo;
         public double MinM, MaxM;
+        public double MinExplicit;
+        public double TableDef;
+        public double TrialCaps;
         public double Target;
         public double CrossStyle;
         public double MinC, MaxC;
@@ -374,7 +379,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexFrame f0 = ref _fx[fi];
             // The memo keeps first baselines only, so an item that aligns on its last baseline is always measured.
-            if ((_items[idx].Flags & LastBaselineFlag) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
+            if ((_items[idx].Flags & (LastBaselineFlag | TableCapFlag)) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
             {
                 _items[idx].TrialH = rh;
                 _items[idx].TrialBase = rb;
@@ -453,7 +458,28 @@ public sealed partial class BlockLayoutEngine
                 it.TrialBaseLast = measured.IsNull ? double.NaN : LastBaselineFromFragment(measured, h);
             }
 
-            MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            if ((it.Flags & TableCapFlag) != 0)
+            {
+                // A table's length sizes its grid; the captions sit outside it, in the wrapper the flex item is (CSS Tables 3 section 3).
+                Fragment tf = _out.FragmentOf(_boxes.Make(it.Box));
+                double caps = 0;
+                if (!tf.IsNull)
+                {
+                    for (Fragment ch = tf.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+                    {
+                        if (ch.Kind == FragmentKind.Box && ch.Box.Context == FormattingContext.TableCaption)
+                        {
+                            caps += ch.BorderBox.Height;
+                        }
+                    }
+                }
+
+                it.TrialCaps = caps;
+            }
+            else
+            {
+                MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            }
             _out.Truncate(fx.Mark);
             MemoTruncate(fx.Mark.Count);
             _frag.DropPlansFrom(fx.Mark.Count);

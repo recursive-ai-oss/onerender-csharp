@@ -779,6 +779,7 @@ public sealed partial class BlockLayoutEngine
             BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
+            WrapperHeight = parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && c.Context == FormattingContext.Table,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
             Flags = flags,
             X = x,
