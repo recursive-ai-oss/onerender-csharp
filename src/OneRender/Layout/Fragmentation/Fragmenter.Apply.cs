@@ -925,7 +925,7 @@ internal sealed partial class Fragmenter
             }
 
             Box a = _boxes.Make(_t.BoxOf(_af[fi].Src));
-            if (a.Values.Position != PositionKind.Static || a.Values.CreatesTransformContext)
+            if (a.Values.Position != PositionKind.Static || a.Values.WillChangePosition || a.Values.CreatesTransformContext)
             {
                 return true;
             }

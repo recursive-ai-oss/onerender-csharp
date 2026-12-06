@@ -58,6 +58,14 @@ public sealed partial class BlockLayoutEngine
         public bool WrapRev;
         public bool Rtl;
 
+        // CSS Box 4 section 3.3 (margin-trim): which margins of the items at the container's edges are discarded, in flow coordinates:
+        // the main-start margin of the first item of each line, the main-end margin of the last, the cross-start margins of the items of the
+        // first line and the cross-end margins of those of the last line.
+        public bool TrimMS;
+        public bool TrimME;
+        public bool TrimCS;
+        public bool TrimCE;
+
         // Size the next item is opened at: border-box width and height; NaN leaves the style in charge, a negative height means content height.
         public double ForceW;
         public double ForceH;
@@ -88,6 +96,9 @@ public sealed partial class BlockLayoutEngine
         public AlignKind Align;
         public AlignOverflowKind AlignOv;
         public double MS, ME, CS, CE;
+
+        // The margins as the style gave them, before margin-trim discarded any (see FlexResolve).
+        public double OMS, OME, OCS, OCE;
         public double PBMain, PBCross;
         public double Grow, Shrink;
         public double MainSpec;

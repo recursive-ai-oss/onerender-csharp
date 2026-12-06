@@ -1001,6 +1001,18 @@ public partial struct ComputedValues
     /// <summary>True when <c>will-change</c> names a transform, perspective, filter or backdrop filter: a containing block for fixed and absolute descendants.</summary>
     internal bool WillChangeContainingBlock { get; set; }
 
+    /// <summary>True when <c>will-change</c> names a filter, a backdrop filter or containment: the part of <see cref="WillChangeContainingBlock"/> that also holds for a non-atomic inline box, to which transforms do not apply (CSS Will Change 1 §3).</summary>
+    internal bool WillChangeFilterContainingBlock { get; set; }
+
+    /// <summary>True when <c>will-change</c> names a property whose value makes an isolated group (opacity, filters, masks, clip-path, blending); a name that only makes a stacking context (transforms) does not need one.</summary>
+    internal bool WillChangeGroup { get; set; }
+
+    /// <summary>True when <c>will-change</c> names <c>z-index</c>: a positioned box, flex item or grid item then makes a stacking context as if z-index were not auto (CSS Will Change 1 §3).</summary>
+    internal bool WillChangeZIndex { get; set; }
+
+    /// <summary>True when <c>will-change</c> names <c>position</c>: the element is then a containing block for absolutely positioned boxes (as <c>position: relative</c> would make it), and a stacking context (as fixed or sticky would).</summary>
+    internal bool WillChangePosition { get; set; }
+
     /// <summary><c>background-blend-mode</c> list; layer <i>i</i> takes entry <c>i mod Length</c>.</summary>
     internal BlendMode[] BackgroundBlendModes { get; set; }
 

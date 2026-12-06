@@ -97,7 +97,6 @@ public class ComputedValueTests
     [Theory]
     [InlineData("display:foo")]
     [InlineData("display:block block")]
-    [InlineData("display:run-in")]
     public void InvalidDisplayIsIgnoredAndReported(string css)
     {
         var tree = new StyledTree();

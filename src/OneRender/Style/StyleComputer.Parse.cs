@@ -835,10 +835,24 @@ internal sealed partial class StyleComputer
             {
                 if (d.Outside == RecursiveAI.OneHtml.Css.DisplayOutside.RunIn)
                 {
-                    return false; // run-in is not supported by browsers and was dropped from the specification.
+                    // CSS Display 3 §7: a run-in box is inline-level; the box tree moves it into the block that follows. Only the flow
+                    // inner type is run-in (the sequence is merged as inline content).
+                    if (d.Inside != RecursiveAI.OneHtml.Css.DisplayInside.Flow)
+                    {
+                        return false;
+                    }
+
+                    _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.Flow, false, true);
+                    return true;
                 }
 
                 OuterDisplay outer = d.Outside == RecursiveAI.OneHtml.Css.DisplayOutside.Block ? OuterDisplay.Block : OuterDisplay.Inline;
+                if (d.Inside == RecursiveAI.OneHtml.Css.DisplayInside.Math && words == 1)
+                {
+                    // MathML Core §2.1: a lone `math` is inline math; only `block math` is block-level. Math boxes lay out as flow here.
+                    outer = OuterDisplay.Inline;
+                }
+
                 InnerDisplay inner = d.Inside switch
                 {
                     RecursiveAI.OneHtml.Css.DisplayInside.FlowRoot => InnerDisplay.FlowRoot,
@@ -1374,6 +1388,10 @@ internal sealed partial class StyleComputer
             else
             {
                 onlyStrings = false;
+                if (p.Kind == ComponentValueKind.Function && !OneRender.Tree.ContentList.IsValidCounterCall(p.Raw.ToString().Trim()))
+                {
+                    return false;
+                }
             }
         }
 
