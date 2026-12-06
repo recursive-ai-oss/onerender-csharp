@@ -51,6 +51,15 @@ public class GridSizingAlignRegressionTests
         }
     }
 
+    // Writing Modes 4 §7.3 with Grid 2 §9.1: the own tracks of a vertical subgrid with direction rtl start at the bottom of the level.
+    [Fact]
+    public void OrthogonalSubgridOwnTracksFollowItsInlineDirection()
+    {
+        var m = Lay("<div class='g'><div class='s'><div style='width:40px;height:30px'></div></div></div>",
+            ".g{display:inline-grid;grid:100px auto/200px auto;border:3px solid;width:300px;height:400px}.s{display:grid;grid:subgrid/50px;grid-area:span 2/span 2;writing-mode:vertical-lr;direction:rtl}");
+        Assert.Equal(3 + 400 - 30, m["0/1/0/0/0"].Y, 6);
+    }
+
     // Writing Modes 4 §7.3.1: a vertical grid in a horizontal grid is as wide as its block-axis tracks plus its padding.
     [Fact]
     public void OrthogonalPlainGridIsAsWideAsItsBlockTracks()

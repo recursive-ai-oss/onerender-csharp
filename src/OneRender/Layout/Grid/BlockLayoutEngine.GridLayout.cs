@@ -333,6 +333,13 @@ public sealed partial class BlockLayoutEngine
             it.Y = areaTop;
         }
 
+        if (cx.Swap && !cx.Sub1 && it.Child < 0 && cx.Parent >= 0 && cx.Dir1 != L.Ctx[0].Dir1 && double.IsFinite(cx.CH))
+        {
+            // Grid 2 §9.1, Writing Modes 4 §7.3: the tracks a subgrid keeps for itself along the level's block axis follow the subgrid's
+            // own inline direction, which runs against the level's here (a vertical subgrid with direction rtl starts at the bottom).
+            it.Y = cx.CH - it.Y - h;
+        }
+
         double ox0 = cx.Sub0 ? cx.Org0 : 0, oy1 = cx.Sub1 ? cx.Org1 : 0;
         double lx = it.X - ox0;
         double px = (cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl) ? cx.CW - lx - it.W : lx;
