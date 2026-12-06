@@ -229,4 +229,14 @@ public class TextOverflowTests
         string joined = Joined(Runs(Paint(p)));
         Assert.Equal("ABC", joined);
     }
+
+    [Fact]
+    public void TheEllipsisGoesAtTheEdgeOfTheLineBoxBesideAFloat()
+    {
+        // CSS Overflow 3 section 3: the line box, not the block container, is the edge; a right float takes room from the line.
+        InteractivePage p = Open("<!doctype html><meta charset=utf-8><style>body{margin:0}div{white-space:pre;font:16px monospace;text-overflow:ellipsis;overflow:hidden;width:9.5ch}span{float:right}</style><div><span>    </span>PASS FAIL</div>");
+        var runs = Runs(Paint(p));
+        string joined = Joined(runs);
+        Assert.True(joined.Contains("PASS\u2026", StringComparison.Ordinal) && !joined.Contains("FAIL", StringComparison.Ordinal), "[" + joined + "]");
+    }
 }
