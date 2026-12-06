@@ -562,7 +562,60 @@ public sealed partial class PagedDocument
     /// Auto margins become zero when the box does not fit; a fully specified box is over-constrained and the margin at
     /// <paramref name="ignoreStart"/> is dropped in favour of the equality; an auto size absorbs the rest; two auto margins are equal.
     /// </summary>
-    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize)
+    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize) =>
+        ResolveFixed(avail, borderPadding, size, marginStart, marginEnd, ignoreStart, 0, 0, 0, out offset, out borderBoxSize);
+
+    /// <summary>
+    /// As the other overload, then Paged Media 3 section 7.6: <paramref name="safety"/> (1 clamp, 2 add) raises the start margin by
+    /// <paramref name="safeStart"/> and the end margin by <paramref name="safeEnd"/>, the insets of the sides that face the sheet's edge. An
+    /// auto size, or an auto margin, takes up what the raised margins leave.
+    /// </summary>
+    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, double safeStart, double safeEnd, int safety, out double offset, out double borderBoxSize)
+    {
+        bool autoStart = marginStart is null || (size is not null && marginEnd is not null && ignoreStart);
+        bool autoEnd = marginEnd is null || (size is not null && marginStart is not null && !ignoreStart);
+        ResolveFixedCore(avail, borderPadding, size, marginStart, marginEnd, ignoreStart, out offset, out borderBoxSize);
+        if (safety == 0 || (safeStart <= 0 && safeEnd <= 0))
+        {
+            return;
+        }
+
+        double Raise(double m, double inset) => inset <= 0 ? m : safety == 2 ? m + inset : Math.Max(m, inset);
+        double ms = Raise(offset, safeStart), me = Raise(avail - offset - borderBoxSize, safeEnd);
+        if (size is null)
+        {
+            offset = ms;
+            borderBoxSize = Math.Max(borderPadding, avail - ms - me);
+            return;
+        }
+
+        double room = Math.Max(0, avail - borderBoxSize);
+        if (autoStart && autoEnd)
+        {
+            if (safeStart > 0)
+            {
+                ms = Math.Min(ms, room);
+                me = room - ms;
+            }
+            else
+            {
+                me = Math.Min(me, room);
+                ms = room - me;
+            }
+        }
+        else if (autoEnd)
+        {
+            me = Math.Max(0, avail - borderBoxSize - ms);
+        }
+        else if (autoStart)
+        {
+            ms = Math.Max(0, avail - borderBoxSize - me);
+        }
+
+        offset = ms;
+    }
+
+    private static void ResolveFixedCore(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize)
     {
         double sum = borderPadding + (size ?? 0) + (marginStart ?? 0) + (marginEnd ?? 0);
         if (sum > avail)
@@ -629,8 +682,23 @@ public sealed partial class PagedDocument
             }
 
             MarginBoxStyle mb = style.Boxes[box]!;
-            ResolveFixed(cw, mb.BoxH, Len(mb.Width, cw), MarginOf(mb.Margin[3], cw), MarginOf(mb.Margin[1], cw), box is 0 or 12, out double ox, out double bw);
-            ResolveFixed(ch, mb.BoxV, Len(mb.Height, ch), MarginOf(mb.Margin[0], ch), MarginOf(mb.Margin[2], ch), box is 0 or 4, out double oy, out double bh);
+            double? cwSize = Len(mb.Width, cw);
+            double? cmL = MarginOf(mb.Margin[3], cw), cmR = MarginOf(mb.Margin[1], cw);
+            if (IsContentKeyword(mb.Width))
+            {
+                cwSize = ContentSize(style, texts, pageIndex, box, mb.Width!, mb.BoxH, cw - mb.BoxH - (cmL ?? 0) - (cmR ?? 0), ct);
+            }
+
+            double inset = _rules.SafeInset;
+            ResolveFixed(cw, mb.BoxH, cwSize, cmL, cmR, box is 0 or 12, box is 0 or 12 ? inset : 0, box is 4 or 8 ? inset : 0, mb.Safety, out double ox, out double bw);
+            double? chSize = Len(mb.Height, ch);
+            if (IsContentKeyword(mb.Height))
+            {
+                // The height a keyword gives is that of the text wrapped to the width the box ended up with.
+                chSize = Math.Max(0, ProbeBox(style, texts, pageIndex, box, "width:" + Px(bw) + ";height:max-content", ct).H - mb.BoxV);
+            }
+
+            ResolveFixed(ch, mb.BoxV, chSize, MarginOf(mb.Margin[0], ch), MarginOf(mb.Margin[2], ch), box is 0 or 4, box is 0 or 4 ? inset : 0, box is 8 or 12 ? inset : 0, mb.Safety, out double oy, out double bh);
             if (bw > 0 && bh > 0)
             {
                 rects[box] = new RectF((float)(cx + ox), (float)(cy + oy), (float)bw, (float)bh);
@@ -651,6 +719,7 @@ public sealed partial class PagedDocument
         // The cross dimension first: a side box wraps its text to its own width, so the measurement needs it.
         var crossOff = new double[16];
         var crossSize = new double[16];
+        var crossKeyword = new string?[16];
         bool anyGenerated = false;
         for (int s = 0; s < 4; s++)
         {
@@ -670,16 +739,31 @@ public sealed partial class PagedDocument
                 double fx = sides[s].Fixed;
                 double? mS = MarginOf(m0, fx), mE = MarginOf(m1, fx);
                 double? sz = Len(size, fx);
-                ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, out double off, out double bb);
+                if (IsContentKeyword(size))
+                {
+                    if (sides[s].Horizontal)
+                    {
+                        // The height of a top or bottom box depends on the width it gets, which is not known yet: it is resolved after the widths.
+                        crossKeyword[bi] = size;
+                    }
+                    else
+                    {
+                        sz = ContentSize(style, texts, pageIndex, bi, size!, bp, fx - bp - (mS ?? 0) - (mE ?? 0), ct);
+                    }
+                }
+
+                // Paged Media 3 section 7.6: the margin that faces the sheet's edge (top for top boxes, left for left boxes, and so on).
+                double safeStart = s is 0 or 3 ? _rules.SafeInset : 0, safeEnd = s is 1 or 2 ? _rules.SafeInset : 0;
+                ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out double off, out double bb);
                 // min-height / max-height (or the widths of side boxes) clamp the content size and the equality is solved again.
                 if (Len(max, fx) is { } mx && bb - bp > mx)
                 {
-                    ResolveFixed(fx, bp, mx, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                    ResolveFixed(fx, bp, mx, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out off, out bb);
                 }
 
                 if (Len(min, fx) is { } mn && bb - bp < mn)
                 {
-                    ResolveFixed(fx, bp, mn, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                    ResolveFixed(fx, bp, mn, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out off, out bb);
                 }
 
                 crossOff[bi] = off;
@@ -745,7 +829,12 @@ public sealed partial class PagedDocument
                 bpMain[k] = hz ? mb.BoxH : mb.BoxV;
                 mS[k] = MarginOf(hz ? mb.Margin[3] : mb.Margin[0], avail) ?? 0;
                 mE[k] = MarginOf(hz ? mb.Margin[1] : mb.Margin[2], avail) ?? 0;
-                declared[k] = Len(hz ? mb.Width : mb.Height, avail);
+                string? mainRaw = hz ? mb.Width : mb.Height;
+                declared[k] = Len(mainRaw, avail);
+                if (hz && IsContentKeyword(mainRaw))
+                {
+                    declared[k] = ContentSize(style, texts, pageIndex, bi, mainRaw!, bpMain[k], avail - bpMain[k] - mS[k] - mE[k], ct);
+                }
                 cmin[k] = Len(hz ? mb.MinWidth : mb.MinHeight, avail);
                 cmax[k] = Len(hz ? mb.MaxWidth : mb.MaxHeight, avail);
                 oMin[k] = minContent[bi] + mS[k] + mE[k];
@@ -799,6 +888,17 @@ public sealed partial class PagedDocument
             {
                 int bi = slots[s][k];
                 double ext = outer[k] - mS[k] - mE[k];
+                if (gen[k] && ext > 0 && crossKeyword[bi] is not null)
+                {
+                    // A top or bottom box's height keyword: the text wrapped to the box's width.
+                    MarginBoxStyle kb = style.Boxes[bi]!;
+                    double fxs = sides[s].Fixed;
+                    double hgt = Math.Max(0, ProbeBox(style, texts, pageIndex, bi, "width:" + Px(ext) + ";height:max-content", ct).H - kb.BoxV);
+                    ResolveFixed(fxs, kb.BoxV, hgt, MarginOf(kb.Margin[0], fxs), MarginOf(kb.Margin[2], fxs), sides[s].IgnoreStart, s is 0 ? _rules.SafeInset : 0, s is 1 ? _rules.SafeInset : 0, kb.Safety, out double koff, out double kbb);
+                    crossOff[bi] = koff;
+                    crossSize[bi] = Math.Max(0, kbb);
+                }
+
                 if (!gen[k] || !(ext > 0) || !(crossSize[bi] > 0))
                 {
                     continue;
@@ -813,6 +913,37 @@ public sealed partial class PagedDocument
         }
 
         return rects;
+    }
+
+    private static bool IsContentKeyword(string? raw) =>
+        raw is not null && (raw.StartsWith("max-content", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("min-content", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("fit-content", StringComparison.OrdinalIgnoreCase));
+
+    // CSS Sizing 3: the content-box size a sizing keyword gives, from the box's max- and min-content sizes and the room it has (fit-content
+    // is the max-content size, but no larger than the room and no smaller than the min-content size).
+    private static double KeywordSize(string raw, double maxContent, double minContent, double room) =>
+        raw.StartsWith("max-content", StringComparison.OrdinalIgnoreCase) ? maxContent
+        : raw.StartsWith("min-content", StringComparison.OrdinalIgnoreCase) ? minContent
+        : Math.Max(minContent, Math.Min(maxContent, room));
+
+    // The content-box size along one axis that a sizing keyword gives a margin box (see KeywordSize), measured by laying the box out alone.
+    private double ContentSize(PageStyle style, string?[] texts, int pageIndex, int bi, string keyword, double borderPadding, double room, CancellationToken ct)
+    {
+        (double mxW, _) = ProbeBox(style, texts, pageIndex, bi, "width:max-content", ct);
+        (double mnW, _) = ProbeBox(style, texts, pageIndex, bi, "width:min-content", ct);
+        return Math.Max(0, KeywordSize(keyword, mxW - borderPadding, mnW - borderPadding, room));
+    }
+
+    // The border-box size of one margin box laid out alone with the given size declarations (for example "width:max-content").
+    private (double W, double H) ProbeBox(PageStyle style, string?[] texts, int pageIndex, int bi, string sizeCss, CancellationToken ct)
+    {
+        MarginBoxStyle mb = style.Boxes[bi]!;
+        var sb = new StringBuilder(Prelude(style, pageIndex));
+        sb.Append("<div class=\"orpg\"><div id=\"p\" style=\"position:absolute;left:0;top:0;box-sizing:border-box;").Append(sizeCss)
+            .Append(";text-align:").Append(DefaultTextAlign[bi]).Append(';').Append(Attr(mb.Css)).Append("\">").Append(texts[bi]!).Append("</div></div></body></html>");
+        PageGeometry g = style.Geometry.WithoutInsets();
+        HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), PageCounter(pageIndex), _pages.Length, ct);
+        Node n = probe.Document.GetElementById("p");
+        return !n.IsNull && probe.Fragments.TryGetBorderBox(n, out Rect r) ? (r.Width, r.Height) : (0, 0);
     }
 
     // Min- and max-content main extents (border box) of each box with a generated text: widths of top and bottom boxes, and for side boxes
@@ -892,19 +1023,12 @@ public sealed partial class PagedDocument
         {
             if (auto[1])
             {
-                double aMax = gen[0] ? (auto[0] ? outerMax[0] : fixedOuter[0]) : 0;
-                double cMax = gen[2] ? (auto[2] ? outerMax[2] : fixedOuter[2]) : 0;
-                double aMin = gen[0] ? (auto[0] ? outerMin[0] : fixedOuter[0]) : 0;
-                double cMin = gen[2] ? (auto[2] ? outerMin[2] : fixedOuter[2]) : 0;
-                if (gen[0] && auto[0] || gen[2] && auto[2])
-                {
-                    Share(avail, outerMin[1], outerMax[1], 2 * Math.Max(aMin, cMin), 2 * Math.Max(aMax, cMax), out outer[1], out _);
-                }
-                else
-                {
-                    // Both side boxes have a size, so the imaginary box is fixed and the middle box is the only auto one (5.3.2.2, first case).
-                    outer[1] = Math.Max(0, avail - (2 * Math.Max(aMax, cMax)));
-                }
+                // Each side box is doubled and shared against the middle box on its own; the larger doubled extent decides, and the
+                // middle box takes the extent that sharing gave it (the reading that centres the middle box and overflows least). A
+                // side box with a size does not flex: its double is fixed and the middle box gets what is left.
+                Doubled(avail, gen, auto, outerMin, outerMax, fixedOuter, 0, out double bLeft, out double dLeft);
+                Doubled(avail, gen, auto, outerMin, outerMax, fixedOuter, 2, out double bRight, out double dRight);
+                outer[1] = dRight > dLeft ? bRight : bLeft;
             }
 
             double side = (avail - outer[1]) / 2;
@@ -936,7 +1060,20 @@ public sealed partial class PagedDocument
         }
     }
 
-    private static void Share(double avail, double minA, double maxA, double minB, double maxB, out double a, out double b)
+    private static void Doubled(double avail, bool[] gen, bool[] auto, double[] outerMin, double[] outerMax, double[] fixedOuter, int side, out double bExt, out double dExt)
+    {
+        if (gen[side] && !auto[side])
+        {
+            dExt = 2 * fixedOuter[side];
+            bExt = Math.Max(0, avail - dExt);
+            return;
+        }
+
+        double mn = gen[side] ? outerMin[side] : 0, mx = gen[side] ? outerMax[side] : 0;
+        Share(avail, outerMin[1], outerMax[1], 2 * mn, 2 * mx, out bExt, out dExt, 2);
+    }
+
+    private static void Share(double avail, double minA, double maxA, double minB, double maxB, out double a, out double b, double zeroWeightB = 1)
     {
         double baseA, baseB, space, fa, fb;
         if (maxA + maxB < avail)
@@ -967,8 +1104,9 @@ public sealed partial class PagedDocument
         double sum = fa + fb;
         if (!(sum > 0))
         {
-            fa = fb = 1;
-            sum = 2;
+            fa = 1;
+            fb = zeroWeightB;
+            sum = fa + fb;
         }
 
         a = baseA + (space * fa / sum);

@@ -129,6 +129,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         var images = new ImageStore(resources, baseUrl);
         var options = new PagedOptions(WptSystemFonts.ForCurrentThread(_store.Root))
         {
+            SafePrintableInset = SafePrintableInset(source),
             DefaultPage = PrintPage,
             BaseUrl = baseUrl,
             Resources = resources,
@@ -154,7 +155,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         RgbaImage content = split ? null! : DisplayListRasterizer.Render(list, cw, ch, raster);
         var backdrops = new Dictionary<uint, RgbaImage>();
         DisplayList backdropList = list;
-        int backdropWidth = cw;
+        int backdropWidth = cw, backdropHeight = ch;
         RgbaImage? OnBackdrop(uint rgb)
         {
             if (backdrops.TryGetValue(rgb, out RgbaImage? known))
@@ -168,7 +169,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             }
 
             var colour = PaintColor.FromBytes((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            return backdrops[rgb] = DisplayListRasterizer.Render(backdropList, backdropWidth, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
+            return backdrops[rgb] = DisplayListRasterizer.Render(backdropList, backdropWidth, backdropHeight, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
         }
 
         var pages = new List<RgbaImage>(doc.PageCount);
@@ -187,6 +188,27 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
             int srcX = (int)Math.Round(r.X);
+            double fracX = g.MarginLeft - Math.Round(g.MarginLeft), fracY = g.MarginTop - Math.Round(g.MarginTop);
+            if (Math.Abs(fracX) > 1e-6 || Math.Abs(fracY) > 1e-6)
+            {
+                // A page whose margins are not whole pixels (2 cm) shows its content at that fractional offset: the content is painted
+                // into a window whose origin puts the page area's corner at the margin, and the window is cut at the page area.
+                var window = new DisplayList();
+                doc.PaintContent(window, r.X - g.MarginLeft, r.Y - g.MarginTop);
+                (DisplayList savedList, int savedW, int savedH) = (backdropList, backdropWidth, backdropHeight);
+                backdrops.Clear();
+                backdropList = window;
+                backdropWidth = pw;
+                backdropHeight = ph;
+                RgbaImage shifted = DisplayListRasterizer.Render(window, pw, ph, raster);
+                int mx = (int)Math.Round(g.MarginLeft), my = (int)Math.Round(g.MarginTop);
+                PageCompositor.Over(page, shifted, mx, my, w, h, mx, my, OnBackdrop);
+                (backdropList, backdropWidth, backdropHeight) = (savedList, savedW, savedH);
+                backdrops.Clear();
+                pages.Add(PageCompositor.Rotate(page, g.Rotation));
+                continue;
+            }
+
             if (split)
             {
                 int x0 = (int)Math.Floor(r.X);
@@ -204,6 +226,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         return pages;
+    }
+
+    // A test names the width of the unprintable edge of its sheet, in centimetres, in <meta name="safe-printable-inset" content="1.27">.
+    private static double SafePrintableInset(string source)
+    {
+        int at = source.IndexOf("name=\"safe-printable-inset\"", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return 0;
+        }
+
+        int c = source.IndexOf("content=\"", at, StringComparison.Ordinal);
+        int end = c < 0 ? -1 : source.IndexOf('"', c + 9);
+        return end > 0 && double.TryParse(source.AsSpan(c + 9, end - c - 9), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double cm) ? cm * 96 / 2.54 : 0;
     }
 
     // A .sub file is substituted as the suite's server would, with the server's port fixed (the engine has no server).

@@ -316,7 +316,7 @@ internal static class SvgRaster
     /// </summary>
     public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
     {
-        long pw = (long)Math.Ceiling(width * scale), ph = (long)Math.Ceiling(height * scale);
+        long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
         {
             return null;
@@ -324,7 +324,7 @@ internal static class SvgRaster
 
         try
         {
-            string sized = SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color);
+            string sized = SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale);
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();
@@ -621,7 +621,7 @@ internal static class SvgMarkup
     /// the old size) so <c>preserveAspectRatio</c> maps the drawing into the box, an <c>xmlns</c> and a <c>color</c> for <c>currentColor</c>.
     /// Only the first start tag is read, in one pass over at most 64 KiB of attributes.
     /// </summary>
-    public static string WithSize(string markup, float width, float height, PaintColor color)
+    public static string WithSize(string markup, float width, float height, PaintColor color, float exactWidth = 0, float exactHeight = 0, float pixel = 0)
     {
         int open = markup.IndexOf("<svg", StringComparison.Ordinal);
         if (open < 0)
@@ -667,6 +667,7 @@ internal static class SvgMarkup
 
         var sb = new StringBuilder(tag.Length + 128);
         string? oldW = null, oldH = null;
+        string? viewBox = null;
         bool hasViewBox = false, hasXmlns = false, hasColor = false, hasAspect = false;
         int p = 0;
         while (p < tag.Length)
@@ -727,6 +728,11 @@ internal static class SvgMarkup
             else
             {
                 hasViewBox |= name == "viewBox";
+                if (name == "viewBox")
+                {
+                    viewBox = value;
+                }
+
                 hasXmlns |= name == "xmlns";
                 hasColor |= name == "color";
                 hasAspect |= name == "preserveAspectRatio";
@@ -749,6 +755,14 @@ internal static class SvgMarkup
             }
         }
 
+        if (pixel > 0 && hasViewBox && !hasAspect && viewBox is not null && TryViewBoxRatio(viewBox, out double vbr)
+            && Math.Abs(exactWidth - (exactHeight * vbr)) <= pixel)
+        {
+            // The bitmap is the drawn size rounded up to whole pixels, less than a pixel larger than the viewport. Fitting a drawing whose
+            // ratio is the viewport's into it with letterboxing would leave a partly covered edge row and column, so it fills the bitmap.
+            sb.Append(" preserveAspectRatio=\"none\"");
+        }
+
         if (!hasXmlns)
         {
             sb.Append(" xmlns=\"http://www.w3.org/2000/svg\"");
@@ -761,6 +775,19 @@ internal static class SvgMarkup
 
         sb.Append(" width=\"").Append(width.ToString("0.####", CultureInfo.InvariantCulture)).Append("\" height=\"").Append(height.ToString("0.####", CultureInfo.InvariantCulture)).Append('"');
         return string.Concat(markup.AsSpan(0, open + 4), sb.ToString(), selfClose ? "/" : string.Empty, markup.AsSpan(end));
+    }
+
+    private static bool TryViewBoxRatio(string viewBox, out double ratio)
+    {
+        ratio = 0;
+        string[] parts = viewBox.Split(ViewBoxSeparators, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 4 || !TryNumber(parts[2], out double w) || !TryNumber(parts[3], out double h) || !(w > 0) || !(h > 0))
+        {
+            return false;
+        }
+
+        ratio = w / h;
+        return true;
     }
 
     private static bool TryNumber(string? s, out double v)

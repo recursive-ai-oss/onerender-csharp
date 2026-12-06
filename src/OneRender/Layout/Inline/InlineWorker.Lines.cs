@@ -345,6 +345,7 @@ internal sealed partial class InlineWorker
                 ex.Query(request.BfcTop + top, band, request.BfcLeft, request.BfcLeft + _availW, out double start, out double end, out double next);
                 xOff = start - request.BfcLeft;
                 avail = end - start;
+                _besideFloat = avail < _availW - 0.001;
                 if (avail <= 0 && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
@@ -392,15 +393,15 @@ internal sealed partial class InlineWorker
                     // opportunity that leaves room for the ellipsis. Opportunities that overflow-wrap adds are ignored.
                     _ellW = _ellShaped.Width;
                     _ellNarrow = true;
-                    ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                    ScanLine(e, c, Math.Max(0, avail - _ellW + _ellHang), indent);
                     _ellNarrow = false;
-                    if (_lineW + _ellW > avail + Eps)
+                    if (_lineW + _ellW - _ellHang > avail + Eps)
                     {
                         if (HasInteriorOpportunity(e, c, _endE, _endC))
                         {
                             // Even the first chunk leaves no room: break between any two characters instead.
                             _ellAnywhere = true;
-                            ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                            ScanLine(e, c, Math.Max(0, avail - _ellW + _ellHang), indent);
                             _ellAnywhere = false;
                         }
                         else
@@ -423,7 +424,10 @@ internal sealed partial class InlineWorker
                 }
 
                 // A line too narrow for its first unbreakable piece moves down to where there is more room (§9.5).
-                if (_lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
+                // A line that cannot wrap and will be cut with an ellipsis stays beside the float and is cut at the line box's edge instead
+                // (text-overflow-006: "PASS FAIL" beside a float shows "PASS...").
+                bool cutBeside = cv.TextWrapMode == TextWrapModeKind.NoWrap && cv.TextOverflow != TextOverflowKind.Clip && cv.OverflowX != OverflowKind.Visible;
+                if (!cutBeside && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
                     continue;
@@ -543,6 +547,7 @@ internal sealed partial class InlineWorker
     // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.
     private ShapedText? _ellShaped;
     private double _ellW;
+    private double _ellHang; // the part of the block ellipsis that hangs past the line end (hanging-punctuation)
     private bool _ellAnywhere;
     private bool _ellNarrow;
     private bool _ellAll;
@@ -572,6 +577,21 @@ internal sealed partial class InlineWorker
         }
 
         _ellShaped = st;
+
+        // CSS Overflow 4 §4.2 and CSS Text 4 §9.2: the block ellipsis is affected by hanging-punctuation, so a closing bracket or quote at the
+        // end of its string (or a stop, with force-end) hangs past the line's end and takes no room.
+        _ellHang = 0;
+        byte hp = cv.Ext.HangPunct;
+        ReadOnlySpan<GlyphCluster> ecl = st.Clusters;
+        if (hp != 0 && text.Length > 0 && ecl.Length > 0)
+        {
+            char lastCh = text[^1];
+            bool hangs = ((hp & HpLast) != 0 && IsHangClose(lastCh)) || ((hp & HpForceEnd) != 0 && IsHangStop(lastCh));
+            if (hangs)
+            {
+                _ellHang = ecl[rtl ? 0 : ecl.Length - 1].Advance;
+            }
+        }
     }
 
     // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually
@@ -809,6 +829,7 @@ internal sealed partial class InlineWorker
 
     // True while the pieces of the last line of the block are built.
     private bool _lineLast;
+    private bool _besideFloat; // floats narrow the line being built
     private bool _lastBeforeClamp;
 
     // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
@@ -1153,6 +1174,16 @@ internal sealed partial class InlineWorker
             // An inline box that starts here with no border, padding or margin and holds nothing visible (a wbr) does not make the spaces before it count.
             if (p.Kind is PK.Close or PK.Abs or PK.Br || (p.Kind == PK.Open && p.W == 0))
             {
+                t--;
+                continue;
+            }
+
+            if (p.Kind == PK.Tab && _ellW > 0)
+            {
+                // CSS Overflow 4 §4.2: the block overflow ellipsis goes where hanging preserved white space would be, so a preserved tab at the end
+                // of the line is removed before it, whether or not the line can wrap.
+                p.Kind = PK.Dead;
+                p.W = 0;
                 t--;
                 continue;
             }

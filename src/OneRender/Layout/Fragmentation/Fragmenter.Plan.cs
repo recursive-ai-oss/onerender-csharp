@@ -149,6 +149,7 @@ internal sealed partial class Fragmenter
         }
 
         int planMark = _planN, rowMark = _rowN, spanMark = _spanN, pMark = _pN;
+        _parallelDone = 0;
         _ufN = 0;
         _ufBN = 0;
         while (true)
@@ -158,6 +159,16 @@ internal sealed partial class Fragmenter
             _flexCollect = false;
             if (!TryUnfold(tree, ref inp, ct))
             {
+                if (_kind == FragmentationKind.Column && TryParallelFloats(tree, in inp))
+                {
+                    // The strip changed: plan it again.
+                    _planN = planMark;
+                    _rowN = rowMark;
+                    _spanN = spanMark;
+                    _pN = pMark;
+                    continue;
+                }
+
                 return outH;
             }
 
@@ -213,6 +224,7 @@ internal sealed partial class Fragmenter
 
         _heightDefinite = definite;
         _collectNested = inp.Nested;
+        _floatsBreak = !inp.Balance;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -333,6 +345,12 @@ internal sealed partial class Fragmenter
                         if (last && double.IsInfinity(avail) && !inp.Nested)
                         {
                             LoadHints(inp.Box);
+                        }
+                        else if (spans > 0 && !inp.Nested)
+                        {
+                            // Multicol 1 section 7.1: a positioned box in a row of a container with spanners makes that row's columns tall
+                            // enough for it, no taller than what the container's height leaves.
+                            LoadHints(inp.Box, rs, ce + Eps);
                         }
 
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);

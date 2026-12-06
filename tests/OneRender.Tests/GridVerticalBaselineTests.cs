@@ -1,0 +1,43 @@
+using System.Collections.Generic;
+using OneRender.Image;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>Box Alignment 3 section 9.1 in a vertical grid: boxes parallel to the grid have no baseline along its inline axis.</summary>
+public class GridVerticalBaselineTests
+{
+    private static Dictionary<string, ElementBox> Lay(string body, string css)
+    {
+        string html = "<!DOCTYPE html><html><head><meta charset=utf-8><style>body{margin:0}" + css + "</style></head><body>" + body + "</body></html>";
+        var map = new Dictionary<string, ElementBox>();
+        foreach (ElementBox b in GeometryProbe.LayOut(html, null, null, 800, 600, FontProviders.ForCurrentThread()))
+        {
+            map[b.Path] = b;
+        }
+
+        return map;
+    }
+
+    // The inline axis of a vertical-lr grid runs down the page. Parallel items in one column share a baseline group; having none of their
+    // own they take the bottom border edge (the axis-compatible mode is horizontal-tb), and the group sits at the track start.
+    [Fact]
+    public void ParallelItemsAlignOnTheirBottomEdgesAtTheTrackStart()
+    {
+        var m = Lay("<div class='g'><div style='height:100px;width:10px'></div><div style='height:60px;width:10px'></div></div>",
+            ".g{display:grid;writing-mode:vertical-lr;justify-items:baseline;width:100px;height:200px}");
+        Assert.Equal(0, m["0/1/0/0"].Y, 6);
+        Assert.Equal(100, m["0/1/0/0"].Y + m["0/1/0/0"].Height, 6);
+        Assert.Equal(40, m["0/1/0/1"].Y, 6);
+        Assert.Equal(100, m["0/1/0/1"].Y + m["0/1/0/1"].Height, 6);
+    }
+
+    // The border edge, not the margin edge, is the baseline: a margin below the item stays below the shared edge.
+    [Fact]
+    public void BottomMarginIsOutsideTheSharedEdge()
+    {
+        var m = Lay("<div class='g'><div style='height:100px;width:10px'></div><div style='height:60px;width:10px;margin-bottom:8px'></div></div>",
+            ".g{display:grid;writing-mode:vertical-lr;justify-items:baseline;width:100px;height:200px}");
+        Assert.Equal(m["0/1/0/0"].Y + m["0/1/0/0"].Height, m["0/1/0/1"].Y + m["0/1/0/1"].Height, 6);
+    }
+}

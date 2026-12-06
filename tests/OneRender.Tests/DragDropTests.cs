@@ -18,10 +18,12 @@ public class DragDropTests
         "<input id=f value='hello world'><a id=lnk href='/page'>link</a><img id=im alt=x width=10 height=10 src='data:,'>" +
         "<div id=plain>not draggable</div></body></html>";
 
+    private static readonly InteractionOptions On = new() { DragAndDrop = true };
+
     private static (MutableDocument Doc, InteractivePage Page) Make(string html = Doc)
     {
         MutableDocument md = MutableDocument.Parse(html);
-        return (md, InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden }));
+        return (md, InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden }, On));
     }
 
     private static MutableNode Find(MutableDocument md, string id)
@@ -439,7 +441,7 @@ public class DragDropTests
     [Fact]
     public void DragEventsWorkOnAPageWithoutAMutableDocument()
     {
-        InteractivePage p = Ix.Page("<div id=src draggable=true style='width:100px;height:40px'>a</div><div id=dst style='height:40px'>b</div>");
+        InteractivePage p = Ix.Page("<div id=src draggable=true style='width:100px;height:40px'>a</div><div id=dst style='height:40px'>b</div>", io: On);
         Node src = Ix.Id(p, "src"), dst = Ix.Id(p, "dst");
         var log = new List<string>();
         Log(p, log, src, "src");
@@ -466,5 +468,18 @@ public class DragDropTests
         p.Advance(400);
         Assert.Equal(before + 1, over);
         p.HandlePointer(Ix.Up(50, 60, 500));
+    }
+
+    [Fact]
+    public void DragAndDropIsOffUnlessTheHostAsksForIt()
+    {
+        MutableDocument md = MutableDocument.Parse(Doc);
+        var p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        var log = new List<string>();
+        Log(p, log, p.NodeOf(Find(md, "src")), "src");
+        Log(p, log, p.NodeOf(Find(md, "dst")), "dst");
+        Drag(p, 20, 10, 50, 60);
+        Assert.False(p.IsDragging);
+        Assert.Empty(log);
     }
 }

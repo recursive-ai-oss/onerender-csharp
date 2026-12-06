@@ -32,6 +32,7 @@ internal sealed partial class Fragmenter
     // The intervals of the box being balanced, as the planner sees them.
     private readonly Interval[] _balIv = new Interval[MaxIntervals];
     private int _balIvN;
+    private double _balRowStart;
 
     internal void ResetHints()
     {
@@ -39,12 +40,14 @@ internal sealed partial class Fragmenter
         _ivSeenN = 0;
     }
 
-    private void LoadHints(int box)
+    // Loads the positioned-box intervals of a box for balancing one row: all of them (from < 0), or the ones that start inside the strip range [from, to).
+    private void LoadHints(int box, double from = -1, double to = double.PositiveInfinity)
     {
         _balIvN = 0;
+        _balRowStart = from < 0 ? 0 : from;
         for (int i = 0; i < _ivUseN && _balIvN < MaxIntervals; i++)
         {
-            if (_ivUse[i].Box == box)
+            if (_ivUse[i].Box == box && (from < 0 || (_ivUse[i].Start >= from - Eps && _ivUse[i].Start < to - Eps)))
             {
                 _balIv[_balIvN++] = _ivUse[i];
             }
@@ -156,7 +159,7 @@ internal sealed partial class Fragmenter
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && (!IsMono(node, b) || (_kind == FragmentationKind.Page && v.Position == PositionKind.Absolute && v.Contain != 0 && v.OverflowY == OverflowKind.Visible)) && !ParentIsFlexOrGrid(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;

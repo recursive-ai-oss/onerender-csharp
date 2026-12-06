@@ -1524,11 +1524,13 @@ internal sealed partial class InlineWorker
         return Math.Min(limit, sum);
     }
 
-    // CSS Ruby 1 section 3.6 as browsers lay it out: the annotation rows over a ruby column sit directly above the content area of the base
-    // glyphs, so they overlap the half-leading of the base row, and the line grows only by what the rows need beyond that half-leading.
-    // The base row and what follows it move up by the overlap and the over rows stay put (or, when they are shorter than the half-leading,
-    // move down to touch the content area). The whole column then counts towards the line's height.
-    private static void RubyOverlap(Fragment table, double halfLeading, double halfBottom, ref Elem e)
+    // CSS Ruby 1 section 3.6 as browsers lay it out: the annotation rows over a ruby column sit above the base glyphs, their bottom edge
+    // 0.8 em above the base baseline (a hair inside the content area for fonts whose ascent is taller than that, which is what Chrome 156
+    // does with the Liberation faces), so they overlap the half-leading of the base row. The line grows only by what the rows need beyond
+    // that and beyond the room the previous line leaves below its text; on the first line of a block nothing is available, so the rows
+    // overflow the block's start instead of growing the line. The base row and what follows it move up by the overlap and the over rows
+    // stay put (or, when they are shorter than the overlap, move down to touch it).
+    private static void RubyOverlap(Fragment table, double halfLeading, double halfBottom, double inset, double roomAbove, ref Elem e)
     {
         if (!FindRubyBaseRow(table, out _, out _, out double baseTop, out double baseH))
         {
@@ -1539,22 +1541,25 @@ internal sealed partial class InlineWorker
         Rect tb = table.BorderBox;
         double rowsH = baseTop;
         double underH = Math.Max(0, tb.Height - baseTop - baseH);
-        double up = Math.Min(halfLeading, rowsH);
-        double down = Math.Max(0, halfLeading - rowsH);
+        double hl = halfLeading + inset;
+        double up = Math.Min(hl, rowsH);
+        double down = Math.Max(0, hl - rowsH);
         double bottom = halfBottom;
+        double above = baseTop - up;
+        double lift = Math.Min(above, roomAbove);
         FragmentTree tree = table.Tree!;
-        MoveRubyRows(tree, table, baseTop, baseH, up, down, bottom);
-        double newH = baseTop - up + baseH + Math.Max(0, underH - bottom);
+        MoveRubyRows(tree, table, baseTop, baseH, up, down, bottom, lift);
+        double newH = baseTop - up + baseH + Math.Max(0, underH - bottom) - lift;
         tree.SetBorderBox(table, new Rect(tb.X, tb.Y, tb.Width, newH));
-        e.RubyTop = baseTop - up;
+        e.RubyTop = baseTop - up - lift;
         e.RubyUnder = Math.Max(0, underH - bottom);
-        e.Base -= up;
+        e.Base -= up + lift;
         e.H -= tb.Height - newH;
         e.Over = 0;
         e.Under = Math.Max(0, e.Under - underH);
     }
 
-    private static void MoveRubyRows(FragmentTree tree, Fragment parent, double baseTop, double baseH, double up, double down, double bottom)
+    private static void MoveRubyRows(FragmentTree tree, Fragment parent, double baseTop, double baseH, double up, double down, double bottom, double lift)
     {
         for (Fragment c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
         {
@@ -1582,11 +1587,11 @@ internal sealed partial class InlineWorker
                     y = r.Y - up - bottom;
                 }
 
-                tree.SetBorderBox(c, new Rect(r.X, y, r.Width, r.Height));
+                tree.SetBorderBox(c, new Rect(r.X, y - lift, r.Width, r.Height));
             }
             else if (ctx is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
             {
-                MoveRubyRows(tree, c, baseTop - r.Y, baseH, up, down, bottom);
+                MoveRubyRows(tree, c, baseTop - r.Y, baseH, up, down, bottom, lift);
             }
         }
     }
@@ -1638,6 +1643,43 @@ internal sealed partial class InlineWorker
             }
 
             cur = cur.NextSibling;
+        }
+
+        return false;
+    }
+
+    // True when a ruby column's table holds another ruby column among its bases whose annotation rows count in its height: they already
+    // took the overlap with the glyphs, and the outer rows stack on them as they do in one table with two annotation levels.
+    private static bool HoldsRubyColumn(Fragment table)
+    {
+        Fragment cur = table.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 100000; guard++)
+        {
+            if (cur.Kind == FragmentKind.Box && (cur.Box.Flags & BoxTraits.RubyColumn) != 0 && FindRubyBaseRow(cur, out _, out _, out double top, out _) && top > 0.0001)
+            {
+                return true;
+            }
+
+            if (!cur.FirstChild.IsNull)
+            {
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                if (!cur.NextSibling.IsNull)
+                {
+                    cur = cur.NextSibling;
+                    break;
+                }
+
+                cur = cur.Parent;
+                if (cur.IsNull || cur == table)
+                {
+                    return false;
+                }
+            }
         }
 
         return false;

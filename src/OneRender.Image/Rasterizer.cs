@@ -517,7 +517,12 @@ internal sealed partial class Rasterizer : IDisposable
                 return;
             }
 
-            long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling(dst.Width * ScaleOf(_ctm)) << 20) ^ (long)Math.Ceiling(dst.Height * ScaleOf(_ctm));
+            if (!it.IsTiledImage)
+            {
+                dst = SnapToDevicePixels(dst);
+            }
+
+            long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * ScaleOf(_ctm)) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * ScaleOf(_ctm)) - 1e-3);
             if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
             {
                 tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm));
@@ -579,6 +584,27 @@ internal sealed partial class Rasterizer : IDisposable
         Matrix3x2 srcToLocal = new(kx, 0, 0, ky, dst.X - (kx * sx), dst.Y - (ky * sy));
         Brush brush = new ImageSamplerBrush(img, src, srcToLocal * _ctm, it.Sampling == ImageSampling.Smooth);
         DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+    }
+
+    // A single vector image is rasterized at the size it is shown at, so its edges sit on the pixel grid: a tile of 80 x 53.33 px drawn from
+    // a 54 px bitmap would letterbox its own ratio and blend the first and last rows with what is behind it. Under a plain scale and
+    // translation the rectangle's edges round to device pixels (CSS Images 3 section 5.3: the concrete object size is the viewport).
+    private RectF SnapToDevicePixels(RectF r)
+    {
+        Matrix3x2 m = _ctm;
+        if (m.M12 != 0 || m.M21 != 0 || !(m.M11 > 0) || !(m.M22 > 0))
+        {
+            return r;
+        }
+
+        float x0 = MathF.Round(m.M31 + (r.X * m.M11), MidpointRounding.AwayFromZero), x1 = MathF.Round(m.M31 + (r.Right * m.M11), MidpointRounding.AwayFromZero);
+        float y0 = MathF.Round(m.M32 + (r.Y * m.M22), MidpointRounding.AwayFromZero), y1 = MathF.Round(m.M32 + (r.Bottom * m.M22), MidpointRounding.AwayFromZero);
+        if (x1 <= x0 || y1 <= y0)
+        {
+            return r;
+        }
+
+        return new RectF((x0 - m.M31) / m.M11, (y0 - m.M32) / m.M22, (x1 - x0) / m.M11, (y1 - y0) / m.M22);
     }
 
     private void DrawGlyphs(in DisplayItem it)

@@ -50,6 +50,12 @@ public sealed class PagedOptions
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
 
+    /// <summary>
+    /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
+    /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400.
+    /// </summary>
+    public double SafePrintableInset { get; init; }
+
     /// <summary>The most pages produced, 1 to 100,000. Past it the rest of the content stays on the last page and <see cref="PagedDocument.Truncated"/> is set. Default 100,000.</summary>
     public int MaxPages { get; init; } = 100_000;
 }
@@ -308,7 +314,7 @@ public sealed partial class PagedDocument
             writingMode = "horizontal-tb";
         }
 
-        PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+        PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
         rules.WritingMode = writingMode;
         rules.Rtl = rtl;
         bool firstRight = !rtl;
@@ -319,7 +325,7 @@ public sealed partial class PagedDocument
             // Media queries and viewport units see the page area of the first page.
             layoutOptions = Layout(cw, ch);
             styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
-            rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+            rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
             rules.WritingMode = writingMode;
             rules.Rtl = rtl;
         }
@@ -359,7 +365,7 @@ public sealed partial class PagedDocument
                     ch = g0.ContentHeight;
                     layoutOptions = Layout(cw, ch);
                     styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
-                    rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+                    rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
                     rules.WritingMode = writingMode;
                     rules.Rtl = rtl;
                     sizer = new RuleSizer(rules, firstRight);
@@ -750,7 +756,18 @@ public sealed partial class PagedDocument
     /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
     /// <param name="cancellationToken">Cancels the painting.</param>
     /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
-    public void PaintContent(DisplayList list, double originX, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
+    public void PaintContent(DisplayList list, double originX, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default) =>
+        PaintContent(list, originX, 0, painter, tags, cancellationToken);
+
+    /// <summary>Paints the content of every page into <paramref name="list"/>, which is cleared first, shifted left by <paramref name="originX"/> px and up by <paramref name="originY"/> px.</summary>
+    /// <param name="list">The list to fill.</param>
+    /// <param name="originX">The content-space x that becomes x = 0 of the list. 0 paints in content space.</param>
+    /// <param name="originY">The content-space y that becomes y = 0 of the list, so a page whose content starts at a fractional offset (a margin of 2 cm) can be drawn there. 0 paints in content space.</param>
+    /// <param name="painter">A painter to reuse; null makes a new one.</param>
+    /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
+    /// <param name="cancellationToken">Cancels the painting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
+    public void PaintContent(DisplayList list, double originX, double originY, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
         (painter ?? new Painter()).Paint(
@@ -759,6 +776,7 @@ public sealed partial class PagedDocument
             new PaintOptions(_contentWidth, _pages[0].Geometry.ContentHeight)
             {
                 OriginX = originX,
+                OriginY = originY,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,

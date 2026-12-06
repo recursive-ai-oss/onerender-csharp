@@ -174,6 +174,46 @@ public class PagedMediaTests
     }
 
     [Fact]
+    public void TheLargerDoubledSideBoxDecidesTheMiddleBoxAndEmptyBoxesShareEqually()
+    {
+        // Em units of 16 px: left min 3 max 51, centre min 4 max 36, right min 7 max 23 in 20em: the double right (15em) is larger than
+        // the double left (13.5em), so the centre box is 5em and each side box 7.5em.
+        var outer = new double[3];
+        PagedDocument.Distribute(20, [true, true, true], [true, true, true], [3, 4, 7], [51, 36, 23], [0, 0, 0], outer);
+        Assert.Equal([7.5, 5, 7.5], outer);
+
+        // Boxes with no content at all share the side in equal thirds.
+        PagedDocument.Distribute(450, [true, true, true], [true, true, true], [0, 0, 0], [0, 0, 0], [0, 0, 0], outer);
+        Assert.Equal([150, 150, 150], outer);
+
+        // A side box with a size does not flex: the middle box gets what is left of its double.
+        PagedDocument.Distribute(20, [true, true, true], [true, true, false], [1, 5, 0], [1, 5, 0], [0, 0, 4], outer);
+        Assert.Equal([4, 12, 4], outer);
+    }
+
+    [Fact]
+    public void PageMarginSafetyRaisesTheMarginsAtTheSheetEdgeAndAutoMarginsTakeTheRest()
+    {
+        // Paged Media 3 section 7.6, a 54 px margin area and a 24 px inset. add: the margin grows and an auto size shrinks.
+        PagedDocument.ResolveFixed(54, 0, null, 0, 0, true, 24, 0, 2, out double off, out double bb);
+        Assert.Equal(24, off);
+        Assert.Equal(30, bb);
+
+        // clamp raises a smaller margin to the inset but leaves a larger one alone.
+        PagedDocument.ResolveFixed(54, 0, null, 0, 30, false, 0, 24, 1, out off, out bb);
+        Assert.Equal(0, off);
+        Assert.Equal(24, bb);
+
+        // Auto margins around a 10 px box (22 each): the start one is clamped to 24 and the other takes what is left.
+        PagedDocument.ResolveFixed(54, 0, 10, null, null, true, 24, 0, 1, out off, out bb);
+        Assert.Equal(24, off);
+
+        // A 40 px box leaves 14 px, which is all the start margin can have; the end margin is then 0.
+        PagedDocument.ResolveFixed(54, 0, 40, null, null, true, 24, 0, 1, out off, out bb);
+        Assert.Equal(14, off);
+    }
+
+    [Fact]
     public void MarginBoxGeometryFollowsTheSpecAlgorithm()
     {
         // top-left, top-center and top-right share the page width; the centre box stays centred.
