@@ -137,4 +137,17 @@ public class PagedBreakRulesTests
         Assert.Equal(50, l["f"].X, 2);
         Assert.Equal(0, l["f"].Y, 2);
     }
+
+    [Fact]
+    public void ABlockThatStartsOnAWiderPageIsLaidOutAtThatPagesWidth()
+    {
+        // Paged Media 3 section 7: a named page can have its own size. The first box starts on a 100 px wide page, the second on a 300 px wide one;
+        // its 50% width is half of its own page, and the page regions are as wide as the pages.
+        PagedDocument d = Doc("@page{size:100px 50px;margin:0}@page wide{size:300px 50px}</style></head><body><div style='height:10px'>a</div><div id='w' style='page:wide;width:50%;height:10px'>b</div>");
+        Assert.Equal(2, d.PageCount);
+        Assert.Equal(100, d.GetPage(0).ContentRegion.Width, 2);
+        Assert.Equal(300, d.GetPage(1).ContentRegion.Width, 2);
+        Assert.True(d.Content.Fragments.TryGetBorderBox(d.Content.Document.GetElementById("w"), out Rect r));
+        Assert.Equal(150, r.Width, 2);
+    }
 }

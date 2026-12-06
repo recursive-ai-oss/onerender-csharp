@@ -17,6 +17,9 @@ internal sealed partial class Fragmenter
 
     /// <summary>Whether an inset on the block-end side also fixes a box's block position (a vertical root, whose physical right or left inset is its block-end or block-start one).</summary>
     internal bool BlockEndOffsets { get; set; }
+
+    /// <summary>For paged output: the content width of each page, by page index; pages past the end (or all, when null) are as wide as the plan's column width.</summary>
+    internal double[]? PageWidths { get; set; }
     private bool _sidesOn;
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
