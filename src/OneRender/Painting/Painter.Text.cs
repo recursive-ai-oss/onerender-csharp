@@ -128,6 +128,20 @@ public sealed partial class Painter
 
     private void PaintTextHorizontal(int f)
     {
+        Box own = _boxes.Make(_tree.BoxOf(f));
+        _paletteName = own.Values.Ext.FontPalette;
+        _paletteFamilies = own.Values.FontFamily;
+        PaintTextHorizontalCore(f);
+        _paletteName = null;
+        _paletteFamilies = null;
+    }
+
+    private string? _paletteName;
+    private FontFamilyList? _paletteFamilies;
+    private readonly int[] _layerGlyph = new int[1];
+
+    private void PaintTextHorizontalCore(int f)
+    {
         Observer?.Content(_tree.Make(f), _list.Count);
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
@@ -342,6 +356,19 @@ public sealed partial class Painter
 
     private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
+        // A run drawn at size 0 (font-size-adjust: 0, CSS Fonts 5 §2.5) has no ink and the list refuses it.
+        if (!(run.FontSize > 0))
+        {
+            return;
+        }
+
+        // A face with colour layers (COLR version 0) draws each glyph as its layers, in the palette font-palette selects.
+        if (blur <= 0f && ColorGlyphLayers.For(run.Face) is { } layers)
+        {
+            DrawColorRun(id, in run, layers, ox, oy, color, count, text, firstGlyph);
+            return;
+        }
+
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
         if (run.Upright && _shadowTurn == 1 && _scopes + 2 < MaxScopes)
@@ -373,6 +400,97 @@ public sealed partial class Painter
             run.SyntheticBold);
     }
 
+    // CSS Fonts 4 §9: the palette a text run uses. normal is the font's first palette; light and dark the first it marks for that background;
+    // a dashed name the base-palette of the @font-palette-values rule for the family, with its override-colors laid over it.
+    private int ResolvePalette(ColorGlyphLayers layers, OneFont.FontFace face, out PaletteRule? rule)
+    {
+        rule = null;
+        string? name = _paletteName;
+        if (name is null)
+        {
+            return 0;
+        }
+
+        if (name == "light" || name == "dark")
+        {
+            return layers.FirstPaletteFor(name == "dark");
+        }
+
+        rule = _fonts?.Catalog.FindPaletteRule(name, _paletteFamilies, _fonts.Catalog.FamilyOfFace(face));
+        if (rule is null)
+        {
+            return 0;
+        }
+
+        int b = rule.BasePalette;
+        if (b == PaletteRule.BaseLight || b == PaletteRule.BaseDark)
+        {
+            return layers.FirstPaletteFor(b == PaletteRule.BaseDark);
+        }
+
+        return b >= 0 && b < layers.PaletteCount ? b : 0;
+    }
+
+    private void DrawColorRun(ItemId id, in GlyphRun run, ColorGlyphLayers layers, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, int firstGlyph)
+    {
+        int palette = ResolvePalette(layers, run.Face, out PaletteRule? rule);
+        ReadOnlySpan<int> ids = _tree.GlyphIds(in run).Slice(firstGlyph, count);
+        if (_zeroClusters.Length < 1)
+        {
+            _zeroClusters = new int[64];
+        }
+
+        for (int j = 0; j < count; j++)
+        {
+            // The glyph's own text, so extraction still reads it once; the layers after the first carry none.
+            int from = _gc[j];
+            int to = j + 1 < count ? _gc[j + 1] : text.Length;
+            ReadOnlySpan<char> own = from >= 0 && to >= from && to <= text.Length ? text.Slice(from, to - from) : default;
+            bool baseLayers = layers.TryGetLayers(ids[j], out int first, out int n);
+            for (int k = 0; k < (baseLayers ? n : 1); k++)
+            {
+                int glyph = ids[j];
+                PaintColor c = color;
+                if (baseLayers)
+                {
+                    layers.GetLayer(first + k, out glyph, out int entry);
+                    if (entry != 0xFFFF)
+                    {
+                        c = PaletteColor(layers, palette, rule, entry, color);
+                    }
+                }
+
+                if (c.IsTransparent)
+                {
+                    continue;
+                }
+
+                _layerGlyph[0] = glyph;
+                // Mixed, not xor-ed in the low bits: the ids of two runs of one text differ in exactly those bits.
+                var layerId = new ItemId(unchecked((id.Value ^ 0x5C00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL) + ((ulong)(uint)k * 0xBF58476D1CE4E5B9UL)));
+                _list.DrawGlyphRun(layerId, run.Face, (float)run.FontSize, ox, oy, c, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), k == 0 ? own : default, run.RightToLeft, 0f, run.SyntheticBold);
+            }
+        }
+    }
+
+    private static PaintColor PaletteColor(ColorGlyphLayers layers, int palette, PaletteRule? rule, int entry, PaintColor fallback)
+    {
+        if (rule is not null)
+        {
+            for (int i = rule.Overrides.Count - 1; i >= 0; i--)
+            {
+                if (rule.Overrides[i].Entry == entry)
+                {
+                    return rule.Overrides[i].Color;
+                }
+            }
+        }
+
+        return layers.TryGetColor(palette, entry, out byte r, out byte g, out byte b, out byte a)
+            ? new PaintColor(r / 255f, g / 255f, b / 255f, a / 255f)
+            : fallback;
+    }
+
     private int[] _zeroClusters = new int[64];
     private float[] _ux = new float[64], _uy = new float[64];
 
@@ -393,11 +511,32 @@ public sealed partial class Painter
             _uy[k] = _gx[k];
         }
 
+        // A synthetic oblique of an upright glyph (a negative angle too, unlike a horizontal line) is a vertical skew of the page about the
+        // line's axis through the run's origin. In the turned frame that is the same matrix as a horizontal line's slant, applied outside the
+        // quarter turn that stands the glyphs up.
+        bool slant = run.SyntheticSlant != 0f && _scopes + 3 < MaxScopes;
+        if (slant)
+        {
+            float k = (float)Math.Tan(run.SyntheticSlant * Math.PI / 180);
+            // The shear holds still the glyphs' central baseline, midway between the face's ascent and descent, which lies that far above
+            // the alphabetic baseline the run's origin is on.
+            FontFaceMetrics(run, out double upem, out double asc, out _, out _, out _, out _);
+            double desc = Math.Abs(run.Face.Metrics.Descender);
+            float centre = (float)((asc - desc) / 2 * run.FontSize / upem);
+            _list.PushTransform(new ItemId(id.Value ^ 0x5600000000000000UL), new System.Numerics.Matrix3x2(1, 0, -k, 1, k * (oy - centre), 0));
+            _scopes++;
+        }
+
         _list.PushTransform(new ItemId(id.Value ^ 0x5500000000000000UL), new System.Numerics.Matrix3x2(0, -1, 1, 0, ox - oy, oy + ox));
         _scopes++;
         _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _ux.AsSpan(0, count), _uy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, blur, run.SyntheticBold);
         _list.PopTransform();
         _scopes--;
+        if (slant)
+        {
+            _list.PopTransform();
+            _scopes--;
+        }
     }
 
     // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
@@ -481,6 +620,8 @@ public sealed partial class Painter
     {
         FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
         double fsRun = run.FontSize;
+        double ownFs = _boxes.Make(_tree.BoxOf(f)).Values.FontSize;
+        double runAdjust = ownFs > 0 && fsRun > 0 ? fsRun / ownFs : 1;
         double x = _decoOverride ? _decoX : _absX[f];
         double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
         if (!(w > 0))
@@ -496,7 +637,10 @@ public sealed partial class Painter
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
             double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
-            double scale = fs / upem;
+            // The font's own measures (thickness, position, glyph outlines) are those of the size the glyphs are drawn at, which differs from the
+            // decorating box's font size by the face's size-adjust and by font-size-adjust (CSS Fonts 5 §2.5, CSS Fonts 4 size-adjust); em and
+            // percentage lengths still follow the font size itself.
+            double scale = fs * runAdjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
             PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
