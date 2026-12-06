@@ -138,7 +138,10 @@ public sealed partial class BoxTree
     {
         if (head >= 0)
         {
-            int anon = WrapRunAs(parent, head, tail, FormattingContext.Table, new DisplayType(OuterDisplay.Block, InnerDisplay.Table));
+            // CSS2 §17.2.1 stage 3: "If the parent of the table-cell box is an inline box, then the generated anonymous table box is an inline-table."
+            DisplayType parentDisplay = Styled.Styles[new StyleId(_style[parent])].Display;
+            bool inlineParent = parentDisplay.Outside == OuterDisplay.Inline && parentDisplay.Inside == InnerDisplay.Flow;
+            int anon = WrapRunAs(parent, head, tail, BoxKind.Container, inlineParent ? BoxLevel.Inline : BoxLevel.Block, FormattingContext.Table, new DisplayType(inlineParent ? OuterDisplay.Inline : OuterDisplay.Block, InnerDisplay.Table));
             if (anon >= 0)
             {
                 FinishContainer(anon);

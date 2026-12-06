@@ -108,8 +108,15 @@ public class PaintStyleTests
         Assert.Equal(3, v.Background.Images[0].Gradient!.Stops.Length);
     }
 
+    [Fact]
+    public void ASingleStopGradientIsValid()
+    {
+        // CSS Images 4 section 3.4.3: a gradient may have one colour stop.
+        ComputedValues v = Compute("background-image", "linear-gradient(red)");
+        Assert.Equal(ImageSourceKind.Gradient, v.Background.Images[0].Kind);
+    }
+
     [Theory]
-    [InlineData("linear-gradient(red)")]
     [InlineData("linear-gradient(to red, blue, lime)")]
     [InlineData("linear-gradient(red, 10%)")]
     [InlineData("linear-gradient(10%, red, blue)")]

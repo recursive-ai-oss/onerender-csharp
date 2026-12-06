@@ -133,6 +133,14 @@ public sealed partial class LayoutQueries
             for (Fragment f = tree.FragmentOf(box); !f.IsNull && n < rects.Length; f = f.NextOfBox)
             {
                 rects[n++] = _hits.ToViewport(f, _hits.AbsoluteBox(f.Index));
+                if (f.NextOfBox.IsNull && !box.NextPiece.IsNull)
+                {
+                    // CSSOM View: the blocks that split an inline are rectangles of it too, as wide as the container (CSS2 §9.2.1.1).
+                    for (int i = 0; n < rects.Length && tree.TryGetBlockContinuation(f, i, out Rect continuation); i++)
+                    {
+                        rects[n++] = _hits.ToViewport(f, continuation);
+                    }
+                }
             }
         }
 

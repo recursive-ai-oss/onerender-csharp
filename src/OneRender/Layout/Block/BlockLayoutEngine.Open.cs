@@ -519,6 +519,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
+        // CSS2 §9.4.3: a relatively positioned inline box that a block split moves the block with the rest of its content.
+        for (int io = _boxes.SplitOriginOf(c.Index); io >= 0 && (BoxKind)_boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io))
+        {
+            RelativeOffset(in _boxes.Make(io).Values, w, PercentBasisH(in f), rtl, out double idx, out double idy);
+            relDx += idx;
+            relDy += idy;
+        }
         if (replaced)
         {
             double bh = replacedH + pv;
@@ -839,6 +846,11 @@ public sealed partial class BlockLayoutEngine
                 req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
             }
 
+            if (_probeBox >= 0)
+            {
+                req = req with { NoBalance = true };
+            }
+
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
             double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = double.IsNaN(t.SpecH) && t.Box >= 0 && _boxes.Make(t.Box).IsAnonymous ? PercentBasisThroughAnonymous(in t) : t.SpecH;
@@ -992,7 +1004,7 @@ public sealed partial class BlockLayoutEngine
         tMax = double.PositiveInfinity;
         double ratio = v.AspectRatio;
         bool keywordWidth = v.Width.IsIntrinsicKeyword && v.Width.Kind != LengthKind.Stretch;
-        if (ratio <= 0 || (v.Width.Kind != LengthKind.Auto && !keywordWidth))
+        if (ratio <= 0 || (v.Width.Kind is not (LengthKind.Auto or LengthKind.CalcSize) && !keywordWidth))
         {
             return;
         }
@@ -1039,9 +1051,46 @@ public sealed partial class BlockLayoutEngine
 
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, fill - mlFixed - mrFixed - ph);
-        double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
-        double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
-        double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        double cw, minW, maxW;
+        if (v.Width.Kind == LengthKind.CalcSize || v.MinWidth.Kind == LengthKind.CalcSize || v.MaxWidth.Kind == LengthKind.CalcSize)
+        {
+            // CSS Values 5: calc-size(auto, ...) works on the size auto gives this box: the ratio's width, the shrink-to-fit width or what is left;
+            // for min-width, the automatic minimum (CSS Sizing 4 §5.2: a ratio box's min-content size, otherwise 0).
+            double autoW;
+            if (!double.IsNaN(ratioW))
+            {
+                autoW = ratioW;
+            }
+            else if (shrink || c.Context == FormattingContext.Table)
+            {
+                GetIntrinsic(c, out double imin, out double imax);
+                autoW = Math.Min(imax, Math.Max(imin, availContent));
+            }
+            else
+            {
+                autoW = availContent;
+            }
+
+            double autoMin = 0;
+            if (!double.IsNaN(ratioW) && !v.IsScrollContainer)
+            {
+                GetIntrinsic(c, out autoMin, out _);
+            }
+
+            _calcSizeAuto = autoW;
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            _calcSizeAuto = autoMin;
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            _calcSizeAuto = double.NaN;
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+        else
+        {
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+
         if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
         {
             // CSS Overflow 3 §3: the scrollbar sits inside the content box, so a content-box min or max length already holds the gutter that

@@ -44,6 +44,28 @@ public sealed partial class HtmlFrontEnd
         {
             _tree.ReplaceStyle(thumb, SliderPartStyle(thumb, _tree.StyleOf(track)));
         }
+
+        // ::slider-fill, the part of the track before the thumb: an absolutely placed box in the track, made only when a rule styles it.
+        if (!_current.IsNull && _tree.SourceIndexOf(input) >= 0 && _current.GetPseudoStyle(_current.Document.GetNode(_tree.SourceIndexOf(input)), PseudoElementKind.SliderFill) is { } fillRules)
+        {
+            StyleTable table = _tree.Styles;
+            ComputedValues iv = table[inputStyle];
+            double fraction = Math.Clamp(iv.ControlFraction, 0, 1);
+            StyleId resolved = Resolve(fillRules, _tree.StyleOf(track), true, false);
+            ComputedValues v = table[resolved];
+            v.Display = DisplayType.Block;
+            v.Position = PositionKind.Absolute;
+            v.Top = Length.Zero;
+            v.Left = iv.Direction == DirectionKind.Rtl ? Length.Auto : Length.Zero;
+            v.Right = iv.Direction == DirectionKind.Rtl ? Length.Zero : Length.Auto;
+            v.Width = Length.FromPercent(fraction * 100);
+            if (v.Height.IsAuto)
+            {
+                v.Height = Length.FromPercent(100);
+            }
+
+            _ = _tree.NewNode(StyledNodeKind.Element, track, table.Derive(resolved, in v), -1);
+        }
     }
 
     /// <summary>
@@ -141,6 +163,16 @@ public sealed partial class HtmlFrontEnd
 
         if (kind == StyledNodeKind.SliderTrack)
         {
+            if (styles.GetPseudoStyle(element, PseudoElementKind.SliderFill) is not null)
+            {
+                ComputedValues tv = table[resolved];
+                if (tv.Position == PositionKind.Static)
+                {
+                    tv.Position = PositionKind.Relative; // the containing block of the fill
+                    return table.Derive(resolved, in tv);
+                }
+            }
+
             return resolved;
         }
 
@@ -153,7 +185,10 @@ public sealed partial class HtmlFrontEnd
         ComputedValues v = table[resolved];
         v.ThumbFraction = rtl ? 1 - fraction : fraction;
         v.ControlState = disabled;
-        if (inputNative || v.Appearance != AppearanceKind.None)
+        // With the input's appearance none the thumb keeps its native look (the user-agent sheet gives it its own appearance) until the author
+        // paints it: a background, border or radius in the ::slider-thumb rule makes it an ordinary box.
+        bool authorPaints = ps is not null && AppearanceDisabling.IsDeclaredByAuthor(ps);
+        if (inputNative || (v.Appearance != AppearanceKind.None && !authorPaints))
         {
             // Probe (Chrome 156): while the input is native the thumb's own appearance and size are ignored, and so is its paint.
             v.Control = ControlKind.RangeThumb;
@@ -170,6 +205,16 @@ public sealed partial class HtmlFrontEnd
             v.BoxShadow = ShadowList.None;
             v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
             v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
+        }
+
+        if (v.Width.IsAuto)
+        {
+            v.Width = Length.FromPx(16); // the user-agent size of the thumb, which an author box keeps unless the rule sets its own
+        }
+
+        if (v.Height.IsAuto)
+        {
+            v.Height = Length.FromPx(16);
         }
 
         return table.Derive(resolved, in v);
