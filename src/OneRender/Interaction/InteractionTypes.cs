@@ -119,6 +119,13 @@ public sealed class InteractionOptions
     /// <summary>Furthest the pointer may move between two presses of a double click, in CSS px. Default 5.</summary>
     public double DoubleClickDistance { get; init; } = 5;
 
+    /// <summary>
+    /// Whether the page runs HTML §6.11 drag and drop itself: a press on a draggable element or a selection, followed by pointer movement, fires
+    /// <c>dragstart</c> and the rest as <see cref="DragEvent"/>s with a <see cref="DataTransfer"/>. Default false, so a host that implements drag
+    /// from pointer events (or a script runtime that supplies its own <c>DataTransfer</c>) sees only the pointer events it always did.
+    /// </summary>
+    public bool DragAndDrop { get; init; }
+
     /// <summary>CSS px the pointer must travel with the primary button held, from where it went down on a draggable element or a selection, before a drag starts (<c>dragstart</c>). Default 4.</summary>
     public double DragStartDistance { get; init; } = 4;
 

@@ -562,7 +562,60 @@ public sealed partial class PagedDocument
     /// Auto margins become zero when the box does not fit; a fully specified box is over-constrained and the margin at
     /// <paramref name="ignoreStart"/> is dropped in favour of the equality; an auto size absorbs the rest; two auto margins are equal.
     /// </summary>
-    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize)
+    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize) =>
+        ResolveFixed(avail, borderPadding, size, marginStart, marginEnd, ignoreStart, 0, 0, 0, out offset, out borderBoxSize);
+
+    /// <summary>
+    /// As the other overload, then Paged Media 3 section 7.6: <paramref name="safety"/> (1 clamp, 2 add) raises the start margin by
+    /// <paramref name="safeStart"/> and the end margin by <paramref name="safeEnd"/>, the insets of the sides that face the sheet's edge. An
+    /// auto size, or an auto margin, takes up what the raised margins leave.
+    /// </summary>
+    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, double safeStart, double safeEnd, int safety, out double offset, out double borderBoxSize)
+    {
+        bool autoStart = marginStart is null || (size is not null && marginEnd is not null && ignoreStart);
+        bool autoEnd = marginEnd is null || (size is not null && marginStart is not null && !ignoreStart);
+        ResolveFixedCore(avail, borderPadding, size, marginStart, marginEnd, ignoreStart, out offset, out borderBoxSize);
+        if (safety == 0 || (safeStart <= 0 && safeEnd <= 0))
+        {
+            return;
+        }
+
+        double Raise(double m, double inset) => inset <= 0 ? m : safety == 2 ? m + inset : Math.Max(m, inset);
+        double ms = Raise(offset, safeStart), me = Raise(avail - offset - borderBoxSize, safeEnd);
+        if (size is null)
+        {
+            offset = ms;
+            borderBoxSize = Math.Max(borderPadding, avail - ms - me);
+            return;
+        }
+
+        double room = Math.Max(0, avail - borderBoxSize);
+        if (autoStart && autoEnd)
+        {
+            if (safeStart > 0)
+            {
+                ms = Math.Min(ms, room);
+                me = room - ms;
+            }
+            else
+            {
+                me = Math.Min(me, room);
+                ms = room - me;
+            }
+        }
+        else if (autoEnd)
+        {
+            me = Math.Max(0, avail - borderBoxSize - ms);
+        }
+        else if (autoStart)
+        {
+            ms = Math.Max(0, avail - borderBoxSize - me);
+        }
+
+        offset = ms;
+    }
+
+    private static void ResolveFixedCore(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize)
     {
         double sum = borderPadding + (size ?? 0) + (marginStart ?? 0) + (marginEnd ?? 0);
         if (sum > avail)
@@ -636,7 +689,8 @@ public sealed partial class PagedDocument
                 cwSize = ContentSize(style, texts, pageIndex, box, mb.Width!, mb.BoxH, cw - mb.BoxH - (cmL ?? 0) - (cmR ?? 0), ct);
             }
 
-            ResolveFixed(cw, mb.BoxH, cwSize, cmL, cmR, box is 0 or 12, out double ox, out double bw);
+            double inset = _rules.SafeInset;
+            ResolveFixed(cw, mb.BoxH, cwSize, cmL, cmR, box is 0 or 12, box is 0 or 12 ? inset : 0, box is 4 or 8 ? inset : 0, mb.Safety, out double ox, out double bw);
             double? chSize = Len(mb.Height, ch);
             if (IsContentKeyword(mb.Height))
             {
@@ -644,7 +698,7 @@ public sealed partial class PagedDocument
                 chSize = Math.Max(0, ProbeBox(style, texts, pageIndex, box, "width:" + Px(bw) + ";height:max-content", ct).H - mb.BoxV);
             }
 
-            ResolveFixed(ch, mb.BoxV, chSize, MarginOf(mb.Margin[0], ch), MarginOf(mb.Margin[2], ch), box is 0 or 4, out double oy, out double bh);
+            ResolveFixed(ch, mb.BoxV, chSize, MarginOf(mb.Margin[0], ch), MarginOf(mb.Margin[2], ch), box is 0 or 4, box is 0 or 4 ? inset : 0, box is 8 or 12 ? inset : 0, mb.Safety, out double oy, out double bh);
             if (bw > 0 && bh > 0)
             {
                 rects[box] = new RectF((float)(cx + ox), (float)(cy + oy), (float)bw, (float)bh);
@@ -698,16 +752,18 @@ public sealed partial class PagedDocument
                     }
                 }
 
-                ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, out double off, out double bb);
+                // Paged Media 3 section 7.6: the margin that faces the sheet's edge (top for top boxes, left for left boxes, and so on).
+                double safeStart = s is 0 or 3 ? _rules.SafeInset : 0, safeEnd = s is 1 or 2 ? _rules.SafeInset : 0;
+                ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out double off, out double bb);
                 // min-height / max-height (or the widths of side boxes) clamp the content size and the equality is solved again.
                 if (Len(max, fx) is { } mx && bb - bp > mx)
                 {
-                    ResolveFixed(fx, bp, mx, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                    ResolveFixed(fx, bp, mx, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out off, out bb);
                 }
 
                 if (Len(min, fx) is { } mn && bb - bp < mn)
                 {
-                    ResolveFixed(fx, bp, mn, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                    ResolveFixed(fx, bp, mn, mS, mE, sides[s].IgnoreStart, safeStart, safeEnd, mb.Safety, out off, out bb);
                 }
 
                 crossOff[bi] = off;
@@ -838,7 +894,7 @@ public sealed partial class PagedDocument
                     MarginBoxStyle kb = style.Boxes[bi]!;
                     double fxs = sides[s].Fixed;
                     double hgt = Math.Max(0, ProbeBox(style, texts, pageIndex, bi, "width:" + Px(ext) + ";height:max-content", ct).H - kb.BoxV);
-                    ResolveFixed(fxs, kb.BoxV, hgt, MarginOf(kb.Margin[0], fxs), MarginOf(kb.Margin[2], fxs), sides[s].IgnoreStart, out double koff, out double kbb);
+                    ResolveFixed(fxs, kb.BoxV, hgt, MarginOf(kb.Margin[0], fxs), MarginOf(kb.Margin[2], fxs), sides[s].IgnoreStart, s is 0 ? _rules.SafeInset : 0, s is 1 ? _rules.SafeInset : 0, kb.Safety, out double koff, out double kbb);
                     crossOff[bi] = koff;
                     crossSize[bi] = Math.Max(0, kbb);
                 }

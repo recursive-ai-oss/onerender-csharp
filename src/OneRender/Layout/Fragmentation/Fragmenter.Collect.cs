@@ -81,6 +81,12 @@ internal sealed partial class Fragmenter
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
+        /// <summary>The filler is the trailing margin of the last child of a box with an automatic height: a break inside it ends the box there and drops the rest of the margin (Break 3 section 5.2).</summary>
+        public bool TrailingMargin;
+
+        /// <summary>A float that may break: when it reaches past the end of a fragmentainer it is cut there, like a block (Fragmentation 3 section 5.1).</summary>
+        public bool BreakableFloat;
+
         /// <summary>The box is only cut when too tall because of <c>break-inside: avoid</c>; unlike size containment that does not make it monolithic (CSS Break 3 section 3.3).</summary>
         public bool Avoidable;
 
@@ -109,6 +115,9 @@ internal sealed partial class Fragmenter
     private int[] _last1 = new int[64];
     private int[] _nextForced = new int[65];
     private Filler[] _fillers = new Filler[16];
+
+    // Whether the container being collected is filled in order (not balanced): only then is a float cut where its column ends.
+    private bool _floatsBreak;
     private int _fn;
     private Span2[] _floats = new Span2[16];
     private int _flN;
@@ -287,7 +296,17 @@ internal sealed partial class Fragmenter
         // Break 3 section 3.3 as shipping browsers apply it: a break-inside: avoid box whose content fits a column but whose minimum or fixed
         // block size does not is cut only in that empty tail, and as monolithic overflow: it starts the next column when a break before it
         // is available, and carries on in the columns after it.
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0 };
+        ref readonly ComputedValues bv = ref box.Values;
+        bool trailingMargin = _kind == FragmentationKind.Column && !avoidSelf && bv.Height.Kind == LengthKind.Auto && bv.MinHeight.Kind is LengthKind.Auto or LengthKind.Px && (bv.MinHeight.Kind == LengthKind.Auto || bv.MinHeight.Value <= 0)
+            && box.Context is FormattingContext.Block or FormattingContext.FlowRoot && w.PrevFrag >= 0 && w.LineNo == 0 && Math.Abs(w.PrevBottom - last) <= Eps;
+        if (trailingMargin)
+        {
+            // The gap must be the last child's own bottom margin and nothing else.
+            Length mb = _boxes.Make(_t.BoxOf(w.PrevFrag)).Values.MarginBottom;
+            trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
+        }
+
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin };
     }
 
     private void ResetRow(int r)
@@ -754,13 +773,16 @@ internal sealed partial class Fragmenter
                     fw.FloatBottom = cBot;
                 }
 
-                if (fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps)
+                bool breakBefore = fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps;
+                if (breakBefore)
                 {
                     Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
                     _c[_cn - 1].FloatTop = true;
                 }
 
-                AddMonoFiller(wi, cTop, cBot, in v, true);
+                // A float with a legal break before it that does not fit is moved to the next fragmentainer whole; one with none (the
+                // first thing in its block, or after lines only) is cut where its column ends (Fragmentation 3 section 5.1).
+                AddMonoFiller(wi, cTop, cBot, in v, true, !breakBefore);
                 if (_flN == _floats.Length)
                 {
                     Array.Resize(ref _floats, _floats.Length * 2);
@@ -858,6 +880,13 @@ internal sealed partial class Fragmenter
             Add(_walk[wi].FloatBottom, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
         }
 
+        else if (!_walk[wi].IsRoot && !_walk[wi].Overlapping && _kind == FragmentationKind.Column && _flN > 0 && v.Clear != ClearKind.None && cBot - cTop > Eps && FloatEndsAt(cTop, out double endOfFloat))
+        {
+            // Break 3 section 4.1 class C, for a box that clears a float outside its own parent (the parent holds nothing before it): the
+            // clearance is the room the float occupies, which can be cut off here, leaving the float in the fragmentainer that ends.
+            Add(endOfFloat, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+        }
+
         _walk[wi].FloatBottom = double.NegativeInfinity;
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
@@ -911,7 +940,7 @@ internal sealed partial class Fragmenter
         bool flow = false;
         for (int g = _t.FirstChildOf(c); g >= 0; g = _t.NextSiblingOf(g))
         {
-            if ((FragmentKind)_t.KindOf(g) == FragmentKind.Line || InFlowBox(g))
+            if ((FragmentKind)_t.KindOf(g) == FragmentKind.Line || InFlowBox(g) || (_kind == FragmentationKind.Column && _floatsBreak && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone && IsFloatBox(g)))
             {
                 flow = true;
                 break;
@@ -1026,7 +1055,7 @@ internal sealed partial class Fragmenter
         _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = mono };
     }
 
-    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
+    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false, bool breakable = false)
     {
         ref Walk w = ref _walk[wi];
         if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
@@ -1039,7 +1068,35 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fillers, _fillers.Length * 2);
         }
 
-        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true };
+        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true, BreakableFloat = floatBox && breakable && _kind == FragmentationKind.Column && _floatsBreak };
+    }
+
+    // A float child (not absolutely positioned): it is visited so that it can be cut at the end of a column even when its parent holds nothing else.
+    private bool IsFloatBox(int g)
+    {
+        if ((FragmentKind)_t.KindOf(g) != FragmentKind.Box || _t.BoxOf(g) < 0)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(_t.BoxOf(g));
+        return b.Values.Floating != FloatKind.None && (b.Flags & BoxTraits.OutOfFlow) != 0 && !AvoidInside(b.Values.BreakInside);
+    }
+
+    // The latest float collected so far whose bottom margin edge is at y, which is what a box below it that clears it starts at.
+    private bool FloatEndsAt(double y, out double end)
+    {
+        end = 0;
+        for (int i = _flN - 1; i >= 0 && i >= _flN - 16; i--)
+        {
+            if (Math.Abs(_floats[i].Bottom - y) <= Eps && _floats[i].Top < y - Eps)
+            {
+                end = _floats[i].Bottom;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool InFlowBox(int g)
@@ -1259,6 +1316,36 @@ internal sealed partial class Fragmenter
     }
 
     private void Add(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
+    {
+        if (!forced && ys > ye + Eps && _kind == FragmentationKind.Column && _floatsBreak && FloatFillsGap(ye, ys, out double floatBottom))
+        {
+            // The room between the break's two sides holds a float that may break: it is cut like in-flow content, so the break comes
+            // before it (the float starts the next fragmentainer) and another after it (what follows starts below it).
+            AddCandidate(ye, ye, in w, level, false, isLine, bits);
+            AddCandidate(floatBottom, ys, in w, level, false, isLine, BreakBits.None);
+            return;
+        }
+
+        AddCandidate(ye, ys, in w, level, forced, isLine, bits);
+    }
+
+    // A breakable float that lies wholly between ye and ys.
+    private bool FloatFillsGap(double ye, double ys, out double bottom)
+    {
+        bottom = 0;
+        for (int i = _fn - 1; i >= 0 && i >= _fn - 16; i--)
+        {
+            if (_fillers[i].BreakableFloat && _fillers[i].Top >= ye - Eps && _fillers[i].Bottom <= ys + Eps && _fillers[i].Bottom > ye + Eps)
+            {
+                bottom = _fillers[i].Bottom;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void AddCandidate(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
     {
         if (_cn == _c.Length)
         {

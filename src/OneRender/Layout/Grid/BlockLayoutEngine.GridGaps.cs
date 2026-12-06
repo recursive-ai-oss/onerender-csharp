@@ -130,8 +130,10 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            int oa = axis == 0 ? it.O0 : it.O1, sa = axis == 0 ? it.Span0 : it.Span1;
-            int ob = axis == 0 ? it.O1 : it.O0, sb = axis == 0 ? it.Span1 : it.Span0;
+            // A subgrid's view of the tracks starts at its own first track, so its items sit at their own positions, not the owner's.
+            int p0 = cx.Sub0 ? it.Pos0 : it.O0, p1 = cx.Sub1 ? it.Pos1 : it.O1;
+            int oa = axis == 0 ? p0 : p1, sa = axis == 0 ? it.Span0 : it.Span1;
+            int ob = axis == 0 ? p1 : p0, sb = axis == 0 ? it.Span1 : it.Span0;
             int a0 = s.Ord[Math.Clamp(oa, 0, ax.Count)], a1 = s.Ord[Math.Clamp(oa + Math.Max(sa, 1), 0, ax.Count)];
             int b0 = s.OrdB[Math.Clamp(ob, 0, bx.Count)], b1 = s.OrdB[Math.Clamp(ob + Math.Max(sb, 1), 0, bx.Count)];
             if (a1 <= a0 || b1 <= b0)

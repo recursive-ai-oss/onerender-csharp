@@ -886,6 +886,13 @@ internal sealed partial class Fragmenter
             reachBot = Math.Max(cBot, floatReach);
         }
 
+        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && box.Values.OverflowY == OverflowKind.Visible)
+        {
+            // CSS Overflow 3 section 3: a box that clips one axis keeps clipping what overflows it on the other, in the fragmentainers
+            // that overflow reaches, so it has a (possibly empty) fragment in each of them for its descendants to hang from.
+            reachBot = Math.Max(reachBot, cTop + _t.OverflowOf(c).Bottom);
+        }
+
         int kE = Math.Max(kS, FindKEnd(reachBot, rs, re, in rangeFrame));
         bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
         if (staticFits)
@@ -1383,7 +1390,14 @@ internal sealed partial class Fragmenter
         // end to end at their own sizes, not from the strip, which the breaks before it have shortened.
         bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
             && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
-        int kE = Math.Max(k, FindKEnd(cBot, k, rootEnd));
+        double reachBot = cBot;
+        if (_kind == FragmentationKind.Page && IsAbsolute(box) && box.Values.OverflowY == OverflowKind.Visible)
+        {
+            // CSS Break 4 section 4.1: what a monolithic box holds past its own end is drawn on the pages it reaches.
+            reachBot = Math.Max(cBot, cBot - r.Height + _t.OverflowOf(c).Bottom);
+        }
+
+        int kE = Math.Max(k, FindKEnd(reachBot, k, rootEnd));
         double nominalNext = 0;
         if (anchored)
         {
@@ -1392,7 +1406,7 @@ internal sealed partial class Fragmenter
             for (int n = 0; n < rootEnd; n++)
             {
                 at += ColumnHeightOf(n);
-                if (cBot > at + Eps)
+                if (reachBot > at + Eps)
                 {
                     kE = n + 1;
                 }

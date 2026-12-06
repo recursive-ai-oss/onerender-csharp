@@ -278,10 +278,10 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 h = it.MeasH;
-                if (!it.Replaced && (v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage))
+                if (!it.Replaced && !v.HeightIsIntrinsic && (v.MinHeight.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent) && !double.IsNaN(minH) && !double.IsNaN(maxH))
                 {
-                    // Grid 2 §6.2: a percentage minimum or maximum height resolves against the grid area, which was not known when the
-                    // item was measured while its rows were being sized.
+                    // Sizing 3 section 5.2.1: a percentage min or max height unresolved while the row was sized applies to the content height
+                    // against the area the row ended up with.
                     h = Math.Max(minH, Math.Min(maxH, Math.Max(0, h - padV))) + padV;
                 }
 
