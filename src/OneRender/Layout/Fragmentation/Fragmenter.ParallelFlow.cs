@@ -149,7 +149,8 @@ internal sealed partial class Fragmenter
             }
         }
 
-        if (below < 0)
+        // A box that clears the float stays below it, in whatever fragmentainer the float landed.
+        if (below < 0 || _boxes.Make(tree.BoxOf(below)).Values.Clear != ClearKind.None)
         {
             return false;
         }
@@ -172,7 +173,9 @@ internal sealed partial class Fragmenter
             }
         }
 
-        // 1. Pull the flow after the float up by its height; 2. put the float at the start of its fragmentainer; 3. open room for it.
+        // The flow after the float goes on from where the in-flow content of the fragmentainer before it stopped.
+        double pull = Math.Max(height, belowTop - prevEnd);
+        // 1. Pull the flow after the float up; 2. put the float at the start of its fragmentainer; 3. open room for it.
         for (int cur = f; cur != inp.Frag && cur >= 0; cur = tree.ParentOf(cur))
         {
             for (int s = tree.NextSiblingOf(cur); s >= 0; s = tree.NextSiblingOf(s))
@@ -183,7 +186,7 @@ internal sealed partial class Fragmenter
                 }
 
                 Rect sr = tree.BorderBoxOf(s);
-                tree.SetBorderBox(new Fragment(tree, s), new Rect(sr.X, sr.Y - height, sr.Width, sr.Height));
+                tree.SetBorderBox(new Fragment(tree, s), new Rect(sr.X, sr.Y - pull, sr.Width, sr.Height));
             }
         }
 
