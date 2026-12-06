@@ -12,6 +12,7 @@ public sealed partial class Painter
 {
     private const int PartEllipsis = 17;
     private const double EllipsisEpsilon = 0.01;
+    private static readonly System.Buffers.SearchValues<char> Breaks = System.Buffers.SearchValues.Create("\n\r\t \u2028\u2029");
 
     private bool _elAny;
     private int _elLine = -1;
@@ -159,19 +160,30 @@ public sealed partial class Painter
 
     // CSS Overflow 3 section 3.1 and CSS Text 4 section 4.1: the string is white space processed in the style of the block, so with the
     // default white-space-collapse a line feed, tab or run of spaces in it is one space, and with preserve-spaces a line feed is a space.
+    // Hangul is left out on purpose: CSS Text 3 §4.1.2 keeps the space when either side of the break is Hangul (Korean separates words by spaces).
+    private static bool IsEastAsianWide(char c) =>
+        c is >= '\u2E80' and <= '\uA4CF' or >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF00' and <= '\uFF60' or >= '\uFFE0' and <= '\uFFE6';
+
     private static string EllipsisString(string s, in ComputedValues v)
     {
         WhiteSpaceCollapseKind k = v.WhiteSpaceCollapse;
-        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny("\n\r\t ") < 0)
+        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny(Breaks) < 0)
         {
             return s;
         }
 
         var sb = new System.Text.StringBuilder(s.Length);
         bool lastSpace = false;
-        foreach (char c in s)
+        for (int i = 0; i < s.Length; i++)
         {
-            if (c is '\n' or '\r' or '\t' or ' ')
+            char c = s[i];
+            if (c is '\n' or '\r' or '\u2028' or '\u2029' && i > 0 && i + 1 < s.Length && IsEastAsianWide(s[i - 1]) && IsEastAsianWide(s[i + 1]))
+            {
+                // CSS Text 3 §4.1.2 segment break transformation: a break between two East Asian Wide characters is removed.
+                continue;
+            }
+
+            if (c is '\n' or '\r' or '\t' or ' ' or '\u2028' or '\u2029')
             {
                 if (!lastSpace || k == WhiteSpaceCollapseKind.PreserveSpaces)
                 {
@@ -229,6 +241,37 @@ public sealed partial class Painter
         }
 
         return total;
+    }
+
+    // CSS Writing Modes 3 §2.4 (unicode-bidi: plaintext): the paragraph's direction comes from its first strong character, here the first one
+    // among the line's text, and the ellipsis follows it rather than the direction property. UAX #9 rules P2 and P3.
+    private bool PlaintextIsRtl(int line, bool fallback)
+    {
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            if ((FragmentKind)_tree.KindOf(i) != FragmentKind.Text)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(i)).Text;
+            int start = Math.Clamp(_tree.TextStartOf(i), 0, all.Length);
+            ReadOnlySpan<char> t = all.Slice(start, Math.Clamp(_tree.TextLengthOf(i), 0, all.Length - start));
+            foreach (char c in t)
+            {
+                if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF')
+                {
+                    return true;
+                }
+
+                if (char.IsLetter(c))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return fallback;
     }
 
     // Whether no other line precedes this one in its parent.
@@ -333,7 +376,7 @@ public sealed partial class Painter
             cr = -(_absY[p] + bd.Top + pd.Top);
         }
 
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool rtl = v.UnicodeBidi == UnicodeBidiKind.Plaintext ? PlaintextIsRtl(line, v.Direction == DirectionKind.Rtl) : v.Direction == DirectionKind.Rtl;
 
         // Does any item pass the inline-end edge?
         bool over = false;
