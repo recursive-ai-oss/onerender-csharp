@@ -173,4 +173,22 @@ public class BrowserMatchingLayoutTests
         Assert.True(p.CaretPositionFromPoint(199, 10, out _, out int right));
         Assert.True(right <= 1);
     }
+
+    [Fact]
+    public void ASpaceBeforeAWbrAtTheEndOfALineIsRemoved()
+    {
+        // CSS Text 3 §4.1.2: collapsible spaces at the end of a line are removed; a wbr and a forced break add no visible content after them.
+        InteractivePage p = Page("", "<p><i>ab</i> <wbr> <br>x</p>");
+        double end = Box(p, "0/1/0/0").X + Box(p, "0/1/0/0").Width;
+        Near(end, Box(p, "0/1/0/1").X);
+        Near(end, Box(p, "0/1/0/2").X);
+    }
+
+    [Fact]
+    public void AnInlineSplitByAnEmptyBlockDoesNotSpanTheContainer()
+    {
+        // CSSOM View getBoundingClientRect: an empty rectangle, such as a block with no height, does not count after the first.
+        InteractivePage p = Page("", "<div style='width:200px'><span>ab<div style='width:50px;height:0'></div></span></div>");
+        Assert.True(Box(p, "0/1/0/0").Width < 100);
+    }
 }

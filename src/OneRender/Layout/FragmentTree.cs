@@ -633,7 +633,11 @@ public sealed partial class FragmentTree
     {
         for (int i = 0; TryGetBlockContinuation(piece, i, out Rect r); i++)
         {
-            box = box.Union(r);
+            // An empty block (a closed details element's skipped content) is an empty rectangle, which does not count (CSSOM View getBoundingClientRect).
+            if (r.Width > 0 && r.Height > 0)
+            {
+                box = box.Union(r);
+            }
         }
 
         return box;
