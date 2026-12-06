@@ -193,6 +193,16 @@ internal sealed partial class StyleComputer
             _r.Color = SystemColors.CanvasText(_r.DarkScheme);
         }
 
+        // The writing mode comes before the font: vi and vb (CSS Values 4 section 6.1.2) follow the element's own writing mode, font-size
+        // included, and ch and ic depend on it and on the text orientation (section 5.1.1).
+        Step(PropertyId.WritingMode, hasParent);
+        Step(PropertyId.TextOrientation, hasParent);
+        if (_r.ContainerW < 0 && _r.ContainerH < 0 && _r.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            _parentCtx = _parentCtx with { VerticalWritingMode = true };
+        }
+
+        _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).
         Step(PropertyId.FontFamily, hasParent);
         Step(PropertyId.FontSize, hasParent);
@@ -202,9 +212,6 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
-        // ch and ic depend on the writing mode and text orientation (CSS Values 4 section 5.1.1), so those are known before the ratios.
-        Step(PropertyId.WritingMode, hasParent);
-        Step(PropertyId.TextOrientation, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
