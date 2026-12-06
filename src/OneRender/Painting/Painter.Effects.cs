@@ -1055,6 +1055,7 @@ public sealed partial class Painter
             return;
         }
 
+        markup = WithDefsOfOtherSvgs(f, markup);
         var cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         bool clip = (!g.ContentRadii.IsZero || g.Shape != 0) && _scopes < MaxScopes;
         if (clip)

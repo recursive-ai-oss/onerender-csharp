@@ -64,4 +64,19 @@ public class ZoomAnimationTests
         p.Advance(600);
         Assert.Equal(40, Box(p, "a").Width, 3);
     }
+
+    [Fact]
+    public void AnAccumulatedKeyframeMatrixOnATranslationWithAPercentageIsScaled()
+    {
+        // The keyframe is matrix3d(..., 25, 50, 0, 1) and the base is translateX(calc(20px + 10%)): 25 + 20 CSS px and 10% of the 100px box, scaled.
+        InteractivePage p = Page(
+            "@keyframes f{0%{transform:matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,25,50,0,1)}100%{transform:translateX(calc(30px + 10%))}}" +
+            "#a{zoom:2;width:50px;height:50px;transform:translateX(calc(20px + 10%));animation:f 9999s steps(5) infinite alternate;animation-composition:accumulate}#r{width:50px;height:50px}",
+            "<div id=r></div><div id=a></div>");
+        p.Advance(0);
+        p.Advance(1);
+        Rect r = Box(p, "r"), a = Box(p, "a");
+        Assert.Equal(100, a.X - r.X, 3);
+        Assert.Equal(100, a.Y - r.Y - 50, 3);
+    }
 }
