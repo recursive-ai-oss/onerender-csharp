@@ -52,6 +52,17 @@ public class RasterDeviationTests
     }
 
     [Fact]
+    public void TableBorderSurroundsTheGridAndNotTheCaptions()
+    {
+        // CSS Tables 3 section 2: the captions sit in the wrapper outside the table's border, so the border starts below a top caption.
+        RgbaImage img = Render(
+            "<table style='border:10px solid blue;border-spacing:0'><caption style='height:20px;background:white'></caption>"
+            + "<tr><td style='width:50px;height:50px;padding:0'></td></tr></table>");
+        AssertColor(img, 30, 5, "255,255,255");
+        AssertColor(img, 30, 25, "0,0,255");
+    }
+
+    [Fact]
     public void ColumnBackgroundCoversASpanningCellThatStartsInIt()
     {
         // CSS2 section 17.5.1 layer 3: a column's background fills the cells of the column, and a spanning cell starts in the first one.
