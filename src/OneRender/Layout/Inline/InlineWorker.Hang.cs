@@ -289,6 +289,67 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>
+    /// UAX #9 rule L1: white space that ends the line takes the paragraph's level whatever the text before it resolved to, so a hanging
+    /// space sits at the line's end edge, not inside the run it follows. Each piece whose hanging spaces are at another level (by parity)
+    /// gives them up as a piece of their own at the paragraph level, or just takes that level when it is nothing but hanging spaces.
+    /// </summary>
+    private void ResetHangLevels(bool baseRtl)
+    {
+        byte baseLevel = baseRtl ? (byte)1 : (byte)0;
+        for (int i = 0; i < _pn; i++)
+        {
+            ref Piece p = ref _pc[i];
+            if (p.HangFrom1 == 0 || p.Kind != PK.Text || ((p.Level ^ baseLevel) & 1) == 0)
+            {
+                continue;
+            }
+
+            int from = p.HangFrom1 - 1;
+            if (from <= p.Ca)
+            {
+                p.Level = baseLevel;
+                continue;
+            }
+
+            if (from >= p.Cb)
+            {
+                continue;
+            }
+
+            ref Elem el = ref _el[p.Elem];
+            ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
+            int k = cls.Length;
+            bool rtlRun = (el.Flags & EF.Rtl) != 0;
+            double w = 0;
+            for (int c = from; c < p.Cb; c++)
+            {
+                GlyphCluster cl = cls[rtlRun ? k - 1 - c : c];
+                w += ClusterAdvance(in el, in cl, _cf[el.Start + cl.TextStart]);
+            }
+
+            if (_pn == _pc.Length)
+            {
+                Array.Resize(ref _pc, _pc.Length * 2);
+            }
+
+            Array.Copy(_pc, i + 1, _pc, i + 2, _pn - i - 1);
+            _pn++;
+            p = ref _pc[i];
+            ref Piece h = ref _pc[i + 1];
+            h = p;
+            h.Ca = from;
+            h.W = w;
+            h.Level = baseLevel;
+            h.Seps = 0;
+            p.Cb = from;
+            p.W -= w;
+            p.LsTrim = 0;
+            p.HangFrom1 = 0;
+            i++;
+        }
+    }
+
+    /// <summary>
     /// The advances of the glyphs of the line being emitted that hang at its start edge (<c>first</c>) and its end edge (<c>last</c>,
     /// <c>force-end</c>, and <c>allow-end</c> when the line does not fit without it). <paramref name="total"/> is the width of all pieces,
     /// <paramref name="spaceHang"/> the part of it that is hanging spaces.
