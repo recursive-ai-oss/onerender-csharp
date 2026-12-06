@@ -379,6 +379,7 @@ public sealed partial class BlockLayoutEngine
             {
                 child.CH = Math.Max(0, h - child.BpT - child.BpB);
                 child.Org1 = it.Y + child.BpT;
+                ResolveSubgridPercentGap(L, it.Child, 1, child.CH);
             }
             else
             {

@@ -446,6 +446,8 @@ public sealed partial class BlockLayoutEngine
         axS.Ensure(n + 2);
         double cw = cx.CW;
         double stackGap = st == 1 ? cx.Eff1 : cx.Eff0;
+        ResetSubgridPercentGaps(L, 0);
+        ResetSubgridPercentGaps(L, 1);
 
         if (ga == 0)
         {
