@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Writes a fontconfig file that exposes exactly the font files under <fonts-dir> and nothing else, with the same family
 # mapping the fonts package applies: sans-serif, system-ui, ui-sans-serif, Arial, Helvetica -> Liberation Sans;
-# serif, ui-serif, Times, Times New Roman, cursive, fantasy -> Liberation Serif; monospace, ui-monospace, Courier,
-# Courier New -> Liberation Mono; Calibri -> Carlito; Cambria -> Caladea. Hinting and sub-pixel rendering are off.
+# serif, Times, Times New Roman, cursive, fantasy -> Liberation Serif; monospace, ui-monospace, Courier,
+# Courier New -> Liberation Mono; Calibri, ui-rounded -> Carlito; Cambria, ui-serif -> Caladea. Hinting and sub-pixel rendering are off.
 # <fonts-dir> is either the cache from fetch-fonts.sh or the fonts folder of the fonts package.
 # Usage: fontconfig.sh <fonts-dir> <out.conf> [cache-dir]      prints the out.conf path
 set -euo pipefail
@@ -25,10 +25,12 @@ map() { # family-as-written target
   echo "  <dir>$fonts</dir>"
   echo "  <cachedir>$cache</cachedir>"
   for n in sans-serif sans system-ui ui-sans-serif Arial Helvetica; do map "$n" "Liberation Sans"; done
-  for n in serif ui-serif Times 'Times New Roman' cursive fantasy; do map "$n" "Liberation Serif"; done
+  for n in serif Times 'Times New Roman' cursive fantasy; do map "$n" "Liberation Serif"; done
   for n in monospace mono ui-monospace Courier 'Courier New'; do map "$n" "Liberation Mono"; done
   map Calibri Carlito
+  map ui-rounded Carlito
   map Cambria Caladea
+  map ui-serif Caladea
   # A pattern with no family, or one nothing above names (what system-ui becomes in Chrome), ends at Liberation Sans.
   echo '  <match target="pattern"><edit name="family" mode="append_last"><string>Liberation Sans</string></edit></match>'
   cat <<'XML'

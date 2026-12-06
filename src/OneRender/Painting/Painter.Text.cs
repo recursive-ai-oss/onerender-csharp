@@ -62,6 +62,33 @@ public sealed partial class Painter
         _baseY[f] = savedBase;
     }
 
+    private static bool IsMarkerText(Box box) =>
+        (!box.Node.IsNull && box.Node.Kind == StyledNodeKind.Marker) || (!box.Parent.IsNull && !box.Parent.Node.IsNull && box.Parent.Node.Kind == StyledNodeKind.Marker);
+
+    // Whether nothing follows the fragment on its line (up through the inline boxes that hold it).
+    private bool IsLastOnLine(int f)
+    {
+        int cur = f;
+        for (int up = 0; up < 64 && cur >= 0; up++)
+        {
+            if (_tree.NextSiblingOf(cur) >= 0)
+            {
+                return false;
+            }
+
+            int parent = _tree.ParentOf(cur);
+            if (parent >= 0 && _tree.KindOf(parent) == (byte)FragmentKind.Line)
+            {
+                return true;
+            }
+
+            cur = parent;
+        }
+
+        return false;
+    }
+
+    private bool _decoInkRange;
     private double _vertWidth = -1;
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
@@ -230,10 +257,34 @@ public sealed partial class Painter
             DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
         }
 
+        // Text Decoration 4 section 2.10.3 (text-decoration-skip-spaces, initial start end): spaces at the end of a line are not decorated. Only the
+        // text of a list marker keeps spaces there (its white-space is pre), so that is where it shows.
+        bool skipTail = false;
+        if (!trimmed && _vertWidth < 0 && count > 0 && length > 0 && text[^1] == ' ' && v.Direction == DirectionKind.Ltr && IsMarkerText(box) && IsLastOnLine(f))
+        {
+            int tail = length;
+            while (tail > 0 && text[tail - 1] == ' ')
+            {
+                tail--;
+            }
+
+            for (int k = 0; k < count; k++)
+            {
+                if (clusters[k] - start >= tail)
+                {
+                    skipTail = true;
+                    decoX0 = _absX[f];
+                    decoX1 = _absX[f] + xs[k];
+                    break;
+                }
+            }
+        }
+
         int decorators = CollectDecorators(f);
-        _decoOverride = trimmed || _vertWidth >= 0;
-        _decoX = trimmed ? decoX0 : 0;
-        _decoW = trimmed ? decoX1 - decoX0 : _vertWidth;
+        _decoOverride = trimmed || skipTail || _vertWidth >= 0;
+        _decoInkRange = skipTail && !trimmed; // only the trailing spaces are left out, so the ink skipping still sees the whole run
+        _decoX = trimmed || skipTail ? decoX0 : 0;
+        _decoW = trimmed || skipTail ? decoX1 - decoX0 : _vertWidth;
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
@@ -529,9 +580,13 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (centred / 2);
                 }
 
-                if (dv.Ext.SkipInk != 1 && (_vertWidth >= 0 || !_decoOverride) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
+                // marker-text-decoration-skip-ink sets it on ::marker and expects it to apply to the decoration under the marker).
+                Box textBox = _boxes.Make(_tree.BoxOf(f));
+                byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
+                if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
                 {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, skipInk == 2);
                 }
                 else
                 {
