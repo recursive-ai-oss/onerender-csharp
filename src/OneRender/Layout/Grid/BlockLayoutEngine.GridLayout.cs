@@ -748,8 +748,8 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues pv = ref c.Values;
         GridLine cs = cx.Swap ? pv.GridRowStart : pv.GridColumnStart, ce = cx.Swap ? pv.GridRowEnd : pv.GridColumnEnd;
         GridLine rs = cx.Swap ? pv.GridColumnStart : pv.GridRowStart, re = cx.Swap ? pv.GridColumnEnd : pv.GridRowEnd;
-        AbsLines(cs, ce, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0, out l0, out l1, cx.LaneAxis == 0 ? Math.Max(0, cx.Eff0) : 0);
-        AbsLines(rs, re, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1, out t0, out t1);
+        AbsLines(cs, ce, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0, out l0, out l1, cx.LaneAxis == 0 ? Math.Max(0, cx.Eff0) : 0);
+        AbsLines(rs, re, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1, out t0, out t1);
         w = double.IsNaN(cx.CW) ? 0 : cx.CW;
         a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
         z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
@@ -832,7 +832,7 @@ public sealed partial class BlockLayoutEngine
 
     // laneGap: in a grid-lanes container a line past the explicit grid names a lane that exists only implicitly, and its line sits where that
     // lane would start, one gap after the last lane; a plain grid's last line (and an explicit one) is the end edge of the last track.
-    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, bool mirrored, out double p0, out double p1, double laneGap = 0)
+    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool mirrored, out double p0, out double p1, double laneGap = 0)
     {
         p0 = p1 = double.NaN;
         int n = ax.Count;
@@ -852,8 +852,8 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        // Grid 2 §8.3.1 (only a span that counts a named line, and not in a grid-lanes container: other spans leave the padding edge): a span next to a definite line is counted from that line, as for an in-flow item.
-        bool endIsSpan = countSpans && end.Kind == GridLineKind.Span && end.Name is not null && sLine, startIsSpan = countSpans && start.Kind == GridLineKind.Span && start.Name is not null && eLine;
+        // Grid 2 §10.1: a span next to a definite line is counted from that line, as for an in-flow item (a line past the implicit grid is then auto).
+        bool endIsSpan = end.Kind == GridLineKind.Span && sLine, startIsSpan = start.Kind == GridLineKind.Span && eLine;
         if (endIsSpan)
         {
             e = GridPlacer.EndForSpan(s, end, nameAx.Explicit, nameAx.Names);

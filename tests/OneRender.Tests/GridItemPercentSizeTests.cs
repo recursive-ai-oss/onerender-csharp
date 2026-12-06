@@ -57,4 +57,14 @@ public class GridItemPercentSizeTests
         var m = Lay("<div style='display:grid;grid:50% / 1fr;align-items:start'><div style='height:20px'></div></div>");
         Assert.Equal(20, m["0/1/0"].Height, 6);
     }
+
+    // Grid 2 §10.1: an unnamed span after a definite line counts from it, so the box's area is the six implicit tracks of the in-flow item
+    // that spans eight (a quarter of the 400px grid is left of the area), not everything out to the padding edge.
+    [Fact]
+    public void AbsoluteBoxSpanFromANegativeLineCountsImplicitTracks()
+    {
+        var m = Lay("<div style='display:grid;position:relative;width:400px;height:50px'><div style='position:absolute;width:100%;height:100%;grid-column:-3/span 6;grid-row:1/2'></div>"
+            + "<div style='grid-column:-5/span 8'></div></div>");
+        Assert.Equal(300, m["0/1/0/0"].Width, 6);
+    }
 }
