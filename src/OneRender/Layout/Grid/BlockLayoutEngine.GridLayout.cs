@@ -143,14 +143,20 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Grid 2 §11.6: the first baseline is that of the first item in the first row (preferring baseline-aligned ones).</summary>
-    private double GridFirstBaseline(GridLevel L)
+    private double GridFirstBaseline(GridLevel L) => GridFirstBaseline(L, 0, 0);
+
+    /// <summary>
+    /// The first baseline of the grid context <paramref name="k"/>, from its own border box top. An item that is itself a grid
+    /// (a subgrid or a nested one) in the first row contributes the first baseline of its own first row (Grid 2 §11.6).
+    /// </summary>
+    private double GridFirstBaseline(GridLevel L, int k, int depth)
     {
-        ref GCtx cx = ref L.Ctx[0];
+        ref GCtx cx = ref L.Ctx[k];
         int best = -1;
         for (int i = 0; i < cx.ItemCount; i++)
         {
             ref GItem it = ref L.Item[cx.FirstItem + i];
-            if (it.O1 != 0 || it.Child >= 0 || it.Frag < 0)
+            if (it.O1 != cx.Off1 || it.Frag < 0 || (it.Child >= 0 && depth > 32))
             {
                 continue;
             }
@@ -167,6 +173,19 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref GItem bi = ref L.Item[best];
+        if (bi.Child >= 0)
+        {
+            // The nested grid's frag is its item's: its rows are measured from its own border box top.
+            double inner = GridFirstBaseline(L, bi.Child, depth + 1);
+            if (!double.IsNaN(inner))
+            {
+                return _out.BorderBoxOf(L.Ctx[bi.Child].Frag).Y + inner;
+            }
+
+            Rect cb = _out.BorderBoxOf(L.Ctx[bi.Child].Frag);
+            return cb.Y + cb.Height;
+        }
+
         double baseline = _out.BaselineOf(bi.Frag);
         Rect bb = _out.BorderBoxOf(bi.Frag);
         if (double.IsNaN(baseline))
