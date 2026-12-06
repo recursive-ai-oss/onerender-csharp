@@ -76,6 +76,9 @@ internal sealed partial class InlineWorker
         bool candHy = false;
         int softE = -1, softC = 0, softPos = -1;
         double softW = 0;
+        // The first hyphenation break whose hyphen does not fit: where an overfull line ends when nothing else lets it break.
+        int ovE = -1, ovC = 0;
+        double ovW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         while (true)
         {
@@ -209,6 +212,10 @@ internal sealed partial class InlineWorker
                             {
                                 candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
                             }
+                            else if (ovE < 0 && !_measureMin)
+                            {
+                                ovE = e; ovC = i; ovW = wTrim - trailLs + hyW;
+                            }
                         }
 
                         bool lastOfText = i == k - 1;
@@ -240,6 +247,14 @@ internal sealed partial class InlineWorker
                             if (softE >= 0)
                             {
                                 SetEnd(softE, softC, false, false, softW);
+                                return;
+                            }
+
+                            if (ovE >= 0)
+                            {
+                                // CSS Text 3 section 5.4: with no other break in the line, breaking at a hyphenation opportunity beats overflowing
+                                // further, though the hyphen itself hangs past the edge.
+                                SetEnd(ovE, ovC, false, true, ovW);
                                 return;
                             }
 
@@ -287,11 +302,39 @@ internal sealed partial class InlineWorker
         _lineW = lineW;
     }
 
+    // CSS Text 4 section 6.3: with hyphenate-character auto the user agent picks the hyphen for the script; Arabic script joins its letters
+    // with a tatweel, so a break there shows a joining kashida instead of a hyphen-minus.
+    private string HyphenText(in Elem el)
+    {
+        string? set = V(el.Box).Ext.HyphenString;
+        if (set is not null)
+        {
+            return set;
+        }
+
+        int end = Math.Min(_t.Length, el.Start + Math.Max(0, el.Len));
+        for (int i = el.Start; i < end; i++)
+        {
+            char c = _t[i];
+            if (c is >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F' or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF')
+            {
+                return "\u200D\u0640";
+            }
+
+            if (char.IsLetter(c))
+            {
+                break;
+            }
+        }
+
+        return "-";
+    }
+
     private double HyphenWidth(in Elem el)
     {
         ref readonly ComputedValues v = ref V(el.Box);
         // CSS Text 4 section 6.3: hyphenate-character names the string drawn at the break; the empty string draws nothing.
-        string hs = v.Ext.HyphenString ?? "-";
+        string hs = HyphenText(in el);
         if (hs.Length == 0)
         {
             return 0;
