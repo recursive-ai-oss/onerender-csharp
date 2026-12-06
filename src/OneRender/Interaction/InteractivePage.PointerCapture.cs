@@ -104,8 +104,15 @@ public sealed partial class InteractivePage
             _slots[_slotCount++] = s;
         }
 
-        s.Active = true;
-        s.IsTouch = IsTouch(in input);
+        bool touch = IsTouch(in input);
+
+        // Pointer Events 3 §4.1: a touch pointer has no hover state, so a move with no contact is not a contact and starts nothing.
+        if (!(touch && input.Action == PointerAction.Move && input.Buttons == MouseButtons.None))
+        {
+            s.Active = true;
+        }
+
+        s.IsTouch = touch;
         s.Buttons = input.Buttons;
         return s;
     }

@@ -3,6 +3,7 @@ name: ci
 # Quick check on Linux x64, plus build, test and NativeAOT smoke on Linux arm64 (no self-hosted arm64 machine exists). The wider checks
 # (Windows and macOS, NativeAOT on x64, the WebAssembly smoke test in a browser, package checks, workflow lint and the fuzz targets)
 # run on self-hosted test machines and report as commit statuses (`matrix/*`).
+# The linux-arm64 jobs run on main, pull requests and manual runs; ci-check/** pushes skip them.
 on:
   push:
     branches: [main, 'ci-check/**']
@@ -48,6 +49,7 @@ jobs:
   build-test-arm64:
     name: build and test (linux-arm64)
     runs-on: ubuntu-24.04-arm
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +70,7 @@ jobs:
   aot-arm64:
     name: NativeAOT smoke (linux-arm64)
     runs-on: ubuntu-24.04-arm
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

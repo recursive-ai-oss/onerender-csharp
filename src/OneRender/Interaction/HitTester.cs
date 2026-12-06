@@ -1883,6 +1883,7 @@ public sealed class HitTester
     {
         int best = -1;
         double bestDist = double.PositiveInfinity;
+        double minLeft = double.PositiveInfinity, maxRight = double.NegativeInfinity;
         int i = line;
         while (true)
         {
@@ -1914,6 +1915,8 @@ public sealed class HitTester
             if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
             {
                 double left = _absX[i], right = left + _tree.BorderBoxOf(i).Width;
+                minLeft = Math.Min(minLeft, left);
+                maxRight = Math.Max(maxRight, right);
                 double d = ax < left ? left - ax : ax >= right ? ax - right : 0;
                 if (beyond)
                 {
@@ -1934,13 +1937,82 @@ public sealed class HitTester
             return false;
         }
 
+        if (!beyond && (ax < minLeft || ax >= maxRight) && LineIsRightToLeft(line))
+        {
+            // A point past the visual end of a right-to-left line is at the line's logical end, and one past its visual start at the logical
+            // start, whichever run happens to sit at that edge (the left edge holds the last words of a right-to-left paragraph).
+            best = LogicalEdgeRun(line, best, atLogicalEnd: ax < minLeft);
+        }
+
         Box box = _boxes.Make(_tree.BoxOf(best));
         double w = _tree.BorderBoxOf(best).Width;
         double lx = Math.Clamp(ax - _absX[best], 0, w);
         int offset = TextOffsetAt(best, box, lx);
+        if (!beyond && (ax < minLeft || ax >= maxRight) && LineIsRightToLeft(line))
+        {
+            int ts = _tree.TextStartOf(best);
+            offset = ax < minLeft ? ts + _tree.TextLengthOf(best) : ts;
+        }
+
         StyledNode element = ElementOf(best);
         result = new HitResult(element, _tree.Make(best), lx, 0, box.Node, offset);
         return true;
+    }
+
+    private bool LineIsRightToLeft(int line)
+    {
+        int b = _tree.BoxOf(line);
+        if (b < 0 && _tree.ParentOf(line) is int parent and >= 0)
+        {
+            b = _tree.BoxOf(parent);
+        }
+
+        return b >= 0 && _boxes.Make(b).Values.Direction == DirectionKind.Rtl;
+    }
+
+    // Among the text runs of a line that share the text node of `like`, the one whose text ends last (or starts first).
+    private int LogicalEdgeRun(int line, int like, bool atLogicalEnd)
+    {
+        int node = _tree.BoxOf(like);
+        int pick = like;
+        int i = line;
+        while (true)
+        {
+            int c = i == line || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text ? _tree.FirstChildOf(i) : -1;
+            if (c >= 0)
+            {
+                i = c;
+            }
+            else
+            {
+                while (i != line)
+                {
+                    int next = _tree.NextSiblingOf(i);
+                    if (next >= 0)
+                    {
+                        i = next;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == line)
+                {
+                    break;
+                }
+            }
+
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid && _tree.BoxOf(i) == node)
+            {
+                if (atLogicalEnd ? _tree.TextStartOf(i) + _tree.TextLengthOf(i) > _tree.TextStartOf(pick) + _tree.TextLengthOf(pick) : _tree.TextStartOf(i) < _tree.TextStartOf(pick))
+                {
+                    pick = i;
+                }
+            }
+        }
+
+        return pick;
     }
 
     // The caret offset nearest to a point on a text fragment: the edge of the glyph cluster under it that the point is closer to.

@@ -195,6 +195,7 @@ public sealed partial class BlockLayoutEngine
         // margin collapses with this box's own bottom margin (§8.3.1: no bottom padding or border, auto height, not a BFC root).
         double contentH;
         double cursor = t.Cursor;
+        ApplyTextBoxTrim(ref t, ref cursor);
         double endMargin = _pos + _neg;
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;

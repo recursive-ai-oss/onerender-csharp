@@ -308,7 +308,7 @@ public sealed partial class InteractivePage
     private bool TryStartTouchPan(PointerSlot slot, Node target, in PointerInput input, ref InputOutcome outcome)
     {
         double dx = input.X - slot.DownX, dy = input.Y - slot.DownY;
-        if (!slot.Active || slot.PanBlocked || (dx * dx) + (dy * dy) <= _io.TouchSlop * _io.TouchSlop)
+        if (!slot.Active || slot.Buttons == MouseButtons.None || slot.PanBlocked || (dx * dx) + (dy * dy) <= _io.TouchSlop * _io.TouchSlop)
         {
             return false;
         }
