@@ -860,7 +860,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (!HasRenderedOption(element) || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -1327,6 +1327,23 @@ public sealed partial class HtmlFrontEnd
     // ---- options ----
 
     private static Node FirstOption(Node select) => NextOptionFrom(select, select.FirstChild);
+
+    // Whether some option of the select takes part in rendering: neither it nor its optgroup is display: none (CSS Display 3 §2.5).
+    private bool HasRenderedOption(Node select)
+    {
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
+        {
+            if (!IsDisplayNone(o) && (o.Parent.Equals(select) || !IsDisplayNone(o.Parent)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsDisplayNone(Node element) =>
+        !_current.IsNull && _current.GetStyle(element) is { } cs && string.Equals(cs.GetComputedValue("display"), "none", StringComparison.Ordinal);
 
     private static Node NextOption(Node select, Node current)
     {

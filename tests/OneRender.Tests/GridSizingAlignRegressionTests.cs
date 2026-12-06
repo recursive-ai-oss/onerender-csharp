@@ -19,6 +19,18 @@ public class GridSizingAlignRegressionTests
         return map;
     }
 
+    // Grid 2 §9 and Writing Modes 4 §7.3: a subgrid in a writing mode orthogonal to its grid swaps its axes, so the item's width
+    // (the subgrid's block axis) sizes the grid's column and the subgrid's padding adds to both.
+    [Fact]
+    public void OrthogonalSubgridSwapsAxesWhenSizingTheGrid()
+    {
+        var m = Lay("<div style='display:inline-grid;padding:5px'><div style='display:grid;grid-template:subgrid/subgrid;writing-mode:vertical-rl;padding:5px'><div style='width:20px;height:40px'></div></div></div>");
+        Assert.Equal(30, m["0/1/0/0"].Width, 6);
+        Assert.Equal(50, m["0/1/0/0"].Height, 6);
+        Assert.Equal(40, m["0/1/0"].Width, 6);
+        Assert.Equal(60, m["0/1/0"].Height, 6);
+    }
+
     // CSS Sizing 4 stretch-fit: the bottom margin of a last child and the top margin that collapses through the parent are ignored.
     [Fact]
     public void StretchHeightIgnoresMarginsAtTheParentEdges()

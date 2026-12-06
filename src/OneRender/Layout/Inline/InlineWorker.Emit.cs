@@ -149,7 +149,7 @@ internal sealed partial class InlineWorker
         m.HB = bottom - m.D;
     }
 
-    private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
+    internal static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
     {
         Length lh = v.LineHeight;
         return lh.Kind switch
@@ -576,14 +576,30 @@ internal sealed partial class InlineWorker
 
         // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
         // tall as what the other boxes on it need.
+        // The line break that ends a line does not count as text of its own: it takes no strut when other boxes are on the line
+        // (css-inline br-line-height-inherited-quirks), but a line holding nothing else keeps the strut.
         bool noStrut = _quirks;
+        bool rootBr = false, otherPiece = false;
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
-            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader)
             {
                 noStrut = false;
             }
+            else if (q.Owner == root && q.Kind == PK.Br)
+            {
+                rootBr = true;
+            }
+            else
+            {
+                otherPiece = true;
+            }
+        }
+
+        if (noStrut && rootBr && !otherPiece)
+        {
+            noStrut = false;
         }
 
         for (int i = 0; i < _tn; i++)
@@ -992,9 +1008,11 @@ internal sealed partial class InlineWorker
                 {
                     // CSS2 §10.1 item 4: a positioned inline box is the containing block of the boxes inside it.
                     int cbf = -1;
+                    // A fixed box is contained by an inline box only when that box has a filter (or a will-change naming one), not for being positioned.
+                    bool fixedBox = V(_el[p.Elem].Box).Position == PositionKind.Fixed;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).CreatesFilterContainingBlock)
+                        if (fixedBox ? V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline : (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).WillChangePosition || V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline))
                         {
                             cbf = _segFragIndex[sIdx];
                             break;
