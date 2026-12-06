@@ -411,8 +411,10 @@ internal sealed partial class InlineWorker
                     ec = _endC;
                 }
 
+                _letterPush = 0;
                 if (PlaceLineFloats(in request, ex, e, c, ee, ec, avail, top))
                 {
+                    top += _letterPush;
                     continue; // a float joined this line: it is narrower now
                 }
 
@@ -747,6 +749,8 @@ internal sealed partial class InlineWorker
     /// Floats that fit are placed now (the caller scans the line again, since they narrow it); the others wait for the line's height.
     /// </summary>
     /// <returns>True when a float was placed on this line.</returns>
+    private double _letterPush;
+
     private bool PlaceLineFloats(in InlineLayoutRequest request, IExclusionSpace ex, int e0, int c0, int e1, int c1, double avail, double top)
     {
         _deferredN = 0;
@@ -768,9 +772,15 @@ internal sealed partial class InlineWorker
 
             if (el.W2 <= Eps || el.W2 + fw <= avail + Eps)
             {
-                Fragment f = ex.PlaceFloat(in request, _parent, _boxes.Make(el.Box), request.BfcTop + top, out _);
+                Box fb = _boxes.Make(el.Box);
+                Fragment f = ex.PlaceFloat(in request, _parent, fb, request.BfcTop + top, out Rect margin);
                 el.Frag = f.IsNull ? int.MaxValue : f.Index;
                 placed = true;
+                if (!f.IsNull && fb.Values.Ext.InitialLetterSize >= 1 && margin.Y > request.BfcTop + top + Eps)
+                {
+                    // An initial letter that had to go below an earlier letter takes the first line down with it.
+                    _letterPush = margin.Y - (request.BfcTop + top);
+                }
                 // CSS2 §9.5.1 rule 6: the next float on this line must fit beside this one as well as beside the content.
                 avail -= fw;
             }
