@@ -144,6 +144,7 @@ internal sealed partial class InlineWorker
         _ct = ct;
         _layout = layout;
         _n = 0;
+        _wstN = 0;
         _shyBox.Clear();
         _hasMarkerEnd = false;
         _rawN = 0;
@@ -470,6 +471,7 @@ internal sealed partial class InlineWorker
             }
         }
 
+        RevertEdgeSeparators();
         DropFinalCollapsibleSpace();
         if (containerUpright || cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
         {
@@ -700,7 +702,9 @@ internal sealed partial class InlineWorker
             if (c == '\u200B' && (v.Ext.WordSpaceTransform & 3) != 0 && !(_n > 0 && _t[_n - 1] == '\n') && !(keepBreaks && i + 1 < s.Length && s[i + 1] == '\n'))
             {
                 // Text 4 word-space-transform: an expandable separator becomes a space; not next to a forced line break.
+                int before = _n;
                 PutSeparator(in v, i, collapse, keepFlag);
+                RecordSeparator(before);
                 continue;
             }
 
@@ -800,6 +804,70 @@ internal sealed partial class InlineWorker
     }
 
     // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.
+    // The positions of the separators that word-space-transform made of a U+200B or a wbr, kept until the text is complete.
+    private int[] _wst = new int[8];
+    private int _wstN;
+
+    private void RecordSeparator(int before)
+    {
+        if (_n == before)
+        {
+            return;
+        }
+
+        if (_wstN == _wst.Length)
+        {
+            Array.Resize(ref _wst, _wst.Length * 2);
+        }
+
+        _wst[_wstN++] = before;
+    }
+
+    private bool IsRecordedSeparator(int q)
+    {
+        for (int k = 0; k < _wstN; k++)
+        {
+            if (_wst[k] == q)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Text 4 word-space-transform: a U+200B (or wbr) next to a forced line break, and at the start or end of the block, is not
+    // replaced (the start and end of a block count as forced breaks, ignoring inline box boundaries).
+    private void RevertEdgeSeparators()
+    {
+        for (int k = 0; k < _wstN; k++)
+        {
+            int p = _wst[k];
+            bool lead = true, trail = true;
+            for (int q = 0; q < p && lead; q++)
+            {
+                if ((_src[q] >= 0 || _t[q] == '\uFFFC') && !IsRecordedSeparator(q))
+                {
+                    lead = false;
+                }
+            }
+
+            for (int q = p + 1; q < _n && trail; q++)
+            {
+                if ((_src[q] >= 0 || _t[q] == '\uFFFC') && !IsRecordedSeparator(q))
+                {
+                    trail = false;
+                }
+            }
+
+            if (lead || trail || (p > 0 && _t[p - 1] == '\n') || (p + 1 < _n && _t[p + 1] == '\n'))
+            {
+                _t[p] = '\u200B';
+                _cf[p] = CfWbr | CfNoLs;
+            }
+        }
+    }
+
     private void PutSeparator(in ComputedValues v, int src, bool collapse, byte keepFlag)
     {
         if ((v.Ext.WordSpaceTransform & 3) == 2)
@@ -835,7 +903,9 @@ internal sealed partial class InlineWorker
         {
             WhiteSpaceCollapseKind mode = v.WhiteSpaceCollapse;
             bool collapse = mode is WhiteSpaceCollapseKind.Collapse or WhiteSpaceCollapseKind.PreserveBreaks;
+            int before = _n;
             PutSeparator(in v, src, collapse, (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0)));
+            RecordSeparator(before);
         }
 
         if (_n > at)
