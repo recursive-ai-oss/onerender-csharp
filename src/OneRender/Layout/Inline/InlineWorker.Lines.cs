@@ -345,6 +345,7 @@ internal sealed partial class InlineWorker
                 ex.Query(request.BfcTop + top, band, request.BfcLeft, request.BfcLeft + _availW, out double start, out double end, out double next);
                 xOff = start - request.BfcLeft;
                 avail = end - start;
+                _besideFloat = avail < _availW - 0.001;
                 if (avail <= 0 && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
@@ -809,6 +810,7 @@ internal sealed partial class InlineWorker
 
     // True while the pieces of the last line of the block are built.
     private bool _lineLast;
+    private bool _besideFloat; // floats narrow the line being built
     private bool _lastBeforeClamp;
 
     // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang

@@ -9,15 +9,14 @@ internal sealed partial class InlineWorker
 {
     // ------------------------------------------------------------------ font metrics and line-height
 
-    // The room a first line leaves above it for ruby annotation rows and emphasis marks: the block's own top margin, which the rows may
-    // overflow into (measured in Chrome: a ruby on the first line of a block with a 30 px margin overflows it, with a zero margin the
-    // line grows). None when the block has a top border or forms its own formatting context (inline-block, table cell, flex item,
-    // float, ...), where the line grows by the rows instead.
+    // The room a first line leaves above it for ruby annotation rows and emphasis marks: unlimited in a plain block, whose first line lets
+    // them overflow its start (measured in Chrome with margins of 0 and 30 px alike). None when the block has a top border, forms its own
+    // formatting context (inline-block, table cell, flex item, float, ...) or has a float beside the line, where the line grows by the rows.
     private double FirstLineRoom()
     {
         ref readonly ComputedValues cv = ref _container.Values;
         bool own = _container.Context != FormattingContext.Block || cv.Floating != FloatKind.None || cv.Position is PositionKind.Absolute or PositionKind.Fixed || cv.IsScrollContainer;
-        return own || cv.BorderTopWidth > 0 ? 0 : Math.Max(0, Edge(cv.MarginTop, _availW));
+        return own || _besideFloat || cv.BorderTopWidth > 0 ? 0 : double.PositiveInfinity;
     }
 
     private void FontBox(in ComputedValues v, StyleId style, out double a, out double d, out double gap, out double xh)
@@ -711,7 +710,7 @@ internal sealed partial class InlineWorker
                 Fragment colFrag = _out.Make(el.Frag);
                 bool textRow = FindRubyBaseRow(colFrag, out _, out _, out _, out double rowH) && rowH <= Math.Max(ob.A + ob.D + ob.HL + ob.HB, LineHeightOf(in av, ra, rd, rgap)) + 0.001;
                 double inset = !textRow || HoldsRubyColumn(colFrag) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
-                double room = _lineFirst ? FirstLineRoom() : textRow ? Math.Max(0, ob.HB) : 0;
+                double room = !textRow ? 0 : _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
                 RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
             }
 
@@ -947,10 +946,11 @@ internal sealed partial class InlineWorker
             }
         }
 
-        if (baseRtl && hang > 0 && hangInMarker)
+        if (baseRtl && hang > 0 && (hangInMarker || ta == 3))
         {
-            // CSS Text 3 section 4.1.3: the space after an inside marker hangs past the line end, which in a right-to-left paragraph
-            // is its left; the content keeps its aligned place and the space hangs outside it.
+            // CSS Text 3 section 4.1.3 (the space after an inside marker) and CSS Text 4 section 4.3.2 (justified lines): a hanging space
+            // lies past the line end, which in a right-to-left paragraph is its left; the content keeps its aligned place and the space
+            // hangs outside it.
             x0 -= hang;
         }
 
