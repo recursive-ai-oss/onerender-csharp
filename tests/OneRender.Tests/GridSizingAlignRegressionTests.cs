@@ -164,6 +164,14 @@ public class GridSizingAlignRegressionTests
         Assert.InRange(gap, 0.5, 4);
     }
 
+    // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.
+    [Fact]
+    public void FlexLastBaselineUsesTheLastLineOfAWrappedItem()
+    {
+        var m = Lay("<div style='display:flex;align-items:last baseline;font:10px/1 Ahem'><div style='width:10px'>x x x</div><div>x</div></div>");
+        Assert.Equal(m["0/1/0/0"].Y + m["0/1/0/0"].Height, m["0/1/0/1"].Y + m["0/1/0/1"].Height, 6);
+    }
+
     // Box Alignment 3 §9.1, §9.3: a box that stacks its blocks against the grid's shares no baseline group with the others and falls
     // back to the end of its track, so in a vertical-lr grid a vertical-rl item sits at the right.
     [Fact]
