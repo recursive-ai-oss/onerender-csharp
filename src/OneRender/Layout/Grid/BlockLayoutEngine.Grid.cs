@@ -170,6 +170,7 @@ public sealed partial class BlockLayoutEngine
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
         public int[] PlaceholderCtx = new int[8];
+        public double[] PlaceholderBoth = new double[8]; // the same edges counting both sides of the track, for automatically placed lanes subgrids
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];

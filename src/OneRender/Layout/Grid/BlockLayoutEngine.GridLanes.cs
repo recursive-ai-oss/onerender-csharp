@@ -345,6 +345,8 @@ public sealed partial class BlockLayoutEngine
                 // An empty edge of an automatically placed subgrid is sized into every track (WG resolution on subgrid margins).
                 from = 0;
                 to = n - 1;
+                double both = L.PlaceholderBoth[i];
+                ph.MinContent = ph.MaxContent = ph.MinContribution = both;
             }
 
             for (int start = from; start <= to && start < n && total < MaxLanesSizeEntries; start++)

@@ -699,7 +699,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             int s = side == 0 ? lo : lo + span - 1;
-            double es = 0, ee = 0;
+            double es = 0, ee = 0, both = 0;
             for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
             {
                 ref GCtx y = ref L.Ctx[cc];
@@ -712,6 +712,8 @@ public sealed partial class BlockLayoutEngine
                 // A subgrid of one track with no items stands for a single empty item that has both of its sides in that track.
                 es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 || span == 1 ? half : 0);
                 ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 || span == 1 ? half : 0);
+                // Grid 3 §3.4.1: the contribution an edge could receive in lanes counts both sides of the track it falls in.
+                both += (s == ylo ? (a == 0 ? y.S0 : y.S1) : half) + (s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : half);
             }
 
             if (L.PlaceholderCount == L.Placeholder.Length)
@@ -725,6 +727,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             L.PlaceholderCtx[L.PlaceholderCount] = c;
+            if (L.PlaceholderBoth.Length < L.Placeholder.Length)
+            {
+                Array.Resize(ref L.PlaceholderBoth, L.Placeholder.Length);
+            }
+
+            L.PlaceholderBoth[L.PlaceholderCount] = both;
 
             double size = es + ee;
             L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
