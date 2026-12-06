@@ -649,6 +649,10 @@ internal sealed partial class InlineWorker
                 _out.Discard(_out.Make(el.Frag));
                 el.Frag = -1;
             }
+            else if (el.Kind == EK.Float && (el.Flags & EF.Abs) == 0 && el.Frag < 0 && _host is not null)
+            {
+                QueueAbsolutesInSuppressedFloat(in request, _boxes.Make(el.Box), y);
+            }
             else if (el.Kind == EK.Float && (el.Flags & EF.Abs) != 0 && _host is not null)
             {
                 // An absolutely positioned box is still shown when the inline boxes around it were laid out (they began before the clamp point).
@@ -674,6 +678,52 @@ internal sealed partial class InlineWorker
                 if (visible)
                 {
                     QueueAbs(in request, k, request.ContentLeft, request.ContentTop + y, cbFrag);
+                }
+            }
+        }
+    }
+
+    // CSS Overflow 4 section 5.3.1: an absolutely positioned box inside a float after the clamp point is still shown when the float is not its
+    // containing block, since it is only suppressed by a suppressed box in its containing block chain.
+    private void QueueAbsolutesInSuppressedFloat(in InlineLayoutRequest request, Box root, double y)
+    {
+        Box b = root.FirstChild;
+        int visited = 0;
+        double end = request.ContentLeft + _availW;
+        while (!b.IsNull && visited++ < 1 << 20)
+        {
+            bool enter = false;
+            if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None)
+            {
+                if (b.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !BlockLayoutEngine.PositionedBetween(b, root))
+                {
+                    _host!.QueueAbsolute(b, -1, request.ContentLeft, end, request.ContentTop + y);
+                }
+            }
+            else if (b.Kind is BoxKind.Container or BoxKind.Inline)
+            {
+                enter = !b.FirstChild.IsNull;
+            }
+
+            if (enter)
+            {
+                b = b.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                Box n = b.NextSibling;
+                if (!n.IsNull)
+                {
+                    b = n;
+                    break;
+                }
+
+                b = b.Parent;
+                if (b.IsNull || b.Index == root.Index)
+                {
+                    return;
                 }
             }
         }

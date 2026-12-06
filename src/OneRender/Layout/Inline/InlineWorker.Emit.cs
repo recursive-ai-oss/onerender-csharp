@@ -760,7 +760,8 @@ internal sealed partial class InlineWorker
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
-            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader)
+            // CSS Overflow 4 section 4.2: a line whose whole content the block ellipsis displaced has a strut of the root inline box, whatever the document's mode.
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader or PK.Ellipsis)
             {
                 noStrut = false;
             }

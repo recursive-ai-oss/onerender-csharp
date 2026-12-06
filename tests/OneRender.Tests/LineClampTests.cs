@@ -175,4 +175,23 @@ public class LineClampTests
 
         Assert.True(ellLeft - abRight < 12f, abRight + " " + ellLeft);
     }
+
+    [Fact]
+    public void AutoClampsBetweenTwoFlowRootsThatFollowEachOther()
+    {
+        // CSS Overflow 4 section 5.3.1: a point between two in-flow blocks is a clamp opportunity, and the lines inside an independent
+        // formatting context are not the container's own. 4 lines (80) + the first flow-root (40) fit 120; the second does not.
+        InteractivePage p = Page("<div id=c style='line-clamp:auto;max-height:120px'>1<br>2<br>3<br>4<br><div id=a style='display:flow-root'>5<br>6</div><div id=b style='display:flow-root'>7<br>8</div></div>");
+        Assert.Equal(120, Height(p, "c"));
+        Assert.Equal(40, Height(p, "a"));
+        Assert.Equal(0, Height(p, "b"));
+    }
+
+    [Fact]
+    public void AutoCountsTheFullHeightOfABlockThatClosesAtTheClampPoint()
+    {
+        // A block with its own height keeps it when the clamp point is inside it, so the point inside it does not fit.
+        InteractivePage p = Page("<div id=c style='line-clamp:auto;max-height:120px'>1<br>2<br>3<br>4<div style='height:60px'>5<br>6</div>7</div>");
+        Assert.Equal(80, Height(p, "c"));
+    }
 }
