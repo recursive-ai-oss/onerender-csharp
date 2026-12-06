@@ -863,6 +863,14 @@ internal sealed partial class InlineWorker
         return true;
     }
 
+    private char ClusterChar(int e, int i)
+    {
+        ref Elem el = ref _el[e];
+        ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+        int k = cls.Length;
+        return _t[el.Start + cls[(el.Flags & EF.Rtl) != 0 ? k - 1 - i : i].TextStart];
+    }
+
     private byte ClusterFlags(int e, int i)
     {
         ref Elem el = ref _el[e];
@@ -1024,7 +1032,12 @@ internal sealed partial class InlineWorker
             if (p.Kind == PK.Text)
             {
                 // A wbr produces no visible content, so the collapsible spaces before it are still at the end of the line.
-                while (p.Cb > p.Ca && (ClusterFlags(p.Elem, p.Cb - 1) & (CfCollapsible | CfWbr)) != 0)
+                // CSS Overflow 4 section 4.2: a block overflow ellipsis is placed where hanging preserved spaces would have been, and those
+                // spaces are removed before it.
+                byte removable = _ellW > 0 && V(_el[p.Elem].Box).TextWrapMode == TextWrapModeKind.Wrap ? (byte)(CfCollapsible | CfWbr | CfPreserved) : (byte)(CfCollapsible | CfWbr);
+                // CSS Text 3 section 4.1.3 phase II: a trailing U+1680 OGHAM SPACE MARK is removed along with the collapsible spaces.
+                bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
+                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
                 {
                     p.Cb--;
                 }

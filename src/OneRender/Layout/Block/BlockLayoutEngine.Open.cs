@@ -92,10 +92,13 @@ public sealed partial class BlockLayoutEngine
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
         bool clampFromFit = false;
+        bool clampNotImmediate = false;
         bool clampDiscard = false;
         if (clampBox)
         {
+            _probeNotImmediate = false;
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
+            clampNotImmediate = clampFromFit && _probeNotImmediate;
             f = ref _frames[pi];
         }
         else if (v.IsMulticol && v.Ext.Continue == 1 && v.Ext.BlockEllipsisKind != 0 && _probeBox != c.Index && c.Kind == BoxKind.Container)
@@ -752,6 +755,7 @@ public sealed partial class BlockLayoutEngine
             Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
+            ClampNotImmediate = clampNotImmediate,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -885,7 +889,7 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto };
             }
 
             if (_probeBox >= 0)

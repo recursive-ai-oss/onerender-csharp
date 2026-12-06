@@ -17,6 +17,9 @@ public sealed partial class BlockLayoutEngine
     private int _probeBox = -1;
     private double _probeH = double.NaN;
 
+    // Whether the clamp point the last probe found is not right after a line box: a lineless block sits between the last line shown and it.
+    private bool _probeNotImmediate;
+
     /// <summary>Whether a box is a line-clamp container (CSS Overflow 4 section 5.3 and 5.1.1).</summary>
     internal static bool IsLineClamp(Box c, in ComputedValues v) =>
         c.Kind == BoxKind.Container
@@ -98,7 +101,8 @@ public sealed partial class BlockLayoutEngine
         }
         else if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
         {
-            fit = CountFittingLines(r.Index, limit, (c.Values.Ext.TextBoxTrim & 2) != 0);
+            fit = CountFittingLines(r.Index, limit, (c.Values.Ext.TextBoxTrim & 2) != 0, out bool notImmediate);
+            _probeNotImmediate = notImmediate;
         }
 
         _out.Truncate(mark);
@@ -159,10 +163,14 @@ public sealed partial class BlockLayoutEngine
         return lines > 0 ? lines : -1;
     }
 
-    // The number of leading line boxes of the container's block formatting context whose bottom edges are within limit of the content top,
-    // or -1 when all of them are (no clamp point). Lines inside independent formatting contexts, floats and out-of-flow boxes are skipped.
-    private int CountFittingLines(int root, double limit, bool trimEnd = false)
+    // The number of leading line boxes of the container's block formatting context that sit above the clamp point, or -1 when there is
+    // none (everything fits). The clamp point is the last opportunity, in order, with everything above it within limit of the content top
+    // (CSS Overflow 4 section 5.2). The opportunities are after each line box and after each block box, so the lines of a box that is
+    // shorter than they are (height: 0) are above the opportunity at its end. Lines inside independent formatting contexts, floats and
+    // out-of-flow boxes are skipped.
+    private int CountFittingLines(int root, double limit, bool trimEnd, out bool notImmediate)
     {
+        notImmediate = false;
         Rect rb = _out.BorderBoxOf(root);
         Insets bd = _out.BorderOf(root), pd = _out.PaddingOf(root);
         double contentTop = bd.Top + pd.Top;
@@ -170,8 +178,9 @@ public sealed partial class BlockLayoutEngine
         int cachedParent = -1;
         double cachedTrail = 0;
         int lines = 0;
-        int fitting = 0;
-        bool stopped = false;
+        int best = 0;
+        bool over = false;
+        int[] stackL = _probeStackL;
         // Explicit stack of (fragment, y of its border-box top relative to the root's border-box top).
         int sp = 0;
         int[] stackF = _probeStack;
@@ -180,6 +189,7 @@ public sealed partial class BlockLayoutEngine
         stackF[sp] = _out.FirstChildOf(root);
         stackY[sp] = 0;
         stackP[sp] = root;
+        stackL[sp] = 0;
         sp++;
         while (sp > 0)
         {
@@ -187,6 +197,26 @@ public sealed partial class BlockLayoutEngine
             double y0 = stackY[sp - 1];
             if (f < 0)
             {
+                if (sp >= 2)
+                {
+                    // The end of a block box: an opportunity just after it. The root's own end is not one.
+                    int done = stackP[sp - 1];
+                    Rect db = _out.BorderBoxOf(done);
+                    // An empty block's margins collapse through it into the gap before it, which its position already includes.
+                    double ownMargin = db.Height <= 0 && lines == stackL[sp - 1] ? 0 : BlockMarginBottom(done, pw);
+                    double after = y0 + db.Height - contentTop + ownMargin + TrailingExtent(stackP, sp - 2, root, pw);
+                    if (after <= limit + 0.01)
+                    {
+                        best = lines;
+                        // A box with lines closes right after its last line; one without any is a block between the last line and the clamp point.
+                        notImmediate = lines == stackL[sp - 1];
+                    }
+                    else
+                    {
+                        over = true;
+                    }
+                }
+
                 sp--;
                 continue;
             }
@@ -197,27 +227,25 @@ public sealed partial class BlockLayoutEngine
             if (k == FragmentKind.Line)
             {
                 lines++;
-                if (!stopped)
+                // CSS Overflow 4 section 5.1: the boxes the line sits in close right after it, so their bottom border, padding and
+                // margin must fit as well.
+                int parent = stackP[sp - 1];
+                if (parent != cachedParent)
                 {
-                    // CSS Overflow 4 section 5.1: the boxes the line sits in close right after it, so their bottom border, padding and
-                    // margin must fit as well.
-                    int parent = stackP[sp - 1];
-                    if (parent != cachedParent)
-                    {
-                        cachedParent = parent;
-                        cachedTrail = TrailingExtent(stackP, sp - 1, root, pw);
-                    }
+                    cachedParent = parent;
+                    cachedTrail = TrailingExtent(stackP, sp - 1, root, pw);
+                }
 
-                    // CSS Inline 3 section 6.2: with text-box-trim: trim-end the last line shown is cut back to its text-box-edge, so the room it needs is less.
-                    double trimmed = trimEnd ? _out.LineEdgeOf(f).Under : 0;
-                    if (y0 + b.Y + b.Height - trimmed - contentTop + cachedTrail <= limit + 0.01)
-                    {
-                        fitting++;
-                    }
-                    else
-                    {
-                        stopped = true;
-                    }
+                // CSS Inline 3 section 6.2: with text-box-trim: trim-end the last line shown is cut back to its text-box-edge, so the room it needs is less.
+                double trimmed = trimEnd ? _out.LineEdgeOf(f).Under : 0;
+                if (y0 + b.Y + b.Height - trimmed - contentTop + cachedTrail <= limit + 0.01)
+                {
+                    best = lines;
+                    notImmediate = false;
+                }
+                else
+                {
+                    over = true;
                 }
 
                 continue;
@@ -243,10 +271,17 @@ public sealed partial class BlockLayoutEngine
             stackF[sp] = _out.FirstChildOf(f);
             stackY[sp] = y0 + b.Y;
             stackP[sp] = f;
+            stackL[sp] = lines;
             sp++;
         }
 
-        return stopped ? fitting : -1;
+        return over ? best : -1;
+    }
+
+    private double BlockMarginBottom(int frag, double pw)
+    {
+        double mb = MarginPx(_boxes.Make(_out.BoxOf(frag)).Values.MarginBottom, pw);
+        return mb > 0 ? mb : 0;
     }
 
     // The block-size the ancestors below the clamp root add after a clamp point inside them: each one's bottom border and padding, and the bottom
@@ -280,6 +315,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     private readonly int[] _probeStackP = new int[4096];
+    private readonly int[] _probeStackL = new int[4096];
     private readonly int[] _probeStack = new int[4096];
     private readonly double[] _probeStackY = new double[4096];
 
@@ -449,6 +485,11 @@ public sealed partial class BlockLayoutEngine
                     cur = cur.FirstChild;
                     continue;
                 }
+            }
+
+            if (cur.Index == c.Index)
+            {
+                return false; // an empty block: its own siblings are not part of it
             }
 
             while (cur.NextSibling.IsNull)

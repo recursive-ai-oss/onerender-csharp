@@ -89,6 +89,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // A line-clamp container with a limit (LineClamp.cs): the lines it may still show before its clamp point.
         public bool Clamp;
         public bool ClampAuto;
+        public bool ClampNotImmediate;
         public int ClampLeft;
 
         public int Box;
