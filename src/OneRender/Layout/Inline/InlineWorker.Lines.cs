@@ -786,7 +786,8 @@ internal sealed partial class InlineWorker
                 fw = Math.Min(Math.Max(min, _availW), max); // shrink-to-fit, CSS2 §10.3.5
             }
 
-            if (el.W2 <= Eps || el.W2 + fw <= avail + Eps)
+            // CSS2 §9.5.1 rule 5: a float is no higher than any earlier float, so once one has gone below the line every later one on it does too.
+            if (_deferredN == 0 && (el.W2 <= Eps || el.W2 + fw <= avail + Eps))
             {
                 Box fb = _boxes.Make(el.Box);
                 Fragment f = ex.PlaceFloat(in request, _parent, fb, request.BfcTop + top, out Rect margin);
