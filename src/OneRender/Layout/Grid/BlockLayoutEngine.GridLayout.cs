@@ -278,6 +278,13 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 h = it.MeasH;
+                if (!it.Replaced && !v.HeightIsIntrinsic && (v.MinHeight.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent) && !double.IsNaN(minH) && !double.IsNaN(maxH))
+                {
+                    // Sizing 3 section 5.2.1: a percentage min or max height unresolved while the row was sized applies to the content height
+                    // against the area the row ended up with.
+                    h = Math.Max(minH, Math.Min(maxH, Math.Max(0, h - padV))) + padV;
+                }
+
                 if (it.ContentBaseline != 0 && cx.LaneAxis != 1 && !it.Replaced)
                 {
                     // Box Alignment 3 §7.1, §9.3: the room that lines its baseline up with its group is part of the item's own box.

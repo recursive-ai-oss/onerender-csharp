@@ -125,6 +125,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         var images = new ImageStore(resources, baseUrl);
         var options = new PagedOptions(WptSystemFonts.ForCurrentThread(_store.Root))
         {
+            SafePrintableInset = SafePrintableInset(source),
             DefaultPage = PrintPage,
             BaseUrl = baseUrl,
             Resources = resources,
@@ -221,6 +222,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         return pages;
+    }
+
+    // A test names the width of the unprintable edge of its sheet, in centimetres, in <meta name="safe-printable-inset" content="1.27">.
+    private static double SafePrintableInset(string source)
+    {
+        int at = source.IndexOf("name=\"safe-printable-inset\"", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return 0;
+        }
+
+        int c = source.IndexOf("content=\"", at, StringComparison.Ordinal);
+        int end = c < 0 ? -1 : source.IndexOf('"', c + 9);
+        return end > 0 && double.TryParse(source.AsSpan(c + 9, end - c - 9), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double cm) ? cm * 96 / 2.54 : 0;
     }
 
     // A .sub file is substituted as the suite's server would, with the server's port fixed (the engine has no server).
