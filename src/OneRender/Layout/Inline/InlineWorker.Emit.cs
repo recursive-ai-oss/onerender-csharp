@@ -479,6 +479,130 @@ internal sealed partial class InlineWorker
         }
     }
 
+    /// <summary>
+    /// CSS Writing Modes 3 §2.4.5.2: when reordering splits an inline box into fragments with other content between them, the margin, border and
+    /// padding of its start edge go on the start-most fragment in visual order and those of its end edge on the end-most, not where the
+    /// logical start and end happen to land. The edges of such a box move to the visual ends of its pieces on the line.
+    /// </summary>
+    private void PlaceSplitBoxEdges()
+    {
+        if (_pn > MaxEdgeFixPieces)
+        {
+            return;
+        }
+
+        bool mixed = false;
+        for (int i = 1; i < _pn && !mixed; i++)
+        {
+            mixed = _pc[i].Level != _pc[0].Level;
+        }
+
+        if (!mixed)
+        {
+            return;
+        }
+
+        for (int li = 0; li < _pn; li++)
+        {
+            if (_pc[li].Kind is not (PK.Open or PK.Close))
+            {
+                continue;
+            }
+
+            int box = _el[_pc[li].Elem].Box;
+            bool seen = false;
+            for (int e = 0; e < li && !seen; e++)
+            {
+                seen = _pc[e].Kind is PK.Open or PK.Close && _el[_pc[e].Elem].Box == box;
+            }
+
+            if (seen)
+            {
+                continue;
+            }
+
+            // The extent of the box's own content in visual order, and whether other content stands inside it.
+            int first = -1, last = -1;
+            for (int k = 0; k < _pn; k++)
+            {
+                ref Piece q = ref _pc[_order[k]];
+                if (!InSubtree(q.Owner, box) || (q.Kind is PK.Open or PK.Close && _el[q.Elem].Box == box))
+                {
+                    continue;
+                }
+
+                first = first < 0 ? k : first;
+                last = k;
+            }
+
+            if (first < 0)
+            {
+                continue;
+            }
+
+            bool split = false;
+            for (int k = first; k <= last && !split; k++)
+            {
+                split = !InSubtree(_pc[_order[k]].Owner, box);
+            }
+
+            if (!split)
+            {
+                continue;
+            }
+
+            // Take the box's own edge pieces out of the order, then put the left edge before the first content piece and the right edge after the last.
+            bool rtl = V(box).Direction == DirectionKind.Rtl;
+            int open = -1, close = -1, w = 0;
+            for (int k = 0; k < _pn; k++)
+            {
+                int idx = _order[k];
+                if (_pc[idx].Kind is PK.Open or PK.Close && _el[_pc[idx].Elem].Box == box)
+                {
+                    if (_pc[idx].Kind == PK.Open)
+                    {
+                        open = idx;
+                    }
+                    else
+                    {
+                        close = idx;
+                    }
+
+                    continue;
+                }
+
+                _order[w++] = idx;
+            }
+
+            // Recompute the extent in the compacted order.
+            first = last = -1;
+            for (int k = 0; k < w; k++)
+            {
+                if (InSubtree(_pc[_order[k]].Owner, box))
+                {
+                    first = first < 0 ? k : first;
+                    last = k;
+                }
+            }
+
+            int leftEdge = rtl ? close : open, rightEdge = rtl ? open : close;
+            // Insert the right edge first so the left insertion does not shift it.
+            if (rightEdge >= 0)
+            {
+                Array.Copy(_order, last + 1, _order, last + 2, w - last - 1);
+                _order[last + 1] = rightEdge;
+                w++;
+            }
+
+            if (leftEdge >= 0)
+            {
+                Array.Copy(_order, first, _order, first + 1, w - first);
+                _order[first] = leftEdge;
+                w++;
+            }
+        }
+    }
+
     private bool InSubtree(int owner, int box)
     {
         while (owner != box)
@@ -844,6 +968,7 @@ internal sealed partial class InlineWorker
 
         TextShaping.GetVisualOrder(_plv.AsSpan(0, _pn), _order.AsSpan(0, _pn));
         PlaceBoxEdges();
+        PlaceSplitBoxEdges();
         double x = x0;
         for (int k = 0; k < _pn; k++)
         {
@@ -1307,6 +1432,10 @@ internal sealed partial class InlineWorker
         }
     }
 
+    // Characters whose own direction is right to left (Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan and Mandaic blocks and the presentation forms).
+    private static bool IsStrongRtl(char c) =>
+        c is (>= '\u0590' and <= '\u08FF') or (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFF') || char.IsSurrogate(c);
+
     private void EmitText(in Piece p, Fragment parent, double ox, double oy, bool hyphen)
     {
         ref Elem el = ref _el[p.Elem];
@@ -1366,7 +1495,9 @@ internal sealed partial class InlineWorker
             }
 
             _clx[v - va] = cx;
-            double shiftRtl = rtl ? ex : 0;
+            // Spacing follows a character in its own reading direction, which puts it on the left of a right-to-left letter. A letter that
+            // is only reordered by a bidi override keeps its own left-to-right reading: its spacing stays on its right.
+            double shiftRtl = rtl && (hyphen || IsStrongRtl(_t[el.Start + cl.TextStart])) ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
             // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
             // differs between two markups that split the same text into different runs. Every glyph is placed from its cluster's exactly
