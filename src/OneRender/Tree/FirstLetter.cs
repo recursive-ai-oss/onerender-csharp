@@ -310,6 +310,12 @@ internal static class FirstLetterExtent
                 {
                     i++;
                 }
+                else if (i > start && (IsSpace(text[i]) || IsWideSpace(text[i])) && text[i] != '\u3000' && TypographicSpacesEnd(text, i) is int spacesEnd and > 0)
+                {
+                    // Pseudo-Elements 4 section 2.2: the typographic spaces (Zs but U+3000) between the punctuation and the letter are part of
+                    // ::first-letter, which includes a space that collapses; they count only when something follows them to be the letter.
+                    i = spacesEnd;
+                }
                 else
                 {
                     break;
@@ -371,6 +377,18 @@ internal static class FirstLetterExtent
         }
 
         return head.Length;
+    }
+
+    // The index after the run of spaces that starts at `i`, or 0 when the text ends within it.
+    private static int TypographicSpacesEnd(ReadOnlySpan<char> text, int i)
+    {
+        int j = i;
+        while (j < text.Length && text[j] != '\u3000' && (IsSpace(text[j]) || IsWideSpace(text[j]) || IsFixedSpace(text[j])))
+        {
+            j++;
+        }
+
+        return j < text.Length ? j : 0;
     }
 
     private static bool IsWideSpace(char c) => c is >= ' ' and <= ' ' and not ' ' or '　' or ' ' or ' ';
