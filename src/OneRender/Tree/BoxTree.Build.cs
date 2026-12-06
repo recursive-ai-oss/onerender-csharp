@@ -193,7 +193,7 @@ public sealed partial class BoxTree
         }
 
         ReplacedKind replaced = st.ReplacedOf(s);
-        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.TagNameOf(s).Equals("br", StringComparison.Ordinal);
+        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.IsLineBreakElement(s);
         if (d.IsContents)
         {
             // CSS Display 3 §2.5: the element generates no box and its children are generated as if they were its parent's children;

@@ -432,6 +432,11 @@ public sealed partial class HtmlFrontEnd
             _tree.SetLanguage(idx, documentLanguage);
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("br", StringComparison.Ordinal))
+        {
+            _tree.SetPlainBr(idx, _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow } && AppearanceDisabling.IsAuthorDeclared(cs, "display")); // HTML rendering section 15.3.1: br's newline display is the user agent's; an author display replaces it
+        }
+
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
@@ -500,7 +505,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 } && HasFallbackContent(element))
+            && element.GetAttribute("data") is not { Length: > 0 } && (HasFallbackContent(element) || HasScrollButtonRule(styles, element)))
         {
             // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
             // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
