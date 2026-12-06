@@ -87,7 +87,36 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether that box had no content at all (so its baseline is synthesized, not read from a line).</summary>
     private bool _measuredRootEmpty;
 
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
+    /// <summary>Whether the box is a flow root whose block axis is the other way round from its container's (an orthogonal flow, CSS Writing Modes 4 section 7.3).</summary>
+    private static bool IsOrthogonalFlowRoot(Box b) =>
+        b.Kind == BoxKind.Container && b.Values.IsFlowRoot && (b.Values.Frame == FlowFrame.HorizontalTb) != (b.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(b.Context);
+
+    /// <summary>The physical width of an orthogonal flow root from its lines alone: its specified width is ignored (it is the root's block size).</summary>
+    private double OrthogonalContentWidth(Box root)
+    {
+        int saved = _contentBlockRoot;
+        _contentBlockRoot = root.Index;
+        try
+        {
+            return OrthogonalContentWidthCore(root);
+        }
+        finally
+        {
+            _contentBlockRoot = saved;
+        }
+    }
+
+    private int _contentBlockRoot = -1;
+
+    private double OrthogonalContentWidthCore(Box root)
+    {
+        ref readonly ComputedValues rv = ref root.Values;
+        Fragment under = _out.Count == 0 ? default : _out.Root;
+        MeasureFlowRoot(root, under, in rv, double.NaN, double.NaN, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _, double.NaN, 0, false, true);
+        return double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+    }
+
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false, bool contentWidth = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
@@ -104,7 +133,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        double sw = double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
+        // contentWidth asks for the size the lines alone give (the content size suggestion of Flexbox 1 section 4.5), not the specified width.
+        double sw = contentWidth ? double.NaN : double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
         double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);

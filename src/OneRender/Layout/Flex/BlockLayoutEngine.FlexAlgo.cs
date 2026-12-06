@@ -533,6 +533,12 @@ public sealed partial class BlockLayoutEngine
                 {
                     imin = rw;
                 }
+                else if (IsOrthogonalFlowRoot(k))
+                {
+                    // Flexbox 1 section 4.5: the content size suggestion is the content-based size; the root's width is its block size, which
+                    // the specified size suggestion already covers.
+                    imin = OrthogonalContentWidth(k);
+                }
                 else if (!double.IsNaN(ratioMain))
                 {
                     // Flexbox §4.5 with CSS Sizing 4 §5.1: the content size suggestion of a box with a preferred ratio and a definite cross size.
