@@ -750,7 +750,18 @@ public sealed partial class PagedDocument
     /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
     /// <param name="cancellationToken">Cancels the painting.</param>
     /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
-    public void PaintContent(DisplayList list, double originX, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
+    public void PaintContent(DisplayList list, double originX, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default) =>
+        PaintContent(list, originX, 0, painter, tags, cancellationToken);
+
+    /// <summary>Paints the content of every page into <paramref name="list"/>, which is cleared first, shifted left by <paramref name="originX"/> px and up by <paramref name="originY"/> px.</summary>
+    /// <param name="list">The list to fill.</param>
+    /// <param name="originX">The content-space x that becomes x = 0 of the list. 0 paints in content space.</param>
+    /// <param name="originY">The content-space y that becomes y = 0 of the list, so a page whose content starts at a fractional offset (a margin of 2 cm) can be drawn there. 0 paints in content space.</param>
+    /// <param name="painter">A painter to reuse; null makes a new one.</param>
+    /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
+    /// <param name="cancellationToken">Cancels the painting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
+    public void PaintContent(DisplayList list, double originX, double originY, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
         (painter ?? new Painter()).Paint(
@@ -759,6 +770,7 @@ public sealed partial class PagedDocument
             new PaintOptions(_contentWidth, _pages[0].Geometry.ContentHeight)
             {
                 OriginX = originX,
+                OriginY = originY,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,

@@ -122,6 +122,12 @@ public sealed partial class FragmentTree
 
         int i = _count++;
         DropTableBorders(i);
+        if (TryGetTableBorders(source, out TableBorderPaint sourceBorders))
+        {
+            // CSS Tables 3 §2: every piece of a collapsed-border table or cell draws the borders that won on its sides.
+            SetTableBorders(i, in sourceBorders);
+        }
+
         DropGapRules(i);
         _kind[i] = _kind[source];
         _traits[i] = _traits[source];

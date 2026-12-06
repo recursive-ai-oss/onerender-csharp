@@ -499,6 +499,18 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void ABottomAlignedBoxTallerThanTheLineGrowsTheLineUpward()
+    {
+        // The rest of the line sits on the bottom of the taller box, so its baseline is below where it would be in a short line; a
+        // top-aligned box grows the line downward and leaves the baseline where it was.
+        double plain = Run("<div id=a>x</div>").Lines("a")[0].Baseline;
+        double bottom = Run("<div id=a>x<span style='display:inline-block;height:50px;vertical-align:bottom'></span></div>").Lines("a")[0].Baseline;
+        double top = Run("<div id=a>x<span style='display:inline-block;height:50px;vertical-align:top'></span></div>").Lines("a")[0].Baseline;
+        Assert.Equal(plain, top, 3);
+        Assert.Equal(plain + 50 - Run("<div id=a>x</div>")["a"].Height, bottom, 3);
+    }
+
+    [Fact]
     public void MiddleCentresTheBoxOnTheBaselinePlusHalfTheXHeight()
     {
         Lay l = Run("<div id=a>x<span id=b style='display:inline-block;width:10px;height:10px;vertical-align:middle'></span></div>");
@@ -649,6 +661,20 @@ public class InlineLayoutTests
         Assert.Single(Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb)</div>").Lines("a"));
         Assert.Equal(Run("<div id=a style='width:" + Px(w) + "px'>aa bbb) cc</div>").Lines("a").Count, Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb) cc</div>").Lines("a").Count);
         Assert.Equal(2, Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb<span style='padding-right:3px'>)</span></div>").Lines("a").Count);
+    }
+
+    [Fact]
+    public void ANegativeEndMarginCountsInLineFitOnlyWhenTheBoxStartMarginIsNegativeToo()
+    {
+        // No spec text was found that distinguishes the two cases; the rule matches the observed behaviour of the two reference tests that
+        // disagree otherwise: a lone negative end margin does not let the word fit (a grid item whose last box has margin-inline-end -1px), while
+        // a box with negative margins on both sides does (the hanging-punctuation reference that stands in for a hanging first and last glyph).
+        double w = W("aa bbb");
+        double b = W("b");
+        string lone = "<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-right:-" + Px(b) + "px'>bbbb</span></div>";
+        Assert.Equal(2, Run(lone).Lines("a").Count);
+        string both = "<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-left:-1px;margin-right:-" + Px(b) + "px'>bbbb</span></div>";
+        Assert.Single(Run(both).Lines("a"));
     }
 
     [Fact]

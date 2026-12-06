@@ -136,6 +136,7 @@ internal sealed partial class InlineWorker
 
     private void ResetState(Box container, IFontProvider fonts, IAtomicInlineHost? host, bool layout, CancellationToken ct)
     {
+        _besideFloat = false;
         _boxes = container.Tree!;
         _container = container;
         _fonts = fonts;

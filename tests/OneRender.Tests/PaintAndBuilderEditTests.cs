@@ -219,15 +219,15 @@ public class PaintAndBuilderEditTests
     [Fact]
     public void EmphasisMarksSitOverOrUnderTheTextInTheirColor()
     {
-        // The marks sit against the text's content area like a ruby annotation (Text Decoration 4 section 3.4), and the line grows by what
-        // they need beyond its half-leading, so they stay inside the box that the padding surrounds.
+        // The marks sit above the text like a ruby annotation (Text Decoration 4 section 3.4), their row ending 0.8 em above the baseline;
+        // on the first line of a plain block the row overflows the block's start rather than growing the line.
         const string text = "<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000;text-emphasis-color:#f00;text-emphasis-style:filled dot{0}'>ab c</div></div>";
         RgbaImage plain = Render("<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000'>ab c</div></div>", 80, 60);
         Assert.Equal(0, RedRows(plain, out _, out _));
 
         RgbaImage over = Render(string.Format(text, string.Empty), 80, 60);
         Assert.True(RedRows(over, out int overFirst, out int overLast) >= 6, "marks were painted");
-        Assert.True(overFirst >= 20 && overLast < 30, "over marks lie above the glyphs, in the room the line grew by");
+        Assert.True(overFirst >= 5 && overLast < 30, "over marks lie above the glyphs, overflowing the line start");
 
         RgbaImage under = Render(string.Format(text, ";text-emphasis-position:under"), 80, 60);
         Assert.True(RedRows(under, out int underFirst, out _) >= 6);
@@ -250,9 +250,31 @@ public class PaintAndBuilderEditTests
         double a = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(plain)).BorderBox.Height;
         double b = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(marked)).BorderBox.Height;
         Assert.Equal(20, a);
-        // Text Decoration 4 section 3.4: the effect of marks on the line height is that of ruby text (CSS Ruby 1 section 3.6). The mark row is
-        // half the font size, the line-height 1 leaves a half-leading below zero for this font, and the line grows by the row less that.
-        Assert.True(b > a + 10 && b < a + 12, "the line grew by the mark row beyond the half-leading");
+        // Text Decoration 4 section 3.4: the effect of marks on the line height is that of ruby text (CSS Ruby 1 section 3.6). Chrome lets
+        // the annotation row of a first line overflow the start of a plain block instead of growing the line (measured with ruby, margin 0),
+        // so the marked first line is as tall as the plain one.
+        Assert.Equal(a, b);
+    }
+
+    [Fact]
+    public void EmphasisMarksGrowALaterLineByTheRowBeyondTheLeadingBelowThePreviousLine()
+    {
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", D("display:block;font:20px/1 Liberation Sans;text-emphasis-style:none;"));
+        StyledNode plain = tree.AddElement(root, "p", D("display:block;margin:0;"));
+        tree.AddText(plain, "x");
+        tree.AddElement(plain, "br", D("display:inline;"));
+        tree.AddText(plain, "x");
+        StyledNode marked = tree.AddElement(root, "p", D("display:block;margin:0;"));
+        tree.AddText(marked, "x");
+        tree.AddElement(marked, "br", D("display:inline;"));
+        StyledNode span = tree.AddElement(marked, "span", D("display:inline;text-emphasis-style:open circle;"));
+        tree.AddText(span, "x");
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 200 });
+        page.Flush();
+        double a = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(plain)).BorderBox.Height;
+        double b = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(marked)).BorderBox.Height;
+        Assert.True(b > a, "the second line grew by the mark row");
     }
 
     // CSS Fonts 4 §2.5 and CSS Sizing 3 §5: text of font-size 0 contributes no width, so a shrink-to-fit box around it is empty and paints nothing.

@@ -170,6 +170,42 @@ internal static class Woff2Decoder
             return FontLoadStatus.InvalidContainer;
         }
 
+        // WOFF2 section 4: the blocks follow one another, each starting on a 4-byte boundary after at most three null bytes of padding, and the
+        // last one ends the file. Extra bytes between blocks or after the last, and overlapping or out-of-range blocks, make the file invalid.
+        long compEnd = (long)pos + compressedSize;
+        long metaOffset = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(28));
+        long metaLength = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(32));
+        long privOffset = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(40));
+        long privLength = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(44));
+        long end = compEnd;
+        if (metaLength > 0)
+        {
+            if (metaOffset != ((end + 3) & ~3L))
+            {
+                why = "The WOFF2 metadata block does not follow the font data.";
+                return FontLoadStatus.InvalidContainer;
+            }
+
+            end = metaOffset + metaLength;
+        }
+
+        if (privLength > 0)
+        {
+            if (privOffset != ((end + 3) & ~3L))
+            {
+                why = "The WOFF2 private data block does not follow the previous block.";
+                return FontLoadStatus.InvalidContainer;
+            }
+
+            end = privOffset + privLength;
+        }
+
+        if (end > data.Length || data.Length > ((end + 3) & ~3L))
+        {
+            why = "The WOFF2 file has extra data after its last block, or a block lies beyond the file.";
+            return FontLoadStatus.InvalidContainer;
+        }
+
         // §6: the table data block is one Brotli stream whose size must equal the sum of the stored lengths.
         byte[] block = new byte[storedTotal];
         int written;
@@ -234,6 +270,13 @@ internal static class Woff2Decoder
                 if (s != FontLoadStatus.Ok)
                 {
                     return s;
+                }
+
+                // WOFF2 section 5.1: the loca entry's original length is the size of the table the glyf data reconstructs.
+                if (entries[locaIndex].OrigLength != loca.Length)
+                {
+                    why = "The loca table's original length does not match the reconstructed table.";
+                    return FontLoadStatus.InvalidContainer;
                 }
 
                 e.Output = glyf;

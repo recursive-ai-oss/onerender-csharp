@@ -24,6 +24,12 @@ public readonly struct PaintOptions
     /// </summary>
     public double OriginX { get; init; }
 
+    /// <summary>
+    /// The y coordinate in CSS px of the tree that becomes y = 0 of the list: the whole list is shifted up by this much, so a page whose content
+    /// starts at a fractional offset can be drawn there. Default 0 (no shift); not finite means 0.
+    /// </summary>
+    public double OriginY { get; init; }
+
     /// <summary>Viewport width in CSS px; 0 or less means unknown.</summary>
     public double ViewportWidth { get; }
 
@@ -301,10 +307,16 @@ public sealed partial class Painter
         _lastTree = fragments;
         try
         {
-            bool shifted = options.OriginX != 0 && double.IsFinite(options.OriginX);
+            // The whole pixels of the x origin shift the list; what is left of it, and all of the y origin, move the boxes before their
+            // edges snap to device pixels, so a page whose content starts at a fractional offset snaps in page space.
+            double originX = double.IsFinite(options.OriginX) ? options.OriginX : 0;
+            double wholeX = Math.Truncate(originX);
+            _preShiftX = originX - wholeX;
+            _preShiftY = double.IsFinite(options.OriginY) ? options.OriginY : 0;
+            bool shifted = wholeX != 0;
             if (shifted)
             {
-                list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)options.OriginX, 0));
+                list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)wholeX, 0));
             }
 
             Run(options, cancellationToken);
@@ -604,14 +616,16 @@ public sealed partial class Painter
 
     // link: this is the full classification pass, which also links the fragment into its owner's phase lists and resets the per-fragment
     // counters; without it only the values that follow from geometry and style are recomputed (see TryPatch).
+    private double _preShiftX, _preShiftY;
+
     private void VisitCore(int i, bool link)
     {
         int parent = _tree.ParentOf(i);
         Rect bb = _tree.BorderBoxOf(i);
         if (parent < 0)
         {
-            _absX[i] = bb.X;
-            _absY[i] = bb.Y;
+            _absX[i] = bb.X - _preShiftX;
+            _absY[i] = bb.Y - _preShiftY;
         }
         else
         {
