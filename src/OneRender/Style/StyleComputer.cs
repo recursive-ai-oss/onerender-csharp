@@ -212,6 +212,9 @@ internal sealed partial class StyleComputer
         _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).
         Step(PropertyId.FontFamily, hasParent);
+        // font-size: math reads the element's math-depth, so the math properties are resolved first.
+        Step(PropertyId.MathStyle, hasParent);
+        Step(PropertyId.MathDepth, hasParent);
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
         _r.FontSize = Math.Max(0, _r.FontSize);
@@ -227,6 +230,8 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
+        // font-size-adjust changes the used size the ex, cap, ch and ic units measure, whatever order the declarations came in.
+        Step(PropertyId.FontSizeAdjust, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
@@ -237,7 +242,7 @@ internal sealed partial class StyleComputer
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth)
             {
                 continue;
             }
@@ -592,7 +597,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
             case PropertyId.FontKerning: d.FontKerningNone = s.FontKerningNone; break;
             case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
-            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~2) | (s.FontSynthesisOff & 2)); break;
+            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~10) | (s.FontSynthesisOff & 10)); break;
             case PropertyId.FontSynthesisSmallCaps: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~4) | (s.FontSynthesisOff & 4)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
             case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;

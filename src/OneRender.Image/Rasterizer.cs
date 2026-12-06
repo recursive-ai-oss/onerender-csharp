@@ -719,7 +719,10 @@ internal sealed partial class Rasterizer : IDisposable
     private bool IsUnitScaleTurn(in Matrix3x2 m)
     {
         float d = _dpr;
-        return _turns > 0 && (m.M11 == 0f || MathF.Abs(m.M11) == d) && (m.M12 == 0f || MathF.Abs(m.M12) == d) && (m.M21 == 0f || MathF.Abs(m.M21) == d) && (m.M22 == 0f || MathF.Abs(m.M22) == d);
+        // A 45 degree shear has entries of exactly 0 and 1 too, so the columns must also be at right angles: a shear is not a turn, and
+        // glyphs drawn one by one under it would show AA seams where abutting glyph boxes meet along the slanted edge.
+        return _turns > 0 && (m.M11 == 0f || MathF.Abs(m.M11) == d) && (m.M12 == 0f || MathF.Abs(m.M12) == d) && (m.M21 == 0f || MathF.Abs(m.M21) == d) && (m.M22 == 0f || MathF.Abs(m.M22) == d)
+            && (m.M11 * m.M21) + (m.M12 * m.M22) == 0f;
     }
 
     // Text turned a quarter by the current matrix (vertical writing modes): every glyph is built around its own origin, which the matrix

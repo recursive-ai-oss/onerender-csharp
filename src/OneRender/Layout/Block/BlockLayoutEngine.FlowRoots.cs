@@ -87,6 +87,11 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether that box had no content at all (so its baseline is synthesized, not read from a line).</summary>
     private bool _measuredRootEmpty;
 
+    /// <summary>The last baseline of that box in its own frame, read only when <see cref="_measureRootLast"/> is set (NaN otherwise or when it has none).</summary>
+    private double _measuredRootLastBaseline = double.NaN;
+
+    private bool _measureRootLast;
+
     /// <summary>Whether the box is a flow root whose block axis is the other way round from its container's (an orthogonal flow, CSS Writing Modes 4 section 7.3).</summary>
     private static bool IsOrthogonalFlowRoot(Box b) =>
         b.Kind == BoxKind.Container && b.Values.IsFlowRoot && (b.Values.Frame == FlowFrame.HorizontalTb) != (b.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(b.Context);
@@ -165,12 +170,14 @@ public sealed partial class BlockLayoutEngine
         Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
         _measuredRootBaseline = double.NaN;
+        _measuredRootLastBaseline = double.NaN;
         _measuredRootEmpty = true;
         if (!r.IsNull)
         {
             Rect rb = r.BorderBox;
             _measuredRootBaseline = r.Baseline;
             _measuredRootEmpty = r.FirstChild.IsNull;
+            _measuredRootLastBaseline = _measureRootLast ? LastBaselineFromFragment(r, rb.Height, true) : double.NaN;
             lineExtent = rb.Width;
             blockExtent = rb.Height;
         }

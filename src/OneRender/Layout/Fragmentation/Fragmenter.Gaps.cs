@@ -263,7 +263,7 @@ internal sealed partial class Fragmenter
             int piece = _pieces[pbase + j];
             // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
             double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
-            double hi = k == kE ? double.MaxValue : lo + _t.BorderBoxOf(piece).Height;
+            double hi = k == kE ? double.MaxValue : lo + _t.BorderBoxOf(piece).Height + _gridCut[j];
             // A flex container with a definite height measures its segments along the break axis in the block sizes the fragments consumed, not in where their
             // items sit: a break that trims a gap moves the items up, and a monolithic item that overflows its fragmentainer makes that
             // fragment longer, yet the segments run on from where the previous fragment's size ended (Break 3 §5.1).
