@@ -23,6 +23,20 @@ internal sealed class PaletteRule
     /// <summary>The entries <c>override-colors</c> replaces, with the colours that replace them.</summary>
     public List<(int Entry, PaintColor Color)> Overrides = [];
 
+    /// <summary>Whether the rule applies to a family (the one the face being drawn was added under).</summary>
+    public bool AppliesTo(string family)
+    {
+        foreach (string f in Families)
+        {
+            if (string.Equals(f, family, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Whether the rule applies to any family of a <c>font-family</c> list.</summary>
     public bool AppliesTo(Style.FontFamilyList? families)
     {

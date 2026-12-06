@@ -769,6 +769,30 @@ public sealed partial class HtmlPage
         }
     }
 
+    private static bool TryIndex(string text, out int index)
+    {
+        if (int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index))
+        {
+            return true;
+        }
+
+        index = 0;
+        if (!CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        LengthContext context = LengthContext.Default;
+        double v = q.Calc is not null ? q.Calc.Resolve(in context, 0) : q.Value;
+        if (!(v >= 0) || v > int.MaxValue || v != Math.Floor(v))
+        {
+            return false;
+        }
+
+        index = (int)v;
+        return true;
+    }
+
     // <integer [0,inf)> <color>, separated by top-level commas; an invalid pair makes the whole descriptor invalid.
     private static void ParseOverrideColors(string text, List<(int Entry, PaintColor Color)> into)
     {
@@ -789,8 +813,15 @@ public sealed partial class HtmlPage
             {
                 string pair = text.Substring(start, i - start).Trim();
                 start = i + 1;
-                int space = pair.IndexOf(' ', StringComparison.Ordinal);
-                if (space < 0 || !int.TryParse(pair.AsSpan(0, space), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int entry)
+                // The index is an integer or a calc() of numbers (CSS Values 4 section 10), up to the first space outside parentheses.
+                int space = -1, level = 0;
+                for (int q = 0; q < pair.Length && space < 0; q++)
+                {
+                    level += pair[q] == '(' ? 1 : pair[q] == ')' ? -1 : 0;
+                    space = pair[q] == ' ' && level == 0 ? q : -1;
+                }
+
+                if (space < 0 || !TryIndex(pair.Substring(0, space), out int entry)
                     || !CssColor.TryParse(CssTree.ParseComponentValueList(pair.Substring(space + 1)).Values, out CssColor color, ColorParseOptions.Default) || color.IsCurrentColor
                     || found.Count >= MaxPaletteOverrides)
                 {

@@ -209,8 +209,36 @@ public sealed partial class FontCatalog
     /// <summary>The <c>@font-palette-values</c> rules of the document being laid out, in source order; null when it has none. Replaced with the faces.</summary>
     internal List<PaletteRule>? PaletteRules { get; set; }
 
+    /// <summary>The family name an <c>@font-face</c> or registered face was added under, or null for a face the catalog did not add (a variable instance, say).</summary>
+    internal string? FamilyOfFace(OneFont.FontFace face)
+    {
+        foreach (KeyValuePair<string, List<FaceEntry>> kv in _web)
+        {
+            foreach (FaceEntry e in kv.Value)
+            {
+                if (ReferenceEquals(e.Face, face))
+                {
+                    return kv.Key;
+                }
+            }
+        }
+
+        foreach (KeyValuePair<string, List<FaceEntry>> kv in _registered)
+        {
+            foreach (FaceEntry e in kv.Value)
+            {
+                if (ReferenceEquals(e.Face, face))
+                {
+                    return kv.Key;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The last rule named <paramref name="name"/> that applies to a family of the list, or null.</summary>
-    internal PaletteRule? FindPaletteRule(string name, Style.FontFamilyList? families)
+    internal PaletteRule? FindPaletteRule(string name, Style.FontFamilyList? families, string? usedFamily = null)
     {
         if (PaletteRules is null)
         {
@@ -220,7 +248,7 @@ public sealed partial class FontCatalog
         for (int i = PaletteRules.Count - 1; i >= 0; i--)
         {
             PaletteRule r = PaletteRules[i];
-            if (string.Equals(r.Name, name, StringComparison.Ordinal) && r.AppliesTo(families))
+            if (string.Equals(r.Name, name, StringComparison.Ordinal) && (usedFamily is not null ? r.AppliesTo(usedFamily) : r.AppliesTo(families)))
             {
                 return r;
             }

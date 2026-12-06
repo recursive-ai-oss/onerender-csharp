@@ -402,7 +402,7 @@ public sealed partial class Painter
 
     // CSS Fonts 4 §9: the palette a text run uses. normal is the font's first palette; light and dark the first it marks for that background;
     // a dashed name the base-palette of the @font-palette-values rule for the family, with its override-colors laid over it.
-    private int ResolvePalette(ColorGlyphLayers layers, out PaletteRule? rule)
+    private int ResolvePalette(ColorGlyphLayers layers, OneFont.FontFace face, out PaletteRule? rule)
     {
         rule = null;
         string? name = _paletteName;
@@ -416,7 +416,7 @@ public sealed partial class Painter
             return layers.FirstPaletteFor(name == "dark");
         }
 
-        rule = _fonts?.Catalog.FindPaletteRule(name, _paletteFamilies);
+        rule = _fonts?.Catalog.FindPaletteRule(name, _paletteFamilies, _fonts.Catalog.FamilyOfFace(face));
         if (rule is null)
         {
             return 0;
@@ -433,7 +433,7 @@ public sealed partial class Painter
 
     private void DrawColorRun(ItemId id, in GlyphRun run, ColorGlyphLayers layers, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, int firstGlyph)
     {
-        int palette = ResolvePalette(layers, out PaletteRule? rule);
+        int palette = ResolvePalette(layers, run.Face, out PaletteRule? rule);
         ReadOnlySpan<int> ids = _tree.GlyphIds(in run).Slice(firstGlyph, count);
         if (_zeroClusters.Length < 1)
         {
