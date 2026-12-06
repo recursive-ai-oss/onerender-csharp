@@ -207,4 +207,17 @@ public class TextOverflowTests
         Assert.Equal("pre", p.GetResolvedValue(Ix.Id(p, "a"), "white-space"));
         Assert.Contains("[...]", Joined(Runs(Paint(p))), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ABlockEllipsisWiderThanTheLineTakesTheTextOverflowEllipsis()
+    {
+        // CSS Overflow 4 section 5: clamping happens first, then text-overflow applies to the line including the block ellipsis.
+        string src = ("<!DOCTYPE html>\n<meta charset=\"utf-8\">\n<title>CSS Overflow: interaction with text-overflo</title>\n<link rel=\"author\" title=\"Florian Rivoal\" href=\"https://florian.rivoal.net/\">\n<link rel=\"help\" href=\"https://drafts.csswg.org/css-overflow-4/#line-clamp\">\n<link rel=\"match\" href=\"reference/line-clamp-text-overflow-001-ref.html\">\n<meta name=\"assert\" content=\"clamping happens first, then if the line still overflows, text-overflow applies to the line including the block ellipsis\">\n<style>\n.clamp {\n  line-clamp: 3 \"very long block ellipsis\";\n  text-overflow: ellipsis;\n  overflow: hidden;\n  font-family: monospace;\n  width: 10ch;\n}\n.ref {\n  font-family: monospace;\n  width: 10ch;\n}\ndiv {\n    border: solid;\n    margin: 1em;\n    float: left;\n}\nspan {\n    white-space: pre;\n}\n</style>\n<p>Test passes if both box below have identical content\n<div class=ref>\n    text text\n    text text\n    very long…\n</div>\n<div class=\"clamp\">\n    text text\n    text text\n    text text\n    text text\n    text text\n    text text\n    text text\n    text text\n    text text\n</div>\n");
+        InteractivePage p = Open(src);
+        // The block ellipsis has no source text, so its glyph run is found by position: the run before the text-overflow ellipsis is the
+        // block ellipsis cut to the cluster boundary that leaves room, never the whole string and never nothing.
+        var runs = Runs(Paint(p));
+        Assert.Equal("\u2026", runs[^2].Text);
+        Assert.True(runs[^3].Right - runs[^3].Left > 50f && runs[^3].Right - runs[^3].Left < 80f, runs[^3].Left + ".." + runs[^3].Right);
+    }
 }

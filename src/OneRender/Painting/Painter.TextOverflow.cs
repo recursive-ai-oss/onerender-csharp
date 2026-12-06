@@ -234,17 +234,22 @@ public sealed partial class Painter
         // Does any item pass the inline-end edge?
         bool over = false;
         double minLeft = double.MaxValue, maxRight = double.MinValue;
-        int firstItem = -1;
+        int firstItem = -1, lastWide = -1;
         for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
         {
             _elLast = i;
-            if (firstItem < 0)
-            {
-                firstItem = i;
-            }
-
             double left = _absX[i];
             double right = left + _tree.BorderBoxOf(i).Width;
+            // A run with no width (the collapsed content a block overflow ellipsis left behind) is not the line's first character.
+            if (_tree.BorderBoxOf(i).Width > 0)
+            {
+                lastWide = i;
+                if (firstItem < 0)
+                {
+                    firstItem = i;
+                }
+            }
+
             minLeft = Math.Min(minLeft, left);
             maxRight = Math.Max(maxRight, right);
             over |= rtl ? left < cl - EllipsisEpsilon : right > cr + EllipsisEpsilon;
@@ -271,7 +276,7 @@ public sealed partial class Painter
         }
 
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
-        _elStart = rtl ? _elLast : firstItem;
+        _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
         _elRtl = rtl;
         _elWidth = w;
