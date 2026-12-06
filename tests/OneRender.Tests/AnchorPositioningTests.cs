@@ -17,6 +17,19 @@ public class AnchorPositioningTests
     }
 
     [Fact]
+    public void ABoxOutsideTheColumnsMeasuresTheBoundingBoxOfAFragmentedAnchor()
+    {
+        // Anchor Positioning 1 §2: outside the fragmentation context the anchor is the bounding rectangle of its fragments, while a box inside
+        // it sees the anchor unfragmented.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative'><div style='columns:2;column-gap:10px;column-fill:auto;width:170px;height:50px'>" +
+            "<div style='height:30px'></div><div style='anchor-name:--a;height:40px'></div>" +
+            "<div id=t style='position:absolute;left:anchor(--a left);top:anchor(--a top);width:anchor-size(--a width);height:anchor-size(--a height)'></div>" +
+            "</div></div>");
+        Assert.Equal(new Rect(0, 0, 170, 50), l["t"]);
+    }
+
+    [Fact]
     public void AnchorSizeSizesTheBoxFromTheAnchor()
     {
         PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div id=t style='position:absolute;position-anchor:--a;left:0;top:0;width:anchor-size(width);height:calc(anchor-size(height) + 5px)'></div>");

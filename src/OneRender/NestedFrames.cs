@@ -335,7 +335,7 @@ internal sealed class NestedFrames
             RecursiveAI.OneHtml.Node target = interactive.Page.Document.GetElementById(Uri.UnescapeDataString(fragment));
             if (!target.IsNull)
             {
-                interactive.ScrollIntoView(target, new Interaction.ScrollIntoViewOptions { Behavior = Interaction.ScrollBehavior.Instant });
+                interactive.ScrollToFragment(target);
             }
 
             if (Interactive)

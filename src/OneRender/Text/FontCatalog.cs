@@ -175,6 +175,9 @@ public sealed partial class FontCatalog
         return list;
     }
 
+    /// <summary>The <c>@font-feature-values</c> rules of the document being laid out; null when it has none. Replaced with the faces.</summary>
+    internal FontFeatureValues? FeatureValues { get; set; }
+
     internal void NoteFaceFailed() => Changed();
 
     /// <summary>
@@ -183,6 +186,7 @@ public sealed partial class FontCatalog
     /// </summary>
     public void ClearFontFaces()
     {
+        FeatureValues = null;
         int removed = 0;
         foreach (List<FaceEntry> l in _web.Values)
         {

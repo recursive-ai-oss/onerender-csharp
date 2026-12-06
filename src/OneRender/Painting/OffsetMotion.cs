@@ -128,7 +128,17 @@ internal static class OffsetMotion
             case OffsetPathKind.Box:
                 {
                     CornerRadii r = ctx.Radii;
-                    AddRoundRect(buf, 0, 0, w, h, in r);
+                    if (!ctx.Ks.IsRound && !r.IsZero)
+                    {
+                        // Motion Path 1 §2.1 with Borders 4 §3.9: a coord-box path follows the corner-shape contour (a bevel's chord, a notch's two legs).
+                        CornerKs ks = ctx.Ks;
+                        CornerContour.Append(buf, 0, 0, w, h, in r, in ks, 0, 0, 0, 0, 0, 0, true);
+                    }
+                    else
+                    {
+                        AddRoundRect(buf, 0, 0, w, h, in r);
+                    }
+
                     break;
                 }
 
@@ -380,6 +390,9 @@ internal static class OffsetMotion
                 (float)q[0].ResolveOr(w, 0), (float)q[1].ResolveOr(h, 0), (float)q[2].ResolveOr(w, 0), (float)q[3].ResolveOr(h, 0),
                 (float)q[4].ResolveOr(w, 0), (float)q[5].ResolveOr(h, 0), (float)q[6].ResolveOr(w, 0), (float)q[7].ResolveOr(h, 0))
             : default;
+
+    // The outline of a rectangle as a path, for shapes that are not motion paths (border-shape).
+    internal static void AppendRoundRect(PathBuffer p, double x0, double y0, double x1, double y1, in CornerRadii radii) => AddRoundRect(p, x0, y0, x1, y1, in radii);
 
     // The outline of a rectangle: from the left end of the top straight edge, clockwise, ending with a close (Motion Path 1 §3).
     private static void AddRoundRect(PathBuffer p, double x0, double y0, double x1, double y1, in CornerRadii radii)

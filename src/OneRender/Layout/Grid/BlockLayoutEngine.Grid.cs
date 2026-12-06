@@ -83,6 +83,7 @@ public sealed partial class BlockLayoutEngine
         public double BpR;
         public double BpT;
         public double BpB;
+        public double GutL, GutR, GutB; // the scrollbar gutters counted in Bp: inside the specified size, not added to it
 
         public int CbFrag;
         public int TfFrag;
@@ -182,9 +183,11 @@ public sealed partial class BlockLayoutEngine
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
         public int[] PlaceholderCtx = new int[8];
+        public double[] PlaceholderBoth = new double[8]; // the same edges counting both sides of the track, for automatically placed lanes subgrids
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
+        public int[] BaseLeaf = new int[16]; // the items sharing row-lane baseline groups: lane items and the items of the subgrids below them
         public int[] Abs = new int[16];
         public int AbsCount;
         public long[] OrderKeys = new long[16];
@@ -874,6 +877,14 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        int owner = a == 0 ? L.Ctx[k].Owner0 : L.Ctx[k].Owner1;
+        if (parent == owner && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
+        {
+            // Grid 3 §3.2: an automatically placed subgrid is placed after sizing, so it cannot inherit the line names of the lines it
+            // does not yet sit on.
+            return;
+        }
+
         int off = (a == 0 ? L.Ctx[k].Off0 : L.Ctx[k].Off1) - (a == 0 ? L.Ctx[parent].Off0 : L.Ctx[parent].Off1);
         ref GCtx pc = ref L.Ctx[parent];
         GridAxis pax = L.AxisOf((a == 0 ? pc.Owner0 : pc.Owner1), a);
@@ -1133,10 +1144,20 @@ public sealed partial class BlockLayoutEngine
             cx.Eff1 = s1 ? (double.IsNaN(cx.Gap1) ? parent.Eff1 : cx.Gap1) : ResolveGap(gap1, double.NaN);
             double basis = parent.CW;
             double ml = MarginPx(iv.MarginLeft, basis), mr = MarginPx(iv.MarginRight, basis);
-            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);
-            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis);
+            // CSS Overflow 3 §3: the scrollbars of a scroll container take room inside its border, like padding.
+            double gutL = 0, gutR = 0, gutB = 0;
+            if (_sbOn && ScrollbarBits.Applies(in iv))
+            {
+                ScrollbarBits.GuttersOf(_boxes, ib.Index, in iv, out gutL, out gutR, out gutB);
+            }
+
+            cx.GutL = gutL;
+            cx.GutR = gutR;
+            cx.GutB = gutB;
+            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis) + gutL;
+            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis) + gutR;
             cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
-            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis);
+            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis) + gutB;
             // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
             bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
             cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;

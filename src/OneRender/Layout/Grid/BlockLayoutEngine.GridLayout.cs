@@ -74,8 +74,10 @@ public sealed partial class BlockLayoutEngine
             var frag = new Fragment(_out, cx.Frag);
             Rect bb = _out.BorderBoxOf(cx.Frag);
             double l = Math.Min(0, cx.OvL), t = Math.Min(0, cx.OvT);
-            double r = Math.Max(bb.Width, cx.OvR), b = Math.Max(bb.Height, cx.OvB);
+            double r = Math.Max(bb.Width - cx.GutR, cx.OvR), b = Math.Max(bb.Height - cx.GutB, cx.OvB);
             _out.SetScrollableOverflow(frag, new Rect(l, t, r - l, b - t));
+            // A subgrid that is a scroll container wants the bars its content calls for, as a block container does when it closes.
+            ObserveScrollbarsAfterAbsolutes(cx.Frag);
             ref GCtx p = ref L.Ctx[cx.Parent];
             Box cbx = _boxes.Make(cx.Box);
             bool clipX = cbx.Values.OverflowX != OverflowKind.Visible, clipY = cbx.Values.OverflowY != OverflowKind.Visible;
@@ -842,6 +844,17 @@ public sealed partial class BlockLayoutEngine
                 // names, so auto-placement fills that many rows instead of one.
                 rc.Sub1 = true;
                 rc.Span1 = SubgridSpanOf(b.Values.GridRowStart, b.Values.GridRowEnd, b.Values.GridTemplateRows);
+            }
+
+            if (rc.LaneAxis == 1)
+            {
+                // Grid 3 §5: row lanes whose row tracks repeat to fill need the container's block size to know how many lanes there are,
+                // even when only the inline size is being measured.
+                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + Pad(b.Values.PaddingTop, 0) + Pad(b.Values.PaddingBottom, 0);
+                ResolveHeights(in b.Values, double.NaN, pv, 0, 0, double.NaN, double.NaN, out double specH, out double minH, out double maxH, out _);
+                rc.CH = specH;
+                rc.MinCH = minH;
+                rc.MaxCH = maxH;
             }
 
             rc.Gap0 = rc.Gap1 = double.NaN;
