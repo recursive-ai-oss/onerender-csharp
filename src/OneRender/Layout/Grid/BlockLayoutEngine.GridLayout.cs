@@ -821,7 +821,7 @@ public sealed partial class BlockLayoutEngine
             ref GCtx rc = ref L.Ctx[root];
             rc = default;
             rc.Box = b.Index;
-            rc.LaneAxis = b.Values.IsGridLanes ? LanesGridAxis(in b.Values) : -1;
+            rc.LaneAxis = LaysOutAsLanes(in b.Values) ? LanesGridAxis(in b.Values) : -1;
             rc.Frag = -1;
             rc.Parent = -1;
             rc.FirstChild = -1;
