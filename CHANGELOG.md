@@ -8,6 +8,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `SurfaceTooLargeException` (an `ArgumentOutOfRangeException` carrying `Width` and `Height`): `DisplayListRasterizer.Render` and `RenderRegion` throw it before allocating when an edge exceeds 16384 px or the area exceeds 64 Mpx, and `HtmlRender.ToImage` checks the size up front. Failures inside the imaging library surface as `RasterizationException`. Draw large paged output one page window at a time.
+
+### Fixed
+
+- A `meter` or `progress` with `appearance: none` draws its fallback bar again: the default track and fill parts the user agent style sheet now styles only make boxes when an author styles them (HTML rendering of meter and progress).
+- `tab-size: 1` (one space, just under half a `ch`) no longer doubles each tab to the next stop (CSS Text 3 section 6).
+- Layout and text conformance: fragmentation of floats, tables and paged media (parallel float flows, repeated table headers and footers, page-context counters, margin-box sizing), grid baselines in vertical writing modes, gap decorations, grid percentage sizes, text-autospace, ruby line height, letter-spacing and text-transform, text-overflow and block ellipsis, WOFF2 block validation, and SVG images with only a view box.
+
+### Added
+
 - `InteractivePage.GetCommittedValue(Node)` (the value without an IME preedit) and `TryGetPreeditRange(Node, out start, out length)` (where the preedit sits in `GetValue`). `SetValue` with exactly the displayed value during a composition changes nothing, so a host that reads and writes back the displayed value never commits the preedit.
 - Editing hosts: elements with `contenteditable` (true, `plaintext-only`, `false` islands) and `InteractivePage.DesignMode`. A host takes the caret by click, the arrow, Home and End keys, typing, Enter, Backspace and Delete, paste and cut, and IME composition, all as DOM edits on the mutable document wrapped in `beforeinput` (cancelable) and `input`. `GetEditingHost`, `IsContentEditable`, the caret view `HostEditView` (`PaintOptions.HostEditing`) and the existing caret, composition and clipboard calls cover hosts. See `docs/editing-hosts.md`.
 - Constraint validation on `InteractivePage` (HTML §4.10.20.3): `GetValidity(Node)` returns a `ValidityState` with every flag (`ValueMissing`, `TypeMismatch`, `PatternMismatch`, `TooLong`, `TooShort`, `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `BadInput`, `CustomError`, `Valid`); `CheckValidity(Node)` checks a control, form or fieldset and fires a non-bubbling, cancelable `invalid` event at each invalid control; `SetCustomValidity` and `GetCustomValidity` hold the custom message.
