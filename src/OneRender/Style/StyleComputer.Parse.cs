@@ -386,8 +386,11 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
+                // Bit 1 is weight none, bit 2 style none, bit 4 style oblique-only.
                 int bit = id == PropertyId.FontSynthesisWeight ? 1 : 2;
-                _r.FontSynthesisOff = (byte)(none ? _r.FontSynthesisOff | bit : _r.FontSynthesisOff & ~bit);
+                int obliqueOnly = id == PropertyId.FontSynthesisStyle && IsWord(v, "oblique-only") ? 4 : 0;
+                int clear = id == PropertyId.FontSynthesisStyle ? 6 : 1;
+                _r.FontSynthesisOff = (byte)(none ? (_r.FontSynthesisOff & ~clear) | bit : (_r.FontSynthesisOff & ~clear) | obliqueOnly);
                 return true;
             }
             case PropertyId.ListStylePosition:

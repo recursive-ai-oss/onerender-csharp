@@ -521,6 +521,16 @@ public sealed partial class FontCatalog
                     ?? Italic(set)
                     ?? Oblique(set, float.NegativeInfinity, -Eps, ascending: false, mirror: false);
                 break;
+            case FontStyleKind.Italic when (request.Synthesis & FontSynthesis.ObliqueOnly) != 0:
+                // font-synthesis-style: oblique-only: an oblique face stands in for italic only when the family has no upright one, and then
+                // every oblique face stays a candidate for the weight and stretch steps (CSS Fonts 4, font-synthesis-style).
+                picked = Italic(set) ?? Upright(set) ?? set.FindAll(static e => e.Style == FontStyleKind.Oblique);
+                if (picked.Count == 0)
+                {
+                    picked = null;
+                }
+
+                break;
             case FontStyleKind.Italic:
                 picked = Italic(set)
                     ?? Oblique(set, 11, float.PositiveInfinity, ascending: true, mirror: false)
@@ -553,6 +563,20 @@ public sealed partial class FontCatalog
             set.Clear();
             set.AddRange(picked);
         }
+    }
+
+    private static List<FaceEntry>? Upright(List<FaceEntry> set)
+    {
+        List<FaceEntry>? r = null;
+        foreach (FaceEntry e in set)
+        {
+            if (e.Style == FontStyleKind.Normal)
+            {
+                (r ??= []).Add(e);
+            }
+        }
+
+        return r;
     }
 
     private static List<FaceEntry>? Italic(List<FaceEntry> set)

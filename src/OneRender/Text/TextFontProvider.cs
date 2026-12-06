@@ -88,7 +88,7 @@ public sealed class TextFontProvider : IFontProvider
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
-        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), style.Ext.LanguageOverride, style.FontVariationSettings, !style.FontOpticalSizingNone);
+        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))) | ((style.FontSynthesisOff & 4) != 0 && (style.FontSynthesisOff & 2) == 0 ? FontSynthesis.ObliqueOnly : FontSynthesis.None), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), style.Ext.LanguageOverride, style.FontVariationSettings, !style.FontOpticalSizingNone);
         if (style.Ext.FontSizeAdjust != 0 && style.FontSize > 0)
         {
             request = request.WithAdjust(style.Ext.FontSizeAdjust < 0 ? -1f : Math.Max((float)style.Ext.FontSizeAdjust, float.Epsilon), (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));

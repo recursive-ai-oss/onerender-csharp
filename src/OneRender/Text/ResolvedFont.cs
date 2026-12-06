@@ -609,10 +609,10 @@ internal sealed class VariationPlan
                         v = -angle;
                         italicFromAxis = true;
                     }
-                    else if (r.Style == FontStyleKind.Italic && !hasItal && e.Style == FontStyleKind.Normal)
+                    else if (r.Style == FontStyleKind.Italic && !hasItal && e.Style is FontStyleKind.Normal or FontStyleKind.Oblique)
                     {
-                        // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3).
-                        v = -14;
+                        // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3), kept within the rule's range.
+                        v = -(e.Style == FontStyleKind.Oblique ? Math.Clamp(14f, e.ObliqueMin, e.ObliqueMax) : 14f);
                         italicFromAxis = true;
                     }
 
