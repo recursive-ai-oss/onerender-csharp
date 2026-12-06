@@ -69,7 +69,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         int parent = _tree.ParentOf(ownerIdx);
-        if (parent >= 0 && (ov.Ext.ScrollMarkerGroup & 3) == 2 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
+        if (parent >= 0 && ov.IsScrollContainer && (ov.Ext.ScrollMarkerGroup & 3) == 2 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
         {
             // The group is the container's following sibling, so it is added to the container's parent once the container is complete.
             CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup);
