@@ -239,7 +239,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
+            ResolveHeights(in v, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
             bool heightAuto = v.Height.Kind is LengthKind.Auto or LengthKind.Stretch || v.HeightIsIntrinsic;
             bool stretch = heightAuto && !mtAuto && !mbAuto && (it.Replaced ? a == AlignKind.Stretch : a is AlignKind.Normal or AlignKind.Stretch);
             // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An

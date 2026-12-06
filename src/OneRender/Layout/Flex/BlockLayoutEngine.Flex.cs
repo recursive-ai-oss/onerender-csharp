@@ -502,6 +502,20 @@ public sealed partial class BlockLayoutEngine
             return double.IsNaN(cb) ? double.NaN : pr.ContentTop + cb;
         }
 
+        int boxIndex = _out.BoxOf(frag.Index);
+        if (boxIndex >= 0 && !opposite)
+        {
+            Box lanes = _boxes.Make(boxIndex);
+            if (!lanes.IsNull && lanes.Values.IsGridLanes && lanes.Values.OwnFrame == FlowFrame.HorizontalTb && LaysOutAsLanes(in lanes.Values) && LanesGridAxis(in lanes.Values) == 0)
+            {
+                double lastSet = LanesLastBaseline(frag);
+                if (!double.IsNaN(lastSet))
+                {
+                    return lastSet;
+                }
+            }
+        }
+
         double best = double.NaN, off = 0;
         Fragment cur = frag.FirstChild;
         for (int guard = 0; guard < 1_000_000 && !cur.IsNull; guard++)
@@ -550,6 +564,71 @@ public sealed partial class BlockLayoutEngine
             }
 
             cur = cur.NextSibling;
+        }
+
+        return best;
+    }
+
+    /// <summary>The most items of a column grid lanes container whose last baseline set is searched; larger ones fall back to the last line.</summary>
+    private const int MaxLanesBaselineItems = 2048;
+
+    /// <summary>
+    /// Grid 3 §6.5: the last baseline set of a column grid lanes container (stacking axis vertical) is its lowest alignment baseline among
+    /// the items placed last in each track. An item is last in a track when no item below it shares a track, which is when their inline
+    /// extents overlap, because tracks never overlap. Measured from the container's border box top; NaN with no such item.
+    /// </summary>
+    private double LanesLastBaseline(Fragment frag)
+    {
+        int count = 0;
+        for (Fragment c = frag.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Box && ++count > MaxLanesBaselineItems)
+            {
+                return double.NaN;
+            }
+        }
+
+        double best = double.NaN;
+        for (Fragment a = frag.FirstChild; !a.IsNull; a = a.NextSibling)
+        {
+            if (a.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Rect ra = a.BorderBox;
+            bool last = true;
+            for (Fragment b = frag.FirstChild; !b.IsNull && last; b = b.NextSibling)
+            {
+                if (b.Kind != FragmentKind.Box || b.Index == a.Index)
+                {
+                    continue;
+                }
+
+                Rect rb = b.BorderBox;
+                bool shares = Math.Min(ra.Right, rb.Right) - Math.Max(ra.X, rb.X) > 1e-6;
+                if (shares && (rb.Y > ra.Y + 1e-6 || (Math.Abs(rb.Y - ra.Y) <= 1e-6 && b.Index > a.Index)))
+                {
+                    last = false;
+                }
+            }
+
+            if (!last)
+            {
+                continue;
+            }
+
+            double bl = LastBaselineFromFragment(a, ra.Height);
+            if (double.IsNaN(bl))
+            {
+                bl = ra.Height;
+            }
+
+            double v = ra.Y + bl;
+            if (double.IsNaN(best) || v > best)
+            {
+                best = v;
+            }
         }
 
         return best;

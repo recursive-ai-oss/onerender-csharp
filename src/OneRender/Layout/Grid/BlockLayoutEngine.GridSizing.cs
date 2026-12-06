@@ -1608,7 +1608,7 @@ public sealed partial class BlockLayoutEngine
         double borderW;
         if (it.Replaced)
         {
-            double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+            double rowBasis = (v.Height.IsPercentage || v.MaxHeight.IsPercentage || v.MinHeight.IsPercentage) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
             ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             // HTML 15.4: the 300 by 150 default of a replaced box with no size or ratio of its own is not an aspect ratio.
             bool hasRatio = rh > 0 && double.IsFinite(rw) && HasRatio(b, in v);

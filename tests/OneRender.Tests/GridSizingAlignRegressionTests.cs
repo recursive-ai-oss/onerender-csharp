@@ -337,4 +337,14 @@ public class GridSizingAlignRegressionTests
         var last = Lay("<div class='g'>" + string.Format(items, ";align-content:last baseline") + "</div>", css);
         Assert.Equal(plain["0/1/0/0"].Width, last["0/1/0/0"].Width, 6);
     }
+
+    // Grid 3 §6.6: in column lanes a percentage block size inside a calculation resolves against the container's content box, as a plain
+    // percentage does, so calc(2px + 100%) of a 10px container is 12px.
+    [Fact]
+    public void ColumnLanesResolveCalcPercentageHeightsAgainstTheContainer()
+    {
+        string css = ".g{display:grid-lanes;height:10px;width:100px;grid-template-columns:30px;font:16px/1 Liberation Sans}.i{height:calc(2px + 100%)}.c{height:30px}";
+        var m = Lay("<div class='g'><div class='i'><div class='c'></div></div></div>", css);
+        Assert.Equal(12, m["0/1/0/0"].Height, 6);
+    }
 }
