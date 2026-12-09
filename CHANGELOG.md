@@ -10,6 +10,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `user-select` (CSS UI 4 section 6.1) and its `-webkit-user-select` alias are computed properties: not inherited, initial `auto`, the computed value is the specified keyword (`getComputedStyle` and `ComputedStyleSerializer` return it). `ComputedValues.UserSelect` and the `UserSelectKind` enum carry it; `LayoutQueries.GetUsedUserSelect` (for a `Node`, a `StyledNode` and a `MutableNode`) returns the used value a host honours when it selects text: `auto` becomes `none` on `::before` and `::after`, `contain` on an editing host or a mutable text control, otherwise the parent's `all` or `none`, else `text`. The engine's own selection, caret, hit testing and painting do not read it.
 
+### Fixed
+
+- A soft hyphen that opens a text node, after a break in the previous node, drew its hyphen with a text range counted in the previous node, so the range could lie outside the text of the box it belongs to; the range is now the soft hyphen's own offset (CSS Text 3 section 6.1).
+
 ## [1.7.0] - 2026-12-06
 
 ### Added

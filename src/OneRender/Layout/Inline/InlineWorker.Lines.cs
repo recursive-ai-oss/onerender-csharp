@@ -1158,8 +1158,10 @@ internal sealed partial class InlineWorker
                     int hyBox = HyphenBox(lastPos, pe.Box);
                     AddPiece(PK.Hyphen, _pc[j].Elem, 0, 0, HyphenWidth(in pe, hyBox), pe.Owner, pe.Level);
                     _pc[_pn - 1].HyBox1 = hyBox + 1;
-                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break.
-                    _pc[_pn - 1].Ca = _src[lastPos] + 1;
+                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break. When the soft
+                    // hyphen opens the next text node, the character before it belongs to another node: the offset is then counted in the soft
+                    // hyphen's own text, so the hyphen's text range stays inside the text of the box it is drawn for.
+                    _pc[_pn - 1].Ca = hyBox != pe.Box && _shySrc.TryGetValue(lastPos, out int shySrc) ? shySrc : _src[lastPos] + 1;
                     break;
                 }
             }
