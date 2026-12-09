@@ -1583,6 +1583,14 @@ internal sealed partial class InlineWorker
             {
                 tmin = p.Ca;
                 tmax = p.Ca + 1;
+                // An automatic hyphen that falls at the end of a text box (a word that goes on in the next box) has no soft hyphen of its own to
+                // name: its range is the box's last character, so it never points past the text.
+                int boxLength = tb.Text.Length;
+                if (tmax > boxLength)
+                {
+                    tmin = Math.Max(0, boxLength - 1);
+                    tmax = boxLength;
+                }
             }
             else
             {
