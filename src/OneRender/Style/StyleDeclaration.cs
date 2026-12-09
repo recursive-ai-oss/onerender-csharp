@@ -401,6 +401,46 @@ internal sealed class OneHtmlSource : DeclarationSource
         return value.IsEmpty ? ValueOrigin.Unset : ValueOrigin.Specified;
     }
 
+    // CSS Compatibility section 3: -webkit-user-select is an alias of user-select, so the two compete as one property. OneHtml's cascade keeps them
+    // apart, so the declaration that wins is chosen here: importance, then origin, then the later declaration of one rule or style attribute;
+    // across different rules the standard spelling keeps the place it has always had.
+    private string DeclaredName(PropertyId id)
+    {
+        if (id != PropertyId.UserSelect || _style is null)
+        {
+            return Properties.NameOf(id);
+        }
+
+        RecursiveAI.OneHtml.Css.DeclarationSource? standard = _style.GetValue("user-select")?.Source;
+        RecursiveAI.OneHtml.Css.DeclarationSource? legacy = _style.GetValue("-webkit-user-select")?.Source;
+        if (legacy is null)
+        {
+            return "user-select";
+        }
+
+        if (standard is null)
+        {
+            return "-webkit-user-select";
+        }
+
+        if (standard.IsImportant != legacy.IsImportant)
+        {
+            return standard.IsImportant ? "user-select" : "-webkit-user-select";
+        }
+
+        if (standard.Origin != legacy.Origin)
+        {
+            return standard.Origin > legacy.Origin ? "user-select" : "-webkit-user-select";
+        }
+
+        if (standard.Kind == legacy.Kind && standard.Owner.Equals(legacy.Owner) && standard.Rule.Equals(legacy.Rule) && legacy.Declaration.Range.Start > standard.Declaration.Range.Start)
+        {
+            return "-webkit-user-select";
+        }
+
+        return "user-select";
+    }
+
     public override string? SheetUrl(PropertyId id)
     {
         if (_style is null)
@@ -408,7 +448,8 @@ internal sealed class OneHtmlSource : DeclarationSource
             return null;
         }
 
-        StyleValue? sv = _style.GetValue(Properties.NameOf(id));
+        string name = DeclaredName(id);
+        StyleValue? sv = _style.GetValue(name);
         if ((sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty) && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
         {
             return _urlOverride[(int)id]; // the longhand came from an expanded shorthand: that declaration's sheet
@@ -425,12 +466,13 @@ internal sealed class OneHtmlSource : DeclarationSource
             return GetHostScope(out value);
         }
 
-        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !_style.IsDeclared(Properties.NameOf(id)) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
+        string name = DeclaredName(id);
+        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
         {
             return ValueOrigin.Unset;
         }
 
-        StyleValue? sv = _style?.GetValue(Properties.NameOf(id));
+        StyleValue? sv = _style?.GetValue(name);
         bool declared = sv is not null && !sv.IsInitial && !sv.IsInherited && !sv.Tokens.IsEmpty && !_logicalWins[(int)id];
         if (!declared && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
         {
@@ -450,7 +492,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         if (id is PropertyId.LineHeight or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent or PropertyId.TabSize
                 or PropertyId.FontSize or PropertyId.FontWeight
-            && _style is not null && !_style.IsDeclared(Properties.NameOf(id)))
+            && _style is not null && !_style.IsDeclared(name))
         {
             // The cascade hands a descendant the ancestor's specified text. Values with relative lengths (em, a line-height percentage)
             // inherit as the ancestor's computed value (CSS Values 4 §7.1), not as text to resolve against the descendant's own font.
@@ -460,7 +502,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         if (sv.IsInitial || sv.Tokens.IsEmpty)
         {
-            if (_style is not null && Properties.IsInherited(id) && !_style.IsDeclared(Properties.NameOf(id)))
+            if (_style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name))
             {
                 // Nothing in the cascade declared this inherited property for the element or an ancestor, but an ancestor may have set it
                 // through a shorthand that was expanded here (white-space, for one): CSS Cascade 4 §7.3 gives such an element its

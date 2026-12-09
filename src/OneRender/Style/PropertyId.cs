@@ -317,12 +317,13 @@ internal enum PropertyId : ushort
     FontPalette,
     MathDepth,
     MathStyle,
+    UserSelect,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.MathStyle + 1;
+    public const int Count = (int)PropertyId.UserSelect + 1;
 
     private static readonly string[] Names =
     [
@@ -376,6 +377,7 @@ internal static class Properties
         "font-synthesis-small-caps",
         "font-palette",
         "math-depth", "math-style",
+        "user-select",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -415,6 +417,9 @@ internal static class Properties
 
         // CSS Text 3 §5.5: word-wrap is a legacy alias of overflow-wrap.
         map["word-wrap"] = PropertyId.OverflowWrap;
+
+        // CSS Compatibility §3: -webkit-user-select is a legacy alias of user-select.
+        map["-webkit-user-select"] = PropertyId.UserSelect;
 
         return map;
     }
