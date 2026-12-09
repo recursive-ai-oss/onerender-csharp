@@ -348,7 +348,7 @@ internal static class Targets
 
             if (f.Kind == FragmentKind.Text && (f.TextStart < 0 || f.TextLength < 0 || f.TextStart + f.TextLength > f.Box.Text.Length))
             {
-                throw new InvalidOperationException("text range outside its text in " + f);
+                throw new InvalidOperationException("text range outside its text in " + f + ": " + f.TextStart + "+" + f.TextLength + " of " + f.Box.Text.Length + " [" + f.Box.Text.ToString() + "]");
             }
 
             if (f.Kind == FragmentKind.Line && !f.Parent.IsNull && f.Parent.Kind == FragmentKind.Box && f.Parent.Parent.IsNull && r.Y < -1e-6)
