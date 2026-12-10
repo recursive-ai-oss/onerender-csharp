@@ -96,7 +96,7 @@ public sealed partial class HtmlFrontEnd
                 widest = Math.Max(widest, Measure(fonts, candidate, in v));
             }
 
-            width += widest + (2 * FieldPadding) + Measure(fonts, ed.Separator(i), in v);
+            width += widest + (2 * FieldPadding * v.Zoom) + Measure(fonts, ed.Separator(i), in v);
         }
 
         if (Form is not null && Form.TemporalFocus == element.Index && ed.OnIndicator)
@@ -106,19 +106,21 @@ public sealed partial class HtmlFrontEnd
             v.OutlineAuto = false;
         }
 
-        width += IndicatorSpace(type);
+        width += IndicatorSpace(type) * v.Zoom;
         if (type != TemporalType.Time
             && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _))
         {
             // Chrome 156 draws a calendar field with both a valid minimum and a valid maximum 18 px (17 for datetime-local) narrower: it measured
             // 120 against 138 for date, 148 against 166 for month, 137 against 155 for week and 203 against 220 for datetime-local.
-            width -= type == TemporalType.DateTimeLocal ? 17 : 18;
+            width -= (type == TemporalType.DateTimeLocal ? 17 : 18) * v.Zoom;
         }
 
         double line = FormMetrics.UsedLineHeight(fonts, in v);
         double inner = type == TemporalType.Time ? Math.Max(line, ClockHeight(in v)) : line;
         SetContentWidth(ref v, Math.Floor(width * 64) / 64, borderBox);
-        SetContentHeight(ref v, inner + 2, borderBox, stretchable: true);
+        SetContentHeight(ref v, inner + (2 * v.Zoom), borderBox, stretchable: true);
+        // An author height taller than the row centers the row in it, as Chrome does.
+        CenterVertically(ref v, inner + (2 * v.Zoom), borderBox);
         SingleLine(ref v);
         if (Form?.Picker is { } pk && pk.Index == element.Index)
         {
@@ -195,11 +197,12 @@ public sealed partial class HtmlFrontEnd
 
         (StyleId wrapBase, ComputedValues w) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         w.BoxSizing = BoxSizingKind.BorderBox;
-        w.PaddingTop = w.PaddingBottom = Length.FromPx(1);
-        w.PaddingLeft = Length.FromPx(1);
+        double zoom = owner.Zoom;
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(zoom);
+        w.PaddingLeft = Length.FromPx(zoom);
         w.AlignItems = AlignKind.Center;
         w.Width = Length.FromPercent(100);
-        w.Height = Length.FromPx(icon + 2);
+        w.Height = Length.FromPx(icon + (2 * zoom));
         int wrap = Finish(idx, wrapBase, in w);
         if (wrap < 0)
         {
@@ -224,13 +227,13 @@ public sealed partial class HtmlFrontEnd
         for (int i = 0; i < ed.FieldCount; i++)
         {
             (StyleId fieldBase, ComputedValues f) = Start(fields, DisplayType.Inline);
-            f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding);
+            f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding * zoom);
             f.Control = ControlKind.TemporalField;
             f.ControlFraction = i;
             if (i > 0 && ed.FieldAt(i) == TemporalField.Meridiem && ed.Separator(i - 1) == " ")
             {
                 // Chrome 156 leaves about 3.2 px (not a whole space) between the last time field and AM/PM, at 16 px and at 20 px alike.
-                f.MarginLeft = Length.FromPx(3.2 - Measure(table.Fonts, " ", in owner));
+                f.MarginLeft = Length.FromPx((3.2 * zoom) - Measure(table.Fonts, " ", in owner));
             }
 
             f.Cursor = CursorKind.Default;
@@ -256,11 +259,11 @@ public sealed partial class HtmlFrontEnd
 
         (StyleId indBase, ComputedValues ind) = Start(wrap, DisplayType.Block);
         ind.BoxSizing = BoxSizingKind.BorderBox;
-        double indWidth = type == TemporalType.Time ? icon + 2 : IndicatorWidth;
+        double indWidth = type == TemporalType.Time ? icon + (2 * zoom) : IndicatorWidth * zoom;
         ind.Width = Length.FromPx(indWidth);
-        ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15));
+        ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15 * zoom));
         ind.FlexShrink = 0;
-        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type) - indWidth));
+        ind.MarginLeft = Length.FromPx(Math.Max(0, (IndicatorSpace(type) * zoom) - indWidth));
         if (disabled || element.HasAttribute("readonly"))
         {
             // Chrome 156 draws no calendar or clock on a disabled or read-only field; the room stays.
@@ -283,7 +286,7 @@ public sealed partial class HtmlFrontEnd
 
     // ------------------------------------------------------------------ popups
 
-    private int PopupRoot(Node element, int idx, double width, bool full, bool bubble = false)
+    private int PopupRoot(Node element, int idx, double width, bool full, bool bubble = false, bool calendar = false)
     {
         StyleTable table = _tree.Styles;
         (StyleId b, ComputedValues v) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
@@ -327,6 +330,19 @@ public sealed partial class HtmlFrontEnd
         v.TextAlign = TextAlignKind.Left;
         v.Cursor = CursorKind.Default;
         v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.FromPx(full ? 0 : 8);
+        if (calendar)
+        {
+            // Chrome's calendar: a light 1 px border, 10 px at the sides, 7 columns of 28 px.
+            v.PaddingTop = Length.FromPx(8);
+            v.PaddingBottom = Length.FromPx(5);
+            v.PaddingLeft = v.PaddingRight = Length.FromPx(10);
+            v.FontSize = 12 * v.Zoom;
+            if (!dark)
+            {
+                v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = Rgba(191, 191, 191);
+            }
+        }
+
         v.Control = ControlKind.SelectPopup;
         if (bubble)
         {
@@ -365,13 +381,19 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private int Cell(int parent, string text, ControlKind kind, double id, bool selected, bool cursor, bool dim, double width, double height, bool bold = false, AlignKind justify = AlignKind.Center)
+    private int Cell(int parent, string text, ControlKind kind, double id, bool selected, bool cursor, bool dim, double width, double height, bool bold = false, AlignKind justify = AlignKind.Center, ColorValue? color = null, double padLeft = 0, bool shrinkToText = false)
     {
         (StyleId b, ComputedValues v) = Start(parent, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         v.BoxSizing = BoxSizingKind.BorderBox;
         v.Width = width > 0 ? Length.FromPx(width) : Length.Auto;
         v.Height = Length.FromPx(height);
-        v.FlexGrow = width > 0 ? 0 : 1;
+        v.FlexGrow = width > 0 || shrinkToText ? 0 : 1;
+        if (width <= 0 && !shrinkToText)
+        {
+            // Equal columns whatever the text: a flex basis of the content would make "7" and "10" differ.
+            v.FlexBasis = Length.FromPx(0);
+        }
+
         v.FlexShrink = 0;
         v.JustifyContent = justify;
         v.AlignItems = AlignKind.Center;
@@ -379,7 +401,12 @@ public sealed partial class HtmlFrontEnd
         v.FontWeight = bold ? 700 : 400;
         if (text is "\u2191" or "\u2193")
         {
-            v.FontSize = 22;
+            v.FontSize = 26;
+        }
+
+        if (padLeft > 0)
+        {
+            v.PaddingLeft = Length.FromPx(padLeft);
         }
 
         v.Control = kind;
@@ -388,21 +415,28 @@ public sealed partial class HtmlFrontEnd
         v.Cursor = CursorKind.Auto;
         if (dim)
         {
-            v.Color = v.DarkScheme ? Rgba(150, 150, 150) : Rgba(160, 160, 160);
+            v.Color = v.DarkScheme ? Rgba(150, 150, 150) : Rgba(118, 118, 118);
+        }
+
+        if (color is { } c0)
+        {
+            v.Color = c0;
         }
 
         if (selected)
         {
-            v.BackgroundColor = Rgba(51, 103, 209);
+            v.BackgroundColor = Rgba(0, 117, 255);
             v.Color = Rgba(255, 255, 255);
+            v.FontWeight = 700;
             v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomLeftRadius = v.BorderBottomRightRadius = new CornerRadius(Length.FromPx(3), Length.FromPx(3));
         }
 
         if (cursor)
         {
-            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+            // The keyboard cursor is a 2 px dark ring, as in Chrome.
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 2;
             v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
-            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = selected ? Rgba(255, 255, 255) : Rgba(51, 103, 209);
+            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = v.DarkScheme ? Rgba(255, 255, 255) : Rgba(16, 16, 16);
             v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomLeftRadius = v.BorderBottomRightRadius = new CornerRadius(Length.FromPx(3), Length.FromPx(3));
         }
 
@@ -415,7 +449,29 @@ public sealed partial class HtmlFrontEnd
         return c;
     }
 
-    private int Row(int parent, double height = 0)
+    // The month and year (or year) as a button with Chrome's small caret, and the space that pushes the arrows to the right.
+    private void TitleWithCaret(int row, string title)
+    {
+        _ = Cell(row, title, ControlKind.PickerNav, 0, false, false, false, 0, 28, bold: true, justify: AlignKind.FlexStart, shrinkToText: true);
+        (StyleId b, ComputedValues v) = Start(row, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
+        v.Width = Length.Zero;
+        v.Height = Length.Zero;
+        v.MarginLeft = Length.FromPx(5);
+        v.BorderTopWidth = 4;
+        v.BorderLeftWidth = v.BorderRightWidth = 4;
+        v.BorderTopStyle = BorderStyleKind.Solid;
+        v.BorderLeftStyle = v.BorderRightStyle = BorderStyleKind.Solid;
+        v.BorderTopColor = v.DarkScheme ? Rgba(255, 255, 255) : Rgba(0, 0, 0);
+        v.BorderLeftColor = v.BorderRightColor = Rgba(0, 0, 0, 0f);
+        v.Control = ControlKind.PickerNav;
+        v.ControlFraction = 0;
+        v.Cursor = CursorKind.Auto;
+        v.FlexShrink = 0;
+        _ = Finish(row, b, in v);
+        _ = Cell(row, string.Empty, ControlKind.PickerNav, 0, false, false, false, 0, 28);
+    }
+
+    private int Row(int parent, double height = 0, double marginTop = 0)
     {
         (StyleId b, ComputedValues v) = Start(parent, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         v.Width = Length.FromPercent(100);
@@ -425,6 +481,11 @@ public sealed partial class HtmlFrontEnd
         }
 
         v.AlignItems = AlignKind.Center;
+        if (marginTop > 0)
+        {
+            v.MarginTop = Length.FromPx(marginTop);
+        }
+
         return Finish(parent, b, in v);
     }
 
@@ -440,7 +501,7 @@ public sealed partial class HtmlFrontEnd
         string current = ed.Value;
         TemporalValues.TryToNumber(type, current, out long currentNumber);
         bool hasValue = current.Length > 0;
-        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 217, full: false);
+        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 218, full: false, calendar: type != TemporalType.Time);
         if (root < 0)
         {
             return;
@@ -469,12 +530,13 @@ public sealed partial class HtmlFrontEnd
         int row = Row(root, 28);
         if (row >= 0)
         {
-            _ = Cell(row, s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerNav, 0, false, false, false, 0, 28, bold: true, justify: AlignKind.FlexStart);
+            string title = s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            TitleWithCaret(row, title);
             _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
             _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
         }
 
-        int head = Row(root, 24);
+        int head = Row(root, 24, marginTop: 11);
         if (head >= 0)
         {
             string days = "SMTWTFS";
@@ -510,7 +572,7 @@ public sealed partial class HtmlFrontEnd
 
         for (int w = 0; w < 6; w++)
         {
-            int r = Row(root, 28);
+            int r = Row(root, 28, marginTop: w == 0 ? 3 : 0);
             if (r < 0)
             {
                 continue;
@@ -530,14 +592,14 @@ public sealed partial class HtmlFrontEnd
                 TemporalValues.CivilFromDays(day, out _, out int month, out int dom);
                 bool sel = type == TemporalType.Week ? selectedWeek == rowStart + 1 : selected == day;
                 bool cur = type == TemporalType.Week ? pk.Cursor == rowStart + 1 : pk.Cursor == day;
-                _ = Cell(r, dom.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, day, sel, cur && !sel, month != pk.ViewMonth, 0, 28);
+                _ = Cell(r, dom.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, day, sel, cur, month != pk.ViewMonth, 0, 28);
             }
         }
 
-        int foot = Row(root, 28);
+        int foot = Row(root, 28, marginTop: 3);
         if (foot >= 0)
         {
-            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart);
+            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
         }
     }
 
@@ -546,7 +608,7 @@ public sealed partial class HtmlFrontEnd
         int row = Row(root, 28);
         if (row >= 0)
         {
-            _ = Cell(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerNav, 0, false, false, false, 0, 28, bold: true, justify: AlignKind.FlexStart);
+            TitleWithCaret(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture));
             _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
             _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
         }
@@ -567,10 +629,10 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        int foot = Row(root, 28);
+        int foot = Row(root, 28, marginTop: 3);
         if (foot >= 0)
         {
-            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart);
+            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
         }
     }
 

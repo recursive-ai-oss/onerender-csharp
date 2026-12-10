@@ -33,6 +33,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `zoom` on form controls: the built-in sizes of color, checkbox, radio, range, select, file, date and time inputs scale with the zoom as the lengths an author writes do (they stayed at their unzoomed size).
+- An input inside a `datalist` reports its validity flags (`valueMissing` and the others) while still being left out of form validation, as browsers do.
+- A range whose `list` names a datalist is 22 px high, not 16, as in Chrome.
+- A date or time input with an author height taller than its row centers the row in it.
+- The date and time picker popup follows Chrome: equal 28 px day columns, the month button's caret, a 2 px dark ring on the keyboard cursor day, the blue selected day, a light border, 12 px text and Chrome's spacing. The calendar and clock icons are drawn from the font size as Chrome draws them (they stayed small at large sizes). Not done: the thin arrow shapes of the month buttons and the Today link.
 - A click on a file, color, date or any other labelable control inside a `<label>` did nothing: the label's activation won. Per HTML §4.10.4 a click on interactive content inside a label is that content's own click, so the file chooser, color picker and date popup open; a click on the label's text now opens the chooser of the file or color input it labels.
 - A key held down over a color or date control no longer keeps a node of a replaced snapshot when the page is shown meanwhile.
 - A tap on a page whose listeners change the document threw `The target belongs to another document` when the page was shown between the finger going down and lifting: the element a touch started on is now followed through every flush, as the mouse press target is.

@@ -427,28 +427,36 @@ public sealed partial class Painter
     private static PaintColor IconColor(in ComputedValues v, bool disabled) =>
         v.DarkScheme ? (disabled ? Rgb(110, 110, 110) : Rgb(200, 200, 200)) : (disabled ? Rgb(170, 170, 170) : Rgb(0, 0, 0));
 
+    // Chrome's icons are drawn from the font size, not from the indicator box: 12 x 13 at 16 px, 16 x 17 at 20 px, 24 x 28 at 32 px for the calendar,
+    // 13 and 17 and 28 px for the clock (read from Chrome 156 at six sizes). The calendar sits a little further from the right edge as it grows.
     private void PaintCalendarIcon(int f, in ComputedValues v, in RectF box, bool disabled)
     {
         PaintColor c = IconColor(in v, disabled);
-        float size = Math.Max(8f, (float)Math.Round(v.FontSize * 0.8125));
-        float w = Math.Min(box.Width, size), h = Math.Min(box.Height, size);
-        float x = box.X + ((box.Width - w) / 2), y = box.Y + ((box.Height - h) / 2);
-        var page = new RectF(x, y + 1.5f, w, h - 1.5f);
-        var side = new BorderSide(1, BorderStyle.Solid, c);
-        _list.DrawBorder(ControlId(f, 0), page, CornerRadii.Uniform(1.5f), side, side, side, side);
-        _list.FillRect(ControlId(f, 1), new RectF(x, y + 1.5f, w, 3.5f), c);
-        _list.FillRect(ControlId(f, 2), new RectF(x + 3f, y, 1.5f, 3f), c);
-        _list.FillRect(ControlId(f, 3), new RectF(x + w - 4.5f, y, 1.5f, 3f), c);
+        double fs = v.FontSize / v.Zoom;
+        float w = (float)Math.Round(0.75 * fs) * (float)v.Zoom;
+        float h = (float)(fs <= 16 ? Math.Round(fs - 3) : Math.Floor(0.875 * fs)) * (float)v.Zoom;
+        w = Math.Max(w, 8f);
+        h = Math.Max(h, 9f);
+        float x = box.X + box.Width - w - (float)v.Zoom - (float)(Math.Max(0, fs - 16) / 6 * v.Zoom);
+        float y = box.Y + ((box.Height - h) / 2);
+        float u = h / 13f;
+        var page = new RectF(x, y + (1.5f * u), w, h - (1.5f * u));
+        var side = new BorderSide(Math.Max(1f, (float)v.Zoom * (float)Math.Round(u)), BorderStyle.Solid, c);
+        _list.DrawBorder(ControlId(f, 0), page, CornerRadii.Uniform(1.5f * u), side, side, side, side);
+        _list.FillRect(ControlId(f, 1), new RectF(x, y + (1.5f * u), w, 3.5f * u), c);
+        _list.FillRect(ControlId(f, 2), new RectF(x + (w * 0.25f), y, 1.5f * u, 3f * u), c);
+        _list.FillRect(ControlId(f, 3), new RectF(x + w - (w * 0.25f) - (1.5f * u), y, 1.5f * u, 3f * u), c);
     }
 
     // The picker indicator of a time input: a clock face with an hour and a minute hand.
     private void PaintClockIcon(int f, in ComputedValues v, in RectF box, bool disabled)
     {
         PaintColor c = IconColor(in v, disabled);
-        float d = Math.Min(Math.Min(box.Width, box.Height), Math.Max(8f, (float)Math.Round(v.FontSize * 0.8125)));
+        double cfs = v.FontSize / v.Zoom;
+        float d = Math.Max(8f, (float)(cfs <= 16 ? Math.Round(cfs * 0.8125) : Math.Floor(cfs * 0.875)) * (float)v.Zoom);
         float x = box.X + ((box.Width - d) / 2), y = box.Y + ((box.Height - d) / 2);
         var face = new RectF(x, y, d, d);
-        var side = new BorderSide(1.2f, BorderStyle.Solid, c);
+        var side = new BorderSide(Math.Max(1.2f, d / 9f), BorderStyle.Solid, c);
         _list.DrawBorder(ControlId(f, 0), face, CornerRadii.Uniform(d / 2), side, side, side, side);
         float cx = x + (d / 2), cy = y + (d / 2);
         _list.FillRect(ControlId(f, 1), new RectF(cx - 0.5f, y + 3f, 1f, (d / 2) - 2.5f), c);
