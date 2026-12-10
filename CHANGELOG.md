@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.TextControlCaretFromPoint(x, y, out control, out offset)`: the `input` or `textarea` under a viewport point and the offset in its value where a click would put the caret, for hosts that place a caret or test the selection on a right click or a long press. `InteractivePage.CanUndo` and `CanRedo` say whether `Undo()` and `Redo()` have a step in the focused text control or the editing host that holds the selection; `Undo()` and `Redo()` now also act on an editing host.
+- PageUp and PageDown in a `textarea` move the caret by a page of lines and scroll as Chrome does, and extend the selection with Shift (`docs/forms.md`).
 - Colour glyphs of every kind system emoji fonts use. `COLR` version 0 layers and version 1 paint graphs (solid, linear, radial and sweep gradients, translate/scale/rotate/skew/matrix transforms, composite modes, clip boxes, `font-palette`) become ordinary display list items (clip paths, fills, gradients, groups), so every backend, `.Image` and `.Pdf` (as vectors) included, draws them with nothing new. `sbix` strikes (PNG and JPEG, `dupe` glyphs) and `SVG ` documents (plain or gzip) are drawn by `.Image` and as pictures by `.Pdf`; the strike that suits the device size is picked. Public readers and helpers: `ColorBitmapGlyphs.TryGet(face, glyph, pixelsPerEm, out glyph)` (and `ColorBitmapGlyph.Format`), `SvgGlyphs`, and in `.Image` `ColorGlyphBitmaps.TryRasterize` and `RenderSvgGlyph` with `ColorGlyphPicture`, for hosts that draw glyph runs themselves. See `docs/color-glyphs.md`.
 - Emoji sequences stay in one face as one glyph: keycaps, ZWJ sequences, flags, skin-tone modifiers and tag sequences. `U+FE0E` and `U+FE0F` choose a text or an emoji face for a character that has both, and `font-variant-emoji: normal | text | emoji | unicode` does it for a whole run. A variation selector no glyph answers to takes no room and is not a missing glyph.
 - `FontLimits.Installed` and `FontCatalog.InstalledLimits`: installed fonts (system provider faces and `local()`) load up to 512 MiB, so Apple Color Emoji (190 MB) and Noto CJK collections fit; web fonts keep `FontLimits.Default`. `SystemFontFace.FileKey` lets the faces of one collection share one read of the file.
@@ -13,6 +15,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SystemFontFace` takes an optional face index (`FaceIndex`), so installed fonts in `.ttc`/`.otc` collections load through the system-font and `local()` paths under the usual limits. `url()` web fonts that are collections are still rejected.
 - `ISystemFontProvider.FindFallback(int codePoint, string? language)`, a default interface method that calls the one-argument overload; the shaper passes the text's language and the negative-result memo is keyed by (code point, language).
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
+
+### Fixed
+
+- A click in a scrolled `textarea` on its padding or below the last line placed the caret as if the textarea were not scrolled.
 
 ## [1.7.1] - 2026-12-09
 

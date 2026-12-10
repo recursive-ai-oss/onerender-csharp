@@ -47,6 +47,33 @@ internal readonly struct TextGeometry
         return true;
     }
 
+    /// <summary>The padding box of the control in document space (what <c>clientHeight</c> measures), or false when it has no fragment.</summary>
+    public bool TryClientRect(out Rect client)
+    {
+        client = default;
+        if (!IsValid || !_tree.TryGetBorderBox(_control, out Rect bb))
+        {
+            return false;
+        }
+
+        Fragment f = _tree.FragmentOf(_tree.Boxes.PrincipalBox(_control));
+        if (f.IsNull)
+        {
+            return false;
+        }
+
+        Insets b = f.Border;
+        client = new Rect(bb.X + b.Left, bb.Y + b.Top, Math.Max(0, bb.Width - b.Horizontal), Math.Max(0, bb.Height - b.Vertical));
+        return true;
+    }
+
+    /// <summary>The height of the line box that holds <paramref name="offset"/>: the distance between two lines of the same style.</summary>
+    public double LinePitchAt(int offset)
+    {
+        int f = FragmentAt(offset);
+        return f < 0 ? _fallbackHeight : LineAdvance(f);
+    }
+
     // Text fragments are not linked to their box, so they are found under the control's own fragment, in tree order.
     private int FirstFragment()
     {

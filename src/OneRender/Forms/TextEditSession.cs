@@ -1,5 +1,6 @@
 using System.Globalization;
 using OneRender.Interaction;
+using OneRender.Layout;
 
 namespace OneRender.Forms;
 
@@ -519,6 +520,24 @@ internal sealed class TextEditSession
                 return true;
             }
 
+            case "PageUp":
+            case "PageDown":
+            {
+                // A single-line field has no page to move by; Chrome leaves the caret alone there.
+                if (!Multiline || ctrl || alt)
+                {
+                    return false;
+                }
+
+                bool up = key == "PageUp";
+                int from = shift ? ed.Focus : (up ? ed.Start : ed.End);
+                int to = PageTarget(h, up, from, shift);
+                double keep = _goalX;
+                SetSelection(h, shift ? ed.Anchor : to, to, true, time);
+                _goalX = keep;
+                return true;
+            }
+
             case "Home":
             case "End":
             {
@@ -601,6 +620,90 @@ internal sealed class TextEditSession
         }
 
         return ToCommitted(Math.Min(target, _displayLength));
+    }
+
+    /// <summary>How the page should scroll the control after the last page key (see <see cref="TakePageScroll"/>).</summary>
+    public enum PageScrollKind : byte
+    {
+        /// <summary>Keep the caret in view with the least scrolling, as any caret move does.</summary>
+        Reveal,
+
+        /// <summary>Scroll so the caret line sits at the top of the padding box.</summary>
+        AlignCaretTop,
+
+        /// <summary>The caret did not move (the box is shorter than a line): scroll by <see cref="PageScrollDelta"/>.</summary>
+        By,
+    }
+
+    private PageScrollKind _pageScroll;
+
+    /// <summary>The distance of a <see cref="PageScrollKind.By"/> scroll in CSS px; negative scrolls up.</summary>
+    public double PageScrollDelta { get; private set; }
+
+    /// <summary>Returns how the last key wants the control scrolled and resets it to <see cref="PageScrollKind.Reveal"/>.</summary>
+    public PageScrollKind TakePageScroll()
+    {
+        PageScrollKind k = _pageScroll;
+        _pageScroll = PageScrollKind.Reveal;
+        return k;
+    }
+
+    // PageUp/PageDown in a textarea, as probed in Chrome 149 (documented in docs/forms.md): the caret moves by floor(0.875 x clientHeight / line height)
+    // lines, keeping the goal column; landing on the first or last line puts it at the start or end of the text. Without Shift the control then
+    // scrolls so the caret line is at the top of the padding box; with Shift it scrolls only as far as keeping the caret in view needs.
+    private int PageTarget(EditHost h, bool up, int from, bool shift)
+    {
+        _pageScroll = PageScrollKind.Reveal;
+        TextGeometry g = h.Geometry;
+        int disp = ToDisplay(from);
+        if (!g.IsValid || !g.TryClientRect(out Rect client) || !g.TryCaret(disp, out double x, out double y, out _))
+        {
+            return from;
+        }
+
+        if (double.IsNaN(_goalX))
+        {
+            _goalX = x;
+        }
+
+        double pitch = g.LinePitchAt(disp);
+        if (pitch <= 0)
+        {
+            return from;
+        }
+
+        double step = Math.Floor(client.Height * 0.875);
+        int lines = (int)Math.Floor(step / pitch);
+        if (lines == 0)
+        {
+            _pageScroll = PageScrollKind.By;
+            PageScrollDelta = up ? -step : step;
+            return from;
+        }
+
+        double ty = y + ((up ? -lines : lines) * pitch);
+        g.TryCaret(0, out _, out double firstY, out _);
+        g.TryCaret(_displayLength, out _, out double lastY, out _);
+        int target;
+        if (up && ty <= firstY + 0.5)
+        {
+            target = 0;
+        }
+        else if (!up && ty >= lastY - 0.5)
+        {
+            target = Editor.Length;
+        }
+        else
+        {
+            target = ToCommitted(Math.Min(g.OffsetAt(_goalX, ty + (pitch / 2)), _displayLength));
+        }
+
+        if (!shift && target != from)
+        {
+            _pageScroll = PageScrollKind.AlignCaretTop;
+        }
+
+        return target;
     }
 
     private int VisualLineStart(EditHost h, int offset)
