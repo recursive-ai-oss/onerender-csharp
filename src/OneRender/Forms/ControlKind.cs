@@ -54,8 +54,26 @@ public enum ControlKind : byte
     /// <summary>The thumb of a range with its native look: a styled-tree part inside the range's track, painted as an accent-colored circle.</summary>
     RangeThumb,
 
-    /// <summary>The list of an open drop-down select: painted and hit-tested in the top layer, above everything else of the page.</summary>
+    /// <summary>The list of an open drop-down select, or the popup of a date, color or datalist control: painted and hit-tested in the top layer, above everything else of the page.</summary>
     SelectPopup,
+
+    /// <summary><c>input type=date</c>, <c>month</c>, <c>week</c>, <c>time</c> or <c>datetime-local</c>: a row of editable fields and a picker indicator.</summary>
+    Temporal,
+
+    /// <summary>One editable field of a date or time input; the control fraction is its index.</summary>
+    TemporalField,
+
+    /// <summary>The calendar icon at the end of a date, month, week or datetime-local input: a click opens the picker.</summary>
+    DateIndicator,
+
+    /// <summary>The clock icon at the end of a time input: a click opens the picker.</summary>
+    ClockIndicator,
+
+    /// <summary>An entry of a popup that picks a value: a calendar day, a month, a color, a suggestion; the control fraction says which.</summary>
+    PickerItem,
+
+    /// <summary>A control of a popup that moves it (previous or next month, clear, today); the control fraction says which.</summary>
+    PickerNav,
 }
 
 /// <summary>The state of a control that the way it is drawn depends on.</summary>

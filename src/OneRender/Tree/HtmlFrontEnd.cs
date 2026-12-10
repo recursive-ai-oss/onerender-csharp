@@ -632,6 +632,11 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
+        if (Form is { Picker: { } openPicker } && openPicker.Index == element.Index)
+        {
+            AddPickerPopup(element, idx, openPicker);
+        }
+
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
             _listOrdinal = NextListOrdinal(element, parentIdx);

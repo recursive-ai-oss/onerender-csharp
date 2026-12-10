@@ -236,6 +236,7 @@ public sealed partial class InteractivePage
                 break;
             case PointerAction.Down:
                 outcome |= CloseDropdownOnOutsidePress(target, cancellationToken);
+                outcome |= ClosePickerOnOutsidePress(target, in input, cancellationToken);
                 outcome |= PointerDown(target, in input);
                 if (touch && slot is not null)
                 {
@@ -620,7 +621,8 @@ public sealed partial class InteractivePage
         _suppressMouse = pointerCanceled || touchDown;
         _touchMouse = touchDown && !pointerCanceled;
         bool mouseCanceled = false;
-        if (!pointerCanceled && !touchDown)
+        // HTML §4.10.18.5: a disabled form control (or anything inside a disabled button) gets no mouse events from a press; the pointer events still go.
+        if (!pointerCanceled && !touchDown && !InDisabledControl(target))
         {
             mouseCanceled = !FireMouseOnly("mousedown", true, true, target, in p, _clickCount, default);
         }
@@ -641,6 +643,7 @@ public sealed partial class InteractivePage
             Node focusable = FocusableAncestorOrSelf(target);
             _navigationStart = target;
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+            outcome |= TemporalPointerDown(focusable.IsNull ? target : focusable, in p, default);
             outcome |= BeginRangeDrag(target, in p, default);
             if (!mayDrag)
             {
@@ -672,7 +675,7 @@ public sealed partial class InteractivePage
             _touchMouse = false;
         }
 
-        if (!_suppressMouse)
+        if (!_suppressMouse && !InDisabledControl(target))
         {
             FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
         }
@@ -721,7 +724,7 @@ public sealed partial class InteractivePage
         if (!down.IsNull && !touchEndCanceled && !(touch && slot is { TouchCanceled: true }))
         {
             Node clickTarget = CommonAncestor(down, target);
-            if (!clickTarget.IsNull)
+            if (!clickTarget.IsNull && !InDisabledControl(clickTarget))
             {
                 if (button == 0)
                 {
@@ -746,6 +749,20 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FinishPress(in p, target);
+    }
+
+    // The element or an ancestor is a disabled form control (HTML §4.10.18.5).
+    private static bool InDisabledControl(Node n)
+    {
+        for (Node a = n; !a.IsNull; a = a.Parent)
+        {
+            if (a.IsElement && (FocusRules.IsHtml(a, "input") || FocusRules.IsHtml(a, "button") || FocusRules.IsHtml(a, "select") || FocusRules.IsHtml(a, "textarea")) && IsDisabledControl(a))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private InputOutcome FinishPress(in PointerInput p, Node target)

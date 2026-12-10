@@ -53,6 +53,7 @@ public sealed partial class InteractivePage
             e.Data = data;
             e.IsComposing = composing;
             page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            page.OnTextEdited(page._editElement);
         }
 
         public override void SelectionChanged(bool select, double time)
@@ -339,6 +340,11 @@ public sealed partial class InteractivePage
     /// <returns>The value, with line breaks as <c>\n</c>; empty for anything else.</returns>
     public string GetValue(Node control)
     {
+        if (TryGetPickerValue(control, out string pickerValue))
+        {
+            return pickerValue;
+        }
+
         TextEditSession? s = SessionFor(control, create: false);
         if (s is not null)
         {
@@ -392,6 +398,11 @@ public sealed partial class InteractivePage
     public InputOutcome SetValue(Node control, string value, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (TrySetPickerValue(control, value, cancellationToken, out InputOutcome pickerOutcome))
+        {
+            return pickerOutcome;
+        }
+
         TextEditSession? s = SessionFor(control, create: true);
         if (s is null)
         {

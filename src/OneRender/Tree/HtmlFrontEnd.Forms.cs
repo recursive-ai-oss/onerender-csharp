@@ -64,9 +64,19 @@ public sealed partial class HtmlFrontEnd
             return ControlKind.TextField;
         }
 
-        if (IsAny(type, "hidden", "image", "file", "color", "date", "datetime-local", "month", "week", "time"))
+        if (IsAny(type, "hidden", "image", "file"))
         {
             return ControlKind.None;
+        }
+
+        if (type.Equals("color", StringComparison.OrdinalIgnoreCase))
+        {
+            return ControlKind.None;
+        }
+
+        if (TemporalValues.TypeOf(type) != TemporalType.None)
+        {
+            return ControlKind.Temporal;
         }
 
         if (type.Equals("checkbox", StringComparison.OrdinalIgnoreCase))
@@ -454,14 +464,14 @@ public sealed partial class HtmlFrontEnd
         s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
         var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
         s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
-        s.BackgroundColor = ColorInputValue(element);
+        s.BackgroundColor = ColorOfHex(CurrentColor(element));
         _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
     }
 
-    // HTML §4.10.5.1.20: the value is a valid simple color (# and six hex digits, any case), or the default #000000.
-    private static ColorValue ColorInputValue(Node element)
+    // The color of a value that is already sanitized (#rrggbb).
+    private static ColorValue ColorOfHex(string value)
     {
-        ReadOnlySpan<char> t = AttributeSpan(element, "value");
+        ReadOnlySpan<char> t = value;
         if (t.Length == 7 && t[0] == '#')
         {
             Span<int> c = stackalloc int[3];
@@ -552,7 +562,10 @@ public sealed partial class HtmlFrontEnd
         int label = _tree.NewNode(StyledNodeKind.Text, idx, table.GetAnonymous(owner, DisplayType.Inline), -1);
         if (label >= 0)
         {
-            _tree.SetText(label, element.HasAttribute("multiple") ? "No files chosen" : "No file chosen");
+            // HTML §4.10.5.1.18: the control shows the chosen file's name, or the count when several are chosen.
+            Interaction.HostFile[] chosen = Form is not null && Form.TryGetFiles(element, out Interaction.HostFile[] f) ? f : [];
+            _tree.SetText(label, chosen.Length == 0 ? (element.HasAttribute("multiple") ? "No files chosen" : "No file chosen")
+                : chosen.Length == 1 ? chosen[0].Name : chosen.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " files");
         }
     }
 
@@ -583,7 +596,7 @@ public sealed partial class HtmlFrontEnd
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
     /// </summary>
     private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle) =>
-        ApplyTopLayer(element, AdjustWidgetStyle(element, style, parentStyle));
+        ApplyTopLayer(element, ApplyOpenPicker(element, AdjustWidgetStyle(element, style, parentStyle)));
 
     // HTML §6.12.1 / CSS Position 4 (top layer): a modal dialog or a showing popover paints and hit-tests above the whole page. The host's
     // form state says which elements are in it; the style carries the place so layout, paint and hit testing read it from the box.
@@ -676,7 +689,7 @@ public sealed partial class HtmlFrontEnd
 
         Layout.IFontProvider? fonts = table.Fonts;
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.Temporal or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter
             && !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored))
         {
             v.AppearanceDisabled = true;
@@ -738,6 +751,9 @@ public sealed partial class HtmlFrontEnd
                 break;
             }
 
+            case ControlKind.Temporal:
+                AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
+                break;
             case ControlKind.ButtonInput:
                 if (v.MinHeight.IsAuto)
                 {
@@ -871,7 +887,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         StampControl(element, kind, ref v);
-        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.SelectMenu)
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.SelectMenu or ControlKind.Temporal)
         {
             v.InnerBaseline = InnerBaselineOf(fonts, in v, kind == ControlKind.SelectMenu);
         }
@@ -1514,6 +1530,12 @@ public sealed partial class HtmlFrontEnd
         if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea)
         {
             AddTextControlContent(element, idx, kind);
+            return;
+        }
+
+        if (kind == ControlKind.Temporal)
+        {
+            AddTemporalParts(element, idx, TemporalInputs.TypeOf(element));
             return;
         }
 

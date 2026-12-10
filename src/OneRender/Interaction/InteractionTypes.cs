@@ -108,6 +108,9 @@ public enum InputOutcome : byte
 
     /// <summary>The caret, selection or IME preedit of a text control changed (or the caret blinked): paint again. <see cref="Relaid"/> is set as well when the text itself changed.</summary>
     EditChanged = 64,
+
+    /// <summary>A control asked the host for something (a file chooser) and no host took the request; see <see cref="InteractivePage.UnavailableRequest"/>.</summary>
+    HostUnavailable = 128,
 }
 
 /// <summary>Values for the host-dependent numbers of input handling.</summary>

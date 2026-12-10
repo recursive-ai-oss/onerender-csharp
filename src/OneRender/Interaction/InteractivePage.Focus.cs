@@ -131,10 +131,13 @@ public sealed partial class InteractivePage
             // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
             // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
             // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
+            Node leaving = _focused;
             o = SetFocus(default, FocusReason.Keyboard, scroll: false);
             FireWindowFocus("blur", _lastTime);
             _pageBlurred = true;
-            if (!forward)
+
+            // The only stop of the page is the control just left: going back around would land on it again, so the focus stays out of the page.
+            if (!forward && !_order[_orderCount - 1].Equals(leaving))
             {
                 FireWindowFocus("focus", _lastTime);
                 _pageBlurred = false;
@@ -340,6 +343,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = InputOutcome.FocusChanged;
+        o |= RefreshPickerFocus(old, target, reason, default);
         if (scroll && !target.IsNull)
         {
             o |= ScrollIntoViewCore(target);

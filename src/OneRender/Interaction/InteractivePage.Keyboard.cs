@@ -15,6 +15,22 @@ public sealed partial class InteractivePage
     /// <returns>What happened.</returns>
     public InputOutcome HandleKey(in KeyInput input, CancellationToken cancellationToken = default)
     {
+        if (!_deferredChange.IsNull && input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        InputOutcome result = HandleKeyCore(in input, cancellationToken);
+        if (!_deferredChange.IsNull && !input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        return result;
+    }
+
+    private InputOutcome HandleKeyCore(in KeyInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (TryRouteKeyToFrame(in input, cancellationToken, out InputOutcome framed))
         {
@@ -40,9 +56,26 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        if (TryPopupHoldsKey(in input, cancellationToken, out InputOutcome held) || TryDataListHoldsKey(in input, cancellationToken, out held))
+        {
+            return held | FlushStates(cancellationToken);
+        }
+
         string key = input.Key ?? string.Empty;
         KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keydown") : _ke;
-        e.Reset(input.Down ? "keydown" : "keyup", true, true, input.Time);
+        bool cancelable = true;
+        if (DataListPickPending(in input))
+        {
+            cancelable = false;
+            _nonCancelableUp = true;
+        }
+        else if (!input.Down && _nonCancelableUp && key == "Enter")
+        {
+            cancelable = false;
+            _nonCancelableUp = false;
+        }
+
+        e.Reset(input.Down ? "keydown" : "keyup", true, cancelable, input.Time);
         e.Detail = 0;
         e.Key = key;
         e.Code = input.Code ?? string.Empty;
@@ -79,13 +112,25 @@ public sealed partial class InteractivePage
         bool shift = (input.Modifiers & KeyModifiers.Shift) != 0;
         if (input.Down && plain && key == "Tab")
         {
+            if (TryPickerTab(!shift, cancellationToken, out InputOutcome tabOutcome))
+            {
+                return outcome | tabOutcome | FlushStates(cancellationToken);
+            }
+
+            _focusBackward = shift;
             outcome |= MoveFocus(!shift, cancellationToken);
+            _focusBackward = false;
             return outcome;
         }
 
         if (input.Down && plain && !shift && !_focused.IsNull && IsRadio(_focused) && IsRadioArrow(key))
         {
             return outcome | MoveRadio(key is "ArrowDown" or "ArrowRight", input.Time, cancellationToken) | FlushStates(cancellationToken);
+        }
+
+        if (TryPickerKey(in input, cancellationToken, out InputOutcome pickerOutcome))
+        {
+            return outcome | pickerOutcome | FlushStates(cancellationToken);
         }
 
         if (TryEditKey(in input, cancellationToken, out InputOutcome editOutcome))
@@ -209,7 +254,7 @@ public sealed partial class InteractivePage
         }
 
         bool link = FocusRules.IsHtml(focused, "a") && FocusRules.HasAttribute(focused, "href");
-        bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused);
+        bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused) || IsFileInput(focused) || IsColorInput(focused);
         if (key == "Enter" && down)
         {
             return link || button;
