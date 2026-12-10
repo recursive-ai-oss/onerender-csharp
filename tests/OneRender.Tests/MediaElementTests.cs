@@ -45,6 +45,8 @@ public class MediaElementTests
 
         public readonly List<string> Log = [];
 
+        public MediaHostFeatures Features => MediaHostFeatures.PlaybackRate | MediaHostFeatures.PictureInPicture;
+
         public MediaCanPlay CanPlayType(string type) => type.Contains("webm", StringComparison.Ordinal) ? MediaCanPlay.Probably : MediaCanPlay.No;
 
         public IMediaPlayer? Open(MediaPlayerRequest request)
@@ -279,9 +281,10 @@ public class MediaElementTests
     // The controls against Chrome's own rendering of the same page (testdata/media): mean absolute difference per channel, over the whole capture.
     [Theory]
     [InlineData("chrome-idle.png", 320, 265)]
+    [InlineData("chrome-menu-video.png", 320, 265, true)]
     [InlineData("chrome-video-volume.png", 190, 130)]
     [InlineData("chrome-audio-volume.png", 252, 227)]
-    public void ControlsLookLikeChromes(string reference, double x, double y)
+    public void ControlsLookLikeChromes(string reference, double x, double y, bool overflowMenu = false)
     {
         (InteractivePage p, Host host, ImageStore store) = Make(
             "<style>body{font:14px sans-serif;background:#fff}</style><video id=v style='position:absolute;left:10px;top:10px' width=300 height=168 controls src=gray.webm></video><audio id=a style='position:absolute;left:10px;top:200px' controls src=tone.wav></audio>", 330, 270);
@@ -306,6 +309,14 @@ public class MediaElementTests
 
             p.GetMedia(Ix.Id(p, id))!.CurrentTime = 3;
             pl.Sink.Seeked();
+        }
+
+        if (overflowMenu)
+        {
+            // Open the overflow menu with a click on its button, then move the pointer away.
+            p.HandlePointer(Ix.Move(286, 130, 1));
+            p.HandlePointer(Ix.Down(286, 130, 2));
+            p.HandlePointer(Ix.Up(286, 130, 3));
         }
 
         p.HandlePointer(Ix.Move(x, y));
