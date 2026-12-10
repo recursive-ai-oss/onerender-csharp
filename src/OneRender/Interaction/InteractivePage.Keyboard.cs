@@ -230,7 +230,7 @@ public sealed partial class InteractivePage
         for (int step = 1; step < group.Count; step++)
         {
             Node r = group[((at + (forward ? step : group.Count - step)) % group.Count)];
-            if (FocusRules.IsFocusable(r, _page.Styled))
+            if (IsFocusableNode(r))
             {
                 InputOutcome o = SetFocus(r, FocusReason.Keyboard, scroll: true);
                 return o | Activate(r, time);

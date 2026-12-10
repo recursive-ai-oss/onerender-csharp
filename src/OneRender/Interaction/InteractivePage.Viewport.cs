@@ -166,7 +166,7 @@ public sealed partial class InteractivePage
         RefreshHover();
 
         // HTML focus fixup: a focused element that stopped being focusable (a media query hid it) loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }

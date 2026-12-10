@@ -227,7 +227,7 @@ public sealed partial class InteractivePage
         RefreshHover();
 
         // HTML "focus fixup": a focused element that was removed no longer renders and loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
@@ -761,7 +761,7 @@ public sealed partial class InteractivePage
         RefreshHover();
 
         // HTML "focus fixup": a focused element that stopped being focusable (disabled, hidden, inert, no longer rendered) loses focus.
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }

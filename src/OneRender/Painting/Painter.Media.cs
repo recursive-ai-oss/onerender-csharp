@@ -181,7 +181,12 @@ public sealed partial class Painter
 
             if (on)
             {
-                PaintColor shade = audio ? new PaintColor(0, 0, 0, .054f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                // The pill of the volume slider and the circle behind a hovered or focused button of a video's bar are the same translucent dark (fitted to
+                // Chrome's pixels over the bar's gradient: (32, 32, 36) at .7), which is lighter than the bar at its darkest and darker where it is bright.
+                // The mute button on the open pill adds hardly anything to it.
+                PaintColor shade = audio ? new PaintColor(0, 0, 0, .054f)
+                    : part == (int)MediaPart.Mute && l.VolumeShown ? new PaintColor(40 / 255f, 40 / 255f, 45 / 255f, .12f)
+                    : new PaintColor(32 / 255f, 32 / 255f, 36 / 255f, .7f);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + cx - circle / 2), (float)(oy + l.Cy - circle / 2), (float)circle, (float)circle), CornerRadii.Uniform((float)(circle / 2)), shade);
             }
 
@@ -192,7 +197,19 @@ public sealed partial class Painter
                 RectF ring = audio && part != (int)MediaPart.Play
                     ? new RectF((float)(ox + cx - 14), (float)(oy + l.Cy - 15), 28, 30)
                     : new RectF((float)(ox + box.X), (float)(oy + box.Y), (float)box.W, (float)box.H);
-                MediaFocusRing(f, ref id, ring, !audio);
+                if (audio)
+                {
+                    MediaFocusRing(f, ref id, ring, false);
+                }
+                else
+                {
+                    // Chrome 156: a video's ring surrounds the button inset by a pixel (46 by 46 of the 48 by 48 cell), and the row of buttons clips it,
+                    // so only the sides show square and the top and bottom of the ring are cut off.
+                    var band = new RectF((float)(ox + box.X - 8), (float)(oy + l.Cy - 24), (float)box.W + 16, 48);
+                    _list.PushClipRect(Id2(f, MediaItemKind, id++), band);
+                    MediaFocusRing(f, ref id, new RectF(ring.X + 1, ring.Y + 1, ring.Width - 2, ring.Height - 2), true);
+                    _list.PopClip();
+                }
             }
         }
 
@@ -214,7 +231,7 @@ public sealed partial class Painter
         {
             if (l.VolumeShown)
             {
-                PaintColor pillShade = inkDark ? new PaintColor(0, 0, 0, .054f) : audio ? new PaintColor(0, 0, 0, .036f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                PaintColor pillShade = inkDark ? new PaintColor(0, 0, 0, .054f) : audio ? new PaintColor(0, 0, 0, .036f) : new PaintColor(32 / 255f, 32 / 255f, 36 / 255f, .7f);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + l.VolumePill.X), (float)(oy + l.VolumePill.Y), (float)l.VolumePill.W, (float)l.VolumePill.H), CornerRadii.Uniform((float)(l.VolumePill.H / 2)), pillShade);
                 double len = l.VolTrackX1 - l.VolTrackX0;
                 float ty = (float)(oy + l.Cy - MediaLayout.TrackHeight / 2);
@@ -387,16 +404,16 @@ public sealed partial class Painter
     // Chrome's `outline: auto` ring around a part: 2 px dark just outside the box, then 1 px white outside that (the same on the dark bar and the pill).
     private void MediaFocusRing(int f, ref int id, RectF box, bool dark)
     {
-        _ = dark;
+        // `dark` is a video's bar, whose ring has square corners; the audio pill's is rounded.
         PaintColor inner = Rgb(16, 16, 16);
         PaintColor outer = Rgb(255, 255, 255);
-        float r = 4;
+        float r = dark ? -2 : 4;
         var ring = new RectF(box.X - 2, box.Y - 2, box.Width + 4, box.Height + 4);
         var side = new BorderSide(2, BorderStyle.Solid, inner);
-        _list.DrawBorder(Id2(f, MediaItemKind, id++), ring, CornerRadii.Uniform(r + 2), side, side, side, side);
+        _list.DrawBorder(Id2(f, MediaItemKind, id++), ring, CornerRadii.Uniform(Math.Max(0, r + 2)), side, side, side, side);
         var rim = new RectF(ring.X - 1, ring.Y - 1, ring.Width + 2, ring.Height + 2);
         var oside = new BorderSide(1, BorderStyle.Solid, outer);
-        _list.DrawBorder(Id2(f, MediaItemKind, id++), rim, CornerRadii.Uniform(r + 3), oside, oside, oside, oside);
+        _list.DrawBorder(Id2(f, MediaItemKind, id++), rim, CornerRadii.Uniform(Math.Max(0, r + 3)), oside, oside, oside, oside);
     }
 
     private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color, double size = MediaLayout.TimeFontSize)

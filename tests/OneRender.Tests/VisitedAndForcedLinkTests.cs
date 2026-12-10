@@ -110,6 +110,22 @@ public class VisitedAndForcedLinkTests
         Assert.True(colors[3].B < 0.1f, "text is CanvasText: " + colors[3]);
     }
 
+    // Measured in Chrome 156 with forced-colors emulation (light palette): a link whose author color is red, a hex color or `inherit` is LinkText,
+    // and with forced-color-adjust: none the author's red stays. (An author `color: CanvasText` stays CanvasText in Chrome; here it becomes LinkText,
+    // because the cascade does not say whether the winning value was written or inherited.)
+    [Fact]
+    public void UnderForcedColorsALinkWithAnAuthorColorIsLinkTextAndOptingOutKeepsTheAuthorColor()
+    {
+        const string html = "<!DOCTYPE html><html><head><style>#r{color:red}#h{color:#369}#c{color:inherit}#n{color:red;forced-color-adjust:none}</style></head><body><a id=u href=/a>u</a><a id=r href=/a>r</a><a id=h href=/a>h</a><a id=c href=/a>c</a><a id=n href=/a>n</a></body></html>";
+        InteractivePage p = InteractivePage.Create(html, Options(true));
+        foreach (string id in new[] { "u", "r", "h", "c" })
+        {
+            Assert.Equal("rgb(0, 0, 159)", p.GetResolvedValue(Ix.Id(p, id), "color"));
+        }
+
+        Assert.Equal("rgb(255, 0, 0)", p.GetResolvedValue(Ix.Id(p, "n"), "color"));
+    }
+
     private static (int R, int G, int B) SvgPixel(InteractivePage p, ImageStore store, int x, int y)
     {
         var list = new DisplayList();

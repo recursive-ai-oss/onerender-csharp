@@ -250,6 +250,10 @@ internal static class MediaMenuLayout
         return new MediaRect(right - Width, top, Width, bottom - top);
     }
 
+    /// <summary>The scroll offset a list opens with: the chosen row at the top of the panel, or as near as the list allows (measured on Chrome's speed list).</summary>
+    public static double OpeningScroll(MediaRect panel, int rows, double rowHeight, int row) =>
+        Math.Clamp(row * rowHeight, 0, Math.Max(0, (rows * rowHeight) - panel.H));
+
     /// <summary>The scroll offset that keeps row <paramref name="row"/> in view, given the current one.</summary>
     public static double ScrollTo(MediaRect panel, int rows, double rowHeight, int row, double current)
     {

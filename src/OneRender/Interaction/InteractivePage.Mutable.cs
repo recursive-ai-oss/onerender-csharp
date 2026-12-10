@@ -636,7 +636,7 @@ public sealed partial class InteractivePage
         outcome |= ClampScrollPositions();
         SettleDetachedHover();
         outcome |= RefreshHover();
-        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }

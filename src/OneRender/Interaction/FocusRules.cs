@@ -220,12 +220,12 @@ internal static class FocusRules
     /// Whether the element can take part in focus: it is not <c>display: none</c> and is visible. A <c>display: contents</c> element has no box
     /// of its own and is still focusable (CSS Display 3 section 2.5: box generation does not change the element's semantics).
     /// </summary>
-    public static bool IsRendered(Node n, StyledTree styled)
+    public static bool IsRendered(Node n, StyledTree styled, Func<Node, bool, bool>? fallbackHidden = null)
     {
         StyledNode s = styled.FindBySource(n.Index);
         if (s.IsNull)
         {
-            return InCanvasFallback(n, styled);
+            return InCanvasFallback(n, styled, fallbackHidden);
         }
 
         ref readonly ComputedValues v = ref s.Values;
@@ -249,11 +249,11 @@ internal static class FocusRules
     // HTML §4.12.5: the content of a canvas is its fallback; it is not rendered (the canvas is a replaced box with no children in the styled
     // tree), but what in it can take focus still does, so a script that draws the focus ring can follow it and the keyboard reaches it. Only
     // the canvas being rendered and no hidden attribute on the way are known here: the descendants have no computed style of their own.
-    private static bool InCanvasFallback(Node n, StyledTree styled)
+    private static bool InCanvasFallback(Node n, StyledTree styled, Func<Node, bool, bool>? hidden)
     {
         for (Node a = n; a.IsElement; a = a.Parent)
         {
-            if (HasAttribute(a, "hidden"))
+            if (HasAttribute(a, "hidden") || hidden?.Invoke(a, a.Index == n.Index) == true)
             {
                 return false;
             }
@@ -270,9 +270,9 @@ internal static class FocusRules
     }
 
     /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
-    public static bool IsFocusable(Node n, StyledTree styled)
+    public static bool IsFocusable(Node n, StyledTree styled, Func<Node, bool, bool>? fallbackHidden = null)
     {
-        if (!n.IsElement || !IsRendered(n, styled))
+        if (!n.IsElement || !IsRendered(n, styled, fallbackHidden))
         {
             return false;
         }
