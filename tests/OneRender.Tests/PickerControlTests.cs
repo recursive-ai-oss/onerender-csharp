@@ -462,31 +462,29 @@ public class PickerControlTests
     [Fact]
     public void TheBubbleGoesAwayWhenFocusMoves()
     {
-        InteractivePage p = Page(Form);
+        InteractivePage p = Page("<input id=a><input id=b required style=\"" + Style + "\">");
         p.ReportValidity(Ix.Id(p, "b"));
         Layout.Rect b = p.Layout.GetBoundingClientRect(Ix.Id(p, "b"));
-        bool Orange()
+        bool BubbleShown()
         {
             var list = new Painting.DisplayList();
             p.Page.Paint(list);
             OneRender.Image.RgbaImage img = OneRender.Image.DisplayListRasterizer.Render(list, 400, 300);
-            for (int dy = 0; dy < 6; dy++)
+            int dark = 0;
+            for (int y = (int)(b.Y + b.Height) + 3; y < (int)(b.Y + b.Height) + 30; y++)
             {
-                int o = (((int)(b.Y + b.Height) + dy) * img.Width + (int)b.X + 40) * 4;
-                if (img.Pixels[o] > 200 && img.Pixels[o + 1] is > 100 and < 180 && img.Pixels[o + 2] < 40)
+                for (int x = (int)b.X + 4; x < (int)b.X + 200; x++)
                 {
-                    return true;
+                    dark += img.Pixels[(((y * img.Width) + x) * 4)] < 128 ? 1 : 0;
                 }
             }
 
-            string dump = string.Join(" ", Enumerable.Range(0, 12).Select(dy => { int o = (((int)(b.Y + b.Height) + dy) * img.Width + (int)b.X + 40) * 4; return img.Pixels[o] + "," + img.Pixels[o + 1] + "," + img.Pixels[o + 2]; }));
-            Assert.Fail(b + " " + dump);
-            return false;
+            return dark > 60;
         }
 
-        Assert.True(Orange());
+        Assert.True(BubbleShown());
         p.Focus(Ix.Id(p, "a"));
-        Assert.False(Orange());
+        Assert.False(BubbleShown());
     }
 
     [Fact]
