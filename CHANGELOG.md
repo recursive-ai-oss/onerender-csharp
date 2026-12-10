@@ -32,6 +32,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A tap on a page whose listeners change the document threw `The target belongs to another document` when the page was shown between the finger going down and lifting: the element a touch started on is now followed through every flush, as the mouse press target is.
 - A form reset left the old text of text fields on screen; it now rebuilds the page and clears date, color, file and popup state.
 - Controls whose box holds parts the engine adds (a file input's button and label, a color swatch) answered `ElementFromPoint` and pointer events with no element; they now answer the control.
 - A disabled form control no longer receives `mousedown`, `mouseup` or `click` from a press (pointer events still fire), and an `input` with `value=red` of type color is `#ff0000`, as in Chrome.

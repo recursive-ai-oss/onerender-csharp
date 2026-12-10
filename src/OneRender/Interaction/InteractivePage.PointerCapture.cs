@@ -291,6 +291,8 @@ public sealed partial class InteractivePage
             PointerSlot s = _slots[i]!;
             s.Pending = re(s.Pending);
             s.Target = re(s.Target);
+            // The element a touch contact started on is held from the finger going down until it lifts, across any number of flushes.
+            s.TouchTarget = re(s.TouchTarget);
         }
     }
 }
