@@ -315,7 +315,9 @@ public sealed partial class InteractivePage
         return ParseSpellcheck(e.GetAttribute("spellcheck")) == false;
     }
 
-    // UAX #29 word segments of the text that hold a letter and no digit: the words a spell checker is asked about.
+    // UAX #29 word segments of the text that hold a letter and no digit: the words a spell checker is asked about. Han, kana and bopomofo
+    // letters do not count: those scripts are written without spaces and UAX #29 cuts them at every character, so no segment is a word a
+    // dictionary can judge (Chrome marks none of them either).
     private static List<SpellWord> SpellWordsOf(string text)
     {
         var words = new List<SpellWord>();
@@ -326,9 +328,15 @@ public sealed partial class InteractivePage
             bool letter = false, digit = false;
             for (int k = a; k < b; k++)
             {
-                char ch = text[k];
-                letter |= char.IsLetter(ch) || char.IsSurrogate(ch);
-                digit |= char.IsDigit(ch);
+                int cp = text[k];
+                if (char.IsHighSurrogate(text[k]) && k + 1 < b && char.IsLowSurrogate(text[k + 1]))
+                {
+                    cp = char.ConvertToUtf32(text[k], text[k + 1]);
+                    k++;
+                }
+
+                letter |= (cp > 0xFFFF || char.IsLetter((char)cp)) && !IsUnsegmentedScript(cp);
+                digit |= cp <= 0xFFFF && char.IsDigit((char)cp);
             }
 
             if (letter && !digit)
@@ -339,6 +347,11 @@ public sealed partial class InteractivePage
 
         return words;
     }
+
+    private static bool IsUnsegmentedScript(int cp) =>
+        cp is >= 0x3400 and <= 0x4DBF or >= 0x4E00 and <= 0x9FFF or >= 0xF900 and <= 0xFAFF
+            or >= 0x3040 and <= 0x30FF or >= 0x31F0 and <= 0x31FF or >= 0x3100 and <= 0x312F or >= 0x31A0 and <= 0x31BF
+            or >= 0xFF66 and <= 0xFF9F or >= 0x20000 and <= 0x3FFFF;
 
     // ------------------------------------------------------------------ keeping the marks in step with the text
 
@@ -617,6 +630,22 @@ public sealed partial class InteractivePage
         }
     }
 
+    // A mark belongs on a word the request listed: text the page left out (digits, unsegmented scripts) is not the host's to mark, so a
+    // range is cut down to the parts of it that lie on listed words.
+    private static void AddOnWords(List<SpellRange> into, IReadOnlyList<SpellWord> words, SpellRange r)
+    {
+        long end = (long)r.Start + r.Length;
+        foreach (SpellWord w in words)
+        {
+            int from = Math.Max(r.Start, w.Start);
+            long to = Math.Min(end, (long)w.Start + w.Length);
+            if (to > from)
+            {
+                into.Add(new SpellRange(from, (int)(to - from)));
+            }
+        }
+    }
+
     /// <summary>
     /// Gives the page the host's answer to a <see cref="ISpellingHost.RequestCheck"/>. Call it on the page's thread, once per request. Ranges that are
     /// empty or leave the text are dropped, and so is a range the caret touches while the user is typing in it (that word is checked when the
@@ -649,7 +678,7 @@ public sealed partial class InteractivePage
             long end = (long)r.Start + r.Length;
             if (r.Start >= 0 && r.Length > 0 && end <= p.Text.Length)
             {
-                list.Add(r);
+                AddOnWords(list, request.Words, r);
             }
         }
 

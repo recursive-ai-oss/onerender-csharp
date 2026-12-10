@@ -125,6 +125,44 @@ public class SpellingTests
         return null;
     }
 
+    // A host that segments for itself marks every run it does not know, Han characters included.
+    private sealed class MarkEverything : ISpellingHost
+    {
+        public InteractivePage? Page;
+        public int Asked;
+
+        public bool RequestCheck(SpellCheckRequest request)
+        {
+            Asked++;
+            Page!.CompleteSpellCheck(request, [new SpellRange(0, request.Text.Length)]);
+            return true;
+        }
+    }
+
+    [Fact]
+    public void TextInScriptsWithoutSpacesIsNeitherListedNorMarked()
+    {
+        InteractivePage p = Ix.Page("<input id=i value='\u4f60\u597d \u3053\u3093\u306b\u3061\u306f \U00020000'><input id=j value='\u4f60\u597d'>", 400, 100, "input{font:16px Liberation Sans;margin:0;display:block}");
+        var h = new MarkEverything { Page = p };
+        p.SpellingHost = h;
+        p.Focus(Ix.Id(p, "j"), FocusReason.Script);
+        Assert.Equal(0, h.Asked); // no word to ask about
+        p.Focus(Ix.Id(p, "i"), FocusReason.Script);
+        Assert.Equal(0, h.Asked);
+        Assert.Equal(0, RedWaves(p));
+
+        // A Latin word beside Han text is listed, and a mark over the Han text next to it is dropped.
+        InteractivePage q = Ix.Page("<input id=i value='zzqx \u4f60\u597d'>", 400, 100, "input{font:16px Liberation Sans;margin:0}");
+        var h2 = new Host { Page = q, Hold = true };
+        q.SpellingHost = h2;
+        q.Focus(Ix.Id(q, "i"), FocusReason.Script);
+        SpellCheckRequest r = Assert.Single(h2.Held);
+        Assert.Equal([new SpellWord(0, 4)], r.Words);
+        q.CompleteSpellCheck(r, [new SpellRange(0, r.Text.Length)]);
+        Assert.Equal(1, RedWaves(q));
+        Assert.Equal("zzqx", Find(q, 10)?.Word);
+    }
+
     [Fact]
     public void TheLanguageOfAFieldIsItsNearestAncestorsEvenWithBoxlessElementsBeforeIt()
     {

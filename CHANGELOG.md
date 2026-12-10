@@ -74,6 +74,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An installed variable font (one face listed at its default weight, as an operating system lists one) follows the requested weight on the first shaping: its weight axis serves every weight it covers, so bold text no longer draws regular until the catalog is rebuilt, and no bold is faked on top.
+- Spelling: text in Han, kana and bopomofo is not listed in `SpellCheckRequest.Words` (UAX #29 cuts those scripts at every character, so no segment is a word), and `CompleteSpellCheck` keeps only the parts of a reported range that lie on listed words, so a host that checks the whole paragraph no longer marks them. A paragraph with no listed word is not sent.
 - A listener that flushes the page no longer costs the page the handle it was working on: the `change` that follows an `input` (color and date pickers, selects, spin and range controls) is fired at the control found again in the new snapshot, every event target is followed into the current snapshot, `invalid` events reach every control when a listener flushes between them, and `ScrollToFragment` follows its element across the flush it starts, where it used to throw "belongs to another document".
 - The language handed to the spelling host (`SpellCheckRequest.Language`, `Misspelling.Language`) is the nearest ancestor's `lang`, then the document's, also when elements without a box (`style`, `script`, `display: none`) come before the field; the lookup used a source node index where a styled index belongs.
 - Dragging a resize handle works when a frame is drawn between the press and the moves; the drag held a snapshot node that the frame replaced.
