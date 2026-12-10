@@ -93,7 +93,7 @@ public sealed partial class Painter
         var g = new TextGeometry(_tree, default, default, 0, false);
         Rect bb = _tree.AbsoluteBorderBox(_tree.Make(f));
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
-        var runs = new (double X0, double X1, SpellingStyle? Style)[entries.Count];
+        var runs = new (double X0, double X1, SpellingStyle? Style, int From, int To)[entries.Count];
         int n = 0;
         foreach (int idx in entries)
         {
@@ -105,7 +105,7 @@ public sealed partial class Painter
             }
 
             double x0 = bb.X + g.LocalX(f, s), x1 = bb.X + g.LocalX(f, t);
-            runs[n++] = (Math.Min(x0, x1), Math.Max(x0, x1), e.Style);
+            runs[n++] = (Math.Min(x0, x1), Math.Max(x0, x1), e.Style, s, t);
         }
 
         for (int i = 0; i < n; i++)
@@ -117,6 +117,27 @@ public sealed partial class Painter
         }
 
         PaintTextCore(f);
+        for (int i = 0; i < n; i++)
+        {
+            // CSS Pseudo 4 section 3: the range's own text color and shadows, drawn over the text from the range's glyphs only.
+            SpellingStyle? st = runs[i].Style;
+            if (st is null || (st.Color is null && st.Shadows.Length == 0))
+            {
+                continue;
+            }
+
+            _recolor = true;
+            _recolorColor = st.Color ?? default;
+            _recolorShadows = st.Shadows.Length > 0 ? st.Shadows : null;
+            _recolorId = ControlId(f, SpellPart + 120 + i);
+            _hlFrom = runs[i].From - start;
+            _hlTo = runs[i].To - start;
+            PaintTextCore(f);
+            _recolor = false;
+            _recolorShadows = null;
+            _hlFrom = -1;
+        }
+
         double fs = box.Values.FontSize;
         double baseline = _baseY[f];
         bool clipped = false;
@@ -131,10 +152,10 @@ public sealed partial class Painter
 
         for (int i = 0; i < n; i++)
         {
-            (double x0, double x1, SpellingStyle? style) = runs[i];
+            (double x0, double x1, SpellingStyle? style, _, _) = runs[i];
             if (style is { Custom: true })
             {
-                double thick = Math.Max(1.0 / _dpr, Math.Round(fs / 16));
+                double thick = style.Thickness is { } th ? Math.Max(1.0 / _dpr, th) : Math.Max(1.0 / _dpr, Math.Round(fs / 16));
                 if ((style.Lines & TextDecorationLines.Underline) != 0)
                 {
                     DrawDecorationLine(f, 100 + (i * 3), x0, baseline + (fs * 0.1), x1 - x0, thick, style.LineStyle, style.LineColor);

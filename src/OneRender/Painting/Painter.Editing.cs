@@ -19,6 +19,8 @@ public sealed partial class Painter
     private int _editControlBox = -1;
     private int _editTextBox = -1;
     private bool _recolor;
+    private int _hlFrom = -1, _hlTo;
+    private SpellingShadow[]? _recolorShadows;
     private PaintColor _recolorColor;
     private ItemId _recolorId;
 

@@ -1002,7 +1002,108 @@ public sealed partial class InteractivePage
             style.LineColor = new PaintColor((float)cr, (float)cg, (float)cb, (float)ca);
         }
 
-        return style.Background is null && !style.Custom ? null : style;
+        // Color and text-shadow are inherited, so a value counts as the rule's own only when it differs from the element's.
+        ComputedStyle own = _live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot);
+        if (!s.Color.Equals(own.Color))
+        {
+            (double r, double g, double b, double a) = s.Color.ToSrgb();
+            style.Color = new PaintColor((float)r, (float)g, (float)b, (float)a);
+        }
+
+        if (s.GetValue("text-shadow") is { IsInitial: false } sh && sh.Text != own.GetValue("text-shadow")?.Text)
+        {
+            style.Shadows = ParseHighlightShadows(sh.Text, s.Color);
+        }
+
+        if (s.GetValue("text-decoration-thickness") is { IsInitial: false } th)
+        {
+            string tt = th.Text.Trim();
+            if (tt.EndsWith("px", StringComparison.Ordinal) && double.TryParse(tt.AsSpan(0, tt.Length - 2), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double px) && px > 0)
+            {
+                style.Thickness = px;
+            }
+        }
+
+        return style.Background is null && !style.Custom && style.Color is null && style.Shadows.Length == 0 ? null : style;
+    }
+
+    // The computed text-shadow of a highlight pseudo-element: comma-separated "<color> <x> <y> <blur>" in px, the color either side of the lengths.
+    private static SpellingShadow[] ParseHighlightShadows(string text, CssColor current)
+    {
+        var list = new List<SpellingShadow>();
+        int depth = 0, from = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            char c = i < text.Length ? text[i] : ',';
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                if (TryParseOneShadow(text.AsSpan(from, i - from).Trim(), current, out SpellingShadow one))
+                {
+                    list.Add(one);
+                }
+
+                from = i + 1;
+            }
+        }
+
+        return [.. list];
+    }
+
+    private static bool TryParseOneShadow(ReadOnlySpan<char> seg, CssColor current, out SpellingShadow shadow)
+    {
+        shadow = default;
+        Span<double> nums = stackalloc double[3];
+        int n = 0;
+        CssColor color = current;
+        int i = 0;
+        while (i < seg.Length)
+        {
+            while (i < seg.Length && seg[i] == ' ')
+            {
+                i++;
+            }
+
+            int j = i, depth = 0;
+            while (j < seg.Length && (depth > 0 || seg[j] != ' '))
+            {
+                depth += seg[j] == '(' ? 1 : seg[j] == ')' ? -1 : 0;
+                j++;
+            }
+
+            ReadOnlySpan<char> tok = seg[i..j];
+            i = j;
+            if (tok.IsEmpty)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> numText = tok.EndsWith("px", StringComparison.Ordinal) ? tok[..^2] : tok;
+            if (n < 3 && (char.IsDigit(tok[0]) || tok[0] is '-' or '.' or '+') && double.TryParse(numText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v))
+            {
+                nums[n++] = v;
+            }
+            else if (CssColor.TryParse(tok.ToString(), out CssColor parsed))
+            {
+                color = parsed.IsCurrentColor ? current : parsed;
+            }
+        }
+
+        if (n < 2)
+        {
+            return false;
+        }
+
+        (double r, double g, double b, double a) = color.ToSrgb();
+        shadow = new SpellingShadow(nums[0], nums[1], n > 2 ? Math.Max(0, nums[2]) : 0, new PaintColor((float)r, (float)g, (float)b, (float)a));
+        return true;
     }
 
     // ------------------------------------------------------------------ suggestions and replacement
