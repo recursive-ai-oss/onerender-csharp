@@ -88,6 +88,14 @@ public sealed partial class HtmlFrontEnd
         }
 
         width += IndicatorSpace(type);
+        if (type != TemporalType.Time
+            && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _))
+        {
+            // Chrome 156 draws a calendar field with both a valid minimum and a valid maximum 18 px (17 for datetime-local) narrower: it measured
+            // 120 against 138 for date, 148 against 166 for month, 137 against 155 for week and 203 against 220 for datetime-local.
+            width -= type == TemporalType.DateTimeLocal ? 17 : 18;
+        }
+
         double line = FormMetrics.UsedLineHeight(fonts, in v);
         double inner = type == TemporalType.Time ? Math.Max(line, ClockHeight(in v)) : line;
         SetContentWidth(ref v, Math.Floor(width * 64) / 64, borderBox);

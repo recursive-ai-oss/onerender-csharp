@@ -512,6 +512,8 @@ internal static class TemporalValues
 
             if (t.Length > 0 && t.Length < 24 && decimal.TryParse(t, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal step) && step > 0)
             {
+                // A step beyond any value the types can hold behaves the same as a huge one, and must not overflow the scaling below.
+                step = Math.Min(step, 1e18m);
                 // The month type only takes whole steps (HTML §4.10.5.1.9: step scale factor 1, and a fractional step is not an integer of months).
                 decimal v = step * scale;
                 return type == TemporalType.Month ? Math.Max(1, Math.Round(v)) : v;

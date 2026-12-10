@@ -40,10 +40,13 @@ internal static class TemporalInputs
 
         int t = value.IndexOfAny(['T', ' ']);
         string time = t >= 0 ? value[(t + 1)..] : value;
-        if (time.Length > 5)
+        if (time.Length >= 8)
         {
-            seconds = true;
-            milliseconds |= time.Length > 8;
+            // Chrome 156 shows the seconds field only for a value whose seconds or fraction are not zero ("10:30:00" measured as wide as "10:30").
+            bool fraction = time.Length > 9 && time.AsSpan(9).IndexOfAnyExcept('0') >= 0;
+            bool secondsSet = time[6] != '0' || time[7] != '0' || fraction;
+            seconds |= secondsSet;
+            milliseconds |= fraction;
         }
     }
 
