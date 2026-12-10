@@ -34,6 +34,14 @@ public sealed partial class LayoutQueries
         // CSS Viewport 1 §4.1: resolved lengths are reported unscaled.
         double previous = CssText.Unzoom;
         CssText.Unzoom = node.Values.Zoom;
+        // A visited link paints with its :visited colors, but what a script can read is the unvisited style (Selectors 4 section 8.3).
+        StyleId painted = _styled.StyleOf(node.Index);
+        bool swapped = _styled.TryGetUnvisitedStyle(node.Index, out StyleId unvisited);
+        if (swapped)
+        {
+            _styled.ReplaceStyle(node.Index, unvisited);
+        }
+
         try
         {
             return ResolvedValue(node, name, f);
@@ -41,6 +49,10 @@ public sealed partial class LayoutQueries
         finally
         {
             CssText.Unzoom = previous;
+            if (swapped)
+            {
+                _styled.ReplaceStyle(node.Index, painted);
+            }
         }
     }
 

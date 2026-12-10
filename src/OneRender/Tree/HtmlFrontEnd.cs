@@ -465,6 +465,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), styleParent < 0 ? default : _tree.StyleOf(styleParent)));
+        _tree.SetUnvisitedStyle(idx, _unvisitedStyle);
         if (_running && element.Namespace == ElementNamespace.Html && GeneratedContent.RunningName(cs) is { } runningName)
         {
             // GCPM 3 section 3.1: a running element is taken out of the flow; page-margin boxes show it through element().
