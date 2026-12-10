@@ -761,6 +761,7 @@ public sealed partial class InteractivePage
         _appliedActive = Re(_appliedActive);
         _appliedFocus = Re(_appliedFocus);
         _editElement = Re(_editElement);
+        SpellRemapControls(Re);
         _navigationStart = Re(_navigationStart);
         _lastDownNode = Re(_lastDownNode);
         _dragRange = Re(_dragRange);

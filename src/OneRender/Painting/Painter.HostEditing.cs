@@ -127,7 +127,7 @@ public sealed partial class Painter
             }
         }
 
-        PaintTextCore(f);
+        PaintTextSpelled(f);
         Box b = _boxes.Make(box);
         ref readonly ComputedValues v = ref b.Values;
         if (comp)

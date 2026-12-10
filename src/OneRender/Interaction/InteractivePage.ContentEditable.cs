@@ -1052,6 +1052,15 @@ public sealed partial class InteractivePage
     // Brings the caret, the selection highlight and the preedit underline in line with the selection. Called whenever any of them can have changed.
     private void RefreshHostView(double time, bool restart)
     {
+        RefreshHostViewCore(time, restart);
+        if (_spellHost is not null)
+        {
+            SpellFocusChanged();
+        }
+    }
+
+    private void RefreshHostViewCore(double time, bool restart)
+    {
         if (restart)
         {
             _hostActivity = time;
@@ -1227,7 +1236,11 @@ public sealed partial class InteractivePage
     }
 
     // After a flush the node numbers moved; the focus may also have taken the editing host's keys away.
-    private void RefreshHostViewAfterFlush() => RefreshHostView(_lastTime, restart: false);
+    private void RefreshHostViewAfterFlush()
+    {
+        RefreshHostView(_lastTime, restart: false);
+        SpellAfterFlush();
+    }
 
     // Focusing a host that holds no selection puts the caret at its start (HTML §6.6.3 focusing steps, as browsers do).
     private void PlaceCaretOnFocus(Node target)

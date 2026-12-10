@@ -70,6 +70,9 @@ public readonly struct PaintOptions
     /// <summary>The caret, selection and composition of an editing host (an element with <c>contenteditable</c>, or a document in design mode), or null when none is being edited. See <see cref="OneRender.Forms.HostEditView"/>.</summary>
     public OneRender.Forms.HostEditView? HostEditing { get; init; }
 
+    // The misspelled ranges the page marked in editable text; null when there are none.
+    internal Forms.SpellingView? Spelling { get; init; }
+
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
@@ -424,6 +427,7 @@ public sealed partial class Painter
 
         ResolveEditing(in options);
         ResolveHostEditing(in options);
+        ResolveSpelling(in options);
         PrepareTags(in options);
         Prepass(n, ct);
         _canvasStart = _list.Count;

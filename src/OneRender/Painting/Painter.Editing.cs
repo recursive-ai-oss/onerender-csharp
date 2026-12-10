@@ -80,7 +80,7 @@ public sealed partial class Painter
 
         if (_edit is null || _editTextBox < 0 || _tree.BoxOf(f) != _editTextBox || _recolor)
         {
-            PaintTextCore(f);
+            PaintTextSpelled(f);
             return;
         }
 
@@ -180,7 +180,7 @@ public sealed partial class Painter
             _list.FillRect(ControlId(f, EditPart + 2), selRect, e.SelectionBackground);
         }
 
-        PaintTextCore(f);
+        PaintTextSpelled(f);
         if (hasSel && !e.SelectionForeground.IsTransparent)
         {
             // CSS Pseudo 4 §3.2: ::selection can change the text color; the selected glyphs are drawn again, clipped to the highlight.

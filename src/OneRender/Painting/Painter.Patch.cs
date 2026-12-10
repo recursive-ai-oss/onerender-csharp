@@ -116,6 +116,8 @@ public sealed partial class Painter
         }
     }
 
+    private bool _journalSpelling;
+
     private void RecordJournal(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)
     {
         _journalValid = true;
@@ -126,6 +128,7 @@ public sealed partial class Painter
         _journalItems = retained.Current.Count;
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
+        _journalSpelling = options.Spelling is not null;
         retained.Current.ReserveHeadroom();
     }
 
@@ -133,7 +136,7 @@ public sealed partial class Painter
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio
-        && !o.Tags && o.Editing is null && _journalOptions.Editing is null && o.HostEditing is null && _journalOptions.HostEditing is null && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+        && !o.Tags && o.Editing is null && _journalOptions.Editing is null && o.HostEditing is null && _journalOptions.HostEditing is null && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
 
     /// <summary>
     /// Brings the retained list up to date by painting again only the fragments that can look different, over the items they wrote
