@@ -321,7 +321,7 @@ public sealed class TextShaper
 
         if (cover is null)
         {
-            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp);
+            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp, list.Request.Language);
             if (sys is not null && CoversAll(sys, cps, count, baseIndex))
             {
                 AddUnit(offset, cluster.Length, sys);
@@ -390,7 +390,7 @@ public sealed class TextShaper
             }
         }
 
-        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp);
+        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp, list.Request.Language);
     }
 
     private void AddUnit(int start, int length, ResolvedFace face)

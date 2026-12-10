@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `SystemFontFace` takes an optional face index (`FaceIndex`), so installed fonts in `.ttc`/`.otc` collections load through the system-font and `local()` paths under the usual limits. `url()` web fonts that are collections are still rejected.
+- `ISystemFontProvider.FindFallback(int codePoint, string? language)`, a default interface method that calls the one-argument overload; the shaper passes the text's language and the negative-result memo is keyed by (code point, language).
+- An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
+
 ## [1.7.1] - 2026-12-09
 
 ### Added

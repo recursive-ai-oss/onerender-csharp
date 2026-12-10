@@ -41,7 +41,22 @@ public sealed class SystemFontFace
     /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
     /// <param name="load">Reads the font file; returns null when it cannot be read.</param>
     public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load)
+        : this(family, weight, style, stretch, fullName, postScriptName, load, 0)
     {
+    }
+
+    /// <summary>Describes an installed face that may sit in a font collection (<c>.ttc</c>/<c>.otc</c>).</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="weight">The weight, 1 to 1000.</param>
+    /// <param name="style">The style kind.</param>
+    /// <param name="stretch">The stretch as a percentage.</param>
+    /// <param name="fullName">The full font name, used by <c>local()</c>; may be null.</param>
+    /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
+    /// <param name="load">Reads the whole font file (the collection when it is one); returns null when it cannot be read.</param>
+    /// <param name="faceIndex">The zero-based face within a collection; ignored for a single-font file. A negative value is treated as 0.</param>
+    public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load, int faceIndex)
+    {
+        FaceIndex = Math.Max(0, faceIndex);
         ArgumentNullException.ThrowIfNull(family);
         ArgumentNullException.ThrowIfNull(load);
         Family = family;
@@ -71,6 +86,9 @@ public sealed class SystemFontFace
     /// <summary>The PostScript name.</summary>
     public string? PostScriptName { get; }
 
+    /// <summary>The face within a font collection; 0 for a single-font file.</summary>
+    public int FaceIndex { get; }
+
     internal byte[]? Load() => _load();
 }
 
@@ -94,6 +112,12 @@ public interface ISystemFontProvider
     /// <param name="codePoint">The Unicode scalar value.</param>
     /// <returns>A face, or null.</returns>
     SystemFontFace? FindFallback(int codePoint);
+
+    /// <summary>Finds an installed face for a character, preferring the face that suits a language (for Han characters, Japanese against Chinese or Korean forms).</summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text (<c>ja</c>, <c>zh-Hans</c>), or null when none is known.</param>
+    /// <returns>A face, or null. The default implementation ignores the language and calls <see cref="FindFallback(int)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
 }
 
 internal enum FaceOrigin : byte
