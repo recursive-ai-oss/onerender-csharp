@@ -15,10 +15,14 @@ public sealed partial class Painter
     private SpellingView? _spelling;
     private Dictionary<int, List<int>>? _spellByBox;
 
+    // The single-line fields among the boxes above: their text and so their squiggle are clipped to the field's content box.
+    private Dictionary<int, StyledNode>? _spellFieldByBox;
+
     private void ResolveSpelling(in PaintOptions options)
     {
         _spelling = null;
         _spellByBox = null;
+        _spellFieldByBox = null;
         SpellingView? v = options.Spelling;
         if (v is null || v.Count == 0)
         {
@@ -30,12 +34,17 @@ public sealed partial class Painter
         {
             SpellingView.Entry e = v.Entries[i];
             int box;
+            StyledNode field = default;
             if (e.Control)
             {
                 StyledNode control = styled.FindBySource(e.Source);
                 StyledNode text = control.IsNull ? default : TextControls.ValueNode(control);
                 Box tb = text.IsNull ? default : _boxes.PrincipalBox(text);
                 box = tb.IsNull ? -1 : tb.Index;
+                if (box >= 0 && control.Values.Control is not (ControlKind.TextArea or ControlKind.None))
+                {
+                    field = control;
+                }
             }
             else
             {
@@ -45,6 +54,11 @@ public sealed partial class Painter
             if (box < 0)
             {
                 continue;
+            }
+
+            if (!field.IsNull)
+            {
+                (_spellFieldByBox ??= [])[box] = field;
             }
 
             _spellByBox ??= [];
@@ -105,6 +119,16 @@ public sealed partial class Painter
         PaintTextCore(f);
         double fs = box.Values.FontSize;
         double baseline = _baseY[f];
+        bool clipped = false;
+        if (_spellFieldByBox is not null && !(_edit is not null && _tree.BoxOf(f) == _editTextBox) && _spellFieldByBox.TryGetValue(_tree.BoxOf(f), out StyledNode field)
+            && new TextGeometry(_tree, field, TextControls.ValueNode(field), 0, false).TryContentRect(out Rect content) && _scopes + 1 < MaxScopes)
+        {
+            // Chrome clips what hangs below a field's text to the field's inner box, so the squiggle is cut at its bottom edge.
+            _list.PushClipRect(ControlId(f, SpellPart + 90), SnapRect(content.X, content.Y, content.Width, content.Height));
+            _scopes++;
+            clipped = true;
+        }
+
         for (int i = 0; i < n; i++)
         {
             (double x0, double x1, SpellingStyle? style) = runs[i];
@@ -130,6 +154,12 @@ public sealed partial class Painter
             {
                 DrawSpellingWave(f, SpellPart + 1 + (i * 2), x0, x1, baseline);
             }
+        }
+
+        if (clipped)
+        {
+            _list.PopClip();
+            _scopes--;
         }
     }
 

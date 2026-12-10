@@ -391,9 +391,12 @@ public class SpellingTests
     // mean absolute difference per channel, under 2.5 (Chrome anti-aliases the wave; ours is whole pixels with a faint fringe). Glyphs, the frame, the focus ring and the caret are not compared here.
     [Theory]
     [InlineData("ta", "chrome-ta.png", 14, 28, 84, 6)]
-    [InlineData("in", "chrome-in.png", 14, 81, 84, 7)]
+    [InlineData("in", "chrome-in.png", 14, 81, 84, 5)]
     [InlineData("ce", "chrome-ce.png", 14, 116, 84, 6)]
-    public void TheSquiggleLooksLikeChromes(string id, string reference, int x, int y, int w, int h)
+    [InlineData("ta", "chrome-ta.png", 14, 28, 84, 6, true)]
+    [InlineData("in", "chrome-in.png", 14, 81, 84, 5, true)]
+    [InlineData("ce", "chrome-ce.png", 14, 116, 84, 6, true)]
+    public void TheSquiggleLooksLikeChromes(string id, string reference, int x, int y, int w, int h, bool blurred = false)
     {
         string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "spelling", "probe.html"));
         MutableDocument md = MutableDocument.Parse(html);
@@ -402,6 +405,12 @@ public class SpellingTests
         Node field = p.Page.Document.GetElementById(id);
         p.Focus(field);
         Type(p, "helo wrld ok ");
+        if (blurred)
+        {
+            // The marks stay when the field loses focus.
+            p.Blur();
+        }
+
         var painter = new Painter();
         var list = new RetainedDisplayList();
         p.Repaint(painter, list, new PaintOptions(340, 150) { Fonts = FontProviders.CreateDefault() });
