@@ -313,6 +313,7 @@ public sealed partial class InteractivePage
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
         _focused = target;
+        MediaFocusMoved(old, target);
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
         MarkDirty();

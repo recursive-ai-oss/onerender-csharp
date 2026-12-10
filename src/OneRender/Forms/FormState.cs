@@ -19,6 +19,18 @@ internal sealed class FormState
     private readonly Dictionary<int, string> _color = [];
     private readonly Dictionary<int, Interaction.HostFile[]> _files = [];
     private int _open = -1;
+    private readonly Dictionary<int, Interaction.HtmlMediaElement> _media = [];
+
+    /// <summary>The state of the page's <c>video</c> and <c>audio</c> elements, by node number; the front end reads it for natural sizes and controls.</summary>
+    internal bool TryGetMedia(int index, out Interaction.HtmlMediaElement media) => _media.TryGetValue(index, out media!);
+
+    internal bool TryGetMedia(Node element, out Interaction.HtmlMediaElement media) => _media.TryGetValue(element.Index, out media!);
+
+    internal void SetMedia(int index, Interaction.HtmlMediaElement media) => _media[index] = media;
+
+    internal IEnumerable<Interaction.HtmlMediaElement> MediaElements => _media.Values;
+
+    internal int MediaCount => _media.Count;
 
     /// <summary>What the painter draws over the control being edited, or null.</summary>
     internal TextEditView? ActiveView { get; set; }
@@ -293,7 +305,33 @@ internal sealed class FormState
         }
         _open = _open >= 0 && _open < oldToNew.Length ? oldToNew[_open] : -1;
         _highlight = _highlight >= 0 && _highlight < oldToNew.Length ? oldToNew[_highlight] : -1;
+        RemapMedia(oldToNew);
         Version++;
+    }
+
+    // A media element that left the document stops (HTML §4.8.11.5, removing steps: pause); its state does not wait for a return.
+    private void RemapMedia(ReadOnlySpan<int> oldToNew)
+    {
+        if (_media.Count == 0)
+        {
+            return;
+        }
+
+        var items = new List<Interaction.HtmlMediaElement>(_media.Values);
+        _media.Clear();
+        foreach (Interaction.HtmlMediaElement m in items)
+        {
+            int n = m.Index >= 0 && m.Index < oldToNew.Length ? oldToNew[m.Index] : -1;
+            if (n >= 0)
+            {
+                m.Index = n;
+                _media[n] = m;
+            }
+            else
+            {
+                m.Dispose();
+            }
+        }
     }
 
     /// <summary>Puts parked state back on a node that was inserted again.</summary>

@@ -106,6 +106,16 @@ public sealed partial class InteractivePage
     // Called at the start of everything that reads or changes the page.
     private void FlushPending()
     {
+        if (!_mediaSynced && !_disposed)
+        {
+            EnsureMediaSynced();
+        }
+
+        if (_mediaRelayout)
+        {
+            FlushMediaRelayout();
+        }
+
         // What a query shows first is still news to the host: the next Flush reports it, so a host that repaints on a non-None result sees it.
         if (_mutable is not null && HasPendingChanges)
         {
@@ -606,6 +616,11 @@ public sealed partial class InteractivePage
 
         FlushSelectionSignal();
         RefreshHostViewAfterFlush();
+        if (changes.Inserted.Count + changes.Attributes.Count + changes.ChildListChanged.Count > 0)
+        {
+            SyncMedia();
+        }
+
         return outcome | FlushStates(ct);
     }
 

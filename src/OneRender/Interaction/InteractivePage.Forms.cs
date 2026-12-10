@@ -511,6 +511,7 @@ public sealed partial class InteractivePage
             {
                 outcome |= PickerActivation(target, click, ct);
                 outcome |= SelectActivation(target, ct);
+                outcome |= MediaActivation(target);
             }
 
             return ok;
