@@ -81,6 +81,10 @@ public readonly struct PaintOptions
 
     // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
     internal bool? EmbedderDarkScheme { get; init; }
+
+    // Whether resize handles are drawn: not when the host has no fine pointer (Media Queries 4, any-pointer), as on a phone. The handle's drag is
+    // off then too; a touch-only browser draws no handle and offers no resize.
+    internal bool ResizeHandles { get; init; } = true;
 }
 
 /// <summary>
@@ -415,6 +419,7 @@ public sealed partial class Painter
         _fonts = options.Fonts;
         _frames = options.Frames;
         _embedderDark = options.EmbedderDarkScheme;
+        _resizeHandles = options.ResizeHandles;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;

@@ -236,6 +236,11 @@ public sealed partial class Painter
     // In a right-to-left box the handle is the mirror image in the bottom left corner, one pixel lower (Chrome's capture): `right` then is the padding box's left edge.
     private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark, bool rtl = false)
     {
+        if (!_resizeHandles)
+        {
+            return;
+        }
+
         PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
         PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
         Span<byte> vb = stackalloc byte[5 * 10];

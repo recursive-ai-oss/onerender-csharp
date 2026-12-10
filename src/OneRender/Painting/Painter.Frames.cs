@@ -15,6 +15,7 @@ public sealed partial class Painter
     private NestedFrames? _frames;
     private Painter? _childPainter;
     private bool? _embedderDark;
+    private bool _resizeHandles = true;
 
     // The content of a block-level replaced box, painted in the foreground phase; the same visibility and size rules as its decoration.
     private void PaintDeferredContent(int f)

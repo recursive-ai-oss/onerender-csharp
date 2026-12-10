@@ -248,6 +248,21 @@ internal sealed class OneHtmlSource : DeclarationSource
 
             foreach ((PropertyId id, ComponentValueList value) in _scratch)
             {
+                // The cascade ranks a shorthand and its longhands as unrelated properties, so which of the two came later is decided here
+                // (CSS Cascade 4 section 6: the later declaration of equal rank wins, and a shorthand sets every longhand it names).
+                StyleValue? longhand = style.GetValue(Properties.NameOf(id));
+                int later = Later(sv.Source, Properties.NameOf(id));
+                if (later > 0)
+                {
+                    continue; // the longhand was declared after the shorthand: whatever it says, including inherit, stands
+                }
+
+                if (later < 0 && longhand is { IsInitial: false, IsInherited: false, Tokens.IsEmpty: false })
+                {
+                    _logicalWins[(int)id] = true; // the shorthand came after a longhand value: it resets it
+                    _anyLogicalWins = true;
+                }
+
                 switch (CssWideKeywords.Detect(value))
                 {
                     case CssWideKeyword.Initial: _originOverride[(int)id] = ValueOrigin.Initial; break;
@@ -261,6 +276,33 @@ internal sealed class OneHtmlSource : DeclarationSource
                 }
             }
         }
+    }
+
+    // Whether the longhand was declared after the shorthand: 1 yes, -1 before it, 0 when no declaration of it shares the shorthand's block (a
+    // rule, or a style attribute), where specificity would decide and the cascade does not hand it over. The block is read rather than the
+    // longhand's own source, because a CSS-wide keyword's value reports the declaration it was resolved from, not the one that said it.
+    private static int Later(RecursiveAI.OneHtml.Css.DeclarationSource? shorthand, string longhand)
+    {
+        if (shorthand is null)
+        {
+            return 0;
+        }
+
+        int result = 0;
+        bool seenShorthand = false;
+        foreach (RecursiveAI.OneHtml.Css.CssNode d in shorthand.Declaration.Parent.Declarations)
+        {
+            if (d.Equals(shorthand.Declaration))
+            {
+                seenShorthand = true;
+            }
+            else if (d.IsImportant == shorthand.IsImportant && d.NameEqualsIgnoreCase(longhand))
+            {
+                result = seenShorthand ? 1 : -1; // the last one in the block is the one that counts
+            }
+        }
+
+        return result;
     }
 
     // CSS Borders 4 section 3.7 and 3.8: corner-start-start-shape and its three siblings, and the corner-block-start-shape family of two-corner
