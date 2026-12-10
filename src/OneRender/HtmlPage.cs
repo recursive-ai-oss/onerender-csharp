@@ -444,6 +444,14 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         public bool TryGetImage(string address, bool storedOrientation, out ImageInfo image) =>
             images is not null ? images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), storedOrientation, out image) : Fail(out image);
 
+        public bool AdvanceAnimatedImages(double nowMs, bool paused, out double nextMs)
+        {
+            nextMs = double.PositiveInfinity;
+            return images is not null && images.AdvanceAnimatedImages(nowMs, paused, out nextMs);
+        }
+
+        public void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView) => images?.NoteImageVisibility(drawn, inView);
+
         public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
         {
             if (replaced is null)

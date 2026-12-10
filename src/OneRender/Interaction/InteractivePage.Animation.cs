@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0 || FramesAnimating;
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0 || FramesAnimating || ImagesAnimating;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -67,6 +67,7 @@ public sealed partial class InteractivePage
 
         _motionNow = Math.Max(_motionNow, EffectTiming.ClampTime(nowMs));
         _lastTime = Math.Max(_lastTime, _motionNow);
+        InputOutcome imageFrames = AdvanceImages(_motionNow);
         AnimationController? motion = _page.Motion;
         if (!_carryPatch)
         {
@@ -83,6 +84,7 @@ public sealed partial class InteractivePage
 
         InputOutcome scrolled = TickSmoothScrolls(_motionNow);
         InputOutcome caret = TickCaret(_motionNow) | scrolled;
+        caret |= imageFrames;
         if (motion is null)
         {
             return caret;
@@ -212,7 +214,7 @@ public sealed partial class InteractivePage
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
-        if (same && updater is not null && !MediaNeedsFullPaint)
+        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint)
         {
             bool layoutRan = fragments.Version != painter.JournalVersion;
             if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
@@ -220,6 +222,7 @@ public sealed partial class InteractivePage
             {
                 _page.Boxes.ClearTouched();
                 MediaAfterPaint(list);
+                ReportImageVisibility(painter, list);
                 return list.Current.Count;
             }
         }
@@ -229,6 +232,8 @@ public sealed partial class InteractivePage
         _repaintPainter = painter;
         _repaintList = list;
         MediaAfterPaint(list);
+        _imagePaint = false;
+        ReportImageVisibility(painter, list);
         return list.Current.Count;
     }
 

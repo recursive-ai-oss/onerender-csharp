@@ -3,6 +3,7 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.Style;
+using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -183,5 +184,68 @@ public class ResizeTests
         Layout.Rect after = p.Layout.GetBoundingClientRect(Ix.Id(p, "d"));
         Assert.Equal(r.Width + 40, after.Width);
         Assert.Equal(r.Height + 20, after.Height);
+    }
+
+    private static PointerInput Finger(PointerAction a, double x, double y, double t, int id = 1) =>
+        new() { Action = a, X = x, Y = y, Time = t, PointerType = "touch", PointerId = id, Button = 0, Buttons = a == PointerAction.Up ? MouseButtons.None : MouseButtons.Primary };
+
+    private static void FingerDrag(InteractivePage p, double x0, double y0, double x1, double y1)
+    {
+        p.HandlePointer(Finger(PointerAction.Down, x0, y0, 2));
+        for (int i = 1; i <= 4; i++)
+        {
+            p.HandlePointer(Finger(PointerAction.Move, x0 + ((x1 - x0) * i / 4), y0 + ((y1 - y0) * i / 4), 2 + i));
+        }
+
+        p.HandlePointer(Finger(PointerAction.Up, x1, y1, 8));
+    }
+
+    // A finger grabs the handle from a 31 px square in the corner, measured from a mobile browser; a mouse still needs the 15 px one.
+    [Fact]
+    public void AFingerResizesATextareaFromWellInsideTheCornerAndTheMouseCannot()
+    {
+        const string Html = "<style>body{margin:0;height:2000px}</style><textarea id=t style='margin:20px;width:200px;height:100px;box-sizing:border-box'></textarea>";
+        InteractivePage p = Ix.Page(Html, 400, 300);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
+        double x = r.X + r.Width - 25, y = r.Y + r.Height - 25;
+        Assert.False(p.IsOverResizeHandle(x, y));
+        Drag(p, x, y, x + 40, y + 30);
+        Assert.Equal(r.Width, p.Layout.GetBoundingClientRect(Ix.Id(p, "t")).Width);
+
+        FingerDrag(p, x, y, x + 40, y + 30);
+        Layout.Rect after = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
+        Assert.Equal(r.Width + 40, after.Width);
+        Assert.Equal(r.Height + 30, after.Height);
+    }
+
+    [Fact]
+    public void AFingerOnTheHandleDoesNotScrollSelectOrReachThePage()
+    {
+        const string Html = "<style>body{margin:0;height:2000px}</style><textarea id=t style='margin:20px;width:200px;height:100px;box-sizing:border-box'>some text</textarea>";
+        InteractivePage p = Ix.Page(Html, 400, 300);
+        var seen = new List<string>();
+        foreach (string type in new[] { "pointerdown", "pointermove", "pointerup", "pointercancel", "touchstart", "touchmove", "touchend", "mousedown", "click" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, e => seen.Add(e.Type), new EventListenerOptions { Capture = true });
+        }
+
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
+        double x = r.X + r.Width - 20, y = r.Y + r.Height - 20;
+        FingerDrag(p, x, y, x + 30, y + 60);
+        Assert.Empty(seen);
+        Assert.Equal(0, p.Scroll.ViewportY);
+        Assert.Equal(r.Width + 30, p.Layout.GetBoundingClientRect(Ix.Id(p, "t")).Width);
+    }
+
+    [Fact]
+    public void AFingerJustOutsideTheCornerOrBeyondItsSquareDoesNotResize()
+    {
+        const string Html = "<style>body{margin:0;height:2000px}</style><div id=d style='margin:20px;width:200px;height:100px;box-sizing:border-box;resize:both;overflow:auto'>x</div>";
+        InteractivePage p = Ix.Page(Html, 400, 300);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "d"));
+        FingerDrag(p, r.X + r.Width - 40, r.Y + r.Height - 40, r.X + r.Width, r.Y + r.Height);
+        FingerDrag(p, r.X + r.Width + 3, r.Y + r.Height + 3, r.X + r.Width + 40, r.Y + r.Height + 40);
+        Assert.Equal(r.Width, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Width);
+        Assert.Equal(r.Height, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Height);
     }
 }

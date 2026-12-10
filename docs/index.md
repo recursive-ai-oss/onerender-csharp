@@ -16,6 +16,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [multicol-fragmentation.md](multicol-fragmentation.md) | How a multi-column container's content is cut into columns: spanners inside blocks, floats, nested containers, fixed-height overflow. |
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
 | [media.md](media.md) | `video` and `audio`: the host seam, events, built-in controls and their measurements, accessibility, limits. |
+| [animated-images.md](animated-images.md) | Animated GIF and WebP: frame handles, timing, loops, visibility. |
 | [find.md](find.md) | Find in page: what is searched, the calls, the highlights. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |

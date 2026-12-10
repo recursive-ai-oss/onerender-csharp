@@ -16,12 +16,18 @@ public sealed partial class InteractivePage
     // The handle's hit area: a square in the border box's bottom corner, as wide as a scrollbar.
     private const double ResizeHandleSize = 15;
 
+    // A finger is far coarser than a mouse, so a touch contact grabs the handle from a larger square in the same corner: a mobile browser
+    // takes a contact up to 31 CSS px in from both edges of the corner and none of the ones just outside the box.
+    private const double ResizeHandleTouchSize = 31;
+
     // No box shrinks below the handle itself.
     private const double ResizeFloor = 15;
 
     private struct ResizeDrag
     {
         public bool Active;
+        public bool Touch; // started by a finger: only that pointer steers it, and its contact ends it
+        public int PointerId;
         public Node Element;
         public RecursiveAI.OneHtml.Mutation.MutableNode Live; // the element on a live document: a frame between two inputs replaces the snapshot
         public double StartX, StartY;
@@ -43,11 +49,11 @@ public sealed partial class InteractivePage
     public bool IsOverResizeHandle(double x, double y)
     {
         FlushPending();
-        return _hits.HitTest(x, y, out HitResult hit) && !hit.Fragment.IsNull && FindResizeHandle(x, y, hit.Fragment.Index, out _);
+        return _hits.HitTest(x, y, out HitResult hit) && !hit.Fragment.IsNull && FindResizeHandle(x, y, hit.Fragment.Index, ResizeHandleSize, out _);
     }
 
     // The nearest box up the containing chain that has a handle under the point.
-    private bool FindResizeHandle(double px, double py, int hitFragment, out int fragment)
+    private bool FindResizeHandle(double px, double py, int hitFragment, double size, out int fragment)
     {
         fragment = -1;
         for (int f = hitFragment; f >= 0; f = _hits.ContainingOf(f))
@@ -79,8 +85,8 @@ public sealed partial class InteractivePage
             Rect abs = _hits.AbsoluteBox(f);
             // A right-to-left box has its handle in the bottom left corner, as Chrome puts it.
             bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
-            bool inX = rtl ? qx >= abs.X && qx <= abs.X + ResizeHandleSize : qx >= abs.X + abs.Width - ResizeHandleSize && qx <= abs.X + abs.Width;
-            if (inX && qy >= abs.Y + abs.Height - ResizeHandleSize && qy <= abs.Y + abs.Height)
+            bool inX = rtl ? qx >= abs.X && qx <= abs.X + size : qx >= abs.X + abs.Width - size && qx <= abs.X + abs.Width;
+            if (inX && qy >= abs.Y + abs.Height - size && qy <= abs.Y + abs.Height)
             {
                 fragment = f;
                 return true;
@@ -92,7 +98,8 @@ public sealed partial class InteractivePage
 
     private bool ResizePress(in PointerInput p, int hitFragment)
     {
-        if (hitFragment < 0 || !FindResizeHandle(p.X, p.Y, hitFragment, out int f))
+        bool finger = IsTouch(in p);
+        if (hitFragment < 0 || !FindResizeHandle(p.X, p.Y, hitFragment, finger ? ResizeHandleTouchSize : ResizeHandleSize, out int f))
         {
             return false;
         }
@@ -117,6 +124,8 @@ public sealed partial class InteractivePage
         _resizeDrag = new ResizeDrag
         {
             Active = true,
+            Touch = finger,
+            PointerId = p.PointerId,
             Element = element,
             Live = _mutable is not null ? _snap!.ToMutable(element) : default,
             StartX = p.X,
@@ -141,7 +150,13 @@ public sealed partial class InteractivePage
     // One step of the drag; the release ends it. Returns what changed.
     private InputOutcome ResizeStep(in PointerInput p, CancellationToken ct)
     {
-        if (p.Action is PointerAction.Up or PointerAction.Cancel || (p.Buttons & MouseButtons.Primary) == 0)
+        if (_resizeDrag.Touch && p.PointerId != _resizeDrag.PointerId)
+        {
+            return InputOutcome.None; // another finger neither steers nor ends the drag
+        }
+
+        // A touch contact has no button state of its own beyond the contact: it ends with the lift or the cancel.
+        if (p.Action is PointerAction.Up or PointerAction.Cancel || (!_resizeDrag.Touch && (p.Buttons & MouseButtons.Primary) == 0))
         {
             _resizeDrag = default;
             return InputOutcome.None;
