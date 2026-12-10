@@ -2,6 +2,7 @@ using OneRender.Forms;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Events;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Interaction;
 
@@ -516,5 +517,36 @@ public sealed partial class InteractivePage
         }
 
         return o;
+    }
+
+    private FormStateChange[] _temporalFeed = [];
+
+    // The values the date and time fields hold now, as the cascade's value overrides, so :in-range, :out-of-range and the rest follow what was
+    // typed, picked or set and not the value attribute.
+    private void FeedTemporalValues()
+    {
+        IReadOnlyDictionary<int, TemporalEditor> editors = _page.Form.Temporals;
+        if (editors.Count == 0)
+        {
+            return;
+        }
+
+        if (_temporalFeed.Length < editors.Count)
+        {
+            _temporalFeed = new FormStateChange[editors.Count * 2];
+        }
+
+        int n = 0;
+        foreach (KeyValuePair<int, TemporalEditor> kv in editors)
+        {
+            Node node = _page.Document.GetNode(kv.Key);
+            if (!node.IsNull)
+            {
+                _temporalFeed[n++] = FormStateChange.InputValue(InSnapshot(node), kv.Value.Value);
+            }
+        }
+
+        EnsureLive().ApplyFormState(new ReadOnlySpan<FormStateChange>(_temporalFeed, 0, n));
+        _viewStale = true;
     }
 }

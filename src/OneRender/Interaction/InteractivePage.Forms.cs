@@ -1115,8 +1115,15 @@ public sealed partial class InteractivePage
 
     private InputOutcome Rebuild(CancellationToken ct)
     {
+        FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
         _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+        if (!_focused.IsNull)
+        {
+            // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.
+            MirrorFocusState(_focused, true, _focusVisible);
+        }
+
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         _generation++;

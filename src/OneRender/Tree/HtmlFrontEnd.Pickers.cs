@@ -11,7 +11,7 @@ public sealed partial class HtmlFrontEnd
 {
     // The picker indicator: its box is 19 px wide (2 px of padding round a 15 px icon); the space before it makes the whole indicator
     // IndicatorSpace wide. Fitted to the five date and time inputs of Chrome 156 at 16 px (docs/forms.md).
-    private const double IndicatorWidth = 19;
+    private const double IndicatorWidth = 20;
     private const double CalendarSpace = 39.4;
     private const double LocalSpace = 37.7;
     private const double ClockSpace = 31.3;
@@ -74,6 +74,18 @@ public sealed partial class HtmlFrontEnd
             v.PaddingRight = Length.Zero;
         }
 
+        if (!v.DarkScheme && element.Matches(DisabledSelector) && (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "color")))
+        {
+            // Chrome 156 shows the text of a disabled date or time field in #545454, not faded.
+            v.Color = Rgba(84, 84, 84);
+        }
+
+        if (v.Cursor == CursorKind.Text && (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "cursor")))
+        {
+            // Chrome 156 shows the arrow over a date or time field, not the text beam.
+            v.Cursor = CursorKind.Default;
+        }
+
         TemporalEditor ed = EditorForRender(element, type);
         double width = Measure(fonts, ed.Separator(-1), in v);
         for (int i = 0; i < ed.FieldCount; i++)
@@ -85,6 +97,13 @@ public sealed partial class HtmlFrontEnd
             }
 
             width += widest + (2 * FieldPadding) + Measure(fonts, ed.Separator(i), in v);
+        }
+
+        if (Form is not null && Form.TemporalFocus == element.Index && ed.OnIndicator)
+        {
+            // The focus ring goes round the indicator, not the whole field, while Tab has moved focus to it (Chrome 156).
+            v.OutlineStyle = BorderStyleKind.None;
+            v.OutlineAuto = false;
         }
 
         width += IndicatorSpace(type);
@@ -104,6 +123,9 @@ public sealed partial class HtmlFrontEnd
         if (Form?.Picker is { } pk && pk.Index == element.Index)
         {
             OpenPopupOwner(ref v);
+            // Chrome 156 draws no focus ring on a date field while its popup is open.
+            v.OutlineStyle = BorderStyleKind.None;
+            v.OutlineAuto = false;
         }
     }
 
@@ -174,6 +196,7 @@ public sealed partial class HtmlFrontEnd
         (StyleId wrapBase, ComputedValues w) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         w.BoxSizing = BoxSizingKind.BorderBox;
         w.PaddingTop = w.PaddingBottom = Length.FromPx(1);
+        w.PaddingLeft = Length.FromPx(1);
         w.AlignItems = AlignKind.Center;
         w.Width = Length.FromPercent(100);
         w.Height = Length.FromPx(icon + 2);
@@ -204,10 +227,16 @@ public sealed partial class HtmlFrontEnd
             f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding);
             f.Control = ControlKind.TemporalField;
             f.ControlFraction = i;
+            if (i > 0 && ed.FieldAt(i) == TemporalField.Meridiem && ed.Separator(i - 1) == " ")
+            {
+                // Chrome 156 leaves about 3.2 px (not a whole space) between the last time field and AM/PM, at 16 px and at 20 px alike.
+                f.MarginLeft = Length.FromPx(3.2 - Measure(table.Fonts, " ", in owner));
+            }
+
             f.Cursor = CursorKind.Default;
             if (disabled)
             {
-                f.Color = f.DarkScheme ? Rgba(255, 255, 255, 0.3f) : Rgba(16, 16, 16, 0.3f);
+                f.Color = f.DarkScheme ? Rgba(255, 255, 255, 0.3f) : Rgba(84, 84, 84);
             }
 
             if (focused && ed.Active == i)
@@ -227,13 +256,28 @@ public sealed partial class HtmlFrontEnd
 
         (StyleId indBase, ComputedValues ind) = Start(wrap, DisplayType.Block);
         ind.BoxSizing = BoxSizingKind.BorderBox;
-        ind.Width = Length.FromPx(IndicatorWidth);
+        double indWidth = type == TemporalType.Time ? icon + 2 : IndicatorWidth;
+        ind.Width = Length.FromPx(indWidth);
         ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15));
         ind.FlexShrink = 0;
-        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type) - IndicatorWidth));
+        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type) - indWidth));
+        if (disabled || element.HasAttribute("readonly"))
+        {
+            // Chrome 156 draws no calendar or clock on a disabled or read-only field; the room stays.
+            ind.Visibility = VisibilityKind.Hidden;
+        }
+
         ind.Control = type == TemporalType.Time ? ControlKind.ClockIndicator : ControlKind.DateIndicator;
         ind.Appearance = AppearanceKind.Auto;
         ind.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
+        if (focused && ed.OnIndicator)
+        {
+            ind.OutlineStyle = BorderStyleKind.Solid;
+            ind.OutlineAuto = false;
+            ind.OutlineWidth = 2;
+            ind.OutlineColor = Rgba(16, 16, 16);
+            ind.OutlineOffset = 0;
+        }
         _ = Finish(wrap, indBase, in ind);
     }
 
@@ -245,7 +289,8 @@ public sealed partial class HtmlFrontEnd
         (StyleId b, ComputedValues v) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
         bool dark = v.DarkScheme;
         v.Position = PositionKind.Absolute;
-        v.Left = Length.FromPx(full ? -1 : 0);
+        // A date popup starts at its owner's border edge, as Chrome 156 puts it (a date input has a 2 px border).
+        v.Left = Length.FromPx(full ? -1 : (Form?.Picker is { Kind: PickerKind.DateTime } ? -2 : 0));
         if (full)
         {
             v.Right = Length.FromPx(-1);
@@ -332,6 +377,11 @@ public sealed partial class HtmlFrontEnd
         v.AlignItems = AlignKind.Center;
         v.TextAlign = TextAlignKind.Center;
         v.FontWeight = bold ? 700 : 400;
+        if (text is "\u2191" or "\u2193")
+        {
+            v.FontSize = 22;
+        }
+
         v.Control = kind;
         v.ControlFraction = id;
         v.Appearance = AppearanceKind.None;
@@ -390,7 +440,7 @@ public sealed partial class HtmlFrontEnd
         string current = ed.Value;
         TemporalValues.TryToNumber(type, current, out long currentNumber);
         bool hasValue = current.Length > 0;
-        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 280, full: false);
+        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 217, full: false);
         if (root < 0)
         {
             return;
