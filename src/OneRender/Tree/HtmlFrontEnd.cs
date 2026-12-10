@@ -78,6 +78,8 @@ public sealed partial class HtmlFrontEnd
     {
         Document doc = styles.Document;
         _tree.Clear();
+        _resetsAtBuild = _tree.Styles.Resets;
+        _generatedStale = false;
         _cellPadding.Clear();
         _fieldsetOrig.Clear();
         _wrapperOf.Clear();
