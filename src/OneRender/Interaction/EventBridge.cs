@@ -209,6 +209,7 @@ internal sealed class EventBridge : H.EventHostHooks
     {
         // Nothing is navigated or sent: the page has no network. The submit event was the observable part.
         Page?.SubmitRequestedFromDom();
+        Page?.SubmitEntries(form, submitter);
     }
 
     public override bool BeforeSubmit(MutableNode form, MutableNode submitter) => Page?.ValidateBeforeSubmit(form, submitter) ?? true;

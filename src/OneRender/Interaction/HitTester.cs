@@ -819,6 +819,12 @@ public sealed class HitTester
             return;
         }
 
+        // HTML §6.6.3: an inert element is not a hit target; what lies under it (or the modal's backdrop over it) is.
+        if (ElementOf(f) is { IsNull: false } owner && owner.Values.Inert)
+        {
+            return;
+        }
+
         if (!MapToFragment(f, px, py, out double qx, out double qy))
         {
             return;

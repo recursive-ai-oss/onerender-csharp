@@ -70,6 +70,7 @@ public sealed partial class HtmlFrontEnd
         v.ColumnRuleColor = Unveil(v.ColumnRuleColor, w.ColumnRuleColor);
         v.TextDecorationColor = Unveil(v.TextDecorationColor, w.TextDecorationColor);
         v.CaretColor = Unveil(v.CaretColor, w.CaretColor);
+        v.Ext.EmphasisColor = Unveil(v.Ext.EmphasisColor, w.Ext.EmphasisColor);
         if (auto && link)
         {
             SystemColors.TryResolve("VisitedText", dark, palette, out ColorValue c);

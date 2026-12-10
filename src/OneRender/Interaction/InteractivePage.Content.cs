@@ -589,7 +589,7 @@ public sealed partial class InteractivePage
 
     // Attributes whose effect reaches the page only through the cascade, so the changed elements are restyled in place. The rest
     // (anything a control or replaced element reads when its boxes are made) build the page again from the edited document.
-    private static bool PatchesInPlace(string lower) => lower is "class" or "disabled" or "style" or "hidden" or "title" or "tabindex" or "inert" or "href" or "role" or "lang";
+    private static bool PatchesInPlace(string lower) => lower is "class" or "disabled" or "style" or "hidden" or "title" or "tabindex" or "href" or "role" or "lang";
 
     private string CheckAttributeEdit(Node element, string name)
     {

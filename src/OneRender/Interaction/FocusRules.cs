@@ -268,6 +268,13 @@ internal static class FocusRules
             }
         }
 
+        // Blocked by a modal dialog (HTML §6.6.3): the page behind it takes no focus.
+        StyledNode inertNode = styled.FindBySource(n.Index);
+        if (!inertNode.IsNull && inertNode.Values.Inert)
+        {
+            return false;
+        }
+
         if (TryGetTabIndex(n, out _))
         {
             return !((IsHtml(n, "button") || IsHtml(n, "input") || IsHtml(n, "select") || IsHtml(n, "textarea")) && IsDisabled(n));

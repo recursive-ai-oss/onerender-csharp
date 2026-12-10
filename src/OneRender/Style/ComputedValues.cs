@@ -590,6 +590,17 @@ public partial struct ComputedValues
     /// </summary>
     internal int TopLayerOrder { get; set; }
 
+    /// <summary>
+    /// Whether the element or an ancestor has the <c>inert</c> attribute (HTML §6.6.3). Set by the front end; never from a style declaration.
+    /// </summary>
+    internal bool InertAttribute { get; set; }
+
+    /// <summary>
+    /// Whether the element is inert: it or an ancestor has the <c>inert</c> attribute, or a modal dialog blocks it. An inert element is not
+    /// hit, cannot be focused and its text cannot be selected. Set by the front end; never from a style declaration.
+    /// </summary>
+    internal bool Inert { get; set; }
+
     /// <summary><c>appearance</c> (CSS UI 4 §6.1): <see cref="AppearanceKind.None"/> draws a form control as an ordinary box; every other keyword is the native look. Not inherited.</summary>
     public AppearanceKind Appearance { get; internal set; }
 

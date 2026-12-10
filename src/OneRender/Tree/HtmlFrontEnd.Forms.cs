@@ -635,7 +635,25 @@ public sealed partial class HtmlFrontEnd
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
     /// </summary>
     private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle) =>
-        ApplyLinkColors(element, ApplyTopLayer(element, ApplyOpenPicker(element, AdjustWidgetStyle(element, style, parentStyle))), parentStyle);
+        ApplyLinkColors(element, ApplyInert(element, ApplyTopLayer(element, ApplyOpenPicker(element, AdjustWidgetStyle(element, style, parentStyle))), parentStyle), parentStyle);
+
+    // HTML §6.6.3 (inert): an element is inert when it or an ancestor has the inert attribute, or a modal dialog blocks it. The attribute's
+    // part follows the tree down through the parent's style; the modal's part is asked of the page.
+    private StyleId ApplyInert(Node element, StyleId style, StyleId parentStyle)
+    {
+        bool attr = (!parentStyle.IsNone && _tree.Styles[parentStyle].InertAttribute) || (element.IsElement && Interaction.FocusRules.HasAttribute(element, "inert"));
+        Forms.FormState? form = Form;
+        bool blocked = form is { ModalCount: > 0, BlockedByModal: { } blocks } && blocks(element);
+        ComputedValues v = _tree.Styles[style];
+        if (v.InertAttribute == attr && v.Inert == (attr || blocked))
+        {
+            return style;
+        }
+
+        v.InertAttribute = attr;
+        v.Inert = attr || blocked;
+        return _tree.Styles.Derive(style, in v);
+    }
 
     // HTML §6.12.1 / CSS Position 4 (top layer): a modal dialog or a showing popover paints and hit-tests above the whole page. The host's
     // form state says which elements are in it; the style carries the place so layout, paint and hit testing read it from the box.

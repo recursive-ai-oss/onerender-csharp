@@ -65,6 +65,12 @@ public sealed partial class LayoutQueries
             start = start.Parent;
         }
 
+        // HTML §6.6.3: the text of an inert element, or of a page behind a modal dialog, cannot be selected.
+        if (!start.IsNull && start.Values.Inert)
+        {
+            return UserSelectKind.None;
+        }
+
         // An auto element takes its parent's used value only when that is all or none, so the walk goes up to the nearest ancestor whose own
         // used value is not a plain pass-through; the elements in between all end in the same value. Iterative: a hostile tree is deep.
         bool self = true;

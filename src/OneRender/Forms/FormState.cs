@@ -51,6 +51,15 @@ internal sealed class FormState
     /// <summary>How many elements are in the top layer; the front end asks nothing while it is 0.</summary>
     internal int TopLayerCount { get; set; }
 
+    /// <summary>
+    /// Answers whether a modal dialog blocks an element (HTML "blocked by a modal dialog": the document has a modal dialog and the element is
+    /// not an inclusive descendant of the topmost one). Set by the interactive page; the front end reads it while it builds the styled tree.
+    /// </summary>
+    internal Func<Node, bool>? BlockedByModal { get; set; }
+
+    /// <summary>How many modal dialogs the page has; the front end asks nothing while it is 0.</summary>
+    internal int ModalCount { get; set; }
+
     internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
 
     /// <summary>Bumped on every change, so a page can tell whether it is up to date.</summary>
