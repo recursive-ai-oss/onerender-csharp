@@ -15,6 +15,22 @@ public sealed partial class InteractivePage
     /// <returns>What happened.</returns>
     public InputOutcome HandleKey(in KeyInput input, CancellationToken cancellationToken = default)
     {
+        if (!_deferredChange.IsNull && input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        InputOutcome result = HandleKeyCore(in input, cancellationToken);
+        if (!_deferredChange.IsNull && !input.Down)
+        {
+            FireDeferredChange();
+        }
+
+        return result;
+    }
+
+    private InputOutcome HandleKeyCore(in KeyInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (TryRouteKeyToFrame(in input, cancellationToken, out InputOutcome framed))
         {
@@ -38,6 +54,11 @@ public sealed partial class InteractivePage
         if (target.IsNull)
         {
             return InputOutcome.None;
+        }
+
+        if (TryPopupHoldsKey(in input, cancellationToken, out InputOutcome held))
+        {
+            return held | FlushStates(cancellationToken);
         }
 
         string key = input.Key ?? string.Empty;

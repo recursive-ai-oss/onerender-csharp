@@ -127,6 +127,27 @@ internal sealed class TemporalEditor
         }
     }
 
+    /// <summary>True while the picker indicator after the last field has the focus.</summary>
+    public bool OnIndicator => _active >= _fields.Length;
+
+    /// <summary>
+    /// Moves the focus one stop with Tab (forward) or Shift+Tab: from field to field, then to the picker indicator after the last field.
+    /// Returns false when the next stop lies outside the input.
+    /// </summary>
+    public bool Tab(bool forward)
+    {
+        int n = _active + (forward ? 1 : -1);
+        if (n < 0 || n > _fields.Length)
+        {
+            return false;
+        }
+
+        _active = n;
+        _typed = 0;
+        _letters = string.Empty;
+        return true;
+    }
+
     /// <summary>Whether the input has a second field.</summary>
     public bool HasSeconds => Array.IndexOf(_fields, TemporalField.Second) >= 0;
 
@@ -535,6 +556,13 @@ internal sealed class TemporalEditor
         if (complete)
         {
             _typed = 0;
+
+            // A month input names its month ("June 2026"): finishing the month does not move on to the year as it does in a date input.
+            if (Type == TemporalType.Month && f == TemporalField.Month)
+            {
+                return false;
+            }
+
             if (_active < _fields.Length - 1)
             {
                 _active++;
@@ -545,9 +573,43 @@ internal sealed class TemporalEditor
         return false;
     }
 
+    // Typing the first letters of a month's name picks it; the letters typed so far narrow the match, and a letter that matches nothing starts over.
+    private string _letters = string.Empty;
+
+    private bool TypeMonthName(char c)
+    {
+        char l = char.ToLowerInvariant(c);
+        if (!char.IsAsciiLetter(l))
+        {
+            return false;
+        }
+
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string probe = attempt == 0 ? _letters + l : l.ToString();
+            for (int m = 0; m < 12; m++)
+            {
+                if (s_monthNames[m].StartsWith(probe, StringComparison.OrdinalIgnoreCase))
+                {
+                    _letters = probe;
+                    _values[_active] = m + 1;
+                    return true;
+                }
+            }
+        }
+
+        _letters = string.Empty;
+        return false;
+    }
+
     /// <summary>Types a letter: <c>a</c> and <c>p</c> choose AM and PM. Returns whether the letter did something.</summary>
     public bool TypeLetter(char c)
     {
+        if (_fields[_active] == TemporalField.Month && Type == TemporalType.Month)
+        {
+            return TypeMonthName(c);
+        }
+
         if (_fields[_active] != TemporalField.Meridiem)
         {
             return false;
@@ -581,6 +643,7 @@ internal sealed class TemporalEditor
 
         _active = n;
         _typed = 0;
+        _letters = string.Empty;
         return true;
     }
 
@@ -588,6 +651,12 @@ internal sealed class TemporalEditor
     public void Step(int direction)
     {
         _typed = 0;
+        _letters = string.Empty;
+        if (OnIndicator)
+        {
+            return;
+        }
+
         TemporalField f = _fields[_active];
         RangeOf(_active, out int lo, out int hi);
         int cur = _values[_active];

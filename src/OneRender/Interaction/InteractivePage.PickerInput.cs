@@ -17,7 +17,7 @@ public sealed partial class InteractivePage
     {
         outcome = InputOutcome.None;
         Node f = _focused;
-        if (f.IsNull || !f.IsElement || !FocusRules.IsHtml(f, "input") || IsDisabledControl(f))
+        if (!input.Down || f.IsNull || !f.IsElement || !FocusRules.IsHtml(f, "input") || IsDisabledControl(f))
         {
             return false;
         }
@@ -72,6 +72,17 @@ public sealed partial class InteractivePage
         if (alt)
         {
             return false;
+        }
+
+        if (ed.OnIndicator)
+        {
+            // The picker indicator takes no field edits; Enter opens the picker like Space does.
+            if (key == "Enter" && !readOnly)
+            {
+                outcome = OpenPicker(f, ct);
+            }
+
+            return key is "ArrowUp" or "ArrowDown" or "ArrowLeft" or "ArrowRight" or "Backspace" or "Delete" || key.Length == 1 || key == "Enter";
         }
 
         switch (key)
@@ -155,7 +166,7 @@ public sealed partial class InteractivePage
         }
 
         TemporalEditor ed = TemporalFor(f, create: true)!;
-        if (!ed.Move(forward ? 1 : -1))
+        if (!ed.Tab(forward))
         {
             return false;
         }
@@ -191,6 +202,35 @@ public sealed partial class InteractivePage
         }
     }
 
+    private Node _deferredChange;
+
+    private void FireDeferredChange()
+    {
+        Node n = Renode(_deferredChange);
+        _deferredChange = default;
+        if (!n.IsNull)
+        {
+            FireSimple("change", true, false, n, _lastTime);
+        }
+    }
+
+    // While a date or color popup is open it holds the keyboard: the page sees neither the press nor the release of the keys the popup takes.
+    private bool TryPopupHoldsKey(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (_focused.IsNull || _page.Form.Picker is not { Kind: PickerKind.DateTime or PickerKind.Color } open || open.Index != _focused.Index)
+        {
+            return false;
+        }
+
+        if (!input.Down)
+        {
+            return true;
+        }
+
+        return HandleOpenPickerKey(_focused, open, input.Key ?? string.Empty, input.Modifiers, ct, out outcome);
+    }
+
     private bool HandleCalendarKey(Node f, PickerState pk, string key, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
@@ -224,7 +264,8 @@ public sealed partial class InteractivePage
             outcome = Rebuild(ct);
             if (changed)
             {
-                FireSimple("change", true, false, Renode(f), _lastTime);
+                // The popup closes on the key press and reports its choice after the key's release.
+                _deferredChange = Renode(f);
             }
 
             return true;
