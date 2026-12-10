@@ -105,6 +105,33 @@ internal sealed class PdfShared
         return image;
     }
 
+    private readonly Dictionary<(FontFace Face, int Glyph), SvgGlyphBitmap?> _svgGlyphs = [];
+    private readonly Dictionary<(FontFace Face, int Glyph), PdfCreatedImage?> _svgGlyphImages = [];
+
+    /// <summary>The rendered picture of one glyph of an SVG font, made once per face and glyph; null when there is none.</summary>
+    public SvgGlyphBitmap? SvgGlyphFor(FontFace face, int glyphId, double pixelsPerEm)
+    {
+        if (!_svgGlyphs.TryGetValue((face, glyphId), out SvgGlyphBitmap? bmp))
+        {
+            bmp = ColorGlyphBitmaps.RenderSvgGlyph(face, glyphId, pixelsPerEm);
+            _svgGlyphs[(face, glyphId)] = bmp;
+        }
+
+        return bmp;
+    }
+
+    /// <summary>The embedded image of a rendered SVG glyph.</summary>
+    public PdfCreatedImage? SvgGlyphImageFor(FontFace face, int glyphId, SvgGlyphBitmap bmp)
+    {
+        if (!_svgGlyphImages.TryGetValue((face, glyphId), out PdfCreatedImage? image))
+        {
+            image = Embed(bmp.Image);
+            _svgGlyphImages[(face, glyphId)] = image;
+        }
+
+        return image;
+    }
+
     public PdfCreatedImage? ImageFor(ImageHandle handle)
     {
         if (_images.TryGetValue(handle.Value, out PdfCreatedImage? image))
