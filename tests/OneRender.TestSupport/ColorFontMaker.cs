@@ -385,7 +385,7 @@ public static class ColorFontMaker
 
         byte[] s20 = Strike(20, SolidPng(20, 20, 255, 0, 0));
         byte[] s160 = Strike(160, SolidPng(160, 160, 0, 0, 255));
-        byte[] sbix = Concat(U16(1), U16(1), U32(2), U32(20), U32((uint)(20 + s20.Length)), s20, s160);
+        byte[] sbix = Concat(U16(1), U16(1), U32(2), U32(16), U32(16 + s20.Length), s20, s160);
         return SetTables(font, ("sbix", sbix));
     }
 }

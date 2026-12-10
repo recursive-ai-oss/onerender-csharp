@@ -84,4 +84,46 @@ public class ColorGlyphTests
         RgbaImage img = Render(ColorFontMaker.Colr(), "F", "font-size:100px;color:rgb(10,20,30)");
         Assert.Equal((10, 20, 30), Px(img, 50, 40));
     }
+
+    private static (int Red, int Blue) Count(RgbaImage img)
+    {
+        int red = 0, blue = 0;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            if (img.Pixels[i] > 200 && img.Pixels[i + 1] < 60 && img.Pixels[i + 2] < 60)
+            {
+                red++;
+            }
+            else if (img.Pixels[i + 2] > 200 && img.Pixels[i] < 60 && img.Pixels[i + 1] < 60)
+            {
+                blue++;
+            }
+        }
+
+        return (red, blue);
+    }
+
+    [Fact]
+    public void SbixStrikeIsPickedBySize()
+    {
+        byte[] font = ColorFontMaker.Sbix();
+        // 100 px text takes the 160 ppem strike (blue); 16 px text the 20 ppem strike (red), the smallest that is big enough.
+        (int r1, int b1) = Count(Render(font, "A", "font-size:100px"));
+        (int r2, int b2) = Count(Render(font, "A", "font-size:16px", 40, 120));
+        Assert.True(b1 > 5000 && r1 == 0, $"{r1} {b1}");
+        Assert.True(r2 > 150 && b2 == 0, $"{r2} {b2}");
+    }
+
+    [Fact]
+    public void SbixStrikeAtDevicePixelRatioTwoUsesTheLargerStrike()
+    {
+        byte[] font = ColorFontMaker.Sbix();
+        FontCatalog catalog = TestFonts.Defaults();
+        Assert.True(catalog.AddFont(font));
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><html><body style=\"margin:0;font:12px SbixTest\">A</body></html>",
+            new HtmlRenderOptions { Width = 30, Height = 30, DevicePixelRatio = 2, Fonts = new TextFontProvider(catalog) });
+        (int r, int b) = Count(img);
+        Assert.True(b > 0 && r == 0, $"{r} {b}"); // 12 px at 2x is 24 device pixels per em: past the 20 ppem strike
+    }
 }
