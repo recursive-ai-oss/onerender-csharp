@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -111,7 +111,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -548,7 +548,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null)
     {
         List<string>? lowered = null;
         bool open = false;
@@ -557,6 +557,14 @@ internal static class SvgSerializer
         {
             if (inheritedOnly && Array.IndexOf(NotInherited, name) >= 0)
             {
+                continue;
+            }
+
+            if (visited is not null && name is "fill" or "stroke" && VisitedPaint(name, style, visited, isRoot && !element.HasAttribute(name), dark) is { } visitedText)
+            {
+                sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
+                open = true;
+                Escape(sb, visitedText, true);
                 continue;
             }
 
@@ -679,6 +687,37 @@ internal static class SvgSerializer
 
         sb.Append('"');
         return true;
+    }
+
+    // Selectors 4 §8.3 and CSS Color 4: a :visited rule may change a paint only from one color to another, and the alpha stays the unvisited one so
+    // the page cannot tell which pixels are translucent. A paint that is none, a url() or currentcolor in either style is left alone.
+    private static string? VisitedPaint(string name, ComputedStyle unvisited, ComputedStyle visited, bool inheritedAtRoot, bool dark)
+    {
+        StyleValue? vv = visited.GetValue(name);
+        if (vv is null || vv.IsInitial || vv.Source is not { } src || src.Origin == StyleOrigin.UserAgent || !(visited.IsDeclared(name) || inheritedAtRoot)
+            || !CssColor.TryParse(vv.Tokens, out CssColor vc, dark ? DarkOptions : ColorParseOptions.Default) || vc.IsCurrentColor)
+        {
+            return null;
+        }
+
+        float alpha = 1;
+        StyleValue? uv = unvisited.GetValue(name);
+        if (uv is { IsInitial: false } && (unvisited.IsDeclared(name) || inheritedAtRoot))
+        {
+            if (!CssColor.TryParse(uv.Tokens, out CssColor uc, dark ? DarkOptions : ColorParseOptions.Default) || uc.IsCurrentColor)
+            {
+                return null;
+            }
+
+            alpha = ToColorValue(in uc, dark).A;
+        }
+        else if (name == "stroke")
+        {
+            return null; // unvisited stroke is none
+        }
+
+        ColorValue c = ToColorValue(in vc, dark);
+        return Rgb(new ColorValue(c.R, c.G, c.B, alpha));
     }
 
     private static bool IsLengthProperty(string name) => name is "font-size" or "stroke-width" or "stroke-dasharray" or "stroke-dashoffset" or "letter-spacing" or "word-spacing";

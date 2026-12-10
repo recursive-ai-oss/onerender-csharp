@@ -109,4 +109,32 @@ public class VisitedAndForcedLinkTests
         Assert.True(colors[2].B > 0.6f && colors[2].R < 0.1f, "link is LinkText: " + colors[2]);
         Assert.True(colors[3].B < 0.1f, "text is CanvasText: " + colors[3]);
     }
+
+    private static (int R, int G, int B) SvgPixel(InteractivePage p, ImageStore store, int x, int y)
+    {
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        RgbaImage img = DisplayListRasterizer.Render(list, 60, 40, new RasterOptions { Images = store });
+        int o = ((y * img.Width) + x) * 4;
+        return (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]);
+    }
+
+    [Fact]
+    public void AVisitedLinkGivesFillAndStrokeToAnInlineSvgInsideIt()
+    {
+        const string html = "<!DOCTYPE html><html><head><style>body{margin:0}a{display:block;width:60px;height:40px;fill:#0000ff}" +
+            "a:visited{fill:rgb(0,128,0)}a:visited .s{stroke:rgb(255,0,0)}.s{stroke:#0000ff;stroke-width:6}</style></head><body>" +
+            "<a id=v href=/seen><svg width=60 height=40><rect width=30 height=40 /><path class=s d='M40 5v30' fill=none /></svg></a></body></html>";
+        var store = new ImageStore(_ => null);
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 60, ViewportHeight = 40, Images = store, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        Assert.Equal((0, 0, 255), SvgPixel(p, store, 10, 20));
+        Assert.Equal((0, 0, 255), SvgPixel(p, store, 40, 20));
+        p.SetVisitedLinks(IsSeen);
+        (int r, int g, int b) = SvgPixel(p, store, 10, 20);
+        Assert.True(r < 5 && Math.Abs(g - 128) < 5 && b < 5, $"fill is {r},{g},{b}");
+        (r, g, b) = SvgPixel(p, store, 40, 20);
+        Assert.True(r > 250 && g < 5 && b < 5, $"stroke is {r},{g},{b}");
+        p.SetVisitedLinks(null);
+        Assert.Equal((0, 0, 255), SvgPixel(p, store, 10, 20));
+    }
 }
