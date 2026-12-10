@@ -270,6 +270,45 @@ public class FormControlTests
     }
 
     [Fact]
+    public void AMeterWithoutAppearanceHasABarHalfTheBoxHighOnWholePixels()
+    {
+        // Chrome 156: in a 14 px high box the bar is 7 px high (rows 12 to 18) and the green value gradient starts at #aadd77 at its top edge.
+        RgbaImage img = HtmlRender.ToImage(
+            "<html><body style='margin:8px;font:14px/20px Liberation Sans'><style>meter{appearance:none;display:block;width:100px}</style><meter min=0 max=100 low=30 high=70 optimum=80 value=90></meter></body></html>",
+            new HtmlRenderOptions { Width = 120, Height = 40, Fonts = FontProviders.CreateDefault() });
+        int first = -1, last = -1;
+        for (int row = 0; row < 40; row++)
+        {
+            int i = ((row * img.Width) + 20) * 4;
+            if (img.Pixels[i] < 250 || img.Pixels[i + 1] < 250 || img.Pixels[i + 2] < 250)
+            {
+                first = first < 0 ? row : first;
+                last = row;
+            }
+        }
+
+        Assert.Equal(12, first);
+        Assert.Equal(18, last);
+        int top = ((12 * img.Width) + 20) * 4;
+        Assert.InRange(img.Pixels[top], 175, 190);
+        Assert.InRange(img.Pixels[top + 1], 222, 232);
+    }
+
+    [Fact]
+    public void MeterPartsAreStyledThroughSliderTrackAndSliderFill()
+    {
+        // The standard names of the parts, with the region pseudo-classes picking the value part: a track box 14 px high, a value filling it.
+        RgbaImage img = HtmlRender.ToImage(
+            "<html><body style='margin:8px'><style>meter{appearance:none;display:block;width:120px;height:14px}meter::slider-track{background:#ddd;border:0;height:14px}" +
+            "meter:optimum::slider-fill{background:#0a0}meter:suboptimum::slider-fill{background:#fa0}</style>" +
+            "<meter min=0 max=100 low=30 high=70 optimum=80 value=90></meter></body></html>",
+            new HtmlRenderOptions { Width = 160, Height = 40, Fonts = FontProviders.CreateDefault() });
+        int Px(int x, int y) => ((y * img.Width) + x) * 4;
+        Assert.Equal([0, 170, 0], [img.Pixels[Px(20, 15)], img.Pixels[Px(20, 15) + 1], img.Pixels[Px(20, 15) + 2]]);
+        Assert.Equal([221, 221, 221], [img.Pixels[Px(120, 15)], img.Pixels[Px(120, 15) + 1], img.Pixels[Px(120, 15) + 2]]);
+    }
+
+    [Fact]
     public void AFieldKeepsItsNativeLookOnlyWhileItsBorderIsTheDefault()
     {
         // Native: one 1 px border drawn by the control; customized: the CSS border (2 px) is drawn as written.

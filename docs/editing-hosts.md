@@ -1,6 +1,6 @@
 # Editing hosts
 
-An element with `contenteditable` (true, empty, or `plaintext-only`), or a document with `InteractivePage.DesignMode` on, is an editing host (HTML §6.8). Text controls (`input`, `textarea`) keep their own editing session ([forms.md](forms.md)); everything below is about text that belongs to the document. A page must follow a `MutableDocument` for a host to be edited, because the edits are DOM mutations that the page commits like any script edit; on a page made from a parsed string, hosts are focusable and `:read-write` matches, but keys do not edit.
+An element with `contenteditable` (true, empty, or `plaintext-only`), or a document with `InteractivePage.DesignMode` on, is an editing host (HTML §6.8). Text controls (`input`, `textarea`) keep their own editing session ([forms.md](forms.md)); everything below is about text that belongs to the document. A page must follow a `MutableDocument` for a host to be edited, because the edits are DOM mutations that the page commits like any script edit. A page made from a parsed string starts to follow the mutable twin of its document (the one `EventDocument` already gives events; version 0 of it is the parsed document, so no node is renumbered) the first time an editing host takes focus or `DesignMode` is turned on, and edits from then on like any other; until then, and for pages that never focus a host, nothing is built.
 
 ## What is editable
 
