@@ -603,6 +603,41 @@ public sealed partial class BlockLayoutEngine
     }
 
 
+    // The place of each child box of a grid container among its siblings, for FollowsInTree. A stamp tells this call's entries from stale ones.
+    private int[] _childRank = new int[16];
+    private int[] _childRankStamp = new int[16];
+    private int _childRankCall;
+
+    private void RankChildBoxes(int container)
+    {
+        _childRankCall++;
+        int n = 0;
+        for (Box b = _boxes.Make(container).FirstChild; !b.IsNull; b = b.NextSibling)
+        {
+            if (b.Index >= _childRank.Length)
+            {
+                int size = Math.Max(b.Index + 1, _childRank.Length * 2);
+                Array.Resize(ref _childRank, size);
+                Array.Resize(ref _childRankStamp, size);
+            }
+
+            _childRank[b.Index] = ++n;
+            _childRankStamp[b.Index] = _childRankCall;
+        }
+    }
+
+    /// <summary>Whether box <paramref name="other"/> comes after box <paramref name="box"/> in tree order, for two children of the container ranked last.</summary>
+    private bool FollowsInTree(int other, int box)
+    {
+        if ((uint)other < (uint)_childRank.Length && (uint)box < (uint)_childRank.Length
+            && _childRankStamp[other] == _childRankCall && _childRankStamp[box] == _childRankCall)
+        {
+            return _childRank[other] > _childRank[box];
+        }
+
+        return other > box;
+    }
+
     private void QueueGridAbsolutes(GridLevel L, int k, int ni)
     {
         ref GCtx cx = ref L.Ctx[k];
@@ -622,6 +657,7 @@ public sealed partial class BlockLayoutEngine
         bool areaCb = cx.CbFrag == cx.Frag;
         Insets border = _out.BorderOf(cx.Frag);
         Insets padding = _out.PaddingOf(cx.Frag);
+        RankChildBoxes(cx.Box);
         for (int i = 0; i < cx.AbsCount; i++)
         {
             if (_absCount >= MaxAbsolute)
@@ -638,11 +674,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             // CSS2 Appendix E: positioned boxes paint in tree order, so the placeholder stands before the first item that follows the box
-            // in the document, not after every item.
+            // in the document, not after every item. Box slots are reused by edits, so the order is the boxes' places among their siblings.
             int placeholder = _abs[_absCount - 1].Frag;
             for (int sib = _out.FirstChildOf(cx.Frag); sib >= 0 && sib != placeholder; sib = _out.NextSiblingOf(sib))
             {
-                if ((FragmentKind)_out.KindOf(sib) == FragmentKind.Box && _out.BoxOf(sib) > c.Index)
+                if ((FragmentKind)_out.KindOf(sib) == FragmentKind.Box && FollowsInTree(_out.BoxOf(sib), c.Index))
                 {
                     _out.MoveBefore(placeholder, sib);
                     break;

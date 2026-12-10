@@ -10,6 +10,25 @@ public enum PointerEventsKind : byte
     None,
 }
 
+/// <summary>The computed value of <c>user-select</c> (CSS UI 4 §6.1), the specified keyword.</summary>
+public enum UserSelectKind : byte
+{
+    /// <summary><c>auto</c>, the initial value. Its used value depends on the element and its parent: see <c>LayoutQueries.GetUsedUserSelect</c>.</summary>
+    Auto,
+
+    /// <summary><c>text</c>: the element imposes no constraint on the selection.</summary>
+    Text,
+
+    /// <summary><c>none</c>: no selection may be started in the element, and it is left out of a selection that extends across it.</summary>
+    None,
+
+    /// <summary><c>contain</c>: as <c>text</c>, but a selection started inside must stay inside the element.</summary>
+    Contain,
+
+    /// <summary><c>all</c>: the element is selected as a unit.</summary>
+    All,
+}
+
 /// <summary>The <c>appearance</c> property (CSS UI 4 §6.1).</summary>
 public enum AppearanceKind : byte
 {
@@ -34,6 +53,9 @@ public enum AppearanceKind : byte
 
 public partial struct ComputedValues
 {
+    /// <summary>The computed <c>user-select</c> (CSS UI 4 §6.1): the specified keyword; <see cref="UserSelectKind.Auto"/> unless declared. Not inherited. The used value is <c>LayoutQueries.GetUsedUserSelect</c>.</summary>
+    public UserSelectKind UserSelect => (UserSelectKind)Ext.UserSelect;
+
     private static void InitInteraction(ref ComputedValues v)
     {
         v.PointerEvents = PointerEventsKind.Auto;

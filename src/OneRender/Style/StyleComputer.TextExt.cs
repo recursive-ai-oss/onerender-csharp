@@ -87,6 +87,18 @@ internal sealed partial class StyleComputer
             case PropertyId.MarginTrim:
                 return ParseMarginTrim(v);
 
+            case PropertyId.UserSelect:
+            {
+                // CSS UI 4 section 6.1: auto | text | none | contain | all. The computed value is the specified keyword.
+                if (!Word(v, TextExt.UserSelectWords, out int us))
+                {
+                    return false;
+                }
+
+                _r.Ext.UserSelect = (byte)us;
+                return true;
+            }
+
             case PropertyId.ContainerType:
             {
                 // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
