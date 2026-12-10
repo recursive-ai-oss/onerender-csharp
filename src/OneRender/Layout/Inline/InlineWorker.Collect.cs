@@ -233,7 +233,7 @@ internal sealed partial class InlineWorker
             a = char.ConvertToUtf32(_t[before - 1], _t[before]);
         }
 
-        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
+        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length && char.IsLowSurrogate(s[after + 1]) ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
         return IsEastAsianFwh(a) && IsEastAsianFwh(b) && !IsHangul(a) && !IsHangul(b);
     }
 

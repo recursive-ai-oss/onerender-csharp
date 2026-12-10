@@ -121,8 +121,8 @@ public sealed partial class FontCatalog
 
         for (int i = 0; i < text.Length; i++)
         {
-            int cp = char.ConvertToUtf32(text, i);
-            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length)
+            int cp = text[i];
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
             {
                 i++;
             }

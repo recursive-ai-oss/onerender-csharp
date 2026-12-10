@@ -116,6 +116,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A positioned child of a grid container is placed among the container's item fragments by tree order. It used the box slot numbers, which edits reuse, so after an item was inserted before it the fragment order differed from a fresh build.
 - An automatic hyphen that ends a text box in the middle of a word gets a text range inside that box's text.
 - A filter chain (blur, drop shadow, colour functions) runs over the ink of its layer grown by the reach of its blurs and shadows, not over the whole layer. Inside a plane seen nearly edge on the layers are thousands of pixels tall and almost empty, and eight blurs of each took seconds; the pixels are the same.
+- Removing a segment break between two wide characters (CSS Text 3 section 4.1.2) threw when the character after the break was a high surrogate not followed by a low one. An unpaired surrogate is now a character of its own; the same pair decode in case mapping and the font status check no longer assumes a valid pair.
 
 ## [1.7.0] - 2026-12-06
 
