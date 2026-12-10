@@ -18,6 +18,7 @@ public class SpellingTests
     private sealed class Host : ISpellingHost
     {
         public readonly List<string> Asked = [];
+        public readonly List<string> Languages = [];
         public readonly List<SpellCheckRequest> Held = [];
         public bool Hold;
         public bool Decline;
@@ -27,6 +28,7 @@ public class SpellingTests
         public bool RequestCheck(SpellCheckRequest request)
         {
             Asked.Add(request.Text);
+            Languages.Add(request.Language);
             if (Decline)
             {
                 return false;
@@ -121,6 +123,19 @@ public class SpellingTests
         }
 
         return null;
+    }
+
+    [Fact]
+    public void TheLanguageOfAFieldIsItsNearestAncestorsEvenWithBoxlessElementsBeforeIt()
+    {
+        // The style and script elements have no box, so the field's styled index is smaller than its source index.
+        (InteractivePage p, Host h) = Fields("<style>.x{}</style><script></script><div lang=fr><style>.y{}</style><textarea id=t rows=2 cols=30>hello</textarea></div>"
+            + "<p lang=de><span hidden>x</span><input id=i value=hello></p>");
+        p.Focus(Ix.Id(p, "t"));
+        Assert.Equal("fr", h.Languages[^1]);
+        h.Languages.Clear();
+        p.Focus(Ix.Id(p, "i"));
+        Assert.Equal("de", h.Languages[^1]);
     }
 
     [Fact]

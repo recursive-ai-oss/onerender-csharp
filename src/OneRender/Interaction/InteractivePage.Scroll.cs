@@ -189,7 +189,7 @@ public sealed partial class InteractivePage
         DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
-        _events.Dispatch(e, EventTarget.Of(target));
+        _events.Dispatch(e, TargetOf(target));
     }
 
     // CSSOM View, "scrollend": fired once a scroll has finished, at the document (bubbling to the window) or at the element (not bubbling).
@@ -202,7 +202,7 @@ public sealed partial class InteractivePage
 
         DomEvent e = _se.IsDispatching ? new DomEvent("scrollend") : _se;
         e.Reset("scrollend", target.Kind == NodeKind.Document, false, _lastTime);
-        _events.Dispatch(e, EventTarget.Of(target));
+        _events.Dispatch(e, TargetOf(target));
     }
 
     // With a rect (in viewport coordinates, for instance the caret line) the scroll is the least that shows that rect, starting from the
@@ -429,7 +429,7 @@ public sealed partial class InteractivePage
         ViewportOffset(out vx, out vy);
         e.PageX = input.X + vx;
         e.PageY = input.Y + vy;
-        bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
+        bool notCanceled = _events.Dispatch(e, TargetOf(target));
         if (!blocking && !wasDeferred && !notched)
         {
             DispatchPendingScrollEvents();

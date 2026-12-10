@@ -156,17 +156,21 @@ public sealed partial class InteractivePage
     private Node FireInvalidAndPickFirst(List<Node> invalid)
     {
         Node first = default;
-        foreach (Node n in invalid)
+        foreach (Node listed in invalid)
         {
+            // A listener may flush the page, which replaces the snapshot the rest of the list was taken from.
+            Node n = Renode(listed);
             var e = new DomEvent("invalid", false, true);
             e.Reset("invalid", false, true, _lastTime);
-            if (_events.Dispatch(e, EventTarget.Of(n)) && first.IsNull && IsFocusableNode(n))
+            bool notCanceled = _events.Dispatch(e, TargetOf(n));
+            n = Renode(n);
+            if (notCanceled && first.IsNull && !n.IsNull && IsFocusableNode(n))
             {
                 first = n;
             }
         }
 
-        return first;
+        return Renode(first);
     }
 
     // Focuses the control and shows the bubble under it.

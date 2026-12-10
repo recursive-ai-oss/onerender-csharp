@@ -131,6 +131,6 @@ public sealed partial class InteractivePage
         var e = new TouchEvent(type, true, cancelable);
         e.Reset(type, true, cancelable, p.Time);
         e.Fill(_bridge, _touchAll, all, _touchOnTarget, onTarget, _touchChanged, 1, p.Modifiers);
-        return _events.Dispatch(e, EventTarget.Of(target));
+        return _events.Dispatch(e, TargetOf(target));
     }
 }

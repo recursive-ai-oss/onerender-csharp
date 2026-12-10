@@ -295,10 +295,21 @@ public sealed partial class InteractivePage
     /// </summary>
     internal bool ScrollToFragment(Node element)
     {
+        // A flush replaces the snapshot the element was taken from, so it is followed through its mutable node.
+        MutableNode key = _mutable is not null && !element.IsNull && ReferenceEquals(_snap!.Document, element.Document) ? _snap.ToMutable(element) : default;
         FlushPending();
+        if (!key.IsNull)
+        {
+            element = SnapNode(key);
+        }
+
         if (!element.IsNull && RevealHiddenUntilFound(element))
         {
             FlushPending();
+            if (!key.IsNull)
+            {
+                element = SnapNode(key);
+            }
         }
 
         int f = element.IsNull ? -1 : FragmentIndexOf(element);

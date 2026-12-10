@@ -213,7 +213,7 @@ public sealed partial class InteractivePage
     {
         var e = new DomEvent("invalid", false, true);
         e.Reset("invalid", false, true, _lastTime);
-        _events.Dispatch(e, EventTarget.Of(n));
+        _events.Dispatch(e, TargetOf(n));
     }
 
     // HTML §4.13.7.4: a form-associated custom element is valid until its ElementInternals.setValidity says otherwise; the host reports that

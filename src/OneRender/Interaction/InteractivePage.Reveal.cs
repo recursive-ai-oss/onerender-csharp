@@ -48,7 +48,7 @@ public sealed partial class InteractivePage
 
             if (string.Equals(GetAttributeNow(now, "hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
             {
-                _events.Dispatch(new DomEvent("beforematch", bubbles: true), EventTarget.Of(now));
+                _events.Dispatch(new DomEvent("beforematch", bubbles: true), TargetOf(now));
                 now = Renode(now);
                 if (!now.IsNull)
                 {
