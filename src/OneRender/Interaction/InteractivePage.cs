@@ -152,7 +152,14 @@ public sealed partial class InteractivePage : IDisposable
     public CursorInfo GetCursor(double x, double y)
     {
         FlushPending();
-        return _hits.CursorAt(x, y);
+        CursorInfo info = _hits.CursorAt(x, y);
+        // Over a resize handle the cursor says so, unless the author chose one (CSS UI 4 §5.1: the user agent's own cursors fill in for auto).
+        if (info.Kind is CursorKind.Auto or CursorKind.Default or CursorKind.Text && IsOverResizeHandle(x, y))
+        {
+            return new CursorInfo(CursorKind.SeResize, null, false, 0, 0);
+        }
+
+        return info;
     }
 
     /// <summary>CSSOM View queries for the current page.</summary>

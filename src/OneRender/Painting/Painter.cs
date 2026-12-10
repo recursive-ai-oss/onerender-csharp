@@ -1505,6 +1505,8 @@ public sealed partial class Painter
                 PaintBoxScrollbars(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
             }
 
+            PaintBoxResizer(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
+
             _list.PopClip();
             _scopes--;
         }

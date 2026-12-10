@@ -321,12 +321,13 @@ internal enum PropertyId : ushort
     UserSelect,
     ForcedColorAdjust,
     AppRegion,
+    Resize,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.AppRegion + 1;
+    public const int Count = (int)PropertyId.Resize + 1;
 
     private static readonly string[] Names =
     [
@@ -380,7 +381,7 @@ internal static class Properties
         "font-synthesis-small-caps",
         "font-palette",
         "math-depth", "math-style",
-        "user-select", "forced-color-adjust", "app-region",
+        "user-select", "forced-color-adjust", "app-region", "resize",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

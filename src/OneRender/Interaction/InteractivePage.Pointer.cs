@@ -128,6 +128,12 @@ public sealed partial class InteractivePage
             outcome |= ContinueBarDrag(in input);
         }
 
+        if (_resizeDrag.Active)
+        {
+            // A resize in progress takes every pointer input: the page hears nothing until the release.
+            return outcome | ResizeStep(in input, cancellationToken) | FlushStates(cancellationToken);
+        }
+
         Node target = default;
         int hitFragment = -1;
         HitResult hit = default;
@@ -137,6 +143,11 @@ public sealed partial class InteractivePage
             target = hit.Node;
             hitFragment = hit.Fragment.IsNull ? -1 : hit.Fragment.Index;
             found = true;
+        }
+
+        if (input.Action == PointerAction.Down && input.Button == 0 && hitFragment >= 0 && ResizePress(in input, hitFragment))
+        {
+            return outcome | FlushStates(cancellationToken);
         }
 
         outcome |= MediaPointer(in input, found, in hit);

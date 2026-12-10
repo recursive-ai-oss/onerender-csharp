@@ -371,6 +371,13 @@ public sealed partial class InteractivePage
             dy = 0;
         }
 
+        if (input.HostConsumed)
+        {
+            // The host took the turn (a zoom, say): the page still sees the event, but nothing scrolls.
+            dx = 0;
+            dy = 0;
+        }
+
         WheelEvent e = _we.IsDispatching ? new WheelEvent() : _we;
         e.Reset("wheel", true, true, input.Time);
         e.Detail = 0;

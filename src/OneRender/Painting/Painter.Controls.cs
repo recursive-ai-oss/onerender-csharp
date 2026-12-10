@@ -239,6 +239,25 @@ public sealed partial class Painter
         FillLine(ControlId(f, 5), right - 2.5f, bottom - 5.5f, right - 4.5f, bottom - 3.5f, 1f, pal.ResizerLight);
     }
 
+    // CSS UI 4 §5.1: a scroll container with `resize` draws the handle in the corner of its padding box, above its content and bars. A textarea's
+    // handle belongs to its native frame and is drawn with its border.
+    private void PaintBoxResizer(int f, in ComputedValues v)
+    {
+        if (v.Ext.Resize == 0 || v.Control == ControlKind.TextArea || v.Visibility != VisibilityKind.Visible
+            || v.OverflowX is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto)
+            || v.OverflowY is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto))
+        {
+            return;
+        }
+
+        Rect bb = _tree.BorderBoxOf(f);
+        Insets border = _tree.BorderOf(f);
+        // The handle sits where a one pixel border would put it: the probe of a textarea measures it from its border box.
+        double x = Snap(_absX[f] + border.Left), y = Snap(_absY[f] + border.Top);
+        double w = Math.Max(0, bb.Width - border.Horizontal) + 1, h = Math.Max(0, bb.Height - border.Vertical) + 1;
+        PaintResizer(f, new RectF(C(x), C(y), C(w), C(h)), Pal(v.DarkScheme));
+    }
+
     // ------------------------------------------------------------------ native parts over the CSS box
 
     private void PaintNativeParts(int f, in ComputedValues v, in BoxGeometry g)
