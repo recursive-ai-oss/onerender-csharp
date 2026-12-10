@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A host can start a drag over the page: `InteractivePage.BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` (and `CancelDrag`, `IsExternalDrag`) run the HTML drag-and-drop processing model for a drag that began outside the page, so raw `dragenter`/`dragover`/`drop` listeners get the data and a dropped `text/plain` is inserted into a text control or editing host. `DataTransfer.Files`, `DataTransfer.AddFile` and `DataTransferFile` (name, type, size, `Open()`, host `Handle`) carry files; `Types` lists `Files`.
+- `copy`, `cut` and `paste` events are `ClipboardEvent`s with `ClipboardData`: a `paste` listener reads the clipboard's formats and files, a `copy` or `cut` listener that cancels the event and calls `setData` changes what is copied. `IDataClipboard` lets a host's clipboard supply and receive more than text; `InteractivePage.Clipboard` is unchanged. See `docs/events.md`.
+- `InteractivePage.SetNavigationStart(Node)` and `SetNavigationStart(MutableNode)` set the sequential focus navigation starting point, so a host can move it after a fragment scroll.
+
 - The host's whole media environment: `HtmlPageOptions.Media` (OneHtml's `MediaFeatures`: `prefers-color-scheme`, `-reduced-motion`, `-reduced-transparency`, `-reduced-data`, `-contrast`, `forced-colors`, `hover`, `any-hover`, `pointer`, `any-pointer`, `color`) and `InteractivePage.SetMedia(media, systemColors)`, which restyles in place and keeps focus, caret, scroll, form values and node identity. `InteractivePage.MatchMedia` returns a `MediaQueryWatch` whose `Changed` event fires once per flipped query; `MediaChanged` reports the features. See `docs/media-environment.md`.
 - `SystemColorPalette` and `HtmlPageOptions.SystemColors`: the host supplies the CSS system colors, including `AccentColor`, `AccentColorText` and `Canvas`, which native controls and the page canvas follow. Presets `ForcedLight` and `ForcedDark` are the forced colors palettes of CSS Color Adjust 1.
 - Forced colors mode (`MediaFeatures.ForcedColors`): colors that are not system colors compute to system colors, shadows, gradients and `accent-color` compute to none or auto, and controls draw with the palette.
@@ -29,6 +33,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Controls whose box holds parts the engine adds (a file input's button and label, a color swatch) answered `ElementFromPoint` and pointer events with no element; they now answer the control.
 - A disabled form control no longer receives `mousedown`, `mouseup` or `click` from a press (pointer events still fire), and an `input` with `value=red` of type color is `#ff0000`, as in Chrome.
 - Shift+Tab out of a page whose only tab stop is the focused control leaves the page instead of coming back to the same control.
+- A press whose pointer listener left edits pending kept a node of the old numbering across the flush of its own default actions (`BeginDragCandidate`, `SetFocus`), so the next flush threw "node belongs to another document" from the navigation starting point. The press now applies pending edits first and finds the nodes it holds again after every flush.
+- The focus ring of a focused `textarea` (or any box that clips its overflow) whose content had scrolled enclosed the scrolled content and ran far below the control; it now follows the border box.
+
+- A run of 17 to 32 clusters in a font that shapes with an AAT `morx` table and has no `GSUB` threw `IndexOutOfRangeException` from the shaper: the spare cluster buffer it swaps in was sized with the glyph buffer, not by its own length. Any page whose text reached such a font (`system-ui` on macOS: Menlo, Helvetica Neue, Geneva, Optima, Palatino and 25 other installed faces) crashed at its first layout.
+
 - A default-ignorable character the font maps no longer takes room or draws: U+FE0F is 1.4 em wide in Segoe UI Emoji and left a gap after a heart. A keycap ligature that a font forms over `1 U+20E3` alone now forms when the text has U+FE0F too.
 - A click in a scrolled `textarea` on its padding or below the last line placed the caret as if the textarea were not scrolled.
 

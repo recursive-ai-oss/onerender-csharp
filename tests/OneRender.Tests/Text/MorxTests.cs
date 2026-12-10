@@ -389,4 +389,36 @@ public class MorxTests
     private static byte[] U32(int v) => [(byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v];
 
     private static byte[] Concat(params byte[][] parts) => [.. parts.SelectMany(p => p)];
+
+    [Fact]
+    public void ARunOfManyClustersInAMorxFontIsShapedWithoutOverrunningTheSpareClusterBuffer()
+    {
+        // The shaper's cluster arrays start at 16 entries and its glyph arrays at 32: 20 to 40 clusters used to run off the spare cluster array
+        // when the morx result was rebuilt (a system UI font on macOS crashed at its first paragraph).
+        byte[] font = Font(out Ids g, ids => Sequences(ids));
+        var catalog = new FontCatalog();
+        Assert.True(catalog.AddFont(font, "MorxTest"));
+        var shaper = new TextShaper(catalog);
+        foreach (string text in new[]
+        {
+            "ABCDEABCDEABCDEABCDEABCDE",
+            "ABCDEABCDEABCDEABCDEABCDEABCDEABCDEABCDE",
+            "A\U0001F1E9\U0001F1EAB\U0001F468\u200D\U0001F469\u200D\U0001F467C1\uFE0F\u20E3\U0001F44D\U0001F3FDDEABCDEABCDEABCDEABCDE",
+            "ABC",
+            new string('A', 300),
+            "ABCDEABCDEABCDEABCDEABCDE",
+        })
+        {
+            ShapedText run = shaper.Shape(text, TestFonts.Request("MorxTest", 100));
+            int at = 0;
+            foreach (GlyphCluster c in run.Clusters)
+            {
+                Assert.Equal(at, c.TextStart);
+                Assert.InRange(c.GlyphStart + c.GlyphCount, 0, run.GlyphCount);
+                at += c.TextLength;
+            }
+
+            Assert.Equal(text.Length, at);
+        }
+    }
 }

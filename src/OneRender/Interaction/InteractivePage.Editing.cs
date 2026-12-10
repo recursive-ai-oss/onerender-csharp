@@ -18,7 +18,7 @@ public sealed partial class InteractivePage
     private PageEditHost? _editHost;
     private InputEvent _ie = null!;
     private CompositionEvent _cev = null!;
-    private DomEvent _clipEvent = null!;
+    private ClipboardEvent _clipEvent = null!;
     private InputOutcome _editOutcome;
     private CancellationToken _editToken;
     private bool _dragEdit;
@@ -78,9 +78,7 @@ public sealed partial class InteractivePage
 
         public override bool ClipboardEvent(string type, double time)
         {
-            DomEvent e = page._clipEvent.IsDispatching ? new DomEvent("copy", true, true) : page._clipEvent;
-            e.Reset(type, true, true, time);
-            return page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            return page.FireClipboard(type, page._editElement, time);
         }
 
         public override void Sync()
@@ -106,7 +104,7 @@ public sealed partial class InteractivePage
     {
         _ie = new InputEvent("input");
         _cev = new CompositionEvent("compositionstart");
-        _clipEvent = new DomEvent("copy", true, true);
+        _clipEvent = new ClipboardEvent("copy");
         _editHost = new PageEditHost(this);
     }
 

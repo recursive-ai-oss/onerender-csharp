@@ -74,7 +74,8 @@ internal static class ColorTablesTarget
     /// <summary>A <c>morx</c> table (any bytes) spliced into a font with no GSUB; text of flags, families, keycaps, skin tones and letters is shaped through the engine. The clusters must tile the text.</summary>
     public static void RunMorx(ReadOnlySpan<byte> data)
     {
-        const string Text = "A\U0001F1E9\U0001F1EAB\U0001F468\u200D\U0001F469\u200D\U0001F467C1\uFE0F\u20E3\U0001F44D\U0001F3FDDE";
+        // Long enough that the shaper's 16-entry starting cluster arrays must grow while the table's result is rebuilt.
+        const string Text = "A\U0001F1E9\U0001F1EAB\U0001F468\u200D\U0001F469\u200D\U0001F467C1\uFE0F\u20E3\U0001F44D\U0001F3FDDEABCDEABCDEABCDE\U0001F1E9\U0001F1EA";
         byte[] font = ColorFontMaker.SetTables(MorxBase, ("morx", data.ToArray()));
         var catalog = new FontCatalog();
         if (!catalog.AddFont(font, "MorxTest"))
