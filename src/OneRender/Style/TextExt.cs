@@ -410,6 +410,7 @@ internal struct TextExt
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
             case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
             case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
+            case PropertyId.FontVariantEmoji: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Emoji, s.Features?.Get(FontFeatureSet.Emoji)); break;
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;

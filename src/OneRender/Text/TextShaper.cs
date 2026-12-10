@@ -222,6 +222,7 @@ public sealed class TextShaper
                 return;
             }
 
+            _emojiRequest = request.Features.EmojiPresentation;
             SegmentByFace(text, list);
             if (vertical != VerticalTextMode.None)
             {
@@ -240,6 +241,8 @@ public sealed class TextShaper
     }
 
     // ---- choosing faces --------------------------------------------------------------------------------------------
+
+    private byte _emojiRequest; // font-variant-emoji of the run being segmented: 0 normal, else a FontFeatureSettings.Emoji* value
 
     private void SegmentByFace(ReadOnlySpan<char> text, ResolvedFontList list)
     {
@@ -289,10 +292,12 @@ public sealed class TextShaper
         }
 
         int baseCp = cps[baseIndex];
+        int presentation = PresentationOf(cps, count, baseIndex, baseCp);
         ResolvedFace? cover = null;
         ResolvedFace? whole = null;
+        ResolvedFace? preferred = null; // the first face that covers the cluster and draws it in the presentation asked for
         int slots = IsPrivateUse(baseCp) ? list.ListedSlots : list.Slots.Length;
-        for (int s = 0; s < slots && whole is null; s++)
+        for (int s = 0; s < slots && (whole is null || (presentation != 0 && preferred is null)); s++)
         {
             FontSlot slot = list.Slots[s];
             if (IsPrivateUse(baseCp) && slot.IsGeneric)
@@ -309,10 +314,15 @@ public sealed class TextShaper
             cover ??= f;
             if (CoversAll(f, cps, count, baseIndex))
             {
-                whole = f;
+                whole ??= f;
+                if (presentation != 0 && IsColorFace(f) == (presentation == 2))
+                {
+                    preferred = f;
+                }
             }
         }
 
+        whole = preferred ?? whole;
         if (whole is not null)
         {
             AddUnit(offset, cluster.Length, whole);
@@ -352,6 +362,39 @@ public sealed class TextShaper
 
         // Code points beyond the inspected ones stay with the face of the last inspected one.
         return cover;
+    }
+
+    // CSS Fonts 4 section 6.7 and UTS #51 section 4.2: the presentation a character is drawn in. A variation selector after it decides (U+FE0E text,
+    // U+FE0F emoji); else font-variant-emoji does for the characters that have an emoji form, where unicode means the character's own default.
+    // 0 leaves the choice of face to the font list as it is, 1 asks for a text face, 2 for a color emoji face.
+    private int PresentationOf(Span<int> cps, int count, int baseIndex, int baseCp)
+    {
+        for (int i = baseIndex + 1; i < count; i++)
+        {
+            if (cps[i] == 0xFE0E)
+            {
+                return 1;
+            }
+
+            if (cps[i] == 0xFE0F)
+            {
+                return 2;
+            }
+        }
+
+        if (_emojiRequest == 0 || !EmojiTables.Contains(EmojiTables.Emoji, baseCp))
+        {
+            return 0;
+        }
+
+        return _emojiRequest == FontFeatureSettings.EmojiText ? 1 : _emojiRequest == FontFeatureSettings.EmojiEmoji ? 2 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
+    }
+
+    // A face with color glyphs in any of the formats a font can carry them in draws emoji presentation.
+    private static bool IsColorFace(ResolvedFace f)
+    {
+        FontFace? face = f.Entry.Face;
+        return face is not null && ((face.HasTable("CBLC") && face.HasTable("CBDT")) || face.HasTable("COLR") || face.HasTable("sbix") || face.HasTable("SVG "));
     }
 
     private bool CoversAll(ResolvedFace f, Span<int> cps, int count, int baseIndex)
@@ -664,8 +707,11 @@ public sealed class TextShaper
 
                     // U+2028 and U+2029 only separate lines or paragraphs; where a font has a glyph for one it is set as the font's space, not
                     // drawn as the character (Unicode 15 §5.8: they are not graphic characters).
+                    // A variation selector no font glyph answers to (the font has no variation sequence for it) is a default-ignorable character
+                    // too: it takes no room and draws nothing next to its base.
+                    bool lostSelector = !formatChar && g.GlyphId == 0 && c.Length > 1 && HasVariationSelector(text.Slice(start + c.Start, c.Length));
                     int sepGlyph = !c.HasMissingGlyph && c.Length == 1 && start + c.Start < text.Length && text[start + c.Start] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
-                    float adv = formatChar ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
+                    float adv = formatChar || lostSelector ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
                     run.AddGlyph(formatChar ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
                     clusterAdvance += adv;
                 }
@@ -682,6 +728,22 @@ public sealed class TextShaper
         }
 
         run.Finish(rtl);
+    }
+
+    private static bool HasVariationSelector(ReadOnlySpan<char> cluster)
+    {
+        for (int i = 0; i < cluster.Length;)
+        {
+            int cp = CodePointAt(cluster, i, out int len);
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+            {
+                return true;
+            }
+
+            i += len;
+        }
+
+        return false;
     }
 
     // True when the font has a vertical form for the piece: shaping it for a column gives other glyphs than shaping it for a line.
