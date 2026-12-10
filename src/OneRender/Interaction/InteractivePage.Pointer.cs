@@ -150,7 +150,13 @@ public sealed partial class InteractivePage
             return outcome | FlushStates(cancellationToken);
         }
 
+        _mediaMenuTookInput = false;
         outcome |= MediaPointer(in input, found, in hit);
+        if (_mediaMenuTookInput)
+        {
+            _mediaMenuTookInput = false;
+            return outcome | FlushStates(cancellationToken);
+        }
 
         // Pointer Events §4.1.3: pending capture is processed before the pointer event fires, and a captured pointer's events go to the
         // capturing element instead of the hit-test result (so the boundary events below treat the capture target as what the pointer is over).

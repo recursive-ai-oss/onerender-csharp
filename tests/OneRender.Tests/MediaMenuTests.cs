@@ -131,6 +131,32 @@ public class MediaMenuTests
     }
 
     [Fact]
+    public void TheSpeedListOfAVideoRisesAboveTheElementAndItsRowsTakeThePointer()
+    {
+        var host = new Host(MediaHostFeatures.PlaybackRate);
+        const string html = "<!DOCTYPE html><html><body style='margin:0'><div style='height:420px'></div><video id=v src=a.mp4 controls width=300 height=168></video></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 700, Images = new ImageStore(_ => null), Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        p.MediaHost = host;
+        HtmlMediaElement m = p.GetMedia(Ix.Id(p, "v"))!;
+        host.Sink!.Metadata(10, 320, 180);
+        host.Sink.Ready(MediaReadyState.EnoughData);
+        (double x, double y) = MoreButton(p);
+        Click(p, x, y);
+        double top = 420;
+        MediaRect row = MediaMenuLayout.Panel(false, 300, 168, 1, MediaMenuLayout.MainRow);
+        Click(p, row.X + 50, top + row.Y + 20);
+        Assert.Equal(MediaMenuKind.Speed, m.Menu);
+
+        // Eight rows of 48 px end 28 px above the bottom of the video, so the list starts 244 px above its top: over the spacer, outside the element.
+        MediaRect list = MediaMenuLayout.Panel(false, 300, 168, MediaMenuLayout.Rates.Length, MediaMenuLayout.SpeedRow);
+        Assert.True(list.Y < -200);
+        Click(p, list.X + 50, top + list.Y + 24);
+        Assert.Equal(0.25, m.PlaybackRate);
+        Assert.Equal(MediaMenuKind.None, m.Menu);
+        Assert.True(m.Paused);
+    }
+
+    [Fact]
     public void PictureInPictureAsksTheHost()
     {
         (InteractivePage p, Host host, HtmlMediaElement m) = Make(MediaHostFeatures.PlaybackRate | MediaHostFeatures.PictureInPicture);
