@@ -1,5 +1,6 @@
 using OneRender.Interaction;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using OneRender;
 using OneRender.Fonts;
@@ -257,6 +258,23 @@ bool editOk = fm.GetValue(fmText) == "hello!ab";
 fm.Undo();
 editOk = editOk && fm.GetValue(fmText).Length < 8;
 
+// Spellchecking: a host flags one word, the field's marks are drawn, and a replacement goes through the editing path.
+var speller = new SmokeSpeller { Page = fm };
+fm.SpellingHost = speller;
+fm.SetValue(fmText, "helo wrld");
+fm.SetSelection(fmText, 9, 9);
+fm.HandleKey(new KeyInput { Key = " ", Down = true });
+Misspelling? smokeWord = null;
+bool spellOk = speller.Asked >= 2 && fm.TryGetMisspellingAt(fm.Layout.GetBoundingClientRect(fmText).X + 45, fm.Layout.GetBoundingClientRect(fmText).Y + 8, out smokeWord)
+    && smokeWord is not null && smokeWord.Word == "wrld";
+if (spellOk)
+{
+    var smokeList = new DisplayList();
+    fm.Page.Paint(smokeList);
+    fm.ReplaceMisspelling(smokeWord!, "world");
+    spellOk = fm.GetValue(fmText).StartsWith("helo world", StringComparison.Ordinal) && smokeList.Count > 10;
+}
+
 // Animations: a keyframe animation and a transition, ticked with the host clock; the events and the animated value must come out.
 InteractivePage mo = InteractivePage.Create(
     "<style>@keyframes f{from{opacity:0;transform:rotate(0deg)}to{opacity:1;transform:rotate(90deg)}}#a{width:20px;height:20px;animation:f 1s linear both}#b{width:10px;height:10px;opacity:0;transition:opacity 1s linear}#b:focus{opacity:1}</style><body style='margin:0'><div id=a></div><div id=b tabindex=0></div></body>",
@@ -315,7 +333,7 @@ bool pagedOk = paged.PageCount >= 3 && paged.Destinations.Count == 1 && paged.Ge
 
 bool colorOk = ColorGlyphsOk() && MorxOk();
 
-return colorOk && editOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+return colorOk && editOk && spellOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
 // Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
 static bool ColorGlyphsOk()
@@ -365,6 +383,26 @@ static bool MorxOk()
 
     OneRender.Text.ShapedText run = new OneRender.Text.TextShaper(catalog).Shape("A\U0001F1E9\U0001F1EAB", new OneRender.Text.FontRequest([new OneRender.Text.FontFamilyName("MorxTest")], 40));
     return run.GlyphCount == 3 && run.Clusters.Length == 3 && run.Clusters[1].TextLength == 4;
+}
+
+internal sealed class SmokeSpeller : ISpellingHost
+{
+    public InteractivePage? Page;
+    public int Asked;
+
+    public bool RequestCheck(SpellCheckRequest request)
+    {
+        Asked++;
+        var ranges = new List<SpellRange>();
+        int at = request.Text.IndexOf("wrld", StringComparison.Ordinal);
+        if (at >= 0)
+        {
+            ranges.Add(new SpellRange(at, 4));
+        }
+
+        Page!.CompleteSpellCheck(request, ranges);
+        return true;
+    }
 }
 
 internal sealed class NoFonts : OneRender.Layout.IFontProvider
