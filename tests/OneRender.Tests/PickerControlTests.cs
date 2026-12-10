@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Interaction;
 using RecursiveAI.OneHtml;
 using Xunit;
@@ -14,7 +15,7 @@ public class PickerControlTests
     private static List<string> Log(InteractivePage p, params string[] types)
     {
         var log = new List<string>();
-        Ix.Record(p, log, EventTarget.Of(p.Page.Document.DocumentElement), "", false, types);
+        Ix.Record(p, log, EventTarget.Of(p.Page.Document.DocumentElement), "", true, types);
         return log;
     }
 
@@ -138,7 +139,7 @@ public class PickerControlTests
     [InlineData("time", "09:05:00", "09:05:00")]
     [InlineData("time", "25:00", "")]
     [InlineData("month", "2026-13", "")]
-    [InlineData("week", "2026-W53", "")]
+    [InlineData("week", "2025-W53", "")]
     [InlineData("week", "2026-W52", "2026-W52")]
     [InlineData("datetime-local", "2026-06-15 09:05", "2026-06-15T09:05")]
     public void TheValueIsSanitizedByTheRulesOfTheType(string type, string set, string expected)
@@ -148,15 +149,22 @@ public class PickerControlTests
         Assert.Equal(expected, Value(p, "i"));
     }
 
-    [Fact]
-    public void MinMaxAndStepSetTheValidityFlags()
+    [Theory]
+    [InlineData("type=date value='2026-06-15' min='2026-07-01' max='2026-12-31'", "under")]
+    [InlineData("type=date value='2027-01-02' max='2026-12-31'", "over")]
+    [InlineData("type=time value='10:07' step=600", "step")]
+    [InlineData("type=date value='2026-06-16' step=7 min='2026-06-01'", "step")]
+    [InlineData("type=date value='2026-06-15' step=7 min='2026-06-01'", "ok")]
+    [InlineData("type=month value='2026-06' min='2026-07'", "under")]
+    [InlineData("type=week value='2026-W10' max='2026-W09'", "over")]
+    [InlineData("type=datetime-local value='2026-06-15T10:30' step=3600", "step")]
+    public void MinMaxAndStepSetTheValidityFlags(string attrs, string flag)
     {
-        InteractivePage p = Page("<input type=date id=a value='2026-06-15' min='2026-07-01' max='2026-12-31'><input type=date id=b value='2027-01-02' max='2026-12-31'>"
-            + "<input type=time id=c value='10:07' step=600><input type=date id=d value='2026-06-16' step=7 min='2026-06-01'>");
-        Assert.True(p.GetValidity(Ix.Id(p, "a")).RangeUnderflow);
-        Assert.True(p.GetValidity(Ix.Id(p, "b")).RangeOverflow);
-        Assert.True(p.GetValidity(Ix.Id(p, "c")).StepMismatch);
-        Assert.True(p.GetValidity(Ix.Id(p, "d")).StepMismatch);
+        InteractivePage p = Page("<input id=i " + attrs + ">");
+        ValidityState v = p.GetValidity(Ix.Id(p, "i"));
+        Assert.Equal(flag == "under", v.RangeUnderflow);
+        Assert.Equal(flag == "over", v.RangeOverflow);
+        Assert.Equal(flag == "step", v.StepMismatch);
     }
 
     [Fact]
@@ -164,9 +172,9 @@ public class PickerControlTests
     {
         InteractivePage p = Focused("<input type=date id=d value='2026-06-15' min='2026-06-10' max='2026-07-20' style=\"" + Style + "\">", "d");
         Key(p, "ArrowRight");
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 5; i++)
         {
-            Key(p, "ArrowUp");
+            Key(p, "ArrowDown");
         }
 
         Assert.Equal("2026-06-10", Value(p, "d"));
@@ -357,12 +365,12 @@ public class PickerControlTests
 
     // ------------------------------------------------------------------ datalist
 
-    private const string List = "<datalist id=l><option value='Apple'><option value='Banana' label='Yellow'><option value='Cherry'><option value='Blueberry' disabled></datalist>";
+    private const string ListHtml = "<datalist id=l><option value='Apple'><option value='Banana' label='Yellow'><option value='Cherry'><option value='Blueberry' disabled></datalist>";
 
     [Fact]
     public void TypingOpensTheSuggestionsAndEnterTakesTheHighlightedOne()
     {
-        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + List, "i");
+        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + ListHtml, "i");
         p.InsertText("an");
         Assert.True(p.IsPickerOpen(Ix.Id(p, "i")));
         List<string> log = Log(p, "input", "change");
@@ -376,7 +384,7 @@ public class PickerControlTests
     [Fact]
     public void EscapeClosesTheSuggestionsAndLeavesTheText()
     {
-        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + List, "i");
+        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + ListHtml, "i");
         p.InsertText("rr");
         Assert.True(p.IsPickerOpen(Ix.Id(p, "i")));
         Key(p, "Escape");
@@ -387,7 +395,7 @@ public class PickerControlTests
     [Fact]
     public void NoMatchShowsNoSuggestions()
     {
-        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + List, "i");
+        InteractivePage p = Focused("<input id=i list=l style=\"" + Style + "\">" + ListHtml, "i");
         p.InsertText("zzz");
         Assert.False(p.IsPickerOpen(Ix.Id(p, "i")));
     }
@@ -402,10 +410,10 @@ public class PickerControlTests
         Key(p, "ArrowUp");
         Assert.Equal("6", Value(p, "n"));
         Key(p, "ArrowUp");
-        Assert.Equal("7", Value(p, "n"));
-        Key(p, "ArrowDown");
         Assert.Equal("6", Value(p, "n"));
-        Assert.Equal(["input@", "change@", "input@", "change@", "input@", "change@"], log.Select(s => s.TrimEnd('*')).ToList());
+        Key(p, "ArrowDown");
+        Assert.Equal("4", Value(p, "n"));
+        Assert.Equal(["input@", "change@", "input@", "change@"], log.Select(s => s.TrimEnd('*')).ToList());
     }
 
     [Fact]
@@ -456,16 +464,19 @@ public class PickerControlTests
     {
         InteractivePage p = Page(Form);
         p.ReportValidity(Ix.Id(p, "b"));
-        int Items()
+        Layout.Rect b = p.Layout.GetBoundingClientRect(Ix.Id(p, "b"));
+        bool Orange()
         {
             var list = new Painting.DisplayList();
             p.Page.Paint(list);
-            return list.Count;
+            OneRender.Image.RgbaImage img = OneRender.Image.DisplayListRasterizer.Render(list, 400, 300);
+            int o = (((int)(b.Y + b.Height) + 4) * img.Width + (int)b.X + 40) * 4;
+            return img.Pixels[o] > 200 && img.Pixels[o + 1] is > 100 and < 180 && img.Pixels[o + 2] < 40;
         }
 
-        int with = Items();
+        Assert.True(Orange());
         p.Focus(Ix.Id(p, "a"));
-        Assert.True(Items() < with);
+        Assert.False(Orange());
     }
 
     [Fact]

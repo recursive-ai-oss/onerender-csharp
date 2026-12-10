@@ -169,6 +169,7 @@ internal sealed class TemporalEditor
     {
         Array.Fill(_values, -1);
         _typed = 0;
+        _authored = null;
         if (value.Length == 0)
         {
             return;
@@ -200,6 +201,12 @@ internal sealed class TemporalEditor
                 Set(TemporalField.Day, d);
                 SetTime(h, mi, se, ms);
                 break;
+        }
+
+        if (Type == TemporalType.Time)
+        {
+            _authoredNormal = Normalized;
+            _authored = _authoredNormal.Length > 0 ? value : null;
         }
     }
 
@@ -240,6 +247,20 @@ internal sealed class TemporalEditor
 
     /// <summary>The value the fields stand for: a valid normalized string, or empty when a field is empty or the combination is not a real date or time.</summary>
     public string Value
+    {
+        get
+        {
+            string normal = Normalized;
+
+            // A time the author (or a script) wrote with seconds keeps its text while the fields still stand for it, as Chrome keeps it.
+            return _authored is not null && string.Equals(normal, _authoredNormal, StringComparison.Ordinal) ? _authored : normal;
+        }
+    }
+
+    private string? _authored;
+    private string _authoredNormal = string.Empty;
+
+    private string Normalized
     {
         get
         {
