@@ -138,7 +138,6 @@ Layout is compared with Chrome for Testing 156 on the same font files, element b
 ## Known limitations
 
 - **PDF/UA-1 with complex scripts.** Tagged PDF/UA-1 output with complex-script text (full Arabic, Devanagari or Thai sentences) can fail veraPDF rule 7.21.7, because glyphs inside multi-glyph clusters have no `ToUnicode` mapping. Extracted text is still correct. Pages that mix scripts with short complex-script words pass.
-- `<img>` of an SVG file is not drawn; inline `<svg>` is.
 - Vertical writing modes, date/time/color pickers, file input, `datalist`, CSS footnotes, scroll-driven animations and view transitions are not implemented. The full lists are in [docs/index.md](docs/index.md) and the per-topic pages.
 
 ## Build and test
