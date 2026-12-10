@@ -18,12 +18,20 @@ public sealed partial class HtmlFrontEnd
 
     private const double FieldPadding = 1;
 
-    private static double IndicatorSpace(TemporalType type) => type switch
+    // The room after the fields (the edit area's own slack, the gap and the indicator) is the 16 px value above plus what it grows with the font:
+    // Chrome 156 measured at 12, 13.33, 16 and 20 px in two families, the five types fitted to within a pixel and a half (docs/forms.md).
+    private static double IndicatorSpace(TemporalType type, double fontSize, double zoom)
     {
-        TemporalType.Time => ClockSpace,
-        TemporalType.DateTimeLocal => LocalSpace,
-        _ => CalendarSpace,
-    };
+        (double at16, double perPx) = type switch
+        {
+            TemporalType.Time => (ClockSpace, 1.06),
+            TemporalType.DateTimeLocal => (LocalSpace, 1.979),
+            TemporalType.Month => (CalendarSpace, 2.059),
+            TemporalType.Week => (CalendarSpace, 2.097),
+            _ => (CalendarSpace, 2.068),
+        };
+        return Math.Max(0, at16 + (perPx * ((fontSize / zoom) - 16))) * zoom;
+    }
 
     private static ColorValue Rgba(int r, int g, int b, float a = 1f) => new(r / 255f, g / 255f, b / 255f, a);
 
@@ -106,7 +114,7 @@ public sealed partial class HtmlFrontEnd
             v.OutlineAuto = false;
         }
 
-        width += IndicatorSpace(type) * v.Zoom;
+        width += IndicatorSpace(type, v.FontSize, v.Zoom);
         if (type != TemporalType.Time
             && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _))
         {
@@ -263,7 +271,7 @@ public sealed partial class HtmlFrontEnd
         ind.Width = Length.FromPx(indWidth);
         ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15 * zoom));
         ind.FlexShrink = 0;
-        ind.MarginLeft = Length.FromPx(Math.Max(0, (IndicatorSpace(type) * zoom) - indWidth));
+        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type, owner.FontSize, zoom) - indWidth));
         if (disabled || element.HasAttribute("readonly"))
         {
             // Chrome 156 draws no calendar or clock on a disabled or read-only field; the room stays.
