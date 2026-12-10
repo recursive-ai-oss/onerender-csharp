@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A soft hyphen that opens a text node, after a break in the previous node, drew its hyphen with a text range counted in the previous node, so the range could lie outside the text of the box it belongs to; the range is now the soft hyphen's own offset (CSS Text 3 section 6.1).
 - A positioned child of a grid container is placed among the container's item fragments by tree order. It used the box slot numbers, which edits reuse, so after an item was inserted before it the fragment order differed from a fresh build.
 - An automatic hyphen that ends a text box in the middle of a word gets a text range inside that box's text.
+- A filter chain (blur, drop shadow, colour functions) runs over the ink of its layer grown by the reach of its blurs and shadows, not over the whole layer. Inside a plane seen nearly edge on the layers are thousands of pixels tall and almost empty, and eight blurs of each took seconds; the pixels are the same.
 
 ## [1.7.0] - 2026-12-06
 

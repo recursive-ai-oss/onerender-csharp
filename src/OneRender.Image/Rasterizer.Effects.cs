@@ -247,12 +247,15 @@ internal sealed partial class Rasterizer
             DisplayItem push = _list[f.Item];
             int n = push.FilterOpCount;
             float[] px = Read(layer, f.Region.Width, f.Region.Height);
-            for (int i = 0; i < n; i++)
+            if (!ApplyCropped(ref px, f.Region.Width, f.Region.Height, in push, n, f.Scale))
             {
-                FilterOp op = push.GetFilterOp(i);
-                px = op.Kind == FilterOpKind.Url
-                    ? ApplySvgFilter(px, in f, in push, i)
-                    : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
+                for (int i = 0; i < n; i++)
+                {
+                    FilterOp op = push.GetFilterOp(i);
+                    px = op.Kind == FilterOpKind.Url
+                        ? ApplySvgFilter(px, in f, in push, i)
+                        : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
+                }
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
@@ -263,6 +266,85 @@ internal sealed partial class Rasterizer
             layer.Dispose();
         }
     }
+
+    // The filter functions of Filter Effects 1 section 5 leave a transparent pixel transparent and spread ink only as far as a blur or
+    // a shadow reaches. A layer that is mostly empty (a plane much larger than what it holds) is therefore filtered over the box of its
+    // ink grown by that reach, which gives the same pixels at a fraction of the cost. A chain with a url() step runs on the whole
+    // layer, because an SVG filter may draw into empty space. Returns false when the whole layer should be filtered.
+    private static bool ApplyCropped(ref float[] px, int w, int h, in DisplayItem push, int n, float scale)
+    {
+        double reach = 0;
+        for (int i = 0; i < n; i++)
+        {
+            FilterOp op = push.GetFilterOp(i);
+            switch (op.Kind)
+            {
+                case FilterOpKind.Url:
+                    return false;
+                case FilterOpKind.Blur:
+                    reach += BlurReach(op.A * scale);
+                    break;
+                case FilterOpKind.DropShadow:
+                    reach += Math.Max(Math.Abs((double)op.A * scale), Math.Abs((double)op.B * scale)) + 1 + BlurReach(op.C * scale);
+                    break;
+            }
+        }
+
+        int x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w * 4;
+            for (int x = 0; x < w; x++)
+            {
+                if (px[row + (x * 4) + 3] != 0f)
+                {
+                    x0 = Math.Min(x0, x);
+                    x1 = Math.Max(x1, x);
+                    y0 = Math.Min(y0, y);
+                    y1 = Math.Max(y1, y);
+                }
+            }
+        }
+
+        if (x1 < 0)
+        {
+            return true; // nothing to filter: the result is as empty as the input
+        }
+
+        int pad = (int)Math.Min(Math.Ceiling(reach) + 1, int.MaxValue / 4);
+        x0 = Math.Max(x0 - pad, 0);
+        y0 = Math.Max(y0 - pad, 0);
+        x1 = Math.Min(x1 + pad, w - 1);
+        y1 = Math.Min(y1 + pad, h - 1);
+        int cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+        if ((long)cw * ch * 2 > (long)w * h)
+        {
+            return false;
+        }
+
+        float[] part = new float[cw * ch * 4];
+        for (int y = 0; y < ch; y++)
+        {
+            Array.Copy(px, (((y0 + y) * w) + x0) * 4, part, y * cw * 4, cw * 4);
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            part = ApplyOp(part, cw, ch, push.GetFilterOp(i), scale);
+        }
+
+        px = new float[px.Length];
+        for (int y = 0; y < ch; y++)
+        {
+            Array.Copy(part, y * cw * 4, px, (((y0 + y) * w) + x0) * 4, cw * 4);
+        }
+
+        return true;
+    }
+
+    // Pixels a blur of the given deviation can move ink: the Gaussian kernel's radius, or the three box passes of a large deviation.
+    private static double BlurReach(float sigma) => sigma > 0.05f ? (6d * Math.Min(sigma, MaxSigma)) + 8d : 0d;
+
 
     private void BackdropFilter(in DisplayItem it)
     {

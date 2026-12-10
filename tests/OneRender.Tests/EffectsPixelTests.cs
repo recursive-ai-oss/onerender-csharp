@@ -226,6 +226,24 @@ public class EffectsPixelTests
     }
 
     [Fact]
+    public void FiltersInsideAnEdgeOnPlaneCostOnlyWhatTheyHold()
+    {
+        // A plane seen edge on has an enormous extent in its own coordinates, so the layers of the filtered boxes inside it are thousands of
+        // pixels tall, and almost all of each is empty. Eight blurs of a 44 px box must not be paid for over the empty rest.
+        const string blurs = "filter:blur(1px) blur(1px) blur(1px) blur(1px) blur(1px) blur(1px) blur(1px) blur(1px);";
+        var sb = new System.Text.StringBuilder("<div style='width:55px;height:15px;transform:scale3d(2,2,2) rotateX(90deg);translate:22px;rotate:62deg;scale:1.4'><div style='width:20px;height:20px;background:#0a0;mix-blend-mode:multiply'></div>");
+        for (int i = 0; i < 12; i++)
+        {
+            sb.Append("<div style='width:44px;height:44px;background:#022;").Append(blurs).Append("'></div>");
+        }
+
+        sb.Append("</div>");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _ = Render(sb.ToString(), 160, 120);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), "took " + clock.Elapsed);
+    }
+
+    [Fact]
     public void GoldenEffectsScene()
     {
         const string scene = "<svg width='0' height='0' style='position:absolute'><clipPath id='c'><circle cx='20' cy='20' r='18'/></clipPath></svg>"
