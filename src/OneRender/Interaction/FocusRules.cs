@@ -225,7 +225,7 @@ internal static class FocusRules
         StyledNode s = styled.FindBySource(n.Index);
         if (s.IsNull)
         {
-            return false;
+            return InCanvasFallback(n, styled);
         }
 
         ref readonly ComputedValues v = ref s.Values;
@@ -244,6 +244,29 @@ internal static class FocusRules
         }
 
         return true;
+    }
+
+    // HTML §4.12.5: the content of a canvas is its fallback; it is not rendered (the canvas is a replaced box with no children in the styled
+    // tree), but what in it can take focus still does, so a script that draws the focus ring can follow it and the keyboard reaches it. Only
+    // the canvas being rendered and no hidden attribute on the way are known here: the descendants have no computed style of their own.
+    private static bool InCanvasFallback(Node n, StyledTree styled)
+    {
+        for (Node a = n; a.IsElement; a = a.Parent)
+        {
+            if (HasAttribute(a, "hidden"))
+            {
+                return false;
+            }
+
+            Node p = a.Parent;
+            if (p.IsElement && IsHtml(p, "canvas"))
+            {
+                StyledNode canvas = styled.FindBySource(p.Index);
+                return !canvas.IsNull && canvas.Replaced == ReplacedKind.Canvas && IsRendered(p, styled);
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
