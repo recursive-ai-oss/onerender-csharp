@@ -73,6 +73,9 @@ public readonly struct PaintOptions
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
+    // The form and media state of an interactive page: what the controls of video and audio are painted from; null for a static paint.
+    internal Forms.FormState? Form { get; init; }
+
     // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
     internal bool? EmbedderDarkScheme { get; init; }
 }
@@ -405,6 +408,7 @@ public sealed partial class Painter
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;
         _embedderDark = options.EmbedderDarkScheme;

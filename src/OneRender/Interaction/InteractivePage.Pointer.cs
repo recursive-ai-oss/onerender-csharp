@@ -130,11 +130,16 @@ public sealed partial class InteractivePage
 
         Node target = default;
         int hitFragment = -1;
-        if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out HitResult hit))
+        HitResult hit = default;
+        bool found = false;
+        if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out hit))
         {
             target = hit.Node;
             hitFragment = hit.Fragment.IsNull ? -1 : hit.Fragment.Index;
+            found = true;
         }
+
+        outcome |= MediaPointer(in input, found, in hit);
 
         // Pointer Events §4.1.3: pending capture is processed before the pointer event fires, and a captured pointer's events go to the
         // capturing element instead of the hit-test result (so the boundary events below treat the capture target as what the pointer is over).

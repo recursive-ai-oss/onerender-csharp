@@ -112,6 +112,10 @@ internal static class FocusRules
                 return IsFirstSummaryOfDetails(n);
             case "iframe":
                 return true;
+            case "video":
+            case "audio":
+                // HTML §4.8.11.14: media elements with controls are focusable; the controls are reached with the keyboard from there.
+                return HasAttribute(n, "controls");
         }
 
         return IsEditingHost(n);

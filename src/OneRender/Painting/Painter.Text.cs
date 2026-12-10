@@ -1439,6 +1439,18 @@ public sealed partial class Painter
     // Images 3 §5.5 and §5.6: object-fit sizes the image within the content box and object-position places it.
     private void PaintReplaced(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
+        if (box.Node.Replaced == ReplacedKind.Video)
+        {
+            PaintMediaBox(f, box, in v, in g);
+            return;
+        }
+
+        PaintReplacedCore(f, box, in v, in g, null, 0, 0);
+    }
+
+    // A video's picture is its poster until the host supplies a frame (HTML §4.8.9); the frame is drawn like any image, with object-fit.
+    private void PaintReplacedCore(int f, Box box, in ComputedValues v, in BoxGeometry g, ImageHandle? frame, int frameWidth, int frameHeight)
+    {
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
@@ -1491,6 +1503,10 @@ public sealed partial class Painter
 
             info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
         }
+        else if (frame is { } frameHandle && frameWidth > 0 && frameHeight > 0 && !cr.IsEmpty)
+        {
+            info = new ImageInfo(frameHandle, frameWidth, frameHeight);
+        }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
         {
             if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
@@ -1501,7 +1517,7 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Node.Replaced != ReplacedKind.Canvas && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
+        if (box.Node.Replaced != ReplacedKind.Canvas && frame is null && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
         {
             // CSS Images 3 §5.3: an image with a ratio and no size of its own has the concrete size of the largest box of that ratio the
             // element's content box holds; the size the host reported for it only stands for the ratio.

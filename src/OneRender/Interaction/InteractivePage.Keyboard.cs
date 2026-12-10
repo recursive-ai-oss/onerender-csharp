@@ -117,6 +117,11 @@ public sealed partial class InteractivePage
                 return outcome | tabOutcome | FlushStates(cancellationToken);
             }
 
+            if (TryMediaTab(!shift, out InputOutcome mediaTab))
+            {
+                return outcome | mediaTab | FlushStates(cancellationToken);
+            }
+
             _focusBackward = shift;
             outcome |= MoveFocus(!shift, cancellationToken);
             _focusBackward = false;
@@ -126,6 +131,11 @@ public sealed partial class InteractivePage
         if (input.Down && plain && !shift && !_focused.IsNull && IsRadio(_focused) && IsRadioArrow(key))
         {
             return outcome | MoveRadio(key is "ArrowDown" or "ArrowRight", input.Time, cancellationToken) | FlushStates(cancellationToken);
+        }
+
+        if (TryMediaKey(in input, out InputOutcome mediaOutcome))
+        {
+            return outcome | mediaOutcome | FlushStates(cancellationToken);
         }
 
         if (TryPickerKey(in input, cancellationToken, out InputOutcome pickerOutcome))

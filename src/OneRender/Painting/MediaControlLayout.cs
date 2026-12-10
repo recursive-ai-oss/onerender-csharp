@@ -1,0 +1,209 @@
+namespace OneRender.Painting;
+
+/// <summary>The parts of the built-in media controls, in the order the keyboard visits them.</summary>
+internal enum MediaPart : sbyte
+{
+    None = -1,
+    Play = 0,
+    Volume = 1,
+    Mute = 2,
+    Fullscreen = 3,
+    Overflow = 4,
+    Timeline = 5,
+}
+
+internal readonly record struct MediaRect(double X, double Y, double W, double H)
+{
+    public double Right => X + W;
+
+    public double Bottom => Y + H;
+
+    public bool Contains(double x, double y) => x >= X && x < X + W && y >= Y && y < Y + H;
+}
+
+/// <summary>
+/// Where the parts of the built-in controls of a <c>video</c> or <c>audio</c> sit in the element's content box (origin at its top left, CSS px).
+/// The painter draws from it and the page hit-tests with it, so what a person sees is what a click lands on. Measured on Chrome's controls
+/// (a 20 px icon in a 48 px button for video, 32 px for audio; parts drop out as the box narrows).
+/// </summary>
+internal struct MediaLayout
+{
+    public bool Audio;
+    public double W, H;
+    public bool HasPlay, HasMute, HasFullscreen, HasOverflow, HasTime, HasDuration, HasTimeline;
+
+    // Button boxes (hit areas) and their icon centres.
+    public MediaRect Play, Mute, Fullscreen, Overflow;
+    public double PlayCx, MuteCx, FullscreenCx, OverflowCx, Cy;
+
+    // The time text: left edge, baseline and whether it is the long "0:03 / 0:10" form; its estimated end.
+    public double TimeX, TimeBaseline, TimeEnd;
+
+    // The timeline: track ends (x), centre line (y), hit area.
+    public double TrackX0, TrackX1, TrackCy;
+    public MediaRect TimelineHit;
+
+    // The volume slider that opens beside the mute button: the pill behind it, its track ends and hit area.
+    public bool VolumeShown;
+    public MediaRect VolumePill, VolumeHit;
+    public double VolTrackX0, VolTrackX1;
+
+    public const double IconSize = 20;
+    public const double TrackHeight = 4;
+    public const double ThumbSize = 12;
+    public const double TimeFontSize = 14;
+    public const double GradientHeight = 111;
+
+    // Advance widths of Chrome's time text at 14 px (a tabular-digit sans): enough to place the timeline without shaping.
+    public static double TextAdvance(string text)
+    {
+        double w = 0;
+        foreach (char c in text)
+        {
+            w += c is >= '0' and <= '9' ? 7.78 : 3.89;
+        }
+
+        return w;
+    }
+
+    public static MediaLayout Compute(bool audio, double w, double h, bool durationKnown, string current, string duration, bool volumeShown)
+    {
+        var l = new MediaLayout { Audio = audio, W = w, H = h };
+        if (audio)
+        {
+            l.Cy = h / 2;
+            l.HasOverflow = w >= 160;
+            l.HasPlay = w >= 50;
+            l.HasTimeline = w >= 100;
+            l.HasMute = w >= 130;
+            l.HasTime = w >= 150;
+            l.HasDuration = w >= 180 && durationKnown;
+            double b = 32;
+            l.PlayCx = 26;
+            l.MuteCx = w - 58;
+            l.OverflowCx = w - 26;
+            l.Play = new MediaRect(l.PlayCx - b / 2, l.Cy - b / 2, b, b);
+            l.Mute = new MediaRect(l.MuteCx - b / 2, l.Cy - b / 2, b, b);
+            l.Overflow = new MediaRect(l.OverflowCx - b / 2, l.Cy - b / 2, b, b);
+            l.TimeX = 47;
+            l.TimeBaseline = l.Cy + 5.25;
+            l.TimeEnd = l.TimeX + TextAdvance(l.HasDuration ? current + " / " + duration : current);
+            l.TrackX0 = l.HasTime ? l.TimeEnd + 16 : 50;
+            double rightGroup = l.HasMute ? l.Mute.X : l.HasOverflow ? l.Overflow.X : w - 16;
+            l.TrackX1 = Math.Max(l.TrackX0, rightGroup - 16);
+            l.TrackCy = l.Cy;
+            l.VolumeShown = volumeShown && l.HasMute;
+            if (l.VolumeShown)
+            {
+                // The open slider takes the room: the timeline stops 16 px before it.
+                l.TrackX1 = Math.Max(l.TrackX0, l.MuteCx - 84 - 16);
+                l.VolumePill = new MediaRect(l.MuteCx - 84, l.Cy - 16, 100, 32);
+                l.VolTrackX0 = l.MuteCx - 67;
+                l.VolTrackX1 = l.MuteCx - 17;
+                l.VolumeHit = new MediaRect(l.MuteCx - 84, l.Cy - 16, 68, 32);
+            }
+
+            l.TimelineHit = new MediaRect(l.TrackX0 - 6, l.Cy - 12, l.TrackX1 - l.TrackX0 + 12, 24);
+
+            return l;
+        }
+
+        l.Cy = h - 48;
+        l.HasPlay = w >= 130;
+        l.HasMute = w >= 170;
+        l.HasFullscreen = w >= 200;
+        l.HasTime = w >= 240;
+        l.HasDuration = w >= 290 && durationKnown;
+        l.HasOverflow = true;
+        l.HasTimeline = true;
+        l.VolumeShown = volumeShown && l.HasMute;
+        // Chrome's flex row pushes the buttons right while the volume slider is open; the slider and the buttons overflow the box then.
+        double shift = l.VolumeShown ? 19 : 0;
+        const double bw = 48;
+        l.PlayCx = 24;
+        l.MuteCx = w - 120 + shift;
+        l.FullscreenCx = w - 72 + shift;
+        l.OverflowCx = w - 24 + shift;
+        l.Play = new MediaRect(0, l.Cy - bw / 2, bw, bw);
+        l.Mute = new MediaRect(l.MuteCx - bw / 2, l.Cy - bw / 2, bw, bw);
+        l.Fullscreen = new MediaRect(l.FullscreenCx - bw / 2, l.Cy - bw / 2, bw, bw);
+        l.Overflow = new MediaRect(l.OverflowCx - bw / 2, l.Cy - bw / 2, bw, bw);
+        l.TimeX = 48;
+        l.TimeBaseline = h - 43;
+        l.TimeEnd = l.TimeX + TextAdvance(l.HasDuration ? current + " / " + duration : current);
+        l.TrackX0 = 16;
+        l.TrackX1 = w - 16;
+        l.TrackCy = h - 22;
+        l.TimelineHit = new MediaRect(0, h - 24, w, 24);
+        if (l.VolumeShown)
+        {
+            l.VolumePill = new MediaRect(l.MuteCx - 91, l.Cy - 18, 111, 36);
+            l.VolTrackX0 = l.MuteCx - 76;
+            l.VolTrackX1 = l.MuteCx - 24;
+            l.VolumeHit = new MediaRect(l.MuteCx - 91, l.Cy - 18, 67, 36);
+        }
+
+        return l;
+    }
+
+    /// <summary>The part under a point in the content box, or <see cref="MediaPart.None"/>.</summary>
+    public readonly MediaPart HitTest(double x, double y)
+    {
+        if (HasPlay && Play.Contains(x, y))
+        {
+            return MediaPart.Play;
+        }
+
+        if (HasMute && Mute.Contains(x, y))
+        {
+            return MediaPart.Mute;
+        }
+
+        if (VolumeShown && VolumePill.Contains(x, y))
+        {
+            return MediaPart.Volume;
+        }
+
+        if (HasFullscreen && Fullscreen.Contains(x, y))
+        {
+            return MediaPart.Fullscreen;
+        }
+
+        if (HasOverflow && Overflow.Contains(x, y))
+        {
+            return MediaPart.Overflow;
+        }
+
+        if (HasTimeline && TimelineHit.Contains(x, y))
+        {
+            return MediaPart.Timeline;
+        }
+
+        return MediaPart.None;
+    }
+
+    /// <summary>The media time a pointer at <paramref name="x"/> on the timeline stands for.</summary>
+    public readonly double TimelineValue(double x, double duration)
+    {
+        double lo = TrackX0 + (Audio ? 0 : ThumbSize / 2), hi = TrackX1 - (Audio ? 0 : ThumbSize / 2);
+        double f = hi > lo ? Math.Clamp((x - lo) / (hi - lo), 0, 1) : 0;
+        return double.IsFinite(duration) ? f * duration : 0;
+    }
+
+    /// <summary>The volume a pointer at <paramref name="x"/> on the volume slider stands for.</summary>
+    public readonly double VolumeValue(double x) => VolTrackX1 > VolTrackX0 ? Math.Clamp((x - VolTrackX0) / (VolTrackX1 - VolTrackX0), 0, 1) : 0;
+
+    /// <summary>The visible parts in keyboard order, so Tab can step through them.</summary>
+    public readonly int PartCount => (HasPlay ? 1 : 0) + (HasMute ? 2 : 0) + (HasFullscreen ? 1 : 0) + (HasOverflow ? 1 : 0) + (HasTimeline ? 1 : 0);
+
+    public readonly bool Has(MediaPart p) => p switch
+    {
+        MediaPart.Play => HasPlay,
+        MediaPart.Volume => HasMute,
+        MediaPart.Mute => HasMute,
+        MediaPart.Fullscreen => HasFullscreen,
+        MediaPart.Overflow => HasOverflow,
+        MediaPart.Timeline => HasTimeline,
+        _ => false,
+    };
+}
