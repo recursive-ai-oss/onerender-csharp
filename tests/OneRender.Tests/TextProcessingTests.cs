@@ -64,6 +64,17 @@ public class TextProcessingTests
     }
 
     [Fact]
+    public void AnUnpairedSurrogateAfterASegmentBreakLaysOutWithoutThrowing()
+    {
+        // A lone high surrogate is a character of its own, not the start of a pair.
+        foreach (string tail in new[] { "\uD800a", "\uD800", "\uD800\uD800", "\uDC00a" })
+        {
+            Assert.True(Shrink("\u4E00\n" + tail) > 0);
+            Assert.True(Shrink("\uD800\n\u4E00" + tail) > 0);
+        }
+    }
+
+    [Fact]
     public void AnIdeographicSpaceHangsAtTheEndOfAWrappedLine()
     {
         // Two characters and an ideographic space in a box 2.5 characters wide: the space hangs, the next character wraps.

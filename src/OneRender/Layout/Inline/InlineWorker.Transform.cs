@@ -77,7 +77,7 @@ internal sealed partial class InlineWorker
         Span<char> one = stackalloc char[2];
         for (int k = 0; k < n;)
         {
-            int c = char.IsHighSurrogate(buf[k]) && k + 1 < n ? char.ConvertToUtf32(buf[k], buf[k + 1]) : buf[k];
+            int c = char.IsHighSurrogate(buf[k]) && k + 1 < n && char.IsLowSurrogate(buf[k + 1]) ? char.ConvertToUtf32(buf[k], buf[k + 1]) : buf[k];
             k += c > 0xFFFF ? 2 : 1;
             if (kana)
             {
