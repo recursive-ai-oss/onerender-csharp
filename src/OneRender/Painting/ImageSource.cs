@@ -67,4 +67,29 @@ public interface IImageSource
         image = default;
         return false;
     }
+
+    /// <summary>
+    /// Moves animated images (GIF, animated WebP) to the time of the frame the host is about to draw. Each frame an animated image shows
+    /// has a handle of its own, so a changed frame is an ordinary change of the display list: the page paints again and the new handle is
+    /// drawn, nothing is laid out. Called by the page's <c>Advance</c>.
+    /// </summary>
+    /// <param name="nowMs">The page's animation clock in milliseconds.</param>
+    /// <param name="paused">True while the host shows nothing (a hidden or minimized window): the clock moves on but no animation does.</param>
+    /// <param name="nextMs">The clock time of the next frame change of an image that is on screen; infinity when nothing animates any more.</param>
+    /// <returns>True when an image now shows another frame. The default implementation has no animated images.</returns>
+    bool AdvanceAnimatedImages(double nowMs, bool paused, out double nextMs)
+    {
+        nextMs = double.PositiveInfinity;
+        return false;
+    }
+
+    /// <summary>
+    /// Tells the source which image handles the last paint drew and which of them lie inside the viewport, so animations that nobody can
+    /// see wait where they are and an idle page draws nothing.
+    /// </summary>
+    /// <param name="drawn">The handles of every image item in the display list.</param>
+    /// <param name="inView">The handles of the image items that intersect the viewport.</param>
+    void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView)
+    {
+    }
 }

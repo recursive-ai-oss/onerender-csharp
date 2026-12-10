@@ -1907,7 +1907,31 @@ public sealed partial class Painter
     public int PatchScroll(RetainedDisplayList retained)
     {
         ArgumentNullException.ThrowIfNull(retained);
-        return PatchScroll(retained.Current, retained.Damage);
+        int changed = PatchScroll(retained.Current, retained.Damage);
+        if (_journalValid && ReferenceEquals(_journalRetained, retained))
+        {
+            // What scrolled into view or out of it decides which animated images play.
+            ReportImages(retained.Current, _journalOptions.Images, _journalOptions.ViewportWidth, _journalOptions.ViewportHeight);
+        }
+
+        return changed;
+    }
+
+    private readonly List<int> _drawnImages = [];
+    private readonly List<int> _visibleImages = [];
+
+    /// <summary>Tells an image source which images the list draws and which of them are in the viewport (animated images wait while out of view).</summary>
+    internal void ReportImages(DisplayList list, IImageSource? images, double viewWidth, double viewHeight)
+    {
+        if (images is null)
+        {
+            return;
+        }
+
+        _drawnImages.Clear();
+        _visibleImages.Clear();
+        list.CollectImageHandles(viewWidth, viewHeight, _drawnImages, _visibleImages);
+        images.NoteImageVisibility(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_drawnImages), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_visibleImages));
     }
 
     /// <summary>The same as <see cref="PatchScroll(RetainedDisplayList)"/> for a plain list.</summary>

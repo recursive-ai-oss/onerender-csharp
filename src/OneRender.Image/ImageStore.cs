@@ -20,6 +20,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     private readonly List<RgbaImage?> _images = [];
     private readonly List<SvgImage?> _svg = [];
 
+    // Animated images (GIF, animated WebP): every frame has a handle of its own, so a frame change is an ordinary change of the display list
+    // and a host that keeps textures by handle needs nothing more. _owner maps any frame's handle to its animation; frames after the
+    // first are decoded when first drawn.
+    private readonly List<Animation?> _owner = [];
+    private readonly List<OneImage.ImageFrame?> _lazy = [];
+    private readonly List<Animation> _animations = [];
+    private double _clock = double.NaN;
+
     /// <summary>Creates a store.</summary>
     /// <param name="resources">Returns the encoded bytes of an image by absolute address, or null when the host does not have it.</param>
     /// <param name="baseUrl">The document's address; relative references resolve against it before the host is asked. May be null.</param>
@@ -41,6 +49,8 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         _byAddress[address] = _images.Count;
         _images.Add(image);
         _svg.Add(null);
+        _owner.Add(null);
+        _lazy.Add(null);
     }
 
     /// <inheritdoc/>
@@ -51,6 +61,12 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         image = default;
         int index = Lookup(address, storedOrientation);
+        if (_owner[index] is { } animation)
+        {
+            image = new ImageInfo(new ImageHandle(animation.Handles[animation.Current]), animation.Width, animation.Height);
+            return true;
+        }
+
         if (_svg[index] is { } vector)
         {
             image = new ImageInfo(new ImageHandle(index), vector.Width, vector.Height);
@@ -147,6 +163,12 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         if ((uint)handle.Value >= (uint)_images.Count)
         {
             return null;
+        }
+
+        if (_images[handle.Value] is null && _lazy[handle.Value] is { } frame && _owner[handle.Value] is { } owner)
+        {
+            _images[handle.Value] = DecodeFrame(frame, owner);
+            _lazy[handle.Value] = null;
         }
 
         // A vector image has pixels only for consumers that cannot draw vectors: its natural size, or 300 by 150 without one.
@@ -292,6 +314,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
         RgbaImage? decoded = null;
         SvgImage? vector = null;
+        Animation? animation = null;
         byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
         if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
@@ -312,17 +335,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             try
             {
                 OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
-                Rgba32[] px = img.ToArray<Rgba32>();
-                byte[] raw = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++)
+                decoded = ToRgba(img.ToArray<Rgba32>(), img.Width, img.Height);
+                if (img.FrameCount > 1)
                 {
-                    raw[i * 4] = px[i].R;
-                    raw[(i * 4) + 1] = px[i].G;
-                    raw[(i * 4) + 2] = px[i].B;
-                    raw[(i * 4) + 3] = px[i].A;
+                    animation = new Animation(img);
                 }
-
-                decoded = new RgbaImage(img.Width, img.Height, raw);
             }
             catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
             {
@@ -333,8 +350,177 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         index = _images.Count;
         _images.Add(decoded);
         _svg.Add(vector);
+        _owner.Add(null);
+        _lazy.Add(null);
         _byAddress[key] = index;
+        if (animation is not null && decoded is not null)
+        {
+            // The first frame is already decoded and keeps the handle the lookup made; the others are decoded when first drawn.
+            animation.Handles[0] = index;
+            _owner[index] = animation;
+            for (int i = 1; i < animation.Handles.Length; i++)
+            {
+                animation.Handles[i] = _images.Count;
+                _images.Add(null);
+                _svg.Add(null);
+                _owner.Add(animation);
+                _lazy.Add(animation.Frames[i]);
+            }
+
+            _animations.Add(animation);
+        }
+
         return index;
+    }
+
+    private static RgbaImage ToRgba(Rgba32[] px, int width, int height)
+    {
+        byte[] raw = new byte[px.Length * 4];
+        for (int i = 0; i < px.Length; i++)
+        {
+            raw[i * 4] = px[i].R;
+            raw[(i * 4) + 1] = px[i].G;
+            raw[(i * 4) + 2] = px[i].B;
+            raw[(i * 4) + 3] = px[i].A;
+        }
+
+        return new RgbaImage(width, height, raw);
+    }
+
+    // A frame that cannot be decoded shows the first one, so a damaged file in the middle never blanks the picture.
+    private RgbaImage? DecodeFrame(OneImage.ImageFrame frame, Animation owner)
+    {
+        try
+        {
+            OneImage.Image single = frame.ToImage();
+            return ToRgba(single.ToArray<Rgba32>(), single.Width, single.Height);
+        }
+        catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
+        {
+            return _images[owner.Handles[0]];
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool AdvanceAnimatedImages(double nowMs, bool paused, out double nextMs)
+    {
+        nextMs = double.PositiveInfinity;
+        if (_animations.Count == 0)
+        {
+            return false;
+        }
+
+        double dt = double.IsNaN(_clock) ? 0 : Math.Max(0, nowMs - _clock);
+        if (double.IsNaN(_clock) || nowMs > _clock)
+        {
+            _clock = nowMs;
+        }
+
+        bool changed = false;
+        foreach (Animation a in _animations)
+        {
+            if (a.Visible && !a.Finished && !paused)
+            {
+                changed |= a.Advance(dt);
+            }
+
+            if (a.Visible && !a.Finished && !paused)
+            {
+                nextMs = Math.Min(nextMs, _clock + a.UntilNextFrame);
+            }
+        }
+
+        return changed;
+    }
+
+    /// <inheritdoc/>
+    public void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView)
+    {
+        foreach (Animation a in _animations)
+        {
+            bool isDrawn = false, visible = false;
+            foreach (int h in a.Handles)
+            {
+                isDrawn |= drawn.Contains(h);
+                visible |= inView.Contains(h);
+            }
+
+            // An image no list draws (display: none, a hidden ancestor, another document) keeps its place too; only one drawn outside the view waits.
+            a.Visible = isDrawn ? visible : a.Visible;
+        }
+    }
+
+    // The frames of an animated image, their display times and how many times they play. Time only runs while the image is on screen.
+    private sealed class Animation
+    {
+        // A frame whose file asks for this much or less shows for ClampedDelayMs instead, as in browsers (measured: 0, 10 and 20 ms all play
+        // at 100 ms, 50 ms plays as written); GIF writers leave 0 or 1 centisecond for "as fast as possible".
+        private const double MinimumDelayMs = 20;
+        private const double ClampedDelayMs = 100;
+
+        private readonly double[] _ends;
+        private readonly int _loops;
+        private double _elapsed;
+
+        public Animation(OneImage.Image image)
+        {
+            Frames = [.. image.Frames];
+            Handles = new int[Frames.Length];
+            Width = image.Width;
+            Height = image.Height;
+            _loops = image.LoopCount;
+            _ends = new double[Frames.Length];
+            double sum = 0;
+            for (int i = 0; i < Frames.Length; i++)
+            {
+                double d = Frames[i].Delay.TotalMilliseconds;
+                sum += d <= MinimumDelayMs ? ClampedDelayMs : d;
+                _ends[i] = sum;
+            }
+        }
+
+        public OneImage.ImageFrame[] Frames { get; }
+
+        public int[] Handles { get; }
+
+        public int Width { get; }
+
+        public int Height { get; }
+
+        public int Current { get; private set; }
+
+        public bool Visible { get; set; } = true;
+
+        public bool Finished { get; private set; }
+
+        public double UntilNextFrame => _ends[Current] - (_elapsed % _ends[^1]);
+
+        // Moves the animation on by dt of visible time; true when the frame shown changed.
+        public bool Advance(double dt)
+        {
+            _elapsed += dt;
+            double total = _ends[^1];
+            double within = _elapsed;
+            if (_loops > 0 && _elapsed >= total * _loops)
+            {
+                Finished = true;
+                within = total; // a finished animation rests on its last frame
+            }
+            else
+            {
+                within = _elapsed % total;
+            }
+
+            int frame = 0;
+            while (frame < _ends.Length - 1 && within >= _ends[frame])
+            {
+                frame++;
+            }
+
+            bool changed = frame != Current;
+            Current = frame;
+            return changed;
+        }
     }
 }
 

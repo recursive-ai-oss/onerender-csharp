@@ -16,6 +16,72 @@ if (args.Length == 5 && args[0] == "find")
     return 0;
 }
 
+//        OneRender.Shot anim <out-prefix> <WxH> <ms,ms,...> <page.html>   plays the page's animated images to each time (resources from the page's folder) and writes <out-prefix>-<ms>.png.
+//        OneRender.Shot idle <seconds> <WxH> <page.html>   runs the page the way a host loop would (advance and draw only while it asks) and prints the CPU time spent.
+if (args.Length == 5 && args[0] == "anim" || args.Length == 4 && args[0] == "idle")
+{
+    bool idle = args[0] == "idle";
+    string[] pwh = args[idle ? 2 : 2].Split('x');
+    int pw = int.Parse(pwh[0], System.Globalization.CultureInfo.InvariantCulture), ph = int.Parse(pwh[1], System.Globalization.CultureInfo.InvariantCulture);
+    string pageFile = args[idle ? 3 : 4];
+    string folder = Path.GetDirectoryName(Path.GetFullPath(pageFile))!;
+    var store = new OneRender.Image.ImageStore(a => File.Exists(Path.Combine(folder, a)) ? File.ReadAllBytes(Path.Combine(folder, a)) : null);
+    var live = OneRender.Interaction.InteractivePage.Create(File.ReadAllText(pageFile),
+        new OneRender.HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = pw, ViewportHeight = ph, Images = store, Replaced = store, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+    var painter = new OneRender.Painting.Painter();
+    var retained = new OneRender.Painting.RetainedDisplayList();
+    var paint = new OneRender.Painting.PaintOptions(pw, ph) { Scroll = live.Page.Scroll, Images = store, Fonts = OneRender.Image.FontProviders.CreateDefault() };
+    live.Repaint(painter, retained, in paint);
+    if (!idle)
+    {
+        foreach (string t in args[3].Split(','))
+        {
+            double ms = double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+            if ((live.Advance(ms) & OneRender.Interaction.InputOutcome.Animated) != 0)
+            {
+                live.Repaint(painter, retained, in paint);
+            }
+
+            string file = args[1] + "-" + ((int)ms).ToString("0000", System.Globalization.CultureInfo.InvariantCulture) + ".png";
+            File.WriteAllBytes(file, OneRender.Image.DisplayListRasterizer.Render(retained.Current, pw, ph, new OneRender.Image.RasterOptions { Images = store }).ToPng());
+            Console.WriteLine(file);
+        }
+
+        return 0;
+    }
+
+    int seconds = int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var cpu = System.Diagnostics.Process.GetCurrentProcess();
+    TimeSpan cpuBefore = cpu.TotalProcessorTime;
+    int ticks = 0, drawn = 0, asleep = 0;
+    double lastFrameAt = 0;
+    while (clock.Elapsed.TotalSeconds < seconds)
+    {
+        if (live.IsAnimating)
+        {
+            ticks++;
+            if ((live.Advance(clock.Elapsed.TotalMilliseconds) & OneRender.Interaction.InputOutcome.Animated) != 0)
+            {
+                live.Repaint(painter, retained, in paint);
+                drawn++;
+                lastFrameAt = clock.Elapsed.TotalSeconds;
+            }
+
+            Thread.Sleep(16);
+        }
+        else
+        {
+            asleep++;
+            Thread.Sleep(100); // a host with nothing to animate waits for input
+        }
+    }
+
+    cpu.Refresh();
+    Console.WriteLine($"{seconds} s: cpu {(cpu.TotalProcessorTime - cpuBefore).TotalMilliseconds:0} ms, advances {ticks}, repaints {drawn}, idle waits {asleep}, last frame change at {lastFrameAt:0.00} s, animating at end: {live.IsAnimating}");
+    return 0;
+}
+
 if (args.Length > 1 && args[0] == "hyph")
 {
     for (int i = 1; i < args.Length; i++)

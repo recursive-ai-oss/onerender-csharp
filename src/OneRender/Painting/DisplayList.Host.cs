@@ -55,6 +55,29 @@ public sealed partial class DisplayList
         return n;
     }
 
+    /// <summary>
+    /// Collects the handles of the image items: every one the list draws, and those whose bounds meet the viewport at the origin.
+    /// Used to tell an image source which of its images anyone can see.
+    /// </summary>
+    internal void CollectImageHandles(double viewWidth, double viewHeight, List<int> drawn, List<int> inView)
+    {
+        for (int i = 0; i < _count; i++)
+        {
+            ref ItemRecord r = ref _items[i];
+            if (r.Kind != ItemKind.Image)
+            {
+                continue;
+            }
+
+            drawn.Add(r.A);
+            RectF d = r.Device;
+            if (d.X < viewWidth && d.Y < viewHeight && d.X + d.Width > 0 && d.Y + d.Height > 0)
+            {
+                inView.Add(r.A);
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- content keys
 
     /// <summary>
