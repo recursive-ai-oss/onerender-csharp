@@ -73,6 +73,13 @@ public readonly struct HitResult
 
             Document? doc = Element.Tree!.SourceDocument;
             int src = Element.SourceIndex;
+
+            // A part the engine adds to a control (the file button, the date fields, a popup entry) has no node of its own: events go to the control.
+            for (StyledNode part = Element.Parent; src < 0 && !part.IsNull; part = part.Parent)
+            {
+                src = part.SourceIndex;
+            }
+
             return doc is null || src < 0 ? default : doc.GetNode(src);
         }
     }
