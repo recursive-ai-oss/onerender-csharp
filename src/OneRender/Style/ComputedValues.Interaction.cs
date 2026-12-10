@@ -29,6 +29,32 @@ public enum UserSelectKind : byte
     All,
 }
 
+/// <summary>The computed value of <c>forced-color-adjust</c> (CSS Color Adjust 1 §3.1).</summary>
+public enum ForcedColorAdjustKind : byte
+{
+    /// <summary><c>auto</c>, the initial value: under forced colors the element's colors are replaced by the system palette.</summary>
+    Auto,
+
+    /// <summary><c>none</c>: the element keeps its author colors under forced colors.</summary>
+    None,
+
+    /// <summary><c>preserve-parent-color</c>: as <c>none</c>, but the text <c>color</c> stays the parent's forced color, so text on the forced background stays readable.</summary>
+    PreserveParentColor,
+}
+
+/// <summary>The computed value of <c>app-region</c>, the non-standard property application shells use to mark the parts of a frameless window that move it.</summary>
+public enum AppRegionKind : byte
+{
+    /// <summary><c>none</c>, the initial value: the element is not part of a drag region.</summary>
+    None,
+
+    /// <summary><c>drag</c>: the element's border box moves the window.</summary>
+    Drag,
+
+    /// <summary><c>no-drag</c>: the element's border box is cut out of a drag region.</summary>
+    NoDrag,
+}
+
 /// <summary>The <c>appearance</c> property (CSS UI 4 §6.1).</summary>
 public enum AppearanceKind : byte
 {
@@ -55,6 +81,12 @@ public partial struct ComputedValues
 {
     /// <summary>The computed <c>user-select</c> (CSS UI 4 §6.1): the specified keyword; <see cref="UserSelectKind.Auto"/> unless declared. Not inherited. The used value is <c>LayoutQueries.GetUsedUserSelect</c>.</summary>
     public UserSelectKind UserSelect => (UserSelectKind)Ext.UserSelect;
+
+    /// <summary>The computed <c>forced-color-adjust</c> (CSS Color Adjust 1 §3.1). Inherited; <see cref="ForcedColorAdjustKind.Auto"/> unless declared.</summary>
+    public ForcedColorAdjustKind ForcedColorAdjust => (ForcedColorAdjustKind)Ext.ForcedColorAdjust;
+
+    /// <summary>The computed <c>app-region</c>. Not inherited; <see cref="AppRegionKind.None"/> unless declared. <c>LayoutQueries.GetAppRegion</c> answers it for a point.</summary>
+    public AppRegionKind AppRegion => (AppRegionKind)Ext.AppRegion;
 
     private static void InitInteraction(ref ComputedValues v)
     {

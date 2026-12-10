@@ -147,6 +147,7 @@ public sealed partial class InteractivePage
             }
 
             m.Sync(MediaSignature(m));
+            MediaStateTouched(m);
         }
 
         FlushMediaRelayout();

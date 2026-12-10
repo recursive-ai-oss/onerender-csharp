@@ -6,9 +6,24 @@ internal sealed partial class StyleComputer
     // properties that would undo the host's palette compute to none or auto. Text takes CanvasText (or the control colors the user agent
     // style sheet already gave an element), a background the opposite system color of the text color with the author's own alpha, and borders,
     // outlines, carets, decorations and column rules the text color. currentcolor stays currentcolor, which then follows the forced text color.
-    // forced-color-adjust: none (an opt-out) is not computed by OneHtml yet, so every element is adjusted.
-    private void ApplyForcedColors()
+    // forced-color-adjust: none leaves the element's own colors alone; preserve-parent-color does the same except that the text color stays the
+    // parent's (already forced) color, so text stays readable on the forced background (§3.1). The property inherits, so a subtree opts out at once.
+    // color-scheme still computes to `light dark` (the caller does it) because the scheme is the host's, not an author color.
+    private void ApplyForcedColors(bool hasParent)
     {
+        switch ((ForcedColorAdjustKind)_r.Ext.ForcedColorAdjust)
+        {
+            case ForcedColorAdjustKind.None:
+                return;
+            case ForcedColorAdjustKind.PreserveParentColor:
+                if (hasParent)
+                {
+                    _r.Color = _parent.Color;
+                }
+
+                return;
+        }
+
         bool dark = _r.DarkScheme;
         SystemColorPalette? palette = _env.Palette;
         ColorValue[] system = SystemColors.All(dark, palette);
