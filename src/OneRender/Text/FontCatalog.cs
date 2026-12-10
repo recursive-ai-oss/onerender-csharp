@@ -827,6 +827,34 @@ public sealed partial class FontCatalog
         return null;
     }
 
+    /// <summary>The bounds on installed fonts (<see cref="ISystemFontProvider"/> faces and <c>local()</c> sources). Default <see cref="FontLimits.Installed"/>; web fonts use <see cref="Limits"/>.</summary>
+    public FontLimits InstalledLimits { get; set; } = FontLimits.Installed;
+
+    private readonly Dictionary<string, WeakReference<byte[]>> _installedFiles = new(StringComparer.Ordinal);
+
+    // One copy of a font file for all the faces that name it (FileKey) while one of them is alive.
+    private byte[]? ReadInstalled(SystemFontFace face)
+    {
+        string? key = face.FileKey;
+        if (key is not null && _installedFiles.TryGetValue(key, out WeakReference<byte[]>? weak) && weak.TryGetTarget(out byte[]? shared))
+        {
+            return shared;
+        }
+
+        byte[]? bytes = face.Load();
+        if (key is not null && bytes is not null)
+        {
+            if (_installedFiles.Count > 256)
+            {
+                _installedFiles.Clear();
+            }
+
+            _installedFiles[key] = new WeakReference<byte[]>(bytes);
+        }
+
+        return bytes;
+    }
+
     internal FontFace? LoadFace(FaceEntry entry, byte[]? data, FontFaceRule? rule, SystemFontFace? system)
     {
         if (data is not null)
@@ -836,14 +864,14 @@ public sealed partial class FontCatalog
 
         if (system is not null)
         {
-            byte[]? bytes = system.Load();
+            byte[]? bytes = ReadInstalled(system);
             if (bytes is null)
             {
                 Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontResourceMissing, Subject: system.Family, Detail: "The installed font could not be read."));
                 return null;
             }
 
-            return Finish(FontLoader.Load(bytes, Limits, true, system.FaceIndex), system.Family);
+            return Finish(FontLoader.Load(bytes, InstalledLimits, true, system.FaceIndex), system.Family);
         }
 
         if (rule is null)
@@ -869,7 +897,7 @@ public sealed partial class FontCatalog
                 }
 
                 SystemFontFace? sf = provider.FindByName(src.Value);
-                byte[]? local = sf?.Load();
+                byte[]? local = sf is null ? null : ReadInstalled(sf);
                 if (local is null)
                 {
                     if (PlatformUiFace(src.Value, entry) is { } uiFace)
@@ -881,7 +909,7 @@ public sealed partial class FontCatalog
                     continue;
                 }
 
-                FontFace? lf = Finish(FontLoader.Load(local, Limits, true, sf!.FaceIndex), src.Value);
+                FontFace? lf = Finish(FontLoader.Load(local, InstalledLimits, true, sf!.FaceIndex), src.Value);
                 if (lf is not null)
                 {
                     return lf;

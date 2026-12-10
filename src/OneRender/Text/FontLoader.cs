@@ -44,6 +44,13 @@ public sealed class FontLimits
 
     /// <summary>The most tables a font may declare. Default 256, the font reader's own limit.</summary>
     public int MaxTables { get; init; } = 256;
+
+    /// <summary>
+    /// The limits for installed fonts (<see cref="ISystemFontProvider"/>), which are the user's own files and not a document's: 512 MiB of input
+    /// and 1 GiB decoded, enough for the largest system collections (Apple Color Emoji is 190 MB, Noto CJK 130 MB). Web fonts keep
+    /// <see cref="Default"/>.
+    /// </summary>
+    public static FontLimits Installed { get; } = new() { MaxInputBytes = 512 << 20, MaxDecodedBytes = 1 << 30 };
 }
 
 /// <summary>The outcome of loading font data: a face, or a status saying why not. Never an exception.</summary>

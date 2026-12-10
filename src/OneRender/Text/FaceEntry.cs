@@ -89,6 +89,13 @@ public sealed class SystemFontFace
     /// <summary>The face within a font collection; 0 for a single-font file.</summary>
     public int FaceIndex { get; }
 
+    /// <summary>
+    /// Names the font file the face is in (its path, for example). Faces of one catalog that share a non-null key share one in-memory copy of
+    /// the file while any of them is alive, so a collection of many faces (Apple Color Emoji is 190 MB) is read once, not once per face.
+    /// Default null: every face reads its own copy.
+    /// </summary>
+    public string? FileKey { get; init; }
+
     internal byte[]? Load() => _load();
 }
 
