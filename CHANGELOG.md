@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Date, time, datetime-local, month and week inputs: fields with Chrome's editing rules (digits, arrows, Tab, Backspace, month names), the HTML value sanitization, `min`/`max`/`step` constraints and `badInput`, an indicator and a popup (calendar, month grid, time columns) that holds the keyboard like Chrome's. `color` inputs show their swatch and open a color popup; `file` inputs and `datalist` suggestions work; number and range inputs take the arrow, page, Home and End keys. A host answers file, color and date requests through the new `IFormHost` (`InteractivePage.FormHost`), `HostFile`, `FileChooserRequest`, `ColorPickerRequest`, `DateTimePickerRequest`, `InteractivePage.ChooseFiles`, `CancelFileChooser`, `ChooseColor`, `ChooseDateTime`, `GetFiles`, `IsPickerOpen`, `OpenPicker`, `ClosePicker` and `UnavailableRequest`; `InputOutcome.HostUnavailable` marks a request nobody took. See `docs/forms.md`.
+- `InteractivePage.ReportValidity`, `GetValidationMessage` and the validation bubble: the first invalid control is focused and a bubble with Chrome's message shows under it, also on an interactive submit.
 - AAT `morx` shaping for faces that have it and no GSUB (Apple Color Emoji): rearrangement, contextual, ligature, noncontextual and insertion subtables, so flags, keycaps, skin tones and ZWJ families are one glyph each. See `docs/color-glyphs.md`.
 - `ISystemFontProvider.FindColorEmojiFace()`, a default interface method (default null): the host names its installed colour emoji font, the engine asks for it the first time an emoji presentation cluster is shaped and loads the file only then. Clusters in emoji presentation (`Emoji_Presentation`, a following `U+FE0F`, emoji sequences) try the installed colour face, then a registered colour face, before any symbol face that covers the character as outlines.
 - `InteractivePage.TextControlCaretFromPoint(x, y, out control, out offset)`: the `input` or `textarea` under a viewport point and the offset in its value where a click would put the caret, for hosts that place a caret or test the selection on a right click or a long press. `InteractivePage.CanUndo` and `CanRedo` say whether `Undo()` and `Redo()` have a step in the focused text control or the editing host that holds the selection; `Undo()` and `Redo()` now also act on an editing host.
@@ -20,6 +22,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A form reset left the old text of text fields on screen; it now rebuilds the page and clears date, color, file and popup state.
+- Controls whose box holds parts the engine adds (a file input's button and label, a color swatch) answered `ElementFromPoint` and pointer events with no element; they now answer the control.
+- A disabled form control no longer receives `mousedown`, `mouseup` or `click` from a press (pointer events still fire), and an `input` with `value=red` of type color is `#ff0000`, as in Chrome.
+- Shift+Tab out of a page whose only tab stop is the focused control leaves the page instead of coming back to the same control.
 - A default-ignorable character the font maps no longer takes room or draws: U+FE0F is 1.4 em wide in Segoe UI Emoji and left a gap after a heart. A keycap ligature that a font forms over `1 U+20E3` alone now forms when the text has U+FE0F too.
 - A click in a scrolled `textarea` on its padding or below the last line placed the caret as if the textarea were not scrolled.
 
