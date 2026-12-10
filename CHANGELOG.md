@@ -9,7 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A modal dialog makes the rest of the page inert (HTML "blocked by a modal dialog"): `SetModal` (or the form-state feed's `Modal`) puts the page outside the topmost modal out of hit testing, focus and text selection, and its `::backdrop` stands in for it. The `inert` attribute does the same for its subtree; changing it restyles the subtree. Popovers stay in the top layer with their `::backdrop` and do not block the page.
 - `formdata` (HTML §4.10.21.4): a submission that no `submit` listener canceled builds the entry list and fires `FormDataEvent` at the form; `InteractivePage.FormSubmitted` hands the final `FormEntries` to the host.
 - `InteractivePage.RevealHiddenUntilFound`: fires `beforematch` at each `hidden="until-found"` ancestor of a match and removes the attribute; fragment navigation inside a nested frame calls it.
-- `:visited` also gives `text-emphasis-color` (alpha from the unvisited style).
+- `:visited` also gives `text-emphasis-color`, and `fill` and `stroke` of an inline svg inside a visited link, from the visited cascade (alpha from the unvisited paint; none, url() and currentcolor paints are left alone).
+- `RevealHiddenUntilFound` also opens closed `details` ancestors of the match (not for its summary), outermost first, as the HTML ancestor revealing algorithm does.
 - `InteractivePage.SetVisitedLinks`: the host's visited-link set. Visited links paint the color properties of their `:visited` rules (alpha from the unvisited style); layout, `GetResolvedValue`, selectors and hit testing answer as if nothing were visited. Needs OneHtml 1.10.
 - In forced colors mode a link is `LinkText` (`VisitedText` when visited) even under an author `a { color: inherit }`, as in Chrome.
 - A right-to-left box's resize handle is at the bottom left, mirrored, and a leftward drag widens the box.

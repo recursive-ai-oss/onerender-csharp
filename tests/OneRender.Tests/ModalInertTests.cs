@@ -168,4 +168,22 @@ public class ModalInertTests
         Assert.Equal("visible", p.GetResolvedValue(Ix.Id(p, "in"), "visibility"));
         Assert.False(p.RevealHiddenUntilFound(Ix.Id(p, "in")));
     }
+
+    [Fact]
+    public void RevealingOpensAClosedDetailsAroundTheMatchAndNotForItsSummary()
+    {
+        InteractivePage p = Ix.Page("<details id=d1><summary id=s1>sum</summary><p id=in1>inside</p></details><details id=d2><summary id=s2>sum</summary>" +
+            "<div id=h hidden=until-found><p id=in2>deep</p></div></details>", 300, 300);
+        Assert.False(p.RevealHiddenUntilFound(Ix.Id(p, "s1")));
+        Assert.Equal(0, p.Layout.GetBoundingClientRect(Ix.Id(p, "in1")).Height);
+        Assert.True(p.RevealHiddenUntilFound(Ix.Id(p, "in1")));
+        Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(p, "in1")).Height > 0);
+
+        // Outermost first: the details opens, then the hidden ancestor gets beforematch and loses its attribute.
+        var log = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "h")), "beforematch", e => log.Add("beforematch:" + (p.Layout.GetBoundingClientRect(Ix.Id(p, "in2")).Height > 0)));
+        Assert.True(p.RevealHiddenUntilFound(Ix.Id(p, "in2")));
+        Assert.Equal(["beforematch:True"], log);
+        Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(p, "in2")).Height > 0);
+    }
 }

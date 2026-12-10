@@ -84,6 +84,10 @@ public sealed partial class HtmlFrontEnd
     private static ColorValue Unveil(ColorValue unvisited, ColorValue visited) =>
         visited.IsCurrentColor || unvisited.IsCurrentColor ? (visited.IsCurrentColor ? unvisited : visited) : new ColorValue(visited.R, visited.G, visited.B, unvisited.A);
 
+    // The visited cascade for the shapes of an inline svg inside a visited link, for fill and stroke; null when no link around it is visited.
+    private Func<Node, ComputedStyle?>? VisitedSvgStyles(Node svg, StyleSource styles) =>
+        VisitedLinks is { } visited && !styles.IsNull && InVisitedLink(svg, visited) ? n => styles.GetVisitedStyle(n) : null;
+
     private static bool IsLinkElement(Node element) =>
         (element.LocalName.Equals("a", StringComparison.Ordinal) || element.LocalName.Equals("area", StringComparison.Ordinal)) && element.HasAttribute("href");
 
