@@ -1,3 +1,5 @@
+using RecursiveAI.OneHtml.Css;
+
 namespace OneRender.Style;
 
 internal sealed partial class StyleComputer
@@ -27,13 +29,13 @@ internal sealed partial class StyleComputer
         bool dark = _r.DarkScheme;
         SystemColorPalette? palette = _env.Palette;
         ColorValue[] system = SystemColors.All(dark, palette);
-        if (!In(system, _r.Color))
+        if (!Kept(system, PropertyId.Color, _r.Color))
         {
             _r.Color = SystemColors.CanvasText(dark, palette);
         }
 
         ColorValue text = _r.Color;
-        if (!In(system, _r.BackgroundColor) && !_r.BackgroundColor.IsCurrentColor)
+        if (!Kept(system, PropertyId.BackgroundColor, _r.BackgroundColor) && !_r.BackgroundColor.IsCurrentColor)
         {
             string bg = Is(text, "ButtonText", dark, palette) ? "ButtonFace"
                 : Is(text, "FieldText", dark, palette) ? "Field"
@@ -43,16 +45,17 @@ internal sealed partial class StyleComputer
             _r.BackgroundColor = new ColorValue(c.R, c.G, c.B, _r.BackgroundColor.A);
         }
 
-        _r.BorderTopColor = Forced(system, _r.BorderTopColor, text);
-        _r.BorderRightColor = Forced(system, _r.BorderRightColor, text);
-        _r.BorderBottomColor = Forced(system, _r.BorderBottomColor, text);
-        _r.BorderLeftColor = Forced(system, _r.BorderLeftColor, text);
-        _r.OutlineColor = Forced(system, _r.OutlineColor, text);
-        _r.TextDecorationColor = Forced(system, _r.TextDecorationColor, text);
-        _r.ColumnRuleColor = Forced(system, _r.ColumnRuleColor, text);
+        _r.BorderTopColor = Forced(system, PropertyId.BorderTopColor, _r.BorderTopColor, text);
+        _r.BorderRightColor = Forced(system, PropertyId.BorderRightColor, _r.BorderRightColor, text);
+        _r.BorderBottomColor = Forced(system, PropertyId.BorderBottomColor, _r.BorderBottomColor, text);
+        _r.BorderLeftColor = Forced(system, PropertyId.BorderLeftColor, _r.BorderLeftColor, text);
+        _r.OutlineColor = Forced(system, PropertyId.OutlineColor, _r.OutlineColor, text);
+        _r.TextDecorationColor = Forced(system, PropertyId.TextDecorationColor, _r.TextDecorationColor, text);
+        _r.Ext.EmphasisColor = Forced(system, PropertyId.TextEmphasisColor, _r.Ext.EmphasisColor, text);
+        _r.ColumnRuleColor = Forced(system, PropertyId.ColumnRuleColor, _r.ColumnRuleColor, text);
         if (!_r.CaretColorAuto)
         {
-            _r.CaretColor = Forced(system, _r.CaretColor, text);
+            _r.CaretColor = Forced(system, PropertyId.CaretColor, _r.CaretColor, text);
         }
 
         _r.ScrollbarColorAuto = true;
@@ -96,5 +99,21 @@ internal sealed partial class StyleComputer
     private static bool Is(ColorValue c, string name, bool dark, SystemColorPalette? palette) =>
         SystemColors.TryResolve(name, dark, palette, out ColorValue s) && s.Equals(c);
 
-    private static ColorValue Forced(ColorValue[] system, ColorValue c, ColorValue text) => c.IsCurrentColor || In(system, c) ? c : text;
+    // A color survives forced colors when it is currentcolor (which then follows the forced text color), or when the winning declaration wrote a system
+    // color keyword (§3.1: the author's own system colors are the host's palette already, whatever property they are on and however important). A
+    // color the cascade passed on (inherit, initial, unset, nothing declared) is already forced where it came from, so it is kept when it is one of the
+    // palette's. Anything else the author or the style sheet wrote as an ordinary value is replaced, even when it happens to equal a palette color.
+    // A source that cannot say how a value was written (the builder front end) is judged by the computed value alone.
+    private bool Kept(ColorValue[] system, PropertyId id, ColorValue c)
+    {
+        if (c.IsCurrentColor)
+        {
+            return true;
+        }
+
+        SpecifiedKind kind = _source.GetSpecified(id).Kind;
+        return kind == SpecifiedKind.SystemColor || (kind != SpecifiedKind.Value && In(system, c));
+    }
+
+    private ColorValue Forced(ColorValue[] system, PropertyId id, ColorValue c, ColorValue text) => Kept(system, id, c) ? c : text;
 }

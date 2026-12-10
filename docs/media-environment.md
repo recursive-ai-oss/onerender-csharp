@@ -42,18 +42,18 @@ Other control colors keep Chrome's measured values (`docs/forms.md`). Inline SVG
 
 ## Forced colors mode
 
-`MediaFeatures.ForcedColors` true turns it on (CSS Color Adjust 1 §3). The host chooses the palette (`SystemColors`) and the matching `ColorScheme`; the spec asks a user agent to derive the scheme from the palette's `Canvas`, which here is the host's job. For every element, unless the value is already a system color or `currentcolor`:
+`MediaFeatures.ForcedColors` true turns it on (CSS Color Adjust 1 §3). The host chooses the palette (`SystemColors`) and the matching `ColorScheme`; the spec asks a user agent to derive the scheme from the palette's `Canvas`, which here is the host's job. For every element, unless the value is `currentcolor` or a system color keyword the winning declaration wrote (the cascade says how it was written, `ComputedStyle.GetSpecified`; `!important` makes no difference, and a hex or `rgb()` color that equals a palette color is still replaced). A color that arrived by `inherit`, `initial`, `unset` or inheritance is kept when it is one of the palette's, because it was forced where it came from:
 
 - `color` computes to `CanvasText`; `background-color` to the system color opposite the text color (`Canvas`, or `ButtonFace`, `Field`, `Highlight` for `ButtonText`, `FieldText`, `HighlightText`) with the author's alpha, so transparent stays transparent;
-- border, outline, text-decoration, column-rule and (non-auto) caret colors compute to the text color;
+- border, outline, text-decoration, text-emphasis, column-rule and (non-auto) caret colors compute to the text color;
 - `box-shadow` and `text-shadow` compute to `none`; `background-image` to `none` for every layer that is not a `url()`; `color-scheme` to `light dark`; `accent-color` and `scrollbar-color` to `auto`;
 - native controls draw with the computed system colors instead of Chrome's light and dark probe colors.
 
 Checked against Chrome 149 (headless, `Emulation.setEmulatedMedia` with `forced-colors: active`; computed styles of a paragraph, gradient, translucent background, link, system-colored element and controls, under both schemes): the values above agree.
 
-A link (`a` or `area` with an `href`) is `LinkText`, and `VisitedText` when the host's visited set says so (`InteractivePage.SetVisitedLinks`), whatever the author's `color` says, so a reset such as `a { color: inherit }` does not turn links into plain text (Chrome 149 with `forced-colors: active` emulated, `tools/interaction/probes/forced-links.py`: link `rgb(0, 0, 159)`, text `rgb(0, 0, 0)` under `ForcedLight`, as here); a system color the author chose for the link on purpose stays.
+A link (`a` or `area` with an `href`) is `LinkText`, and `VisitedText` when the host's visited set says so (`InteractivePage.SetVisitedLinks`), whatever the author's `color` says, so a reset such as `a { color: inherit }` does not turn links into plain text (Chrome 149 with `forced-colors: active` emulated, `tools/interaction/probes/forced-links.py`: link `rgb(0, 0, 159)`, text `rgb(0, 0, 0)` under `ForcedLight`, as here); a system color the author wrote for the link's `color` stays (`a { color: CanvasText }` is `CanvasText`), and every other way of giving it a color, `inherit`, `initial`, `revert`, a hex value, `color-mix()`, is `LinkText`.
 
-Known differences: `forced-color-adjust: none` and `preserve-parent-color` are honoured (the element and its descendants keep their author colors; `preserve-parent-color` keeps the parent's forced text color); `fill`, `stroke`, `text-emphasis-color`, gap-rule color lists and `-webkit-tap-highlight-color` are not adjusted; no text backplate is drawn.
+Known differences: `forced-color-adjust: none` and `preserve-parent-color` are honoured (the element and its descendants keep their author colors; `preserve-parent-color` keeps the parent's forced text color); `fill`, `stroke` (Chrome leaves them alone too), gap-rule color lists and `-webkit-tap-highlight-color` are not adjusted; no text backplate is drawn.
 
 ## Visited links
 

@@ -110,9 +110,8 @@ public class VisitedAndForcedLinkTests
         Assert.True(colors[3].B < 0.1f, "text is CanvasText: " + colors[3]);
     }
 
-    // Measured in Chrome 156 with forced-colors emulation (light palette): a link whose author color is red, a hex color or `inherit` is LinkText,
-    // and with forced-color-adjust: none the author's red stays. (An author `color: CanvasText` stays CanvasText in Chrome; here it becomes LinkText,
-    // because the cascade does not say whether the winning value was written or inherited.)
+    // Measured in Chrome with forced-colors emulation (light palette): a link whose author color is red, a hex color or `inherit` is LinkText,
+    // and with forced-color-adjust: none the author's red stays. An author `color: CanvasText` stays CanvasText (ForcedColorsSpecifiedTests).
     [Fact]
     public void UnderForcedColorsALinkWithAnAuthorColorIsLinkTextAndOptingOutKeepsTheAuthorColor()
     {

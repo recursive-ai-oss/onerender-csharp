@@ -37,17 +37,14 @@ public sealed partial class HtmlFrontEnd
         bool dark = v.DarkScheme;
         SystemColorPalette? palette = table.SystemColors;
         bool auto = forced && (ForcedColorAdjustKind)v.Ext.ForcedColorAdjust == ForcedColorAdjustKind.Auto;
+        // A system color the author wrote for the link's own color stays (CSS Color Adjust 1 section 3.1); everything else, a reset such as
+        // `color: inherit` included, is the link color. The cascade says which it was, so no color is guessed from its value.
+        bool own = auto && AuthorSystemColor(element);
+        auto &= !own;
         if (auto)
         {
-            ColorValue canvasText = SystemColors.CanvasText(dark, palette);
-            ColorValue parentColor = parentStyle.IsNone ? canvasText : table[parentStyle].Color;
-            // An author color the forced pass has already turned into the text color (a reset such as `color: inherit`) is the one to replace;
-            // a system color the author chose on purpose stays.
-            if (v.Color.Equals(canvasText) || v.Color.Equals(parentColor))
-            {
-                SystemColors.TryResolve("LinkText", dark, palette, out ColorValue c);
-                v.Color = c;
-            }
+            SystemColors.TryResolve("LinkText", dark, palette, out ColorValue c);
+            v.Color = c;
         }
 
         // What queries read: the unvisited style, forced colors included.
@@ -87,6 +84,12 @@ public sealed partial class HtmlFrontEnd
     // The visited cascade for the shapes of an inline svg inside a visited link, for fill and stroke; null when no link around it is visited.
     private Func<Node, ComputedStyle?>? VisitedSvgStyles(Node svg, StyleSource styles) =>
         VisitedLinks is { } visited && !styles.IsNull && InVisitedLink(svg, visited) ? n => styles.GetVisitedStyle(n) : null;
+
+    private bool AuthorSystemColor(Node element)
+    {
+        SpecifiedValue color = _current.GetStyle(element).GetSpecified("color");
+        return color.Kind == SpecifiedKind.SystemColor && color.Origin != StyleOrigin.UserAgent;
+    }
 
     private static bool IsLinkElement(Node element) =>
         (element.LocalName.Equals("a", StringComparison.Ordinal) || element.LocalName.Equals("area", StringComparison.Ordinal)) && element.HasAttribute("href");
