@@ -36,6 +36,32 @@ public sealed partial class InteractivePage
         return !node.IsNull && frames.TryFindLive(node, out page);
     }
 
+    /// <summary>
+    /// Makes the frames ask the host for their documents again. A frame whose document the resolver did not have when it was first shown
+    /// stays empty while its address and size stay the same; a host that fetches documents asynchronously calls this when one has arrived
+    /// (or changed). Frames inside frames are included.
+    /// </summary>
+    /// <param name="address">The address of the document that arrived, as the resolver was asked for it (the <c>src</c> or <c>data</c> resolved against the page's address, fragment ignored); null reloads every frame. Frames shown from <c>srcdoc</c> are kept unless <paramref name="address"/> is null.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when a frame was reset (paint the page again), otherwise <see cref="InputOutcome.None"/>.</returns>
+    /// <remarks>Call on the page's thread. A frame whose height follows its document (<c>responsive-embedded-sizing</c>) takes the new height at the next relayout. Pages for the frames that are reset are made again, so state the host kept on them (listeners, focus, scroll) is lost.</remarks>
+    public InputOutcome ReloadFrames(string? address = null)
+    {
+        FlushPending();
+        if (_page.Styled.Frames is not { } frames || !frames.Reload(address))
+        {
+            return InputOutcome.None;
+        }
+
+        if (_focusFrame is not null && !frames.Contains(_focusFrame))
+        {
+            _focusFrame = null;
+        }
+
+        _pointerFrame = null;
+        _generation++;
+        return InputOutcome.Relaid;
+    }
+
     // The frame under a viewport point: its page, the point in the frame's viewport, and the element of this page that holds it.
     private bool TryFrameAt(double x, double y, out InteractivePage? frame, out double originX, out double originY, out Node holder)
     {

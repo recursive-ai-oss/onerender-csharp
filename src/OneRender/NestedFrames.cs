@@ -220,6 +220,68 @@ internal sealed class NestedFrames
         return live is not null;
     }
 
+    /// <summary>
+    /// Forgets the documents of the frames whose address is <paramref name="address"/> (every frame when null), so the next paint asks the
+    /// host's resolver again. Frames inside the frames that stay are asked too. True when any frame was forgotten.
+    /// </summary>
+    internal bool Reload(string? address)
+    {
+        string? wanted = address is null ? null : Normalize(_options().BaseUrl, address);
+        bool any = false;
+        List<int>? gone = null;
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            Entry e = kv.Value;
+            bool match = wanted is null || (e.Src is not null && string.Equals(Normalize(_options().BaseUrl, e.Src), wanted, StringComparison.Ordinal));
+            if (match)
+            {
+                (gone ??= []).Add(kv.Key);
+            }
+            else if (e.Live is { } live)
+            {
+                any |= live.ReloadFrames(address) != Interaction.InputOutcome.None;
+            }
+        }
+
+        if (gone is not null)
+        {
+            foreach (int key in gone)
+            {
+                _entries.Remove(key);
+            }
+
+            any = true;
+        }
+
+        return any;
+    }
+
+    internal bool Contains(Interaction.InteractivePage page)
+    {
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            if (ReferenceEquals(kv.Value.Live, page))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // An address as the resolver sees it: absolute, without the fragment.
+    private static string Normalize(string? baseUrl, string address)
+    {
+        address = address.Trim();
+        int hash = address.IndexOf('#', StringComparison.Ordinal);
+        if (hash >= 0 && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            address = address[..hash];
+        }
+
+        return address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? address : ResourceAddress.Resolve(baseUrl, address);
+    }
+
     /// <summary>True while a nested document still changes over time.</summary>
     internal bool IsAnimating
     {

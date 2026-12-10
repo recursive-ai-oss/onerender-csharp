@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.ReloadFrames(address)`: the host makes `iframe`, `object` and `embed` frames ask the resolver again, for one address or all frames, so a document fetched asynchronously can appear without changing the element. See `docs/nested-documents.md`.
 - `video` and `audio` in `InteractivePage`: the engine owns layout, the built-in controls, events and paint; the host (`IMediaHost`, set as `InteractivePage.MediaHost`) loads, decodes and keeps the clock through an `IMediaPlayer` and reports back through a `MediaSink` (metadata, ready state, time, buffered, frame image, ended, errors, fullscreen). `HtmlMediaElement` (`InteractivePage.GetMedia`) is the script-free element API (play, pause, currentTime, volume, muted, rate, loop, readyState, ...) and fires the HTMLMediaElement events in spec order. Controls are painted like Chrome's (play, time, timeline, volume, fullscreen, overflow; a pill for audio), operable by pointer and keyboard, and listed for accessibility by `GetMediaControls`/`PerformMediaControl`. A video is as large as its poster until a frame is known; a new frame damages only the video's box. See `docs/media.md`.
 - A host can start a drag over the page: `InteractivePage.BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` (and `CancelDrag`, `IsExternalDrag`) run the HTML drag-and-drop processing model for a drag that began outside the page, so raw `dragenter`/`dragover`/`drop` listeners get the data and a dropped `text/plain` is inserted into a text control or editing host. `DataTransfer.Files`, `DataTransfer.AddFile` and `DataTransferFile` (name, type, size, `Open()`, host `Handle`) carry files; `Types` lists `Files`.
 - `copy`, `cut` and `paste` events are `ClipboardEvent`s with `ClipboardData`: a `paste` listener reads the clipboard's formats and files, a `copy` or `cut` listener that cancels the event and calls `setData` changes what is copied. `IDataClipboard` lets a host's clipboard supply and receive more than text; `InteractivePage.Clipboard` is unchanged. See `docs/events.md`.
@@ -32,6 +33,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A click on a file, color, date or any other labelable control inside a `<label>` did nothing: the label's activation won. Per HTML §4.10.4 a click on interactive content inside a label is that content's own click, so the file chooser, color picker and date popup open; a click on the label's text now opens the chooser of the file or color input it labels.
+- A key held down over a color or date control no longer keeps a node of a replaced snapshot when the page is shown meanwhile.
+- A tap on a page whose listeners change the document threw `The target belongs to another document` when the page was shown between the finger going down and lifting: the element a touch started on is now followed through every flush, as the mouse press target is.
 - A form reset left the old text of text fields on screen; it now rebuilds the page and clears date, color, file and popup state.
 - Controls whose box holds parts the engine adds (a file input's button and label, a color swatch) answered `ElementFromPoint` and pointer events with no element; they now answer the control.
 - A disabled form control no longer receives `mousedown`, `mouseup` or `click` from a press (pointer events still fire), and an `input` with `value=red` of type color is `#ff0000`, as in Chrome.
