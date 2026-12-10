@@ -642,7 +642,10 @@ public sealed partial class InteractivePage
         return !f.IsNull && IsMediaTag(f) && _page.Form.TryGetMedia(f, out HtmlMediaElement? m) && m.Controls ? m : null;
     }
 
+    // Chrome's audio controls tab through the timeline after play (it sits between the time and the volume); a video's timeline is a row of
+    // its own below the buttons and comes last (measured on Chrome 156).
     private static readonly MediaPart[] PartOrder = [MediaPart.Play, MediaPart.Timeline, MediaPart.Volume, MediaPart.Mute, MediaPart.Fullscreen, MediaPart.Overflow];
+    private static readonly MediaPart[] VideoPartOrder = [MediaPart.Play, MediaPart.Volume, MediaPart.Mute, MediaPart.Fullscreen, MediaPart.Overflow, MediaPart.Timeline];
 
     private int[] MediaTabStops(HtmlMediaElement m)
     {
@@ -652,7 +655,7 @@ public sealed partial class InteractivePage
         }
 
         var stops = new List<int>(6);
-        foreach (MediaPart p in PartOrder)
+        foreach (MediaPart p in m.IsVideo ? VideoPartOrder : PartOrder)
         {
             if (l.Has(p))
             {

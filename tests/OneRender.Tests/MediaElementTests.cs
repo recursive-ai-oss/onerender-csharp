@@ -286,7 +286,9 @@ public class MediaElementTests
     [InlineData("chrome-audio-volume.png", 252, 227)]
     // Only the volume pill and the hovered mute button of the video, where a wrong pill color shows (the whole capture hides it): 2 levels at most.
     [InlineData("chrome-video-volume.png", 190, 130, false, 120, 112, 100, 36, 2.0)]
-    public void ControlsLookLikeChromes(string reference, double x, double y, bool overflowMenu = false, int cx = 0, int cy = 0, int cw = 330, int ch = 270, double limit = 3)
+    // Five Tabs reach the full screen button: the ring is square at the sides and cut by the row of buttons, as Chrome draws it.
+    [InlineData("chrome-video-tab-fullscreen.png", 320, 265, false, 200, 100, 75, 60, 2.0, 5)]
+    public void ControlsLookLikeChromes(string reference, double x, double y, bool overflowMenu = false, int cx = 0, int cy = 0, int cw = 330, int ch = 270, double limit = 3, int tabs = 0)
     {
         (InteractivePage p, Host host, ImageStore store) = Make(
             "<style>body{font:14px sans-serif;background:#fff}</style><video id=v style='position:absolute;left:10px;top:10px' width=300 height=168 controls src=gray.webm></video><audio id=a style='position:absolute;left:10px;top:200px' controls src=tone.wav></audio>", 330, 270);
@@ -322,6 +324,12 @@ public class MediaElementTests
         }
 
         p.HandlePointer(Ix.Move(x, y));
+        for (int k = 0; k < tabs; k++)
+        {
+            p.HandleKey(Ix.Key("Tab", true));
+            p.HandleKey(Ix.Key("Tab", false));
+        }
+
         var painter = new Painter();
         var list = new RetainedDisplayList();
         p.Repaint(painter, list, new PaintOptions(330, 270) { Images = store, Fonts = FontProviders.CreateDefault() });
@@ -346,6 +354,27 @@ public class MediaElementTests
 
         double mean = sum / (cw * ch * 3);
         Assert.True(mean < limit, reference + " mean difference " + mean);
+    }
+
+    // Chrome 156 tabs through a video's controls left to right and ends on the timeline, the row below them; audio keeps the timeline second.
+    [Fact]
+    public void ATabWalksAVideosControlsInChromesOrderWithTheTimelineLast()
+    {
+        (InteractivePage p, Host host, ImageStore _) = Make("<video id=v controls src=gray.webm width=300 height=168></video><audio id=a controls src=tone.wav></audio>", 400, 300);
+        host.Players[0].Sink.Metadata(10, 320, 180);
+        host.Players[0].Sink.Ready(MediaReadyState.EnoughData);
+        p.Focus(Ix.Id(p, "v"));
+        var seen = new List<MediaControlKind>();
+        for (int i = 0; i < 6; i++)
+        {
+            p.HandleKey(Ix.Key("Tab", true));
+            p.HandleKey(Ix.Key("Tab", false));
+            seen.AddRange(p.GetMediaControls(Ix.Id(p, "v")).Where(c => c.Focused).Select(c => c.Kind));
+        }
+
+        Assert.Equal(MediaControlKind.Timeline, seen[^1]);
+        Assert.Equal(MediaControlKind.PlayPause, seen[0]);
+        Assert.True(seen.IndexOf(MediaControlKind.MoreOptions) < seen.IndexOf(MediaControlKind.Timeline), string.Join(",", seen));
     }
 
     // Keyboard focus on each part of an audio element's controls and the pointer over the mute button, against Chrome's captures of the same page (testdata/media):
