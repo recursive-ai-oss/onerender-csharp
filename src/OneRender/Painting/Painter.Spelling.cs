@@ -202,6 +202,12 @@ public sealed partial class Painter
             return;
         }
 
+        if (dpr > 1.01)
+        {
+            DrawScaledSpellingWave(f, part, left, top, columns, dpr, color);
+            return;
+        }
+
         // One rectangle per run of columns on the same row, all in one path; the faint fringe Chrome's anti-aliasing leaves (about 13% red beside a
         // flat run and above or below it) is a second path.
         int need = (columns * 5) + 1;
@@ -244,6 +250,31 @@ public sealed partial class Painter
 
         _list.FillPath(ControlId(f, part + 64), _wavVerbs.AsSpan(fringeVerbs, fv - fringeVerbs), _wavCoords.AsSpan(fringeCoords, fc - fringeCoords), new PaintColor(1f, 0f, 0f, 0.13f));
         _list.FillPath(ControlId(f, part), _wavVerbs.AsSpan(0, verbs), _wavCoords.AsSpan(0, coords), color);
+    }
+
+    // Above 1x Chrome draws the wave as a smooth zigzag that scales with the page (captures at 1.5 and 2 on a text area): a triangle one period of
+    // 6 CSS px wide and as high as half of it, peaking mid-period, drawn in opaque red about a CSS pixel and a half thick and without the 1x pattern's fringe. A column is
+    // one device pixel wide.
+    private void DrawScaledSpellingWave(int f, int part, double left, double top, int columns, double dpr, PaintColor color)
+    {
+        double px = 1 / dpr;
+        int period = Math.Max(2, (int)Math.Round(6 * dpr));
+        if (_wavVerbs.Length < columns * 5 || _wavCoords.Length < columns * 8)
+        {
+            _wavVerbs = new byte[columns * 5];
+            _wavCoords = new float[columns * 8];
+        }
+
+        int verbs = 0, coords = 0;
+        for (int i = 0; i < columns; i++)
+        {
+            int phase = i % period;
+            double tri = 1 - Math.Abs((2.0 * phase / period) - 1);
+            int row = (int)Math.Round(tri * period / 2);
+            AddRect(_wavVerbs, _wavCoords, ref verbs, ref coords, left + (i * px), top + (row * px), px, 1.5);
+        }
+
+        _list.FillPath(ControlId(f, part), _wavVerbs.AsSpan(0, verbs), _wavCoords.AsSpan(0, coords), new PaintColor(1f, 0f, 0f, 1f));
     }
 
     private static void AddRect(byte[] verbs, float[] coords, ref int v, ref int c, double x, double y, double w, double h)

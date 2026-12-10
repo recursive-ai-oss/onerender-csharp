@@ -339,7 +339,8 @@ public sealed partial class Painter
             }
             else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
             {
-                PaintResizer(f, g.Border.X + g.Border.Width - SnapWidth(v.BorderRightWidth), g.Border.Y + g.Border.Height - SnapWidth(v.BorderBottomWidth), Pal(v.DarkScheme), v.DarkScheme);
+                bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+                PaintResizer(f, rtl ? g.Border.X + SnapWidth(v.BorderLeftWidth) : g.Border.X + g.Border.Width - SnapWidth(v.BorderRightWidth), g.Border.Y + g.Border.Height - SnapWidth(v.BorderBottomWidth), Pal(v.DarkScheme), v.DarkScheme, rtl);
             }
         }
 
