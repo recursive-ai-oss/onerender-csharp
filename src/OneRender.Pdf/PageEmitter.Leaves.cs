@@ -659,7 +659,7 @@ internal sealed partial class PageEmitter
     // placed by its box in em.
     private void SvgGlyphItem(in GlyphRunView run, int glyph, float x, float y)
     {
-        SvgGlyphBitmap? bmp = _s.SvgGlyphFor(run.Face, glyph, run.FontSize * 4.0);
+        ColorGlyphPicture? bmp = _s.SvgGlyphFor(run.Face, glyph, run.FontSize * 4.0);
         if (bmp is null)
         {
             return;

@@ -115,7 +115,7 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), SvgGlyphBitmap?> _svgGlyphs = [];
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), ColorGlyphPicture?> _svgGlyphs = [];
 
     // A glyph of an SVG font, rendered at the size it is drawn at on the device and placed by its box in em. False when the font has no
     // document for the glyph, so the caller draws its outline.
@@ -123,7 +123,7 @@ internal sealed partial class Rasterizer
     {
         double ppem = run.FontSize * ScaleOf(_ctm);
         int key = (int)Math.Clamp(Math.Ceiling(ppem), 1, 512);
-        if (!_svgGlyphs.TryGetValue((face, glyph, key), out SvgGlyphBitmap? bmp))
+        if (!_svgGlyphs.TryGetValue((face, glyph, key), out ColorGlyphPicture? bmp))
         {
             bmp = ColorGlyphBitmaps.RenderSvgGlyph(face, glyph, key);
             _svgGlyphs[(face, glyph, key)] = bmp;

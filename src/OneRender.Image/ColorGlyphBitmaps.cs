@@ -41,6 +41,35 @@ public static class ColorGlyphBitmaps
     }
 
     /// <summary>
+    /// Gives a colour glyph as pixels at a size, whichever way the font stores it: a <c>CBDT</c> or <c>sbix</c> strike (the one that suits
+    /// <paramref name="pixelsPerEm"/>, decoded) or an <c>SVG </c> document (rendered). Colour glyphs made of <c>COLR</c> layers or paint graphs are not
+    /// pixels here: a painted run carries them as display list items (clips, fills, gradients, groups) any backend already draws.
+    /// An external drawer (a GPU renderer, say) asks for a glyph the display list names as a bitmap-font glyph run, caches the picture per
+    /// face, glyph and size, and draws it in the box the picture reports, at the glyph's pen position.
+    /// </summary>
+    /// <param name="face">The font face.</param>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="pixelsPerEm">Device pixels per em the glyph will be drawn at (font size times the scale to the device).</param>
+    /// <returns>The picture and its box, or <see langword="null"/> when the font stores no bitmap or SVG for the glyph or it cannot be decoded.</returns>
+    public static ColorGlyphPicture? TryRasterize(FontFace face, int glyphId, double pixelsPerEm)
+    {
+        ArgumentNullException.ThrowIfNull(face);
+        if (ColorBitmapGlyphs.TryGet(face, glyphId, pixelsPerEm, out ColorBitmapGlyph g))
+        {
+            RgbaImage? img = Decode(g.Png.Span);
+            if (img is null)
+            {
+                return null;
+            }
+
+            float em = g.Ppem;
+            return new ColorGlyphPicture(img, g.BearingX / em, g.BearingY / em, g.Width / em, g.Height / em);
+        }
+
+        return RenderSvgGlyph(face, glyphId, pixelsPerEm);
+    }
+
+    /// <summary>
     /// Renders one glyph of an OpenType <c>SVG </c> font (<see cref="SvgGlyphs"/>) to pixels. The glyph's element is drawn in font units scaled
     /// to <paramref name="pixelsPerEm"/>, into a box that reaches half an em left of the origin, 1.25 em above it, and 0.5 em below it and
     /// 1.5 em right of it, so ink beyond the em box survives.
@@ -49,7 +78,7 @@ public static class ColorGlyphBitmaps
     /// <param name="glyphId">The glyph id.</param>
     /// <param name="pixelsPerEm">Device pixels per em to render at; limited to 1 to 512.</param>
     /// <returns>The picture and its placement, or <see langword="null"/> when the font has no document for the glyph or it cannot be rendered (the glyph is then drawn from its outline, if it has one).</returns>
-    public static SvgGlyphBitmap? RenderSvgGlyph(FontFace face, int glyphId, double pixelsPerEm)
+    public static ColorGlyphPicture? RenderSvgGlyph(FontFace face, int glyphId, double pixelsPerEm)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (!SvgGlyphs.TryGetDocument(face, glyphId, out ReadOnlyMemory<byte> raw, out bool gz))
@@ -104,7 +133,7 @@ public static class ColorGlyphBitmaps
             }
 
             // The picture covers w by h device pixels for 2 by 1.75 em: express its box in em, so the caller scales by its own font size.
-            return new SvgGlyphBitmap(new RgbaImage(img.Width, img.Height, bytes), -0.5f, 1.25f, 2f, 1.75f);
+            return new ColorGlyphPicture(new RgbaImage(img.Width, img.Height, bytes), -0.5f, 1.25f, 2f, 1.75f);
         }
         catch (Exception ex) when (ex is ImageException or InvalidDataException or ArgumentException or InvalidOperationException or FormatException)
         {
@@ -209,10 +238,10 @@ public static class ColorGlyphBitmaps
 }
 
 
-/// <summary>A glyph of an <c>SVG </c> font rendered to pixels (see <see cref="ColorGlyphBitmaps.RenderSvgGlyph"/>), with its placement in em.</summary>
+/// <summary>A colour glyph as pixels (see <see cref="ColorGlyphBitmaps.TryRasterize"/> and <see cref="ColorGlyphBitmaps.RenderSvgGlyph"/>), with the box it covers relative to the glyph's pen position, in em.</summary>
 /// <param name="Image">The pixels, straight alpha.</param>
 /// <param name="LeftEm">The picture's left edge relative to the pen position, in em (positive right).</param>
 /// <param name="TopEm">The picture's top edge above the baseline, in em (positive up).</param>
 /// <param name="WidthEm">The width the picture covers, in em.</param>
 /// <param name="HeightEm">The height the picture covers, in em.</param>
-public sealed record SvgGlyphBitmap(RgbaImage Image, float LeftEm, float TopEm, float WidthEm, float HeightEm);
+public sealed record ColorGlyphPicture(RgbaImage Image, float LeftEm, float TopEm, float WidthEm, float HeightEm);

@@ -7,6 +7,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [architecture.md](architecture.md) | The pipeline: styled-node tree, computed values, box tree, layout algorithms (block, inline, float, positioned, flex, grid, table, multi-column, paged), paint, incremental updates, interaction, animations. Each section lists what checks it. |
 | [layout-conventions.md](layout-conventions.md) | Choices made where the specifications allow several results, each with the browser evidence and the spec text, and the user agent style sheet. |
 | [text.md](text.md) | The text service: font resolution and fallback, shaping, `@font-face`, limits on hostile font data. |
+| [color-glyphs.md](color-glyphs.md) | Colour glyphs (COLR, sbix, SVG, CBDT), emoji sequences, variation selectors, installed-font limits. |
 | [display-list.md](display-list.md) | The versioned display list format: items, ids, scopes, damage, in-place patching. What a backend or a GPU adapter consumes. |
 | [script-runtime.md](script-runtime.md) | The page APIs a script runtime needs: resize and intersection observer inputs, scroll APIs with smooth scrolling and snapping, viewport and DPR notification, resolved values, the document selection, and where each sits in the frame order. |
 | [vertical-writing-modes.md](vertical-writing-modes.md) | `writing-mode` other than `horizontal-tb`: flow frames, orthogonal flow roots, positioned boxes, scroll bars and text in vertical flows, and what is not done yet. |
