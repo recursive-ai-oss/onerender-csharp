@@ -2,6 +2,20 @@ using OneRender.Image;
 
 // Usage: OneRender.Shot <out-dir> <WxH> <page.html>...   writes <out-dir>/<page>.png for each page, with the bundled fonts.
 //        OneRender.Shot hyph <lang>:<word>...             prints the letters before each place the built-in hyphenator allows a hyphen.
+//        OneRender.Shot find <out.png> <WxH> <query> <page.html>   searches the page like a find bar and writes the highlighted page.
+if (args.Length == 5 && args[0] == "find")
+{
+    string[] fwh = args[2].Split('x');
+    int fw = int.Parse(fwh[0], System.Globalization.CultureInfo.InvariantCulture), fh = int.Parse(fwh[1], System.Globalization.CultureInfo.InvariantCulture);
+    var page = OneRender.Interaction.InteractivePage.Create(File.ReadAllText(args[4]),
+        new OneRender.HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = fw, ViewportHeight = fh });
+    Console.WriteLine(page.FindText(args[3]) + " matches");
+    var list = new OneRender.Painting.RetainedDisplayList();
+    page.Repaint(new OneRender.Painting.Painter(), list, new OneRender.Painting.PaintOptions(fw, fh) { Fonts = OneRender.Image.FontProviders.CreateDefault() });
+    File.WriteAllBytes(args[1], OneRender.Image.DisplayListRasterizer.Render(list.Current, fw, fh).ToPng());
+    return 0;
+}
+
 if (args.Length > 1 && args[0] == "hyph")
 {
     for (int i = 1; i < args.Length; i++)
