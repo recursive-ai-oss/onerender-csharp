@@ -73,6 +73,13 @@ public readonly struct HitResult
 
             Document? doc = Element.Tree!.SourceDocument;
             int src = Element.SourceIndex;
+
+            // A part the engine adds to a control (the file button, the date fields, a popup entry) has no node of its own: events go to the control.
+            for (StyledNode part = Element.Parent; src < 0 && !part.IsNull; part = part.Parent)
+            {
+                src = part.SourceIndex;
+            }
+
             return doc is null || src < 0 ? default : doc.GetNode(src);
         }
     }
@@ -587,15 +594,37 @@ public sealed class HitTester
 
         ref readonly ComputedValues v = ref hit.Fragment.Box.Values;
         CursorKind kind = v.Cursor;
+        if (kind == CursorKind.Auto && v.Control is Forms.ControlKind.DateIndicator or Forms.ControlKind.ClockIndicator or Forms.ControlKind.PickerItem or Forms.ControlKind.PickerNav)
+        {
+            // The picker indicator and the entries of a popup keep the keyword the page's style sheet gives them: the host draws its own cursor there.
+            return new CursorInfo(CursorKind.Auto, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+        }
+
         if (kind == CursorKind.Auto)
         {
             // CSS UI 4: auto is text over selectable text or an editable text control, the default cursor elsewhere.
-            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
+            kind = (hit.IsText && !InNonTextControl(hit.Fragment)) || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
                 ? CursorKind.Text
                 : CursorKind.Default;
         }
 
         return new CursorInfo(kind, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+    }
+
+    // The text of a date or time field keeps the default arrow, as in Chrome 156 (it is edited by keys and the picker, not as a text run).
+    private static bool InNonTextControl(Fragment fragment)
+    {
+        Fragment f = fragment;
+        for (int depth = 0; depth < 12 && !f.IsNull; depth++, f = f.Parent)
+        {
+            Box box = f.Box;
+            if (!box.IsNull && box.Values.Control is Forms.ControlKind.Temporal or Forms.ControlKind.TemporalField)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // CSS UI 4 §5.1 on an SVG shape: the last keyword of the list is the fallback and the first url() is the image; auto is text over text.

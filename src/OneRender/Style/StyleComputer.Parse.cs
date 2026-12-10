@@ -1313,7 +1313,7 @@ internal sealed partial class StyleComputer
             // CSS Color 4 §4.5: for the `color` property itself currentcolor means inherit.
             if (id == PropertyId.Color)
             {
-                value = _hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme);
+                value = _hasParent ? _parent.Color : SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
             }
             else
             {

@@ -485,6 +485,12 @@ public sealed partial class InteractivePage
                 return n;
             }
 
+            // HTML §4.10.4: a click on interactive content inside a label is that content's own click; the label's activation is not run.
+            if (IsLabelable(n) && !FocusRules.IsHtml(n, "meter") && !FocusRules.IsHtml(n, "progress"))
+            {
+                return default;
+            }
+
             if (FocusRules.IsHtml(n, "a") || FocusRules.IsHtml(n, "summary") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option"))
             {
                 return default;
@@ -509,7 +515,9 @@ public sealed partial class InteractivePage
             target = Renode(target);
             if (ok && activation.IsNull && !target.IsNull)
             {
+                outcome |= PickerActivation(target, click, ct);
                 outcome |= SelectActivation(target, ct);
+                outcome |= MediaActivation(target);
             }
 
             return ok;
@@ -561,6 +569,16 @@ public sealed partial class InteractivePage
         if (!notCanceled)
         {
             return false;
+        }
+
+        if (label && !control.IsNull)
+        {
+            // The click a label forwards opens what a click on a file or color input opens.
+            Node forwarded = Renode(control);
+            if (!forwarded.IsNull && (IsFileInput(forwarded) || IsColorInput(forwarded)))
+            {
+                outcome |= PickerActivation(forwarded, click, ct);
+            }
         }
 
         if (submitter && !_submitRequested && !_submitInvalid)
@@ -726,21 +744,11 @@ public sealed partial class InteractivePage
             return true;
         }
 
-        Node first = default;
-        foreach (Node n in invalid)
-        {
-            var e = new DomEvent("invalid", false, true);
-            e.Reset("invalid", false, true, _lastTime);
-            if (_events.Dispatch(e, EventTarget.Of(n)) && first.IsNull && IsFocusableNode(n))
-            {
-                first = n;
-            }
-        }
-
+        Node first = FireInvalidAndPickFirst(invalid);
         _submitInvalid = true;
         if (!first.IsNull)
         {
-            _dcOutcome |= SetFocus(first, FocusReason.Script, true);
+            _dcOutcome |= ShowValidationBubble(first, _dcToken);
         }
 
         return false;
@@ -766,6 +774,24 @@ public sealed partial class InteractivePage
         }
 
         _page.Form.ClearUnder(form);
+
+        // The text fields, date and time fields, colors and file lists were dropped with their state, so the page is built again from the
+        // attributes; the field being edited, if it is one of them, starts a fresh session on its default value.
+        bool editedInside = _edit is not null && !_editElement.IsNull && IsDescendantOf(_editElement, form);
+        if (editedInside)
+        {
+            _edit = null;
+            _page.Form.ActiveView = null;
+        }
+
+        _dcOutcome |= Rebuild(_dcToken);
+        if (editedInside && !_focused.IsNull)
+        {
+            Node again = Renode(_focused);
+            _editElement = default;
+            BeginEditing(again, FocusReason.Script, _lastTime);
+        }
+
         int count = 0;
         foreach (Node n in changed)
         {
@@ -777,6 +803,19 @@ public sealed partial class InteractivePage
         }
 
         _dcOutcome |= ApplyFormChange(count, _dcToken);
+    }
+
+    private static bool IsDescendantOf(Node n, Node ancestor)
+    {
+        for (Node a = n; !a.IsNull; a = a.Parent)
+        {
+            if (a.Equals(ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal void SubmitRequestedFromDom() => _submitRequested = true;
@@ -1093,8 +1132,15 @@ public sealed partial class InteractivePage
 
     private InputOutcome Rebuild(CancellationToken ct)
     {
+        FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
         _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+        if (!_focused.IsNull)
+        {
+            // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.
+            MirrorFocusState(_focused, true, _focusVisible);
+        }
+
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         _generation++;

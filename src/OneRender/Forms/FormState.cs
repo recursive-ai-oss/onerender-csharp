@@ -15,7 +15,22 @@ internal sealed class FormState
     private readonly Dictionary<int, double> _range = [];
     private readonly Dictionary<int, bool> _selected = [];
     private readonly Dictionary<int, TextEditSession> _text = [];
+    private readonly Dictionary<int, TemporalEditor> _temporal = [];
+    private readonly Dictionary<int, string> _color = [];
+    private readonly Dictionary<int, Interaction.HostFile[]> _files = [];
     private int _open = -1;
+    private readonly Dictionary<int, Interaction.HtmlMediaElement> _media = [];
+
+    /// <summary>The state of the page's <c>video</c> and <c>audio</c> elements, by node number; the front end reads it for natural sizes and controls.</summary>
+    internal bool TryGetMedia(int index, out Interaction.HtmlMediaElement media) => _media.TryGetValue(index, out media!);
+
+    internal bool TryGetMedia(Node element, out Interaction.HtmlMediaElement media) => _media.TryGetValue(element.Index, out media!);
+
+    internal void SetMedia(int index, Interaction.HtmlMediaElement media) => _media[index] = media;
+
+    internal IEnumerable<Interaction.HtmlMediaElement> MediaElements => _media.Values;
+
+    internal int MediaCount => _media.Count;
 
     /// <summary>What the painter draws over the control being edited, or null.</summary>
     internal TextEditView? ActiveView { get; set; }
@@ -63,6 +78,60 @@ internal sealed class FormState
         Version++;
     }
 
+    /// <summary>The fields of a date or time input the user (or a script) has edited or focused.</summary>
+    /// <summary>The editors of the date and time inputs the user or a script has touched, by node index.</summary>
+    internal IReadOnlyDictionary<int, TemporalEditor> Temporals => _temporal;
+
+    internal bool TryGetTemporal(Node element, out TemporalEditor editor) => _temporal.TryGetValue(element.Index, out editor!);
+
+    internal void SetTemporal(Node element, TemporalEditor editor)
+    {
+        _temporal[element.Index] = editor;
+        Version++;
+    }
+
+    /// <summary>The value of a color input the user (or a script) has chosen, as <c>#rrggbb</c>.</summary>
+    internal bool TryGetColor(Node element, out string value) => _color.TryGetValue(element.Index, out value!);
+
+    internal void SetColor(Node element, string value)
+    {
+        _color[element.Index] = value;
+        Version++;
+    }
+
+    /// <summary>The files chosen for a file input.</summary>
+    internal bool TryGetFiles(Node element, out Interaction.HostFile[] files) => _files.TryGetValue(element.Index, out files!);
+
+    internal void SetFiles(Node element, Interaction.HostFile[] files)
+    {
+        _files[element.Index] = files;
+        Version++;
+    }
+
+    /// <summary>The node index of the focused date or time input (its active field is drawn highlighted), or -1.</summary>
+    internal int TemporalFocus { get; set; } = -1;
+
+    /// <summary>The open picker popup of a date, color or datalist control, or null.</summary>
+    internal PickerState? Picker { get; private set; }
+
+    internal void OpenPicker(PickerState picker)
+    {
+        Picker = picker;
+        Version++;
+    }
+
+    internal void ClosePicker()
+    {
+        if (Picker is not null)
+        {
+            Picker = null;
+            Version++;
+        }
+    }
+
+    /// <summary>Marks the picker as changed (its highlight, month or cursor moved), so a page knows to build it again.</summary>
+    internal void TouchPicker() => Version++;
+
     /// <summary>The editing session of a text control the user (or a script) has edited or focused.</summary>
     internal bool TryGetText(Node element, out TextEditSession session) => _text.TryGetValue(element.Index, out session!);
 
@@ -80,6 +149,9 @@ internal sealed class FormState
         _range.Remove(element.Index);
         _selected.Remove(element.Index);
         _text.Remove(element.Index);
+        _temporal.Remove(element.Index);
+        _color.Remove(element.Index);
+        _files.Remove(element.Index);
         Version++;
     }
 
@@ -91,6 +163,21 @@ internal sealed class FormState
         RemoveUnder(_indeterminate, root);
         RemoveUnder(_range, root);
         RemoveUnder(_selected, root);
+        RemoveUnder(_temporal, root);
+        RemoveUnder(_color, root);
+        RemoveUnder(_files, root);
+        if (Picker is not null)
+        {
+            foreach (Node n in root.Descendants)
+            {
+                if (n.Index == Picker.Index)
+                {
+                    Picker = null;
+                    break;
+                }
+            }
+        }
+
         Version++;
     }
 
@@ -161,6 +248,9 @@ internal sealed class FormState
         public double? Range;
         public bool? Selected;
         public TextEditSession? Text;
+        public TemporalEditor? Temporal;
+        public string? Color;
+        public Interaction.HostFile[]? Files;
     }
 
     private static void Carry<T>(Dictionary<int, T> map, ReadOnlySpan<int> oldToNew, Func<int, ulong> keyOfOld, Dictionary<ulong, Parked> parked, Action<Parked, T> park)
@@ -201,9 +291,50 @@ internal sealed class FormState
         Carry(_range, oldToNew, keyOfOld, parked, static (p, v) => p.Range = v);
         Carry(_selected, oldToNew, keyOfOld, parked, static (p, v) => p.Selected = v);
         Carry(_text, oldToNew, keyOfOld, parked, static (p, v) => p.Text = v);
+        Carry(_temporal, oldToNew, keyOfOld, parked, static (p, v) => p.Temporal = v);
+        Carry(_color, oldToNew, keyOfOld, parked, static (p, v) => p.Color = v);
+        Carry(_files, oldToNew, keyOfOld, parked, static (p, v) => p.Files = v);
+        if (Picker is not null)
+        {
+            int moved = Picker.Index >= 0 && Picker.Index < oldToNew.Length ? oldToNew[Picker.Index] : -1;
+            if (moved < 0)
+            {
+                Picker = null;
+            }
+            else
+            {
+                Picker.Index = moved;
+            }
+        }
         _open = _open >= 0 && _open < oldToNew.Length ? oldToNew[_open] : -1;
         _highlight = _highlight >= 0 && _highlight < oldToNew.Length ? oldToNew[_highlight] : -1;
+        RemapMedia(oldToNew);
         Version++;
+    }
+
+    // A media element that left the document stops (HTML §4.8.11.5, removing steps: pause); its state does not wait for a return.
+    private void RemapMedia(ReadOnlySpan<int> oldToNew)
+    {
+        if (_media.Count == 0)
+        {
+            return;
+        }
+
+        var items = new List<Interaction.HtmlMediaElement>(_media.Values);
+        _media.Clear();
+        foreach (Interaction.HtmlMediaElement m in items)
+        {
+            int n = m.Index >= 0 && m.Index < oldToNew.Length ? oldToNew[m.Index] : -1;
+            if (n >= 0)
+            {
+                m.Index = n;
+                _media[n] = m;
+            }
+            else
+            {
+                m.Dispose();
+            }
+        }
     }
 
     /// <summary>Puts parked state back on a node that was inserted again.</summary>
@@ -232,6 +363,21 @@ internal sealed class FormState
         if (p.Text is { } t)
         {
             _text[index] = t;
+        }
+
+        if (p.Temporal is { } te)
+        {
+            _temporal[index] = te;
+        }
+
+        if (p.Color is { } co)
+        {
+            _color[index] = co;
+        }
+
+        if (p.Files is { } fi)
+        {
+            _files[index] = fi;
         }
 
         Version++;

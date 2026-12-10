@@ -273,12 +273,7 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, EventTarget.Of(target));
     }
 
-    private bool FireHostClipboard(string type, Node target, double time)
-    {
-        DomEvent e = _clipEvent.IsDispatching ? new DomEvent("copy", true, true) : _clipEvent;
-        e.Reset(type, true, true, time);
-        return _events.Dispatch(e, EventTarget.Of(target));
-    }
+    private bool FireHostClipboard(string type, Node target, double time) => FireClipboard(type, target, time);
 
     private InputOutcome HostEdit(string inputType, string? data, double time, Func<HostDom, DomPoint, DomPoint, DomPoint> edit, CancellationToken ct)
     {

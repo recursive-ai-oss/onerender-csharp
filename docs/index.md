@@ -7,6 +7,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [architecture.md](architecture.md) | The pipeline: styled-node tree, computed values, box tree, layout algorithms (block, inline, float, positioned, flex, grid, table, multi-column, paged), paint, incremental updates, interaction, animations. Each section lists what checks it. |
 | [layout-conventions.md](layout-conventions.md) | Choices made where the specifications allow several results, each with the browser evidence and the spec text, and the user agent style sheet. |
 | [text.md](text.md) | The text service: font resolution and fallback, shaping, `@font-face`, limits on hostile font data. |
+| [color-glyphs.md](color-glyphs.md) | Colour glyphs (COLR, sbix, SVG, CBDT), emoji sequences, variation selectors, installed-font limits. |
 | [display-list.md](display-list.md) | The versioned display list format: items, ids, scopes, damage, in-place patching. What a backend or a GPU adapter consumes. |
 | [script-runtime.md](script-runtime.md) | The page APIs a script runtime needs: resize and intersection observer inputs, scroll APIs with smooth scrolling and snapping, viewport and DPR notification, resolved values, the document selection, and where each sits in the frame order. |
 | [vertical-writing-modes.md](vertical-writing-modes.md) | `writing-mode` other than `horizontal-tb`: flow frames, orthogonal flow roots, positioned boxes, scroll bars and text in vertical flows, and what is not done yet. |
@@ -14,8 +15,10 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [reading-order.md](reading-order.md) | `reading-flow` and `reading-order`: which elements are items, the sort keys of each keyword, out-of-flow items, `display: contents` groups, slots, and how focus navigation uses the order. |
 | [multicol-fragmentation.md](multicol-fragmentation.md) | How a multi-column container's content is cut into columns: spanners inside blocks, floats, nested containers, fixed-height overflow. |
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
+| [media.md](media.md) | `video` and `audio`: the host seam, events, built-in controls and their measurements, accessibility, limits. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
+| [media-environment.md](media-environment.md) | The host's media features at creation and at runtime (`SetMedia`, `MatchMedia`), system colors, forced colors mode. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
 | [anchor-positioning.md](anchor-positioning.md) | CSS Anchor Positioning 1: how anchors are found, how the area, alignment and fallbacks are applied, hiding, known gaps. |
 | [corner-shape.md](corner-shape.md) | `corner-shape` and `border-shape`: how the contour is built, what draws with it, outside-of-spec choices, known gaps. |

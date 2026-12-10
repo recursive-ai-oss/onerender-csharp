@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
+using OneRender.Forms;
 using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Interaction;
@@ -115,10 +116,11 @@ public sealed partial class InteractivePage
     /// </summary>
     /// <param name="control">An <c>input</c>, <c>textarea</c>, <c>select</c> or <c>button</c>.</param>
     /// <returns>
-    /// The flags. A control that is barred from constraint validation (disabled, read-only, inside a <c>datalist</c>, or an input of type
-    /// hidden, reset, button or image) has only <see cref="ValidityState.CustomError"/> possibly set. Any other node gives a valid state.
+    /// The flags. A control that is barred from constraint validation (disabled, read-only, or an input of type
+    /// hidden, reset, button or image) has only <see cref="ValidityState.CustomError"/> possibly set. An input inside a <c>datalist</c> is not validated by a form check but reports its flags. Any other node gives a valid state.
     /// <c>tooLong</c> and <c>tooShort</c> apply only when the value differs from its default, as a stand-in for "edited by the user". Date, time,
-    /// month, week and <c>datetime-local</c> inputs report <c>valueMissing</c> only; <c>range</c> and <c>color</c> never report a flag
+    /// month, week and <c>datetime-local</c> inputs report <c>badInput</c> (a partly filled field), <c>valueMissing</c>, the range flags and
+    /// <c>stepMismatch</c>; a file input reports <c>valueMissing</c> while no file is chosen; <c>range</c> and <c>color</c> never report a flag
     /// besides <c>customError</c>.
     /// </returns>
     public ValidityState GetValidity(Node control)
@@ -135,7 +137,7 @@ public sealed partial class InteractivePage
         }
 
         ushort bits = _customValidity.ContainsKey(ValidityKey(control)) ? ValidityState.BitCustomError : (ushort)0;
-        if (IsBarredFromValidation(control))
+        if (IsBarredFromValidation(control, datalistBars: false))
         {
             return new ValidityState(bits);
         }
@@ -270,14 +272,16 @@ public sealed partial class InteractivePage
 
     // HTML §4.10.20.1: a disabled control, an input of a type that has no value to check, a read-only field and anything inside a datalist
     // is barred from constraint validation.
-    private static bool IsBarredFromValidation(Node n)
+    // An input inside a datalist is barred from being validated (willValidate is false) but still reports its flags, as browsers do,
+    // so GetValidity passes datalistBars: false.
+    private static bool IsBarredFromValidation(Node n, bool datalistBars = true)
     {
         if (IsDisabledControl(n))
         {
             return true;
         }
 
-        for (Node a = n.Parent; !a.IsNull; a = a.Parent)
+        for (Node a = datalistBars ? n.Parent : default; !a.IsNull; a = a.Parent)
         {
             if (FocusRules.IsHtml(a, "datalist"))
             {
@@ -343,7 +347,9 @@ public sealed partial class InteractivePage
 
                 return bits;
             case "file":
-                return required ? ValidityState.BitValueMissing : (ushort)0;
+                return required && FilesOf(input).Length == 0 ? ValidityState.BitValueMissing : (ushort)0;
+            case "date" or "time" or "month" or "week" or "datetime-local":
+                return TemporalBits(input, required);
             case "range" or "color" or "submit":
                 return 0;
         }
@@ -388,6 +394,47 @@ public sealed partial class InteractivePage
             }
 
             bits |= LengthBits(input, v, HtmlInitial(input));
+        }
+
+        return bits;
+    }
+
+    // HTML §4.10.5.1.7-11: a date or time control whose fields do not make a value is a bad input; a value outside min and max or off the step grid fails.
+    private ushort TemporalBits(Node input, bool required)
+    {
+        TemporalType t = TemporalInputs.TypeOf(input);
+        ushort bits = 0;
+        string v = TemporalValueOf(input);
+        if (TemporalIsBad(input))
+        {
+            bits |= ValidityState.BitBadInput;
+        }
+
+        if (v.Length == 0)
+        {
+            return required ? (ushort)(bits | ValidityState.BitValueMissing) : bits;
+        }
+
+        if (!TemporalValues.TryToNumber(t, v, out long number))
+        {
+            return bits;
+        }
+
+        string? min = input.GetAttribute("min");
+        TemporalValues.RangeFlags(t, number, min, input.GetAttribute("max"), out bool under, out bool over);
+        if (under)
+        {
+            bits |= ValidityState.BitRangeUnderflow;
+        }
+
+        if (over)
+        {
+            bits |= ValidityState.BitRangeOverflow;
+        }
+
+        if (TemporalValues.IsStepMismatch(t, number, min, input.GetAttribute("value"), input.GetAttribute("step")))
+        {
+            bits |= ValidityState.BitStepMismatch;
         }
 
         return bits;

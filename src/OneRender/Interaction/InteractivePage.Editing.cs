@@ -18,7 +18,7 @@ public sealed partial class InteractivePage
     private PageEditHost? _editHost;
     private InputEvent _ie = null!;
     private CompositionEvent _cev = null!;
-    private DomEvent _clipEvent = null!;
+    private ClipboardEvent _clipEvent = null!;
     private InputOutcome _editOutcome;
     private CancellationToken _editToken;
     private bool _dragEdit;
@@ -53,6 +53,7 @@ public sealed partial class InteractivePage
             e.Data = data;
             e.IsComposing = composing;
             page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            page.OnTextEdited(page._editElement);
         }
 
         public override void SelectionChanged(bool select, double time)
@@ -77,9 +78,7 @@ public sealed partial class InteractivePage
 
         public override bool ClipboardEvent(string type, double time)
         {
-            DomEvent e = page._clipEvent.IsDispatching ? new DomEvent("copy", true, true) : page._clipEvent;
-            e.Reset(type, true, true, time);
-            return page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            return page.FireClipboard(type, page._editElement, time);
         }
 
         public override void Sync()
@@ -105,7 +104,7 @@ public sealed partial class InteractivePage
     {
         _ie = new InputEvent("input");
         _cev = new CompositionEvent("compositionstart");
-        _clipEvent = new DomEvent("copy", true, true);
+        _clipEvent = new ClipboardEvent("copy");
         _editHost = new PageEditHost(this);
     }
 
@@ -339,6 +338,11 @@ public sealed partial class InteractivePage
     /// <returns>The value, with line breaks as <c>\n</c>; empty for anything else.</returns>
     public string GetValue(Node control)
     {
+        if (TryGetPickerValue(control, out string pickerValue))
+        {
+            return pickerValue;
+        }
+
         TextEditSession? s = SessionFor(control, create: false);
         if (s is not null)
         {
@@ -392,6 +396,11 @@ public sealed partial class InteractivePage
     public InputOutcome SetValue(Node control, string value, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (TrySetPickerValue(control, value, cancellationToken, out InputOutcome pickerOutcome))
+        {
+            return pickerOutcome;
+        }
+
         TextEditSession? s = SessionFor(control, create: true);
         if (s is null)
         {
@@ -550,13 +559,13 @@ public sealed partial class InteractivePage
     /// <returns>What changed on the page.</returns>
     public InputOutcome Paste() => Active() is null && TryHostContext(out _) ? HostPaste(_lastTime, default) : RunEdit(s => { s.Paste(_editHost!, _lastTime); return true; }, _lastTime, default);
 
-    /// <summary>Undoes the last edit of the focused control.</summary>
+    /// <summary>Undoes the last edit of the focused control, or of the editing host that holds the selection. See <see cref="CanUndo"/>.</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome Undo() => RunEdit(s => s.Undo(_editHost!, _lastTime), _lastTime, default);
+    public InputOutcome Undo() => Active() is null && TryHostContext(out _) ? HostHistoryStep(false, _lastTime, default) : RunEdit(s => s.Undo(_editHost!, _lastTime), _lastTime, default);
 
-    /// <summary>Redoes the edit that <see cref="Undo"/> took back.</summary>
+    /// <summary>Redoes the edit that <see cref="Undo"/> took back. See <see cref="CanRedo"/>.</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome Redo() => RunEdit(s => s.Redo(_editHost!, _lastTime), _lastTime, default);
+    public InputOutcome Redo() => Active() is null && TryHostContext(out _) ? HostHistoryStep(true, _lastTime, default) : RunEdit(s => s.Redo(_editHost!, _lastTime), _lastTime, default);
 
     /// <summary>Selects all the text of the focused control.</summary>
     /// <returns>What changed on the page.</returns>
@@ -630,7 +639,45 @@ public sealed partial class InteractivePage
     }
 
     // A textarea scrolls to keep the caret in view (a single-line field does it while painting, see Painter.Editing).
-    private void RevealCaret(TextEditSession s)
+    // A page key scrolls by its own rule (TextEditSession.PageTarget); every other key just keeps the caret in view.
+    private void ScrollAfterKey(TextEditSession s)
+    {
+        switch (s.TakePageScroll())
+        {
+            case TextEditSession.PageScrollKind.AlignCaretTop:
+                RevealCaret(s, alignTop: true);
+                break;
+            case TextEditSession.PageScrollKind.By:
+                ScrollControlBy(s.PageScrollDelta);
+                break;
+            default:
+                RevealCaret(s);
+                break;
+        }
+    }
+
+    private void ScrollControlBy(double dy)
+    {
+        StyledNode control = _page.Styled.FindBySource(_editElement.Index);
+        Box box = _page.Boxes.PrincipalBox(control);
+        if (box.IsNull)
+        {
+            return;
+        }
+
+        (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
+        _page.Scroll.SetOffset(box, ox, Math.Max(0, oy + dy));
+        (double nx, double ny) = _page.Scroll.GetOffset(_page.Fragments, box);
+        _ = nx;
+        if (Math.Abs(ny - oy) > 0.001)
+        {
+            _editOutcome |= InputOutcome.Scrolled | InputOutcome.EditChanged;
+            FireScroll(_editElement);
+            FireScrollEnd(_editElement);
+        }
+    }
+
+    private void RevealCaret(TextEditSession s, bool alignTop = false)
     {
         if (!s.Multiline)
         {
@@ -647,7 +694,12 @@ public sealed partial class InteractivePage
 
         (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
         double ny = oy;
-        if (y < content.Y + oy)
+        if (alignTop)
+        {
+            // The caret line's top at the top of the padding box, which is where Chrome's page keys leave it.
+            ny = g.TryClientRect(out Rect client) ? y - client.Y : y - content.Y;
+        }
+        else if (y < content.Y + oy)
         {
             ny = y - content.Y;
         }
@@ -721,7 +773,7 @@ public sealed partial class InteractivePage
 
         if (handled)
         {
-            RevealCaret(s);
+            ScrollAfterKey(s);
 
             // A key the field acted on restarts the blink even when it changed nothing (Backspace at the start, Delete at the end):
             // the caret is drawn solid again, as after any edit.
@@ -766,8 +818,27 @@ public sealed partial class InteractivePage
 
         (double ox, double oy) = _page.Fragments.AbsoluteOrigin(hit.Fragment);
         x = ox + hit.LocalX + (_edit!.Multiline ? 0 : _edit.View.ScrollX);
-        y = oy + hit.LocalY;
+        y = oy + hit.LocalY + OwnBoxScrollY(hit.Fragment, _editElement);
         return true;
+    }
+
+    // A point on the control's own box (its padding, or the empty space below the last line) is local to the unscrolled box, while a point on
+    // its text is already in the text's scrolled space; the first needs the control's vertical scroll added to land in the same space.
+    private double OwnBoxScrollY(Fragment hit, Node control)
+    {
+        if (_edit is null || !_edit.Multiline)
+        {
+            return 0;
+        }
+
+        StyledNode styled = _page.Styled.FindBySource(control.Index);
+        Box box = styled.IsNull ? default : _page.Boxes.PrincipalBox(styled);
+        if (box.IsNull || _page.Fragments.FragmentOf(box).Index != hit.Index)
+        {
+            return 0;
+        }
+
+        return _page.Scroll.GetOffset(_page.Fragments, box).Y;
     }
 
     private InputOutcome EditPointerDown(Node target, in PointerInput p, CancellationToken ct)

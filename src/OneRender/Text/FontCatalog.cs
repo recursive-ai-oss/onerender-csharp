@@ -30,7 +30,7 @@ public sealed partial class FontCatalog
     private readonly Dictionary<GenericFamily, string> _generic = [];
     private readonly Dictionary<FontRequest, ResolvedFontList> _resolved = new(StyleComparer.Instance);
     private readonly Dictionary<SystemFontFace, ResolvedFace> _systemFallback = [];
-    private readonly HashSet<int> _noSystemFallback = [];
+    private readonly HashSet<(int, string?)> _noSystemFallback = [];
     private int _nextId;
     private int _released;
     private int _nextListId;
@@ -431,28 +431,40 @@ public sealed partial class FontCatalog
             {
                 return aliasReg;
             }
+
+            // An alias target that is an installed family (system-ui, ui-monospace, emoji, ... on a real system).
+            if (FindInstalled(target) is { Count: > 0 } aliasSys)
+            {
+                return aliasSys;
+            }
         }
 
-        if (SystemFonts is not null)
-        {
-            if (!_installed.TryGetValue(name, out List<FaceEntry>? sys))
-            {
-                sys = [];
-                foreach (SystemFontFace f in SystemFonts.GetFaces(name))
-                {
-                    if ((_nextId - _released) < MaxFaces)
-                    {
-                        sys.Add(FaceEntry.FromSystem(_nextId++, f));
-                    }
-                }
+        return FindInstalled(name);
+    }
 
-                _installed[name] = sys;
+    // Installed faces of one family name, cached per name (also for names that match nothing).
+    private List<FaceEntry>? FindInstalled(string name)
+    {
+        if (SystemFonts is null)
+        {
+            return null;
+        }
+
+        if (!_installed.TryGetValue(name, out List<FaceEntry>? sys))
+        {
+            sys = [];
+            foreach (SystemFontFace f in SystemFonts.GetFaces(name))
+            {
+                if ((_nextId - _released) < MaxFaces)
+                {
+                    sys.Add(FaceEntry.FromSystem(_nextId++, f));
+                }
             }
 
-            return sys;
+            _installed[name] = sys;
         }
 
-        return null;
+        return sys;
     }
 
     // CSS Fonts 4 §5.2: narrow by width, then style, then weight. Faces whose font failed to load are treated as not present.
@@ -752,15 +764,51 @@ public sealed partial class FontCatalog
 
     // ---- fallback --------------------------------------------------------------------------------------------------
 
-    internal ResolvedFace? FindSystemFallback(int codePoint)
+    // The host's installed colour emoji face, asked for once per provider and loaded on first use.
+    private ISystemFontProvider? _emojiProvider;
+    private ResolvedFace? _installedEmoji;
+
+    internal ResolvedFace? FindInstalledColorEmoji()
     {
         ISystemFontProvider? provider = SystemFonts;
-        if (provider is null || _noSystemFallback.Contains(codePoint))
+        if (provider is null)
         {
             return null;
         }
 
-        SystemFontFace? sf = provider.FindFallback(codePoint);
+        if (!ReferenceEquals(_emojiProvider, provider))
+        {
+            _emojiProvider = provider;
+            _installedEmoji = null;
+            SystemFontFace? sf = provider.FindColorEmojiFace();
+            if (sf is not null && (_nextId - _released) < MaxFaces)
+            {
+                _installedEmoji = new ResolvedFace(FaceEntry.FromSystem(_nextId++, sf), false, false, 0);
+            }
+        }
+
+        if (_installedEmoji is { } rf && !rf.Entry.IsFailed && rf.Entry.EnsureLoaded(this))
+        {
+            return rf;
+        }
+
+        return null;
+    }
+
+    internal ResolvedFace? FindSystemFallback(int codePoint, string? language)
+    {
+        ISystemFontProvider? provider = SystemFonts;
+        if (string.IsNullOrEmpty(language))
+        {
+            language = null;
+        }
+
+        if (provider is null || _noSystemFallback.Contains((codePoint, language)))
+        {
+            return null;
+        }
+
+        SystemFontFace? sf = provider.FindFallback(codePoint, language);
         if (sf is not null)
         {
             if (!_systemFallback.TryGetValue(sf, out ResolvedFace? rf))
@@ -786,7 +834,7 @@ public sealed partial class FontCatalog
             _noSystemFallback.Clear();
         }
 
-        _noSystemFallback.Add(codePoint);
+        _noSystemFallback.Add((codePoint, language));
         return null;
     }
 
@@ -810,6 +858,34 @@ public sealed partial class FontCatalog
         return null;
     }
 
+    /// <summary>The bounds on installed fonts (<see cref="ISystemFontProvider"/> faces and <c>local()</c> sources). Default <see cref="FontLimits.Installed"/>; web fonts use <see cref="Limits"/>.</summary>
+    public FontLimits InstalledLimits { get; set; } = FontLimits.Installed;
+
+    private readonly Dictionary<string, WeakReference<byte[]>> _installedFiles = new(StringComparer.Ordinal);
+
+    // One copy of a font file for all the faces that name it (FileKey) while one of them is alive.
+    private byte[]? ReadInstalled(SystemFontFace face)
+    {
+        string? key = face.FileKey;
+        if (key is not null && _installedFiles.TryGetValue(key, out WeakReference<byte[]>? weak) && weak.TryGetTarget(out byte[]? shared))
+        {
+            return shared;
+        }
+
+        byte[]? bytes = face.Load();
+        if (key is not null && bytes is not null)
+        {
+            if (_installedFiles.Count > 256)
+            {
+                _installedFiles.Clear();
+            }
+
+            _installedFiles[key] = new WeakReference<byte[]>(bytes);
+        }
+
+        return bytes;
+    }
+
     internal FontFace? LoadFace(FaceEntry entry, byte[]? data, FontFaceRule? rule, SystemFontFace? system)
     {
         if (data is not null)
@@ -819,14 +895,14 @@ public sealed partial class FontCatalog
 
         if (system is not null)
         {
-            byte[]? bytes = system.Load();
+            byte[]? bytes = ReadInstalled(system);
             if (bytes is null)
             {
                 Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontResourceMissing, Subject: system.Family, Detail: "The installed font could not be read."));
                 return null;
             }
 
-            return Finish(FontLoader.Load(bytes, Limits), system.Family);
+            return Finish(FontLoader.Load(bytes, InstalledLimits, true, system.FaceIndex), system.Family);
         }
 
         if (rule is null)
@@ -852,7 +928,7 @@ public sealed partial class FontCatalog
                 }
 
                 SystemFontFace? sf = provider.FindByName(src.Value);
-                byte[]? local = sf?.Load();
+                byte[]? local = sf is null ? null : ReadInstalled(sf);
                 if (local is null)
                 {
                     if (PlatformUiFace(src.Value, entry) is { } uiFace)
@@ -864,7 +940,7 @@ public sealed partial class FontCatalog
                     continue;
                 }
 
-                FontFace? lf = Finish(FontLoader.Load(local, Limits), src.Value);
+                FontFace? lf = Finish(FontLoader.Load(local, InstalledLimits, true, sf!.FaceIndex), src.Value);
                 if (lf is not null)
                 {
                     return lf;

@@ -514,7 +514,7 @@ public sealed partial class HtmlFrontEnd
             contentImage = ImageSpec.None;
         }
 
-        if (element.Namespace == ElementNamespace.Html && tag.Equals("audio", StringComparison.Ordinal) && element.GetAttribute("controls") is not null
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("audio", StringComparison.Ordinal) && MediaHasControls(element)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
             // HTML §15.4.? (audio): with controls the element is a 300 by 54 box (Chrome's control strip); without them it is not rendered.
@@ -601,6 +601,11 @@ public sealed partial class HtmlFrontEnd
                 _tree.SetNatural(idx, 300, 54);
             }
 
+            if (replaced == ReplacedKind.Video && element.Namespace == ElementNamespace.Html)
+            {
+                ApplyMediaState(element, idx, tag);
+            }
+
             return idx;
         }
 
@@ -630,6 +635,11 @@ public sealed partial class HtmlFrontEnd
             {
                 AddSelectPopup(element, idx);
             }
+        }
+
+        if (Form is { Picker: { } openPicker } && openPicker.Index == element.Index)
+        {
+            AddPickerPopup(element, idx, openPicker);
         }
 
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
@@ -1697,6 +1707,29 @@ public sealed partial class HtmlFrontEnd
         }
 
         _tree.SetNatural(idx, w, h);
+    }
+
+    // HTML §4.8.9, §4.8.10: whether the element shows its controls: the attribute, unless script (HtmlMediaElement.Controls) set the property.
+    private bool MediaHasControls(Node element) =>
+        Form is not null && Form.TryGetMedia(element, out Interaction.HtmlMediaElement m) && m.ControlsOverride is { } over ? over : element.GetAttribute("controls") is not null;
+
+    // A video is as large as its picture once the host reported it (HTML §4.8.9, §15.4.2); the controls are painted from the element's state.
+    private void ApplyMediaState(Node element, int idx, string tag)
+    {
+        byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0));
+        _tree.SetMediaFlags(idx, flags);
+        if (Form is not null && Form.TryGetMedia(element, out Interaction.HtmlMediaElement m) && !tag.Equals("audio", StringComparison.Ordinal) && m.VideoWidth > 0 && m.VideoHeight > 0)
+        {
+            _tree.SetNatural(idx, m.VideoWidth, m.VideoHeight);
+            _tree.SetNaturalRatio(idx, (double)m.VideoWidth / m.VideoHeight);
+        }
+        else if (!tag.Equals("audio", StringComparison.Ordinal) && Images is not null && element.GetAttribute("poster") is { Length: > 0 } poster
+            && Images.TryGetImage(poster, true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
+        {
+            // HTML §15.4.2: until a frame is known, the video is as large as its poster.
+            _tree.SetNatural(idx, info.Width, info.Height);
+            _tree.SetNaturalRatio(idx, (double)info.Width / info.Height);
+        }
     }
 
     private static bool TryParseDimension(ReadOnlySpan<char> text, out double value)

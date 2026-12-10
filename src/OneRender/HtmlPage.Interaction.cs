@@ -239,6 +239,27 @@ public sealed partial class HtmlPage
         return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
     }
 
+    /// <summary>
+    /// Takes a new media environment (color scheme, forced colors, system colors) and restyles the whole tree in place, as <see cref="TryResize"/> does for a viewport:
+    /// the style table drops its cached styles when one of them changed, every node is restyled and the boxes are patched.
+    /// </summary>
+    /// <returns>False when the change reaches which nodes and boxes exist; the caller builds a new page with <see cref="Rebuild"/>, which reads <see cref="Options"/>.</returns>
+    internal bool TryChangeEnvironment(HtmlPageOptions options, StyleSource styles, double now, CancellationToken cancellationToken)
+    {
+        Options = options;
+        if (_updater is null || _front is null)
+        {
+            return false;
+        }
+
+        StyleTable table = Styled.Styles;
+        table.PrefersDarkScheme = options.DarkScheme;
+        table.SystemColors = options.SystemColors;
+        table.ForcedColors = options.ForcedColors;
+        _updater.InvalidateBoxes();
+        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
+    }
+
     private const int MaxMediaRuleDepth = 32;
 
     /// <summary>

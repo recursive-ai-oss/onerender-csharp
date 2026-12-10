@@ -451,6 +451,22 @@ public sealed partial class Painter
             int from = _gc[j];
             int to = j + 1 < count ? _gc[j + 1] : text.Length;
             ReadOnlySpan<char> own = from >= 0 && to >= from && to <= text.Length ? text.Slice(from, to - from) : default;
+            if (layers.HasPaints && TryDrawPaintGraph(id, in run, layers, ids[j], _gx[j], _gy[j], ox, oy, color, palette, rule, j))
+            {
+                // The graph draws no glyph, so a clear run keeps the text for extraction (PDF /ToUnicode, /ActualText, search).
+                if (own.Length > 0)
+                {
+                    _layerGlyph[0] = ids[j];
+                    var carrier = new ItemId(unchecked((id.Value ^ 0x5F00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL)));
+                    // Drawn at opacity 0: nothing shows, and the PDF keeps it as selectable text.
+                    _list.PushGroup(new ItemId(carrier.Value ^ 0x1UL), 0f);
+                    _list.DrawGlyphRun(carrier, run.Face, (float)run.FontSize, ox, oy, color, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), own, run.RightToLeft, 0f, run.SyntheticBold);
+                    _list.PopGroup();
+                }
+
+                continue;
+            }
+
             bool baseLayers = layers.TryGetLayers(ids[j], out int first, out int n);
             for (int k = 0; k < (baseLayers ? n : 1); k++)
             {
@@ -1423,6 +1439,18 @@ public sealed partial class Painter
     // Images 3 §5.5 and §5.6: object-fit sizes the image within the content box and object-position places it.
     private void PaintReplaced(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
+        if (box.Node.Replaced == ReplacedKind.Video)
+        {
+            PaintMediaBox(f, box, in v, in g);
+            return;
+        }
+
+        PaintReplacedCore(f, box, in v, in g, null, 0, 0);
+    }
+
+    // A video's picture is its poster until the host supplies a frame (HTML §4.8.9); the frame is drawn like any image, with object-fit.
+    private void PaintReplacedCore(int f, Box box, in ComputedValues v, in BoxGeometry g, ImageHandle? frame, int frameWidth, int frameHeight)
+    {
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
@@ -1475,6 +1503,10 @@ public sealed partial class Painter
 
             info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
         }
+        else if (frame is { } frameHandle && frameWidth > 0 && frameHeight > 0 && !cr.IsEmpty)
+        {
+            info = new ImageInfo(frameHandle, frameWidth, frameHeight);
+        }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
         {
             if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
@@ -1485,7 +1517,7 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Node.Replaced != ReplacedKind.Canvas && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
+        if (box.Node.Replaced != ReplacedKind.Canvas && frame is null && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
         {
             // CSS Images 3 §5.3: an image with a ratio and no size of its own has the concrete size of the largest box of that ratio the
             // element's content box holds; the size the host reported for it only stands for the ratio.

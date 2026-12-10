@@ -294,6 +294,7 @@ internal static partial class ComputedValueText
             case PropertyId.FontVariantNumeric: return v.Ext.Features?.Get(FontFeatureSet.Numeric) ?? "normal";
             case PropertyId.FontVariantEastAsian: return v.Ext.Features?.Get(FontFeatureSet.EastAsian) ?? "normal";
             case PropertyId.FontVariantPosition: return v.Ext.Features?.Get(FontFeatureSet.Position) ?? "normal";
+            case PropertyId.FontVariantEmoji: return v.Ext.Features?.Get(FontFeatureSet.Emoji) ?? "normal";
             case PropertyId.FontVariantAlternates: return v.Ext.Features?.Get(FontFeatureSet.Alternates) ?? "normal";
             case PropertyId.FontFeatureSettings: return v.Ext.Features?.Get(FontFeatureSet.Settings) is { } settings ? ComputedStyleSerializer.FeatureSettings(settings) : "normal";
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };

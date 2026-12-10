@@ -65,6 +65,10 @@ public sealed partial class Painter
             case ControlKind.Progress:
             case ControlKind.Meter:
                 return NativeLook.Overlay;
+            case ControlKind.DateIndicator:
+            case ControlKind.ClockIndicator:
+                return NativeLook.Overlay;
+            case ControlKind.Temporal:
             case ControlKind.TextField:
             case ControlKind.Password:
                 return IsDefaultFrame(in v, square, 2, BorderStyleKind.Inset, field: true) ? NativeLook.Replace : NativeLook.None;
@@ -134,13 +138,15 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
         PaintColor frameLine = ToColor(v.BorderTopColor, cur);
-        if (v.BorderTopColor.IsButtonBorder)
+        // Under forced colors the computed colors (system colors of the host's palette) are what is drawn, not the probe colors of the default look.
+        bool forced = _boxes.Styled.Styles.ForcedColors;
+        if (v.BorderTopColor.IsButtonBorder && !forced)
         {
             // Chrome computes a button's border color as ButtonBorder but paints its native look with the probe colors (#767676, #6b6b6b dark).
             frameLine = v.DarkScheme ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
         }
 
-        if (v.NativeFrame)
+        if (v.NativeFrame && !forced)
         {
             NativeFrameColors(in v, out fill, out frameLine);
         }
@@ -148,7 +154,7 @@ public sealed partial class Painter
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
         if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
-            fill = FormPalette.For(v.DarkScheme).Face;
+            fill = Pal(v.DarkScheme).Face;
         }
 
         if (!fill.IsTransparent)
@@ -166,15 +172,15 @@ public sealed partial class Painter
         }
         else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
-            PaintResizer(f, r, FormPalette.For(v.DarkScheme));
+            PaintResizer(f, r, Pal(v.DarkScheme));
         }
     }
 
     // The face and line of a builder control's native frame, read from Chrome 156: fields are white (a washed-out grey when disabled), buttons
     // #efefef (#f5f5f5 pressed, a translucent grey when disabled), a drop-down's disabled face is rgba(239,239,239,.3).
-    private static void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
+    private void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         bool disabled = (v.ControlState & ControlStates.Disabled) != 0;
         bool dark = v.DarkScheme;
         switch (v.Control)
@@ -252,6 +258,12 @@ public sealed partial class Painter
             case ControlKind.Radio:
                 PaintRadio(f, in v, r, disabled);
                 break;
+            case ControlKind.DateIndicator:
+                PaintCalendarIcon(f, in v, r, disabled);
+                break;
+            case ControlKind.ClockIndicator:
+                PaintClockIcon(f, in v, r, disabled);
+                break;
             case ControlKind.Range:
                 if (v.WritingMode != WritingModeKind.HorizontalTb)
                 {
@@ -273,7 +285,7 @@ public sealed partial class Painter
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
                 Rect tb = _tree.BorderBoxOf(f);
-                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? FormPalette.For(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, FormPalette.For(v.DarkScheme)));
+                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? Pal(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, Pal(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
                 {
@@ -382,7 +394,7 @@ public sealed partial class Painter
     // that is white or dark by the accent's contrast (an indeterminate box has a bar instead).
     private void PaintCheckbox(int f, in ComputedValues v, in RectF outer, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         // Probe: a checkbox stretched by a grid or flex container still draws 13 px square, centered in its box.
         float side13 = Math.Min(outer.Width, outer.Height);
         var r = new RectF(outer.X + ((outer.Width - side13) / 2), outer.Y + ((outer.Height - side13) / 2), side13, side13);
@@ -411,11 +423,76 @@ public sealed partial class Painter
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
     }
 
+    // The picker indicator of a date input: a 13 px calendar page, a heavier header band and two binding rings (measured from Chrome's rendering).
+    private static PaintColor IconColor(in ComputedValues v, bool disabled) =>
+        v.DarkScheme ? (disabled ? Rgb(110, 110, 110) : Rgb(200, 200, 200)) : (disabled ? Rgb(170, 170, 170) : Rgb(0, 0, 0));
+
+    // Chrome's icons are drawn from the font size, not from the indicator box: 12 x 13 at 16 px, 16 x 17 at 20 px, 24 x 28 at 32 px for the calendar,
+    // 13 and 17 and 28 px for the clock (read from Chrome 156 at six sizes). The calendar sits a little further from the right edge as it grows.
+    private void PaintCalendarIcon(int f, in ComputedValues v, in RectF box, bool disabled)
+    {
+        PaintColor c = IconColor(in v, disabled);
+        double fs = v.FontSize / v.Zoom;
+        float w = (float)Math.Round(0.75 * fs) * (float)v.Zoom;
+        float h = (float)(fs <= 16 ? Math.Round(fs - 3) : Math.Floor(0.875 * fs)) * (float)v.Zoom;
+        w = Math.Max(w, 8f);
+        h = Math.Max(h, 9f);
+        float x = box.X + box.Width - w - (float)v.Zoom - (float)(Math.Max(0, fs - 16) / 6 * v.Zoom);
+        float y = box.Y + ((box.Height - h) / 2);
+        float u = h / 13f;
+        var page = new RectF(x, y + (1.5f * u), w, h - (1.5f * u));
+        var side = new BorderSide(Math.Max(1f, (float)v.Zoom * (float)Math.Round(u)), BorderStyle.Solid, c);
+        _list.DrawBorder(ControlId(f, 0), page, CornerRadii.Uniform(1.5f * u), side, side, side, side);
+        _list.FillRect(ControlId(f, 1), new RectF(x, y + (1.5f * u), w, 3.5f * u), c);
+        _list.FillRect(ControlId(f, 2), new RectF(x + (w * 0.25f), y, 1.5f * u, 3f * u), c);
+        _list.FillRect(ControlId(f, 3), new RectF(x + w - (w * 0.25f) - (1.5f * u), y, 1.5f * u, 3f * u), c);
+    }
+
+    // An arrow of the picker's header: 14 px wide and 16 px tall, centred in its cell. Measured on Chrome's date picker.
+    // The month arrows of the date picker have no text: they are drawn (Chrome's are thin and wide, a 2 px grey stem under a darker open head).
+    private void PaintPickerArrow(int f, in ComputedValues v, in RectF box, bool up)
+    {
+        float cx = box.X + (box.Width / 2), cy = box.Y + (box.Height / 2);
+        PaintColor stem = v.DarkScheme ? Rgb(190, 190, 190) : Rgb(136, 136, 136);
+        PaintColor head = v.DarkScheme ? Rgb(235, 235, 235) : Rgb(52, 52, 52);
+        float tip = up ? cy - 8 : cy + 8, dir = up ? 1 : -1;
+        _list.FillRect(ControlId(f, 0), new RectF(cx - 1, up ? tip : cy - 8, 2, 16), stem);
+        // Each arm of the head is a 1.4 px stroke at 45 degrees, 7 px long.
+        for (int side = 0; side < 2; side++)
+        {
+            float sx = side == 0 ? -1 : 1;
+            float x1 = cx, y1 = tip, x2 = cx + (sx * 7), y2 = tip + (dir * 7);
+            float nx = 0.7f * sx * 0.7071f, ny = 0.7f * dir * 0.7071f;
+            string d = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"M{x1 - nx:0.##} {y1 + ny:0.##}L{x1 + nx:0.##} {y1 - ny:0.##}L{x2 + nx:0.##} {y2 - ny:0.##}L{x2 - nx:0.##} {y2 + ny:0.##}Z");
+            var path = new PathBuffer();
+            _ = PathDataParser.Parse(d, path, 0, 0, out _);
+            _list.FillPath(ControlId(f, 1 + side), path.Verbs, path.Coords, head, FillRule.NonZero);
+        }
+    }
+
+    // The picker indicator of a time input: a clock face with an hour and a minute hand.
+    private void PaintClockIcon(int f, in ComputedValues v, in RectF box, bool disabled)
+    {
+        PaintColor c = IconColor(in v, disabled);
+        double cfs = v.FontSize / v.Zoom;
+        float d = Math.Max(8f, (float)(cfs <= 16 ? Math.Round(cfs * 0.8125) : Math.Floor(cfs * 0.875)) * (float)v.Zoom);
+        float x = box.X + ((box.Width - d) / 2), y = box.Y + ((box.Height - d) / 2);
+        var face = new RectF(x, y, d, d);
+        var side = new BorderSide(Math.Max(1.2f, d / 9f), BorderStyle.Solid, c);
+        _list.DrawBorder(ControlId(f, 0), face, CornerRadii.Uniform(d / 2), side, side, side, side);
+        float cx = x + (d / 2), cy = y + (d / 2);
+        _list.FillRect(ControlId(f, 1), new RectF(cx - 0.5f, y + 3f, 1f, (d / 2) - 2.5f), c);
+        // The minute hand points down and to the right, as the clock does in Chrome 156.
+        float step = Math.Max(1f, d / 11f);
+        _list.FillRect(ControlId(f, 2), new RectF(cx, cy - 0.5f, step, step), c);
+        _list.FillRect(ControlId(f, 3), new RectF(cx + step, cy - 0.5f + step, step, step), c);
+    }
+
     // Probe: a 13 px circle; unchecked is the field color with a 1 px ring, checked is a 1 px accent ring, 2 px of the field color, then an accent
     // dot 7 px across.
     private void PaintRadio(int f, in ComputedValues v, in RectF r, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float d = Math.Min(r.Width, r.Height);
         var box = new RectF(r.X + ((r.Width - d) / 2), r.Y + ((r.Height - d) / 2), d, d);
         var radii = CornerRadii.Uniform(d / 2);
@@ -438,7 +515,7 @@ public sealed partial class Painter
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
     private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
         float travel = Math.Max(0, content.Width - 16f);
@@ -507,7 +584,7 @@ public sealed partial class Painter
     // Probe: like the range track; the filled part reaches the border (the accent over the track, with the border's ring over it), with a square end.
     private void PaintProgress(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintColor accent = AccentOf(in v, pal);
@@ -527,7 +604,7 @@ public sealed partial class Painter
     // red in the even-less-good one (#107c10, #ffb900, #d83b01 light; #74b374, #f2c812, #e98f6d dark).
     private void PaintMeter(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintTrack(f, track, pal.MeterFill, pal.MeterBorder, 0);

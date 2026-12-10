@@ -41,7 +41,22 @@ public sealed class SystemFontFace
     /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
     /// <param name="load">Reads the font file; returns null when it cannot be read.</param>
     public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load)
+        : this(family, weight, style, stretch, fullName, postScriptName, load, 0)
     {
+    }
+
+    /// <summary>Describes an installed face that may sit in a font collection (<c>.ttc</c>/<c>.otc</c>).</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="weight">The weight, 1 to 1000.</param>
+    /// <param name="style">The style kind.</param>
+    /// <param name="stretch">The stretch as a percentage.</param>
+    /// <param name="fullName">The full font name, used by <c>local()</c>; may be null.</param>
+    /// <param name="postScriptName">The PostScript name, used by <c>local()</c>; may be null.</param>
+    /// <param name="load">Reads the whole font file (the collection when it is one); returns null when it cannot be read.</param>
+    /// <param name="faceIndex">The zero-based face within a collection; ignored for a single-font file. A negative value is treated as 0.</param>
+    public SystemFontFace(string family, float weight, FontStyleKind style, float stretch, string? fullName, string? postScriptName, Func<byte[]?> load, int faceIndex)
+    {
+        FaceIndex = Math.Max(0, faceIndex);
         ArgumentNullException.ThrowIfNull(family);
         ArgumentNullException.ThrowIfNull(load);
         Family = family;
@@ -71,6 +86,16 @@ public sealed class SystemFontFace
     /// <summary>The PostScript name.</summary>
     public string? PostScriptName { get; }
 
+    /// <summary>The face within a font collection; 0 for a single-font file.</summary>
+    public int FaceIndex { get; }
+
+    /// <summary>
+    /// Names the font file the face is in (its path, for example). Faces of one catalog that share a non-null key share one in-memory copy of
+    /// the file while any of them is alive, so a collection of many faces (Apple Color Emoji is 190 MB) is read once, not once per face.
+    /// Default null: every face reads its own copy.
+    /// </summary>
+    public string? FileKey { get; init; }
+
     internal byte[]? Load() => _load();
 }
 
@@ -94,6 +119,26 @@ public interface ISystemFontProvider
     /// <param name="codePoint">The Unicode scalar value.</param>
     /// <returns>A face, or null.</returns>
     SystemFontFace? FindFallback(int codePoint);
+
+    /// <summary>Finds an installed face for a character, preferring the face that suits a language (for Han characters, Japanese against Chinese or Korean forms).</summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text (<c>ja</c>, <c>zh-Hans</c>), or null when none is known.</param>
+    /// <returns>A face, or null. The default implementation ignores the language and calls <see cref="FindFallback(int)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
+
+    /// <summary>
+    /// Names the installed colour emoji font (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), or null when the host has none.
+    /// The engine asks for it the first time a cluster in emoji presentation (UTS #51 section 4: <c>Emoji_Presentation</c>, a following U+FE0F,
+    /// or an emoji sequence) is shaped and then uses it before any registered text or symbol face that also covers the character; a registered
+    /// colour face is used when this returns null or the face lacks the cluster. A font the author names in <c>font-family</c> still wins.
+    /// </summary>
+    /// <remarks>
+    /// The face may be lazy: <see cref="SystemFontFace"/> reads its file only when the engine first needs a glyph from it, so a host can return a
+    /// description of a 190 MB collection without reading it and an app that never shows an emoji never pays for it. The result is asked for once
+    /// per catalog and kept. The default implementation returns null.
+    /// </remarks>
+    /// <returns>The face, or null.</returns>
+    SystemFontFace? FindColorEmojiFace() => null;
 }
 
 internal enum FaceOrigin : byte
@@ -159,6 +204,24 @@ internal sealed class FaceEntry
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
+
+    private MorxTable? _morx;
+    private bool _morxRead;
+
+    /// <summary>The face's AAT <c>morx</c> table when it forms sequences that way: a font with one and no GSUB. Read once; null otherwise.</summary>
+    public MorxTable? GetMorx()
+    {
+        if (!_morxRead && Face is { } f)
+        {
+            _morxRead = true;
+            if (f.HasTable("morx") && !f.HasTable("GSUB"))
+            {
+                _morx = MorxTable.Parse(f.GetTable("morx"));
+            }
+        }
+
+        return _morx;
+    }
 
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;

@@ -86,6 +86,22 @@ public sealed partial class InteractivePage
 
     private InputOutcome HandlePointerCore(in PointerInput input, CancellationToken cancellationToken)
     {
+        _holdReplaced++;
+        try
+        {
+            return HandlePointerBody(in input, cancellationToken);
+        }
+        finally
+        {
+            if (--_holdReplaced == 0 && _events.Depth == 0)
+            {
+                _replacedInDispatch.Clear();
+            }
+        }
+    }
+
+    private InputOutcome HandlePointerBody(in PointerInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (TryRoutePointerToFrame(in input, cancellationToken, out InputOutcome framed))
         {
@@ -114,11 +130,16 @@ public sealed partial class InteractivePage
 
         Node target = default;
         int hitFragment = -1;
-        if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out HitResult hit))
+        HitResult hit = default;
+        bool found = false;
+        if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out hit))
         {
             target = hit.Node;
             hitFragment = hit.Fragment.IsNull ? -1 : hit.Fragment.Index;
+            found = true;
         }
+
+        outcome |= MediaPointer(in input, found, in hit);
 
         // Pointer Events §4.1.3: pending capture is processed before the pointer event fires, and a captured pointer's events go to the
         // capturing element instead of the hit-test result (so the boundary events below treat the capture target as what the pointer is over).
@@ -236,6 +257,7 @@ public sealed partial class InteractivePage
                 break;
             case PointerAction.Down:
                 outcome |= CloseDropdownOnOutsidePress(target, cancellationToken);
+                outcome |= ClosePickerOnOutsidePress(target, in input, cancellationToken);
                 outcome |= PointerDown(target, in input);
                 if (touch && slot is not null)
                 {
@@ -620,7 +642,8 @@ public sealed partial class InteractivePage
         _suppressMouse = pointerCanceled || touchDown;
         _touchMouse = touchDown && !pointerCanceled;
         bool mouseCanceled = false;
-        if (!pointerCanceled && !touchDown)
+        // HTML §4.10.18.5: a disabled form control (or anything inside a disabled button) gets no mouse events from a press; the pointer events still go.
+        if (!pointerCanceled && !touchDown && !InDisabledControl(target))
         {
             mouseCanceled = !FireMouseOnly("mousedown", true, true, target, in p, _clickCount, default);
         }
@@ -630,18 +653,30 @@ public sealed partial class InteractivePage
             outcome |= InputOutcome.DefaultPrevented;
         }
 
-        // A listener may have committed edits, which renumbers the page's nodes.
+        // A listener may have committed edits, which renumbers the page's nodes. Edits it left pending are applied now, so that nothing below
+        // holds a node of the old numbering across a flush of its own.
+        if (_mutable is not null && HasPendingChanges)
+        {
+            FlushPending();
+        }
+
         target = Renode(target);
 
         // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.
-        if (button == 0 && !mouseCanceled)
+        if (button == 0 && !mouseCanceled && !target.IsNull)
         {
             // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
             bool mayDrag = BeginDragCandidate(target, in p, out _);
+            target = Renode(target);
             Node focusable = FocusableAncestorOrSelf(target);
             _navigationStart = target;
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+            target = Renode(target);
+            _navigationStart = Renode(_navigationStart);
+            focusable = Renode(focusable);
+            outcome |= TemporalPointerDown(focusable.IsNull ? target : focusable, in p, default);
             outcome |= BeginRangeDrag(target, in p, default);
+            target = Renode(target);
             if (!mayDrag)
             {
                 outcome |= EditPointerDown(target, in p, default);
@@ -672,7 +707,7 @@ public sealed partial class InteractivePage
             _touchMouse = false;
         }
 
-        if (!_suppressMouse)
+        if (!_suppressMouse && !InDisabledControl(target))
         {
             FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
         }
@@ -721,7 +756,7 @@ public sealed partial class InteractivePage
         if (!down.IsNull && !touchEndCanceled && !(touch && slot is { TouchCanceled: true }))
         {
             Node clickTarget = CommonAncestor(down, target);
-            if (!clickTarget.IsNull)
+            if (!clickTarget.IsNull && !InDisabledControl(clickTarget))
             {
                 if (button == 0)
                 {
@@ -746,6 +781,20 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FinishPress(in p, target);
+    }
+
+    // The element or an ancestor is a disabled form control (HTML §4.10.18.5).
+    private static bool InDisabledControl(Node n)
+    {
+        for (Node a = n; !a.IsNull; a = a.Parent)
+        {
+            if (a.IsElement && (FocusRules.IsHtml(a, "input") || FocusRules.IsHtml(a, "button") || FocusRules.IsHtml(a, "select") || FocusRules.IsHtml(a, "textarea")) && IsDisabledControl(a))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private InputOutcome FinishPress(in PointerInput p, Node target)

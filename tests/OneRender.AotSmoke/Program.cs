@@ -210,6 +210,27 @@ ix.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 5, Y = 5, B
 ix.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Button = 0, Time = 2 });
 bool ixOk = ixHit && ixClicks == 1 && ix.FocusedElement.Equals(ixButton);
 
+// Host-started drag with a file, clipboard data and the navigation starting point.
+var hostDrop = new DataTransfer();
+hostDrop.AddFile(new DataTransferFile("a.txt", "text/plain", 1, () => new System.IO.MemoryStream([65])));
+var dropped = 0;
+ix.Events.AddEventListener(ixButton, "dragenter", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "dragover", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "drop", e => { dropped += ((DragEvent)e).DataTransfer!.Files.Count; e.PreventDefault(); });
+ix.BeginExternalDrag(hostDrop, new PointerInput { Action = PointerAction.Move, X = 5, Y = 5, Time = 3 });
+ix.DropExternalDrag(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Time = 4 }, out string hostEffect);
+ix.SetNavigationStart(ix.Page.Document.GetElementById("b"));
+bool hostOk = dropped == 1 && hostEffect == "copy";
+Console.WriteLine($"host drag dropped={dropped} effect={hostEffect} ixOk={ixOk}");
+
+// Media environment: a runtime change of the preferences and the system colors restyles in place and flips a matchMedia watch once.
+var mediaFlips = 0;
+var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
+mediaWatch.Changed += _ => mediaFlips++;
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+ixOk = ixOk && mediaFlips == 1 && mediaWatch.Matches && ix.FocusedElement.Equals(ixButton);
+
 // Form controls: native layout and paint, a checkbox toggled by a click, and a select opened and closed.
 InteractivePage fm = InteractivePage.Create(
     "<body style='margin:0'><input id=c type=checkbox style='margin:0'><select id=s style='margin:0'><option>a</option><option>b</option></select><input id=t value=hello></body>",
@@ -292,7 +313,59 @@ OneRender.Paged.PagedDocument paged = OneRender.Paged.PagedDocument.Create(
     new OneRender.Paged.PagedOptions(FontProviders.CreateDefault()));
 bool pagedOk = paged.PageCount >= 3 && paged.Destinations.Count == 1 && paged.GetPageLayer(0) is not null;
 
-return editOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+bool colorOk = ColorGlyphsOk() && MorxOk();
+
+return colorOk && editOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+
+// Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
+static bool ColorGlyphsOk()
+{
+    foreach ((byte[] font, string family, string glyph) in new (byte[], string, string)[]
+    {
+        (OneRender.TestSupport.ColorFontMaker.Colr(), "ColrTest", "B"),
+        (OneRender.TestSupport.ColorFontMaker.Sbix(), "SbixTest", "A"),
+        (OneRender.TestSupport.ColorFontMaker.Svg(true), "SvgTest", "A"),
+    })
+    {
+        OneRender.Text.TextFontProvider fonts = FontProviders.CreateDefault();
+        if (!fonts.Catalog.AddFont(font))
+        {
+            return false;
+        }
+
+        RgbaImage img = HtmlRender.ToImage("<body style=\"margin:0;font:60px " + family + ";line-height:60px\">" + glyph + "</body>", new HtmlRenderOptions { Width = 80, Height = 80, Fonts = fonts });
+        bool coloured = false;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            if (img.Pixels[i] < 200 && img.Pixels[i + 2] > 100)
+            {
+                coloured = true;
+                break;
+            }
+        }
+
+        if (!coloured)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// AAT morx: a font with no GSUB forms a flag from two regional indicators through its ligature subtable.
+static bool MorxOk()
+{
+    byte[] font = OneRender.TestSupport.MorxFontMaker.WithMorx(OneRender.TestSupport.MorxFontMaker.SampleFont(), OneRender.TestSupport.MorxFontMaker.SampleTables()[0]);
+    var catalog = new OneRender.Text.FontCatalog();
+    if (!catalog.AddFont(font))
+    {
+        return false;
+    }
+
+    OneRender.Text.ShapedText run = new OneRender.Text.TextShaper(catalog).Shape("A\U0001F1E9\U0001F1EAB", new OneRender.Text.FontRequest([new OneRender.Text.FontFamilyName("MorxTest")], 40));
+    return run.GlyphCount == 3 && run.Clusters.Length == 3 && run.Clusters[1].TextLength == 4;
+}
 
 internal sealed class NoFonts : OneRender.Layout.IFontProvider
 {

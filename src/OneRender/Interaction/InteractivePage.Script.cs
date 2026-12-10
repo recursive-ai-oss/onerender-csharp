@@ -96,7 +96,7 @@ public sealed partial class InteractivePage
     {
         get
         {
-            MediaFeatures baseFeatures = StyleContext.Media;
+            MediaFeatures baseFeatures = CurrentMedia;
             MediaFeatures? cached = _mediaCache;
             if (cached is null || !ReferenceEquals(_mediaCacheBase, baseFeatures) || cached.Width != _options.ViewportWidth || cached.Height != _options.ViewportHeight || cached.DevicePixelRatio != _options.DevicePixelRatio)
             {

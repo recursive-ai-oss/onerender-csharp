@@ -28,6 +28,7 @@ public sealed partial class InteractivePage
         }
 
         _disposed = true;
+        DisposeMedia();
         _feed?.Leave(this);
         _feed = null;
         _events.RemoveAllListeners();

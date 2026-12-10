@@ -339,7 +339,7 @@ public sealed partial class Painter
             }
             else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
             {
-                PaintResizer(f, g.Border, FormPalette.For(v.DarkScheme));
+                PaintResizer(f, g.Border, Pal(v.DarkScheme));
             }
         }
 
@@ -347,6 +347,11 @@ public sealed partial class Painter
         if (_tree.HasGapRules && (_flags[f] & FlagAtomic) == 0)
         {
             PaintGapRules(f, in v);
+        }
+
+        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.0 or 1.0 && !g.Border.IsEmpty)
+        {
+            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0);
         }
 
         if (look is NativeLook.Overlay or NativeLook.Bare)
@@ -2091,6 +2096,12 @@ public sealed partial class Painter
             return;
         }
 
+        // Chrome keeps the focus ring on a control of a media element and takes it off the element itself while a control has the focus.
+        if (v.OutlineAuto && MediaOf(box) is { PartFocus: >= 0 })
+        {
+            return;
+        }
+
         Rect bb = _tree.BorderBoxOf(f);
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
@@ -2111,7 +2122,7 @@ public sealed partial class Painter
             // box has no border, and exactly at the border box edge when it has one (probes: a plain div and a checkbox, a bordered text field,
             // button and rounded div; docs/forms.md), and a 1 px ring just outside it (white light, #101010 dark).
             bool bordered = v.BorderTopWidth > 0 || v.BorderRightWidth > 0 || v.BorderBottomWidth > 0 || v.BorderLeftWidth > 0;
-            FormPalette pal = FormPalette.For(v.DarkScheme);
+            FormPalette pal = Pal(v.DarkScheme);
             // CSS UI 4 section 4.2: an auto outline color is the accent color when the author set one (accent-color: auto leaves the user agent's ring).
             PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
             // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
@@ -2147,6 +2158,14 @@ public sealed partial class Painter
     private void EnclosedExtent(int f, out RectF? extent)
     {
         extent = null;
+        // A box that clips its overflow (a scrolled textarea, an overflow:auto block) shows nothing outside its padding box, so the ring has
+        // nothing to enclose beyond the border box; its scrolled content must not stretch it.
+        ref readonly ComputedValues ov = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        if (ov.OverflowX != OverflowKind.Visible || ov.OverflowY != OverflowKind.Visible)
+        {
+            return;
+        }
+
         Rect own = _tree.BorderBoxOf(f);
         double x0 = _absX[f], y0 = _absY[f], x1 = x0 + own.Width, y1 = y0 + own.Height;
         bool grew = false;

@@ -106,6 +106,25 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// Sets the sequential focus navigation starting point (HTML §6.6.5): where <see cref="MoveFocus"/> begins when no element is focused, and
+    /// where keyboard scrolling starts. A pointer press sets it to the node pressed; a host moves it after it scrolls to a fragment, so Tab
+    /// continues from the target. Focusing an element makes the focused element the start instead, and moving focus with Tab clears this point.
+    /// The point follows its node through edits and is cleared when the node leaves the document.
+    /// </summary>
+    /// <param name="node">Any node of this page, focusable or not; the null node clears the starting point.</param>
+    /// <exception cref="ArgumentException"><paramref name="node"/> belongs to another document.</exception>
+    public void SetNavigationStart(Node node)
+    {
+        FlushPending();
+        if (!node.IsNull && !ReferenceEquals(node.Document, _page.Document))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+
+        _navigationStart = node;
+    }
+
     /// <summary>Removes focus from the focused element (<c>blur()</c>).</summary>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
     /// <returns>What happened.</returns>
@@ -131,10 +150,13 @@ public sealed partial class InteractivePage
             // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
             // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
             // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
+            Node leaving = _focused;
             o = SetFocus(default, FocusReason.Keyboard, scroll: false);
             FireWindowFocus("blur", _lastTime);
             _pageBlurred = true;
-            if (!forward)
+
+            // The only stop of the page is the control just left: going back around would land on it again, so the focus stays out of the page.
+            if (!forward && !_order[_orderCount - 1].Equals(leaving))
             {
                 FireWindowFocus("focus", _lastTime);
                 _pageBlurred = false;
@@ -291,6 +313,7 @@ public sealed partial class InteractivePage
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
         _focused = target;
+        MediaFocusMoved(old, target);
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
         MarkDirty();
@@ -340,6 +363,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = InputOutcome.FocusChanged;
+        o |= RefreshPickerFocus(old, target, reason, default);
         if (scroll && !target.IsNull)
         {
             o |= ScrollIntoViewCore(target);

@@ -73,6 +73,9 @@ public readonly struct PaintOptions
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
+    // The form and media state of an interactive page: what the controls of video and audio are painted from; null for a static paint.
+    internal Forms.FormState? Form { get; init; }
+
     // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
     internal bool? EmbedderDarkScheme { get; init; }
 }
@@ -140,6 +143,11 @@ public sealed partial class Painter
     private int _n;
 
     private FragmentTree _tree = null!;
+
+    // The host's system colors, and the form-control colors for a scheme derived from them (the defaults when the host set none).
+    private SystemColorPalette? HostColors => _boxes.Styled.Styles.SystemColors;
+
+    private FormPalette Pal(bool dark) => HostColors is { IsDefault: false } host ? host.Forms(dark) : FormPalette.For(dark);
     private DisplayList _list = null!;
     private BoxTree _boxes = null!;
 
@@ -400,6 +408,7 @@ public sealed partial class Painter
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;
         _embedderDark = options.EmbedderDarkScheme;
@@ -1135,9 +1144,11 @@ public sealed partial class Painter
             // follows the root's used color scheme. The light canvas is the surface the host draws on, so nothing is painted for it.
             // CSS Color Adjust 1 section 2.2: a document shown in an element of the same used color scheme has a transparent canvas; with
             // another scheme its canvas is opaque in its own scheme.
-            if (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme)
+            // A host that gave the Canvas color (forced colors, an OS theme) has its own canvas, so that one is always drawn.
+            bool hostCanvas = _embedderDark is null && HostColors?.TryGetValue("Canvas", rv.DarkScheme, out _) == true;
+            if (hostCanvas || (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme))
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme), rv.Color));
+                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme, HostColors), rv.Color));
             }
 
             return;

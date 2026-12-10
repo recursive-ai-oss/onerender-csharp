@@ -6,6 +6,7 @@ An `iframe`, `object` or `embed` whose resource is an HTML document shows that d
 
 The engine never fetches. The host answers `IResourceResolver.TryGetDocument(address, out html)` with the source text of the document at an absolute address (the element's `src`, or `data` for `object`, resolved against the address of the containing document, fragment removed). The default implementation returns false, so a host that does not implement it gets no nested documents. `ImageStore` (in `.Image`) answers from the same byte lookup it uses for images, and refuses anything that is an image, an SVG document or contains NUL bytes, so a frame whose resource is an image keeps drawing it as an image.
 
+- A frame whose document the resolver did not have stays empty while its address and size stay the same. A host that fetches asynchronously calls `InteractivePage.ReloadFrames(address)` when the document has arrived (the address as the resolver was asked for it, fragment ignored), or `ReloadFrames()` for every frame; the next paint asks the resolver again. Frames reloaded are made again, so listeners, focus and scroll state on their pages are lost.
 - `iframe srcdoc` is the document's source; its base address is the embedder's. It wins over `src`.
 - `data:` addresses show a document only for the media types `text/html` and `application/xhtml+xml`; other `data:` resources are images.
 - `about:` addresses and empty sources show nothing.

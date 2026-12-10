@@ -111,8 +111,9 @@ public sealed partial class InteractivePage
         // features, the cascade (and the live one, with its hover and focus) is kept as it is.
         DocumentStyles before = CurrentView();
         StyleContext context = before.Context;
-        MediaFeatures media = context.Media with { Width = width, Height = height, DevicePixelRatio = devicePixelRatio };
-        bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, context.Media, media);
+        MediaFeatures media = CurrentMedia with { Width = width, Height = height, DevicePixelRatio = devicePixelRatio };
+        bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, CurrentMedia, media);
+        _hostMedia = media;
         HtmlPageOptions options = _options.WithViewport(width, height, devicePixelRatio);
         _options = options;
         _page.Options = options;
@@ -176,6 +177,7 @@ public sealed partial class InteractivePage
         if (viewportBefore != Viewport)
         {
             RaiseViewportChanged(in viewportBefore);
+            EvaluateWatches();
         }
 
         return outcome | FlushStates(cancellationToken);

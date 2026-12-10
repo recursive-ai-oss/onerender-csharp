@@ -193,6 +193,7 @@ public sealed partial class Painter
     private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan)
     {
         _images = _journalOptions.Images;
+        _form = _journalOptions.Form;
         _fonts = _journalOptions.Fonts;
         _dpr = _journalOptions.DevicePixelRatio > 0 && double.IsFinite(_journalOptions.DevicePixelRatio) ? _journalOptions.DevicePixelRatio : 1;
         _scroll = _journalOptions.Scroll;

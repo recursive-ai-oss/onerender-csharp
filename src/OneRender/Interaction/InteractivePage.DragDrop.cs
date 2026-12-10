@@ -18,6 +18,9 @@ public sealed partial class InteractivePage
         Element,
         DocumentSelection,
         ControlSelection,
+
+        // A drag the host brought in from outside the page: no source element, no dragstart, no dragend.
+        External,
     }
 
     // A node of the page that survives edits: the mutable node on a page that follows a mutable document (its snapshot is replaced on every
@@ -50,6 +53,7 @@ public sealed partial class InteractivePage
     {
         public DragDataStore Store = new();
         public DragSourceKind Kind;
+        public bool External => Kind == DragSourceKind.External;
         public DragRef Source;
         public bool SourceIsLink;
 
@@ -267,14 +271,14 @@ public sealed partial class InteractivePage
 
         switch (input.Action)
         {
-            case PointerAction.Up when input.Button == 0:
+            case PointerAction.Up when input.Button == 0 && !s.External:
                 outcome |= EndDrag(s, in input, cancel: false, ct);
                 break;
             case PointerAction.Cancel:
                 outcome |= EndDrag(s, in input, cancel: true, ct);
                 break;
             case PointerAction.Move or PointerAction.Leave:
-                if ((input.Buttons & MouseButtons.Primary) == 0 && input.Action == PointerAction.Move)
+                if ((input.Buttons & MouseButtons.Primary) == 0 && input.Action == PointerAction.Move && !s.External)
                 {
                     // The button went up where the host could not tell us.
                     outcome |= EndDrag(s, in input, cancel: false, ct);

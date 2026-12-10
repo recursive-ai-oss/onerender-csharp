@@ -10,9 +10,9 @@ namespace OneRender.Image;
 internal sealed partial class Rasterizer
 {
     // Decoded color bitmaps by face and glyph; null records a glyph the font has no usable bitmap for.
-    private readonly Dictionary<(FontFace Face, int Glyph), RgbaImage?> _colorGlyphs = [];
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), RgbaImage?> _colorGlyphs = [];
 
-    private readonly Dictionary<(FontFace Face, int Glyph, int Width, int Height), RgbaImage> _colorGlyphScaled = [];
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem, int Width, int Height), RgbaImage> _colorGlyphScaled = [];
 
     // Area average of premultiplied pixels: each target pixel takes every source pixel it covers, weighted by the covered fraction.
     private static RgbaImage BoxDownscale(RgbaImage src, int tw, int th)
@@ -72,15 +72,16 @@ internal sealed partial class Rasterizer
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
         for (int i = 0; i < ids.Length; i++)
         {
-            if (!ColorBitmapGlyphs.TryGet(face, ids[i], out ColorBitmapGlyph g))
+            // The strike for the size the glyph is drawn at on the device (sbix fonts have several; CBDT fonts use their largest).
+            if (!ColorBitmapGlyphs.TryGet(face, ids[i], run.FontSize * ScaleOf(_ctm), out ColorBitmapGlyph g))
             {
                 continue;
             }
 
-            if (!_colorGlyphs.TryGetValue((face, ids[i]), out RgbaImage? img))
+            if (!_colorGlyphs.TryGetValue((face, ids[i], g.Ppem), out RgbaImage? img))
             {
                 img = ColorGlyphBitmaps.Decode(g.Png.Span);
-                _colorGlyphs[(face, ids[i])] = img;
+                _colorGlyphs[(face, ids[i], g.Ppem)] = img;
             }
 
             if (img is null)
@@ -99,10 +100,10 @@ internal sealed partial class Rasterizer
             int tw = Math.Max(1, (int)Math.Round(dst.Width * scale)), th = Math.Max(1, (int)Math.Round(dst.Height * scale));
             if (img.Width >= 2 * tw || img.Height >= 2 * th)
             {
-                if (!_colorGlyphScaled.TryGetValue((face, ids[i], tw, th), out RgbaImage? small))
+                if (!_colorGlyphScaled.TryGetValue((face, ids[i], g.Ppem, tw, th), out RgbaImage? small))
                 {
                     small = BoxDownscale(img, tw, th);
-                    _colorGlyphScaled[(face, ids[i], tw, th)] = small;
+                    _colorGlyphScaled[(face, ids[i], g.Ppem, tw, th)] = small;
                 }
 
                 img = small;
@@ -112,5 +113,32 @@ internal sealed partial class Rasterizer
             Brush brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
         }
+    }
+
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), ColorGlyphPicture?> _svgGlyphs = [];
+
+    // A glyph of an SVG font, rendered at the size it is drawn at on the device and placed by its box in em. False when the font has no
+    // document for the glyph, so the caller draws its outline.
+    private bool DrawSvgGlyph(in GlyphRunView run, FontFace face, int glyph, float x, float y)
+    {
+        double ppem = run.FontSize * ScaleOf(_ctm);
+        int key = (int)Math.Clamp(Math.Ceiling(ppem), 1, 512);
+        if (!_svgGlyphs.TryGetValue((face, glyph, key), out ColorGlyphPicture? bmp))
+        {
+            bmp = ColorGlyphBitmaps.RenderSvgGlyph(face, glyph, key);
+            _svgGlyphs[(face, glyph, key)] = bmp;
+        }
+
+        if (bmp is null)
+        {
+            return false;
+        }
+
+        float size = run.FontSize;
+        var dst = new RectF(run.OriginX + x + (bmp.LeftEm * size), run.OriginY + y - (bmp.TopEm * size), bmp.WidthEm * size, bmp.HeightEm * size);
+        Matrix3x2 srcToLocal = new(dst.Width / bmp.Image.Width, 0, 0, dst.Height / bmp.Image.Height, dst.X, dst.Y);
+        Brush brush = new ImageSamplerBrush(bmp.Image, default, srcToLocal * _ctm, smooth: true);
+        DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+        return true;
     }
 }

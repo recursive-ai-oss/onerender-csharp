@@ -71,6 +71,66 @@ internal static class SystemColors
         return d.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
     }
 
+    // CSS Color 4 §6.3: a deprecated keyword computes to the current keyword it names, so a host that sets the current one moves its aliases too.
+    private static readonly FrozenDictionary<string, string> Aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ActiveBorder"] = "ButtonBorder", ["ActiveCaption"] = "Canvas", ["AppWorkspace"] = "Canvas", ["Background"] = "Canvas",
+        ["ButtonHighlight"] = "ButtonFace", ["ButtonShadow"] = "ButtonFace", ["CaptionText"] = "CanvasText", ["InactiveBorder"] = "ButtonBorder",
+        ["InactiveCaption"] = "Canvas", ["InactiveCaptionText"] = "GrayText", ["InfoBackground"] = "Canvas", ["InfoText"] = "CanvasText",
+        ["Menu"] = "Canvas", ["MenuText"] = "CanvasText", ["Scrollbar"] = "Canvas", ["ThreeDDarkShadow"] = "ButtonBorder",
+        ["ThreeDFace"] = "ButtonFace", ["ThreeDHighlight"] = "ButtonBorder", ["ThreeDLightShadow"] = "ButtonBorder", ["ThreeDShadow"] = "ButtonBorder",
+        ["Window"] = "Canvas", ["WindowFrame"] = "ButtonBorder", ["WindowText"] = "CanvasText",
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    private static ColorValue[]? _lightAll, _darkAll;
+
+    /// <summary>Every system color keyword's value under the scheme and palette, for "is this color a system color" checks; the array is shared, do not change it.</summary>
+    public static ColorValue[] All(bool dark, SystemColorPalette? palette)
+    {
+        if (palette is not null && !palette.IsDefault)
+        {
+            return palette.AllColors(dark);
+        }
+
+        return (dark ? _darkAll : _lightAll) ?? (dark ? _darkAll = Collect(true, null) : _lightAll = Collect(false, null));
+    }
+
+    internal static ColorValue[] Collect(bool dark, SystemColorPalette? palette)
+    {
+        var list = new List<ColorValue>(Table.Count);
+        foreach (string name in Table.Keys)
+        {
+            if (TryResolve(name, dark, palette, out ColorValue c) && !list.Contains(c))
+            {
+                list.Add(c);
+            }
+        }
+
+        return [.. list];
+    }
+
+    /// <summary>Whether <paramref name="name"/> is a system color keyword.</summary>
+    public static bool IsName(string name) => Table.ContainsKey(name);
+
+    /// <summary>The keyword a deprecated one stands for, or null for a current keyword.</summary>
+    public static string? AliasOf(string name) => Aliases.TryGetValue(name, out string? target) ? target : null;
+
+    /// <summary>The value of the system color <paramref name="name"/> under the scheme, with the host's palette (null for the defaults) laid over the defaults.</summary>
+    public static bool TryResolve(string name, bool dark, SystemColorPalette? palette, out ColorValue color)
+    {
+        if (palette is not null && palette.TryGetValue(name, dark, out color))
+        {
+            return true;
+        }
+
+        if (palette is not null && Aliases.TryGetValue(name, out string? target) && palette.TryGetValue(target, dark, out color))
+        {
+            return true;
+        }
+
+        return TryResolve(name, dark, out color);
+    }
+
     /// <summary>The value of the system color <paramref name="name"/> under the light or the dark scheme; false when the name is not a system color.</summary>
     public static bool TryResolve(string name, bool dark, out ColorValue color)
     {
@@ -86,6 +146,12 @@ internal static class SystemColors
 
     /// <summary>The page's canvas color under a scheme (<c>Canvas</c>).</summary>
     public static ColorValue Canvas(bool dark) => dark ? Rgb(18, 18, 18) : Rgb(255, 255, 255);
+
+    /// <summary>The page's canvas color under a scheme and the host's palette.</summary>
+    public static ColorValue Canvas(bool dark, SystemColorPalette? palette) => TryResolve("Canvas", dark, palette, out ColorValue c) ? c : Canvas(dark);
+
+    /// <summary>The initial text color under a scheme and the host's palette.</summary>
+    public static ColorValue CanvasText(bool dark, SystemColorPalette? palette) => TryResolve("CanvasText", dark, palette, out ColorValue c) ? c : CanvasText(dark);
 
     /// <summary>The initial text color under a scheme (<c>CanvasText</c>).</summary>
     public static ColorValue CanvasText(bool dark) => dark ? Rgb(255, 255, 255) : Rgb(0, 0, 0);

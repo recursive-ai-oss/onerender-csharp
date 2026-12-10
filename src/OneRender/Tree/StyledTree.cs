@@ -297,6 +297,13 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    private readonly Dictionary<int, byte> _mediaFlags = [];
+
+    internal void SetMediaFlags(int i, byte flags) => _mediaFlags[i] = flags;
+
+    // Bit 0: the element shows its built-in controls. Bit 1: it is an audio element.
+    internal byte MediaFlagsOf(int i) => _mediaFlags.TryGetValue(i, out byte b) ? b : (byte)0;
+
     private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
 
     /// <summary>Sets the bitmap a <c>canvas</c> element shows. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>

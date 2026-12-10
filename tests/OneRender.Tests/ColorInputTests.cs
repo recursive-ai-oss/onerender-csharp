@@ -50,7 +50,9 @@ public class ColorInputTests
     public void ADefaultValueIsBlackAndAnInvalidOneToo()
     {
         Assert.Equal((0, 0, 0), Render("<input type=color style='display:block;margin:0'>").Pixel(25, 13));
-        Assert.Equal((0, 0, 0), Render("<input type=color value=red style='display:block;margin:0'>").Pixel(25, 13));
+        Assert.Equal((0, 0, 0), Render("<input type=color value=zzz style='display:block;margin:0'>").Pixel(25, 13));
+        // Chrome reads a CSS color in the value attribute, not only #rrggbb (checked in a browser).
+        Assert.Equal((255, 0, 0), Render("<input type=color value=red style='display:block;margin:0'>").Pixel(25, 13));
         Assert.Equal((0, 128, 255), Render("<input type=color value='#0080FF' style='display:block;margin:0'>").Pixel(25, 13));
     }
 

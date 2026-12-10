@@ -13,6 +13,11 @@ using OneRender.Text;
 // First, on a fresh runtime: this is the minimal reproduction of the crash described below.
 PagesAcrossCollections();
 
+if (!ColorGlyphsOk() || !MorxOk())
+{
+    throw new InvalidOperationException("colour glyphs did not draw");
+}
+
 Console.WriteLine(EngineInfo.Name);
 FontFaceInfo face = DefaultFonts.GetFaces("Carlito")[0];
 byte[] bytes = face.ReadAllBytes();
@@ -90,8 +95,23 @@ ix.Events.AddEventListener(ixButton, "click", _ => ixClicks++);
 bool ixHit = ix.ElementFromPoint(5, 5).Equals(ixButton);
 ix.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 5, Y = 5, Button = 0, Buttons = MouseButtons.Primary, Time = 1 });
 ix.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Button = 0, Time = 2 });
-Console.WriteLine($"interaction hit={ixHit} clicks={ixClicks} focused={ix.FocusedElement.Equals(ixButton)}");
-if (!ixHit || ixClicks != 1)
+var mediaFlips = 0;
+var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
+mediaWatch.Changed += _ => mediaFlips++;
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+// Host-started drag with a file, clipboard data and the navigation starting point.
+var hostDrop = new DataTransfer();
+hostDrop.AddFile(new DataTransferFile("a.txt", "text/plain", 1, () => new System.IO.MemoryStream([65])));
+var dropped = 0;
+ix.Events.AddEventListener(ixButton, "dragenter", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "dragover", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "drop", e => { dropped += ((DragEvent)e).DataTransfer!.Files.Count; e.PreventDefault(); });
+ix.BeginExternalDrag(hostDrop, new PointerInput { Action = PointerAction.Move, X = 5, Y = 5, Time = 3 });
+ix.DropExternalDrag(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Time = 4 }, out string hostEffect);
+ix.SetNavigationStart(ix.Page.Document.GetElementById("b"));
+
+Console.WriteLine($"interaction hit={ixHit} clicks={ixClicks} focused={ix.FocusedElement.Equals(ixButton)} media flips={mediaFlips}");
+if (dropped != 1 || hostEffect != "copy" || !ixHit || ixClicks != 1 || mediaFlips != 1 || !mediaWatch.Matches)
 {
     throw new InvalidOperationException("interaction failed");
 }
@@ -202,6 +222,56 @@ static void PagesAcrossCollections()
     Console.WriteLine("pages across collections ok");
 }
 
+
+// Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
+static bool ColorGlyphsOk()
+{
+    foreach ((byte[] font, string family, string glyph) in new (byte[], string, string)[]
+    {
+        (OneRender.TestSupport.ColorFontMaker.Colr(), "ColrTest", "B"),
+        (OneRender.TestSupport.ColorFontMaker.Sbix(), "SbixTest", "A"),
+        (OneRender.TestSupport.ColorFontMaker.Svg(true), "SvgTest", "A"),
+    })
+    {
+        OneRender.Text.TextFontProvider fonts = FontProviders.CreateDefault();
+        if (!fonts.Catalog.AddFont(font))
+        {
+            return false;
+        }
+
+        RgbaImage img = HtmlRender.ToImage("<body style=\"margin:0;font:60px " + family + ";line-height:60px\">" + glyph + "</body>", new HtmlRenderOptions { Width = 80, Height = 80, Fonts = fonts });
+        bool coloured = false;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            if (img.Pixels[i] < 200 && img.Pixels[i + 2] > 100)
+            {
+                coloured = true;
+                break;
+            }
+        }
+
+        if (!coloured)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// AAT morx: a font with no GSUB forms a flag from two regional indicators through its ligature subtable.
+static bool MorxOk()
+{
+    byte[] font = OneRender.TestSupport.MorxFontMaker.WithMorx(OneRender.TestSupport.MorxFontMaker.SampleFont(), OneRender.TestSupport.MorxFontMaker.SampleTables()[0]);
+    var catalog = new OneRender.Text.FontCatalog();
+    if (!catalog.AddFont(font))
+    {
+        return false;
+    }
+
+    OneRender.Text.ShapedText run = new OneRender.Text.TextShaper(catalog).Shape("A\U0001F1E9\U0001F1EAB", new OneRender.Text.FontRequest([new OneRender.Text.FontFamilyName("MorxTest")], 40));
+    return run.GlyphCount == 3 && run.Clusters.Length == 3 && run.Clusters[1].TextLength == 4;
+}
 
 internal sealed class NoFonts : OneRender.Layout.IFontProvider
 {

@@ -352,7 +352,7 @@ internal sealed partial class StyleComputer
     // A parsed color as a computed one. A system color keyword takes its value under the element's used scheme (CSS Color Adjust 1 §2.2).
     private ColorValue ToColorValue(in CssColor c)
     {
-        if (c.SystemName is { } system && SystemColors.TryResolve(system, _r.DarkScheme, out ColorValue resolved))
+        if (c.SystemName is { } system && SystemColors.TryResolve(system, _r.DarkScheme, _env.Palette, out ColorValue resolved))
         {
             return resolved;
         }

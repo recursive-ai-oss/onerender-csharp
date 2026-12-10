@@ -19,8 +19,8 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-values_targets=(values tree html layout inline positioning paint flex fragmentation motion)
-main_targets=(displaylist fontdata colorglyphs grid flow table effects incremental paged pdf)
+values_targets=(values tree html layout inline positioning paint flex fragmentation motion temporal)
+main_targets=(displaylist fontdata colorglyphs colorsbix colorsvg colorcolr colormorx grid flow table effects incremental paged pdf)
 
 if [[ "${1:-}" == "--list" ]]; then
   printf '%s\n' "${values_targets[@]}" "${main_targets[@]}"

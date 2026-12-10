@@ -30,6 +30,7 @@ internal static class Targets
         ["paint"] = Paint,
         ["motion"] = MotionTarget.Run,
         ["script"] = ScriptTarget.Run,
+        ["temporal"] = TemporalTarget.Run,
     };
 
     private static readonly string[] PropertyNames =

@@ -54,6 +54,7 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/OneRender.WptRunner/OneRender.WptRunner.csproj" />
+    <Project Path="tools/emoji/OneRender.EmojiProbe/OneRender.EmojiProbe.csproj" />
     <Project Path="tools/OneRender.WptRunner.Chrome/OneRender.WptRunner.Chrome.csproj" />
     <Project Path="tools/geomdiff/OneRender.GeomDiff.csproj" />
     <Project Path="tools/pdf/OneRender.PdfRun/OneRender.PdfRun.csproj" />

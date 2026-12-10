@@ -1,5 +1,7 @@
+using OneFont;
 using System.Numerics;
 using OnePdf;
+using OneRender.Image;
 using OneRender.Painting;
 using OneRender.Text;
 
@@ -528,7 +530,7 @@ internal sealed partial class PageEmitter
         _b.Translate(run.OriginX + xs[0], run.OriginY + baseY);
         _b.Scale(1, -1);
         _b.SetFont(font, size);
-        bool bitmaps = ColorBitmapGlyphs.HasBitmaps(run.Face);
+        bool bitmaps = ColorBitmapGlyphs.HasBitmaps(run.Face) || AllHaveSvg(run.Face, ids);
         // The builder remembers the text render mode itself and q/Q does not rewind that memory, so a mode left at Invisible would be
         // written into every later text object (PDF 32000-1 9.3.6: Tr persists across BT/ET). Each run sets the mode it needs, and a
         // bitmap run restores Fill below. A color bitmap font has no outlines to paint: its text is written invisibly so it stays
@@ -616,6 +618,7 @@ internal sealed partial class PageEmitter
         {
             if (!ColorBitmapGlyphs.TryGet(run.Face, ids[i], out ColorBitmapGlyph g))
             {
+                SvgGlyphItem(in run, ids[i], xs[i], ys[i]);
                 continue;
             }
 
@@ -631,5 +634,46 @@ internal sealed partial class PageEmitter
             double w = g.Width * k, h = g.Height * k;
             _b.DrawImage(img, left, top + h, w, -h);
         }
+    }
+
+    // A run whose every glyph has an SVG document draws as pictures, with its text kept invisible for extraction, as a bitmap run does.
+    private static bool AllHaveSvg(FontFace face, ReadOnlySpan<int> ids)
+    {
+        if (!SvgGlyphs.HasDocuments(face) || ids.Length == 0)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (!SvgGlyphs.TryGetDocument(face, ids[i], out _, out _))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // An SVG glyph is rendered once per face and glyph, at 4 pixels per CSS pixel of the first size it is used at (print resolution), and
+    // placed by its box in em.
+    private void SvgGlyphItem(in GlyphRunView run, int glyph, float x, float y)
+    {
+        ColorGlyphPicture? bmp = _s.SvgGlyphFor(run.Face, glyph, run.FontSize * 4.0);
+        if (bmp is null)
+        {
+            return;
+        }
+
+        PdfCreatedImage? img = _s.SvgGlyphImageFor(run.Face, glyph, bmp);
+        if (img is null)
+        {
+            return;
+        }
+
+        double size = run.FontSize;
+        double left = run.OriginX + x + (bmp.LeftEm * size), top = run.OriginY + y - (bmp.TopEm * size);
+        double w = bmp.WidthEm * size, h = bmp.HeightEm * size;
+        _b.DrawImage(img, left, top + h, w, -h);
     }
 }
