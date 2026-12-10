@@ -21,7 +21,7 @@ public class AnimatedImageTests
     private static readonly (byte R, byte G, byte B)[] Palette = [(255, 0, 0), (0, 200, 0), (0, 0, 255), (255, 255, 0)];
 
     // A GIF89a with a 4 colour palette; every frame is one solid palette colour. loop < 0 writes no NETSCAPE2.0 block (plays once).
-    private static byte[] Gif(int size, int loop, params (int Colour, int DelayCs)[] frames)
+    internal static byte[] Gif(int size, int loop, params (int Colour, int DelayCs)[] frames)
     {
         var o = new List<byte>();
         o.AddRange(Encoding.ASCII.GetBytes("GIF89a"));
