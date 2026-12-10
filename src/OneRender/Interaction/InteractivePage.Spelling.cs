@@ -848,12 +848,19 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (_spellHost is null || _spellMarkCount == 0)
+        SpellingView? view = null;
+        if (_spellHost is not null && _spellMarkCount > 0)
         {
-            _page.Form.Spelling = null;
-            return;
+            view = BuildSpellingView();
         }
 
+        // The highlights of find in page ride on the same view.
+        AddFindEntries(ref view);
+        _page.Form.Spelling = view is null || view.Count == 0 ? null : view;
+    }
+
+    private SpellingView BuildSpellingView()
+    {
         var view = new SpellingView();
         foreach (SpellContainer c in _spell)
         {
@@ -891,7 +898,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        _page.Form.Spelling = view.Count == 0 ? null : view;
+        return view;
     }
 
     private void AddHostSpellingEntries(SpellContainer c, SpellingView view, Func<SpellingStyle?> style)

@@ -93,7 +93,7 @@ internal sealed partial class InlineWorker
 
     private void MarkWords(int start, int end, string lang)
     {
-        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.English;
+        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.BuiltIn;
         end = Math.Min(end, _n);
         Span<bool> points = stackalloc bool[PatternHyphenator.MaxWordLength];
         int i = start;

@@ -391,7 +391,23 @@ internal sealed class TextEditSession
     }
 
     /// <summary>Deletes the dragged selection after a move dropped elsewhere (<c>deleteByDrag</c>).</summary>
-    public bool DeleteByDrag(EditHost h, int start, int end, double time) => DeleteRange(h, start, end, "deleteByDrag", TextEditor.EditKind.Other, time);
+    public bool DeleteByDrag(EditHost h, int start, int end, double time)
+    {
+        bool done = DeleteRange(h, start, end, "deleteByDrag", TextEditor.EditKind.Other, time);
+        // A move inside one field is one step of undo: the drop's insertion and this deletion go back together.
+        if (_dropDepth >= 0 && Editor.UndoDepth == _dropDepth + 1)
+        {
+            Editor.JoinWithPrevious();
+        }
+
+        _dropDepth = -1;
+        return done;
+    }
+
+    private int _dropDepth = -1;
+
+    /// <summary>Notes that text dropped into this field was just inserted, so a following <see cref="DeleteByDrag"/> joins it in the undo history.</summary>
+    public void NoteDrop() => _dropDepth = Editor.UndoDepth;
 
     public bool Undo(EditHost h, double time) => History(h, redo: false, time);
 

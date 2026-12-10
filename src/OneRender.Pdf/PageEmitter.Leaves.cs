@@ -222,8 +222,6 @@ internal sealed partial class PageEmitter
         }
     }
 
-    private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
-
     private void DrawSide(in BorderGeometry g, int side, in BorderSide s, double width)
     {
         if (!(width > 0) || s.Style is BorderStyle.None or BorderStyle.Hidden || s.Color.IsTransparent)
@@ -264,18 +262,22 @@ internal sealed partial class PageEmitter
                 FillRing(in g, 2.0 / 3, 1, s.Color);
                 break;
             case BorderStyle.Groove:
-                FillRing(in g, 0, 0.5, topLeft ? Dark(s.Color) : s.Color);
-                FillRing(in g, 0.5, 1, topLeft ? s.Color : Dark(s.Color));
+                BorderShades.Of(s.Color, out PaintColor lightG, out PaintColor darkG);
+                FillRing(in g, 0, 0.5, topLeft ? darkG : lightG);
+                FillRing(in g, 0.5, 1, topLeft ? lightG : darkG);
                 break;
             case BorderStyle.Ridge:
-                FillRing(in g, 0, 0.5, topLeft ? s.Color : Dark(s.Color));
-                FillRing(in g, 0.5, 1, topLeft ? Dark(s.Color) : s.Color);
+                BorderShades.Of(s.Color, out PaintColor lightR, out PaintColor darkR);
+                FillRing(in g, 0, 0.5, topLeft ? lightR : darkR);
+                FillRing(in g, 0.5, 1, topLeft ? darkR : lightR);
                 break;
             case BorderStyle.Inset:
-                FillRing(in g, 0, 1, topLeft ? Dark(s.Color) : s.Color);
+                BorderShades.Of(s.Color, out PaintColor lightI, out PaintColor darkI);
+                FillRing(in g, 0, 1, topLeft ? darkI : lightI);
                 break;
             case BorderStyle.Outset:
-                FillRing(in g, 0, 1, topLeft ? s.Color : Dark(s.Color));
+                BorderShades.Of(s.Color, out PaintColor lightO, out PaintColor darkO);
+                FillRing(in g, 0, 1, topLeft ? lightO : darkO);
                 break;
             default:
                 FillRing(in g, 0, 1, s.Color);

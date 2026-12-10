@@ -349,7 +349,13 @@ bool pagedOk = paged.PageCount >= 3 && paged.Destinations.Count == 1 && paged.Ge
 
 bool colorOk = ColorGlyphsOk() && MorxOk();
 
-return colorOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+// Find in page and the shipped hyphenation patterns (embedded resources) work without reflection.
+InteractivePage findPage = InteractivePage.Create("<!DOCTYPE html><body><p>one two <b>on</b>e</p>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 100 });
+Span<bool> hyphens = new bool[14];
+bool findOk = findPage.FindText("one") == 2 && findPage.FindNext() && findPage.FindActiveIndex == 1
+    && PatternHyphenator.BuiltIn.TryHyphenate("de", "Kaffeemaschine", hyphens) && hyphens[3] && hyphens[6];
+
+return colorOk && findOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
 // Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
 static bool ColorGlyphsOk()

@@ -19,6 +19,11 @@
     <InternalsVisibleTo Include="OneRender.Fuzz.Values" />
   </ItemGroup>
 
+  <!-- Hyphenation patterns per language (see THIRD-PARTY-NOTICES.md); the logical names are fixed so lookup never depends on the build host. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Text/Hyphenation/*.txt" LogicalName="hyphenation/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="RecursiveAI.OneHtml" />
     <PackageReference Include="RecursiveAI.OneFont" />

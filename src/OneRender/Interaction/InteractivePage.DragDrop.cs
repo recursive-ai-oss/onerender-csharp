@@ -721,7 +721,9 @@ public sealed partial class InteractivePage
         outcome |= RunEdit(t =>
         {
             t.SetSelection(_editHost!, off, off, true, time);
-            return t.Insert(_editHost!, text, "insertFromDrop", text, TextEditor.EditKind.Other, time);
+            bool inserted = t.Insert(_editHost!, text, "insertFromDrop", text, TextEditor.EditKind.Other, time);
+            t.NoteDrop();
+            return inserted;
         }, time, ct);
         int delta = es.Editor.Length - before;
         if (delta > 0)

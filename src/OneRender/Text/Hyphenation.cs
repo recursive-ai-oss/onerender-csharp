@@ -4,8 +4,9 @@ using System.Text;
 namespace OneRender.Text;
 
 /// <summary>
-/// Finds the places where a word may be hyphenated automatically (<c>hyphens: auto</c>, CSS Text 4 section 6.2). The engine ships a pattern
-/// hyphenator for American English; a host supplies others through <see cref="TextFontProvider.Hyphenator"/>.
+/// Finds the places where a word may be hyphenated automatically (<c>hyphens: auto</c>, CSS Text 4 section 6.2). The engine ships pattern
+/// hyphenators for American and British English and two dozen other languages (<see cref="PatternHyphenator.BuiltIn"/>); a host supplies
+/// others through <see cref="TextFontProvider.Hyphenator"/>.
 /// </summary>
 public interface IHyphenator
 {
@@ -36,19 +37,27 @@ public sealed class PatternHyphenator : IHyphenator
     private int _maxPattern;
     private readonly int _left;
     private readonly int _right;
-    private readonly string _language;
+    private readonly string _primary;
 
     private static readonly Lazy<PatternHyphenator> EnglishInstance = new(() => new PatternHyphenator("en", EnglishHyphenationPatterns.Data));
 
     /// <summary>The American English hyphenator that is used when the host supplies none. It serves every <c>en</c> language tag.</summary>
     public static PatternHyphenator English => EnglishInstance.Value;
 
+    /// <summary>
+    /// The hyphenator used when the host supplies none: the patterns that ship with the engine, picked by the text's language. American English
+    /// (and any other <c>en</c> tag) uses the English patterns, <c>en-GB</c> the British ones; German, French, Spanish, Italian, Portuguese, Dutch,
+    /// Danish, Polish and the other languages listed in <c>docs/text.md</c> have theirs. A language with none is not hyphenated.
+    /// </summary>
+    public static IHyphenator BuiltIn { get; } = new BuiltInHyphenator();
+
     /// <summary>Reads patterns in the text form: a line with the fewest letters before and after a hyphen, the patterns, an empty line, the exceptions.</summary>
-    /// <param name="language">The primary language subtag the patterns serve, for example <c>en</c>.</param>
+    /// <param name="language">The language the patterns serve, for example <c>en</c>; only its primary subtag is compared with the text's language.</param>
     /// <param name="utf8">The pattern text in UTF-8.</param>
     public PatternHyphenator(string language, ReadOnlySpan<byte> utf8)
     {
-        _language = language;
+        int tagEnd = language.IndexOf('-', StringComparison.Ordinal);
+        _primary = tagEnd < 0 ? language : language.Substring(0, tagEnd);
         string text = Encoding.UTF8.GetString(utf8);
         int pos = 0;
         string head = NextLine(text, ref pos);
@@ -221,6 +230,70 @@ public sealed class PatternHyphenator : IHyphenator
         ReadOnlySpan<char> tag = language;
         int dash = tag.IndexOf('-');
         ReadOnlySpan<char> primary = dash < 0 ? tag : tag.Slice(0, dash);
-        return primary.Equals(_language, StringComparison.OrdinalIgnoreCase);
+        return primary.Equals(_primary, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+// Picks the shipped patterns for a language tag and loads them on first use.
+internal sealed class BuiltInHyphenator : IHyphenator
+{
+    // Primary subtags (and the one regional tag) that have an embedded pattern file; each loads once.
+    private static readonly string[] Tags =
+    [
+        "af", "be", "bg", "cy", "da", "de", "en-gb", "es", "et", "fr", "gl", "it", "ka", "la", "lt", "nl", "pl", "pt", "sk", "sl", "sq", "tk", "uk",
+    ];
+
+    private readonly Lazy<PatternHyphenator?>[] _loaded = new Lazy<PatternHyphenator?>[Tags.Length];
+
+    public BuiltInHyphenator()
+    {
+        for (int i = 0; i < Tags.Length; i++)
+        {
+            string tag = Tags[i];
+            _loaded[i] = new Lazy<PatternHyphenator?>(() => Load(tag));
+        }
+    }
+
+    public bool TryHyphenate(string language, ReadOnlySpan<char> word, Span<bool> opportunities)
+    {
+        ReadOnlySpan<char> tag = language;
+        int dash = tag.IndexOf('-');
+        ReadOnlySpan<char> primary = dash < 0 ? tag : tag.Slice(0, dash);
+        if (primary.Equals("en", StringComparison.OrdinalIgnoreCase))
+        {
+            // British spelling has its own patterns; every other English tag, and a text with no language, uses the American ones.
+            return IsBritish(tag) && _loaded[Array.IndexOf(Tags, "en-gb")].Value is { } gb
+                ? gb.TryHyphenate("en", word, opportunities)
+                : PatternHyphenator.English.TryHyphenate(language, word, opportunities);
+        }
+
+        for (int i = 0; i < Tags.Length; i++)
+        {
+            if (primary.Equals(Tags[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return _loaded[i].Value is { } h && h.TryHyphenate(language, word, opportunities);
+            }
+        }
+
+        // No patterns for this language (or no language at all: automatic hyphenation needs one).
+        return false;
+    }
+
+    private static bool IsBritish(ReadOnlySpan<char> tag) =>
+        tag.StartsWith("en-GB", StringComparison.OrdinalIgnoreCase) || tag.StartsWith("en-AU", StringComparison.OrdinalIgnoreCase)
+        || tag.StartsWith("en-NZ", StringComparison.OrdinalIgnoreCase) || tag.StartsWith("en-IE", StringComparison.OrdinalIgnoreCase)
+        || tag.StartsWith("en-IN", StringComparison.OrdinalIgnoreCase) || tag.StartsWith("en-ZA", StringComparison.OrdinalIgnoreCase);
+
+    private static PatternHyphenator? Load(string tag)
+    {
+        using System.IO.Stream? stream = typeof(BuiltInHyphenator).Assembly.GetManifestResourceStream("hyphenation/" + tag + ".txt");
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var buffer = new System.IO.MemoryStream();
+        stream.CopyTo(buffer);
+        return new PatternHyphenator(tag, buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
     }
 }

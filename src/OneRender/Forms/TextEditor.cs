@@ -42,6 +42,9 @@ internal sealed class TextEditor
         public int AfterAnchor;
         public int AfterFocus;
         public EditKind Kind;
+
+        // The entry belongs with the one before it: undo and redo step over both (a drag that moves text inserts, then deletes).
+        public bool JoinsPrevious;
     }
 
     /// <summary>What kind of edit an undo entry records; consecutive edits of the same kind merge into one entry.</summary>
@@ -86,6 +89,18 @@ internal sealed class TextEditor
 
     /// <summary>True when something can be undone.</summary>
     public bool CanUndo => _undoCount > 0;
+
+    /// <summary>How many changes are on the undo stack; with <see cref="JoinWithPrevious"/> it tells whether an edit added one.</summary>
+    internal int UndoDepth => _undoCount;
+
+    /// <summary>Makes the last recorded change and the one before it a single step of undo and redo.</summary>
+    internal void JoinWithPrevious()
+    {
+        if (_undoCount > 1)
+        {
+            _undo[_undoCount - 1].JoinsPrevious = true;
+        }
+    }
 
     /// <summary>True when something can be redone.</summary>
     public bool CanRedo => _undoCount < _undoTop;
@@ -295,10 +310,16 @@ internal sealed class TextEditor
             return false;
         }
 
-        ref UndoEntry e = ref _undo[--_undoCount];
-        ApplyRaw(e.Pos, e.InsertedLen, _arena.AsSpan(e.RemovedAt, e.RemovedLen));
-        Anchor = Math.Min(e.BeforeAnchor, _len);
-        Focus = Math.Min(e.BeforeFocus, _len);
+        bool joined;
+        do
+        {
+            ref UndoEntry e = ref _undo[--_undoCount];
+            ApplyRaw(e.Pos, e.InsertedLen, _arena.AsSpan(e.RemovedAt, e.RemovedLen));
+            Anchor = Math.Min(e.BeforeAnchor, _len);
+            Focus = Math.Min(e.BeforeFocus, _len);
+            joined = e.JoinsPrevious && _undoCount > 0;
+        }
+        while (joined);
         return true;
     }
 
@@ -311,10 +332,14 @@ internal sealed class TextEditor
             return false;
         }
 
-        ref UndoEntry e = ref _undo[_undoCount++];
-        ApplyRaw(e.Pos, e.RemovedLen, _arena.AsSpan(e.RemovedAt + e.RemovedLen, e.InsertedLen));
-        Anchor = Math.Min(e.AfterAnchor, _len);
-        Focus = Math.Min(e.AfterFocus, _len);
+        do
+        {
+            ref UndoEntry e = ref _undo[_undoCount++];
+            ApplyRaw(e.Pos, e.RemovedLen, _arena.AsSpan(e.RemovedAt + e.RemovedLen, e.InsertedLen));
+            Anchor = Math.Min(e.AfterAnchor, _len);
+            Focus = Math.Min(e.AfterFocus, _len);
+        }
+        while (_undoCount < _undoTop && _undo[_undoCount].JoinsPrevious);
         return true;
     }
 
