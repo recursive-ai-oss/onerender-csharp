@@ -38,6 +38,9 @@ internal sealed class FormState
     /// <summary>What the painter draws for the editing host being edited, or null.</summary>
     internal HostEditView? HostView { get; set; }
 
+    // The misspelled ranges of editable text, kept by the page that checks spelling; null when there are none.
+    internal SpellingView? Spelling { get; set; }
+
     /// <summary>True when some control has checkedness or selection state that the cascade reads.</summary>
     /// <summary>
     /// Answers where an element stands in the top layer (1 for the first one added, 0 when it is not in it). Set by the interactive page, which

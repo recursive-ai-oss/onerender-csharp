@@ -59,6 +59,7 @@ public sealed partial class InteractivePage
         public override void SelectionChanged(bool select, double time)
         {
             page._editOutcome |= InputOutcome.EditChanged;
+            page.SpellCaretMoved();
             if (select)
             {
                 page.FireSimple("select", true, false, page._editElement, time);
@@ -97,6 +98,7 @@ public sealed partial class InteractivePage
             }
 
             page._editOutcome |= InputOutcome.Relaid | InputOutcome.EditChanged;
+            page.SpellSyncControl(page._editElement, create: page.Active() is not null);
         }
     }
 
@@ -285,6 +287,7 @@ public sealed partial class InteractivePage
         s.Touch(time);
         s.UpdateView(time);
         _page.Form.ActiveView = s.View;
+        SpellFocusChanged();
     }
 
     private void EndEditing(Node old, double time)
@@ -307,6 +310,7 @@ public sealed partial class InteractivePage
         _edit = null;
         _editElement = default;
         _dragEdit = false;
+        SpellCaretMoved();
     }
 
     private void FireChangeIfNeeded(TextEditSession s, double time)
