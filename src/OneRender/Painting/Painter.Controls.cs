@@ -425,12 +425,13 @@ public sealed partial class Painter
 
     // The picker indicator of a date input: a 13 px calendar page, a heavier header band and two binding rings (measured from Chrome's rendering).
     private static PaintColor IconColor(in ComputedValues v, bool disabled) =>
-        v.DarkScheme ? (disabled ? Rgb(110, 110, 110) : Rgb(200, 200, 200)) : (disabled ? Rgb(170, 170, 170) : Rgb(80, 80, 80));
+        v.DarkScheme ? (disabled ? Rgb(110, 110, 110) : Rgb(200, 200, 200)) : (disabled ? Rgb(170, 170, 170) : Rgb(0, 0, 0));
 
     private void PaintCalendarIcon(int f, in ComputedValues v, in RectF box, bool disabled)
     {
         PaintColor c = IconColor(in v, disabled);
-        float w = Math.Min(box.Width, 13f), h = Math.Min(box.Height, 13f);
+        float size = Math.Max(8f, (float)Math.Round(v.FontSize * 0.8125));
+        float w = Math.Min(box.Width, size), h = Math.Min(box.Height, size);
         float x = box.X + ((box.Width - w) / 2), y = box.Y + ((box.Height - h) / 2);
         var page = new RectF(x, y + 1.5f, w, h - 1.5f);
         var side = new BorderSide(1, BorderStyle.Solid, c);
@@ -444,14 +445,17 @@ public sealed partial class Painter
     private void PaintClockIcon(int f, in ComputedValues v, in RectF box, bool disabled)
     {
         PaintColor c = IconColor(in v, disabled);
-        float d = Math.Min(Math.Min(box.Width, box.Height), 13f);
+        float d = Math.Min(Math.Min(box.Width, box.Height), Math.Max(8f, (float)Math.Round(v.FontSize * 0.8125)));
         float x = box.X + ((box.Width - d) / 2), y = box.Y + ((box.Height - d) / 2);
         var face = new RectF(x, y, d, d);
         var side = new BorderSide(1.2f, BorderStyle.Solid, c);
         _list.DrawBorder(ControlId(f, 0), face, CornerRadii.Uniform(d / 2), side, side, side, side);
         float cx = x + (d / 2), cy = y + (d / 2);
         _list.FillRect(ControlId(f, 1), new RectF(cx - 0.5f, y + 3f, 1f, (d / 2) - 2.5f), c);
-        _list.FillRect(ControlId(f, 2), new RectF(cx - 0.5f, cy - 0.5f, (d / 2) - 3f, 1f), c);
+        // The minute hand points down and to the right, as the clock does in Chrome 156.
+        float step = Math.Max(1f, d / 11f);
+        _list.FillRect(ControlId(f, 2), new RectF(cx, cy - 0.5f, step, step), c);
+        _list.FillRect(ControlId(f, 3), new RectF(cx + step, cy - 0.5f + step, step, step), c);
     }
 
     // Probe: a 13 px circle; unchecked is the field color with a 1 px ring, checked is a 1 px accent ring, 2 px of the field color, then an accent

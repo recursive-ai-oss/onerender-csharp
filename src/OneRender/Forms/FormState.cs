@@ -67,6 +67,9 @@ internal sealed class FormState
     }
 
     /// <summary>The fields of a date or time input the user (or a script) has edited or focused.</summary>
+    /// <summary>The editors of the date and time inputs the user or a script has touched, by node index.</summary>
+    internal IReadOnlyDictionary<int, TemporalEditor> Temporals => _temporal;
+
     internal bool TryGetTemporal(Node element, out TemporalEditor editor) => _temporal.TryGetValue(element.Index, out editor!);
 
     internal void SetTemporal(Node element, TemporalEditor editor)

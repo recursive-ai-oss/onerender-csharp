@@ -325,7 +325,25 @@ public sealed partial class HtmlFrontEnd
         }
 
         bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
-        if (!author && !element.Matches(DisabledSelector))
+        bool disabledColor = element.Matches(DisabledSelector);
+        ComputedStyle? authoredStyle = _current.IsNull ? null : _current.GetStyle(element);
+        {
+            // The 1 px border is Chrome's own whatever the author did to the background or corners (a styled swatch measured 74 px wide in an 80 px input),
+            // and a disabled input keeps it too; only an author border replaces it.
+            bool authorBorder = authoredStyle is not null && (AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-top-width") || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-top-style")
+                || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-left-width") || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-left-style"));
+            if (!authorBorder && v.BorderLeftWidth != 1)
+            {
+                v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+                v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+                if (!disabledColor)
+                {
+                    v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = new ColorValue(0, 0, 0, 1);
+                }
+            }
+        }
+
+        if (!author && !disabledColor)
         {
             // Chrome's sheet gives a color input a 1 px black border on #efefef; the plain text-field look must not show through where the
             // family sheet has not caught up.
@@ -333,6 +351,12 @@ public sealed partial class HtmlFrontEnd
             v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
             v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = new ColorValue(0, 0, 0, 1);
             v.BackgroundColor = new ColorValue(239 / 255f, 239 / 255f, 239 / 255f, 1);
+        }
+
+        if (v.Cursor == CursorKind.Text && !(authoredStyle is not null && AppearanceDisabling.IsAuthorDeclared(authoredStyle, "cursor")))
+        {
+            // The text beam is for the inputs one types in; a color input is a button (Chrome 156 reports the default arrow over it).
+            v.Cursor = CursorKind.Default;
         }
 
         // 50 x 27 outside, whatever the box-sizing; a width or height the author gave replaces it.
@@ -543,6 +567,18 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
+            // Padding, the right margin and the font of ::file-selector-button, where the author set them (a 10px 20px padding and a bold 18px font measured
+            // as a 142 px wide, 41 px high button in Chrome 156).
+            ComputedValues pr = table[Resolve(buttonRules, owner, true, false)];
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-top")) { v.PaddingTop = pr.PaddingTop; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-bottom")) { v.PaddingBottom = pr.PaddingBottom; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-left")) { v.PaddingLeft = pr.PaddingLeft; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-right")) { v.PaddingRight = pr.PaddingRight; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-right")) { v.MarginRight = pr.MarginRight; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-size")) { v.FontSize = pr.FontSize; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-weight")) { v.FontWeight = pr.FontWeight; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-family")) { v.FontFamily = pr.FontFamily; }
+
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "color"))
             {
                 v.Color = table[Resolve(buttonRules, owner, true, false)].Color;
@@ -564,7 +600,7 @@ public sealed partial class HtmlFrontEnd
         {
             // HTML §4.10.5.1.18: the control shows the chosen file's name, or the count when several are chosen.
             Interaction.HostFile[] chosen = Form is not null && Form.TryGetFiles(element, out Interaction.HostFile[] f) ? f : [];
-            _tree.SetText(label, chosen.Length == 0 ? (element.HasAttribute("multiple") ? "No files chosen" : "No file chosen")
+            _tree.SetText(label, chosen.Length == 0 ? "No file chosen"
                 : chosen.Length == 1 ? chosen[0].Name : chosen.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " files");
         }
     }
