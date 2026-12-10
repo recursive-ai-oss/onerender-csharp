@@ -1,3 +1,6 @@
+using System.IO;
+using System.Threading;
+using OneRender.Style;
 using OneRender.Image;
 using OneRender.TestSupport;
 using OneRender.Text;
