@@ -159,6 +159,17 @@ public class SpellingTests
     }
 
     [Fact]
+    public void AWordLeftUnmarkedForTheCaretIsMarkedWhenTheFieldLosesFocus()
+    {
+        (InteractivePage p, _) = Fields("<textarea id=t rows=2 cols=30></textarea>");
+        p.Focus(Ix.Id(p, "t"));
+        Type(p, "wrld");
+        Assert.Equal(0, RedWaves(p));
+        p.Blur();
+        Assert.Equal(1, RedWaves(p));
+    }
+
+    [Fact]
     public void ThePageDrawsNothingAndAsksNothingWithoutAHost()
     {
         InteractivePage p = Ix.Page("<textarea id=t>helo</textarea>");

@@ -310,6 +310,7 @@ public sealed partial class InteractivePage
         _edit = null;
         _editElement = default;
         _dragEdit = false;
+        SpellCaretMoved();
     }
 
     private void FireChangeIfNeeded(TextEditSession s, double time)
