@@ -9,6 +9,15 @@ internal sealed class SpellingStyle
     /// <summary>The background behind the range, or null for none.</summary>
     public PaintColor? Background { get; set; }
 
+    /// <summary>The text color of the range when the rule changes it, or null to keep the text's own.</summary>
+    public PaintColor? Color { get; set; }
+
+    /// <summary>The text shadows the rule sets on the range, first on top; empty for none.</summary>
+    public SpellingShadow[] Shadows { get; set; } = [];
+
+    /// <summary>The thickness of the decoration lines in CSS px, or null for the automatic one.</summary>
+    public double? Thickness { get; set; }
+
     /// <summary>True when the author chose the decoration; false draws the user agent's wave.</summary>
     public bool Custom { get; set; }
 
@@ -21,6 +30,9 @@ internal sealed class SpellingStyle
     /// <summary>The color of an author-chosen decoration.</summary>
     public PaintColor LineColor { get; set; }
 }
+
+/// <summary>A text shadow of a highlight pseudo-element, its color already resolved.</summary>
+internal readonly record struct SpellingShadow(double OffsetX, double OffsetY, double Blur, PaintColor Color);
 
 /// <summary>
 /// The misspelled ranges of the page's editable text, as the painter draws them. An entry names the text it lies in by the document index of a

@@ -60,8 +60,18 @@ public sealed partial class InteractivePage
 
     private static double MenuRowHeight(HtmlMediaElement m) => m.Menu == MediaMenuKind.Speed ? MediaMenuLayout.SpeedRow : MediaMenuLayout.MainRow;
 
-    private static MediaRect MenuPanelOf(HtmlMediaElement m, double w, double h) =>
-        MediaMenuLayout.Panel(!m.IsVideo, w, h, MenuRowCount(m), MenuRowHeight(m));
+    // A video's list may rise above the element, up to the top of the page.
+    private MediaRect MenuPanelOf(HtmlMediaElement m, double w, double h)
+    {
+        double space = double.PositiveInfinity;
+        if (m.IsVideo && TryMediaBox(m, out _, out _, out double top))
+        {
+            ViewportOffset(out _, out double vy);
+            space = top + vy;
+        }
+
+        return MediaMenuLayout.Panel(!m.IsVideo, w, h, MenuRowCount(m), MenuRowHeight(m), space);
+    }
 
     // Pointer input while a menu is open. Returns true when the menu took it (the controls under it do not see it).
     private bool MediaMenuPointer(HtmlMediaElement m, in PointerInput input, double lx, double ly, double cw, double ch, bool overOverflow)

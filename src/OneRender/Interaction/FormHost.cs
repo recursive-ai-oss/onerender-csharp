@@ -155,4 +155,10 @@ public interface IFormHost
     /// false to let the page show its own calendar popup.
     /// </summary>
     bool RequestDateTime(DateTimePickerRequest request) => false;
+
+    /// <summary>
+    /// The host's clock in the user's local time, read when a calendar popup opens. The engine has no wall clock of its own, so a date popup shows its
+    /// "Today" button only when this returns a value; its calendar date (the offset's own year, month and day) is what the button picks.
+    /// </summary>
+    DateTimeOffset? Now => null;
 }

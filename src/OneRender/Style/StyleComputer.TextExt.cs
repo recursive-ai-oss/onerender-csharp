@@ -110,6 +110,18 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.Resize:
+            {
+                // CSS UI 4 section 5.1: none | both | horizontal | vertical | block | inline.
+                if (!Word(v, TextExt.ResizeWords, out int resize))
+                {
+                    return false;
+                }
+
+                _r.Ext.Resize = (byte)resize;
+                return true;
+            }
+
             case PropertyId.UserSelect:
             {
                 // CSS UI 4 section 6.1: auto | text | none | contain | all. The computed value is the specified keyword.

@@ -55,6 +55,28 @@ public enum AppRegionKind : byte
     NoDrag,
 }
 
+/// <summary>The computed value of <c>resize</c> (CSS UI 4 §5.1): which dimensions the user may change by dragging the box's resize handle.</summary>
+public enum ResizeKind : byte
+{
+    /// <summary><c>none</c>, the initial value: no handle.</summary>
+    None,
+
+    /// <summary><c>both</c>: width and height.</summary>
+    Both,
+
+    /// <summary><c>horizontal</c>: width only.</summary>
+    Horizontal,
+
+    /// <summary><c>vertical</c>: height only.</summary>
+    Vertical,
+
+    /// <summary><c>block</c>: the block dimension of the box's writing mode.</summary>
+    Block,
+
+    /// <summary><c>inline</c>: the inline dimension of the box's writing mode.</summary>
+    Inline,
+}
+
 /// <summary>The <c>appearance</c> property (CSS UI 4 §6.1).</summary>
 public enum AppearanceKind : byte
 {
@@ -87,6 +109,9 @@ public partial struct ComputedValues
 
     /// <summary>The computed <c>app-region</c>. Not inherited; <see cref="AppRegionKind.None"/> unless declared. <c>LayoutQueries.GetAppRegion</c> answers it for a point.</summary>
     public AppRegionKind AppRegion => (AppRegionKind)Ext.AppRegion;
+
+    /// <summary>The computed <c>resize</c> (CSS UI 4 §5.1). Not inherited; <see cref="ResizeKind.None"/> unless declared (a <c>textarea</c> declares <c>both</c> in the user agent style sheet).</summary>
+    public ResizeKind Resize => (ResizeKind)Ext.Resize;
 
     private static void InitInteraction(ref ComputedValues v)
     {

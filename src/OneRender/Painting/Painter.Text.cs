@@ -180,6 +180,31 @@ public sealed partial class Painter
             }
         }
 
+        if (_recolor && _hlFrom >= 0)
+        {
+            // A highlighted range (::spelling-error) draws only its own glyphs, so colour and shadows apply to the range and nothing else.
+            ReadOnlySpan<int> cl = _tree.GlyphClusters(in run);
+            int tstart = Math.Clamp(_tree.TextStartOf(f), 0, box.Text.Length);
+            int lo = -1, hi = -1;
+            for (int g = 0; g < count; g++)
+            {
+                int c = cl[g] - tstart;
+                if (c >= _hlFrom && c < _hlTo)
+                {
+                    lo = lo < 0 ? g : lo;
+                    hi = g;
+                }
+            }
+
+            if (lo < 0)
+            {
+                return;
+            }
+
+            first = lo;
+            kept = hi - lo + 1;
+        }
+
         if (_gx.Length < count)
         {
             int size = Math.Max(count, _gx.Length * 2);
@@ -250,7 +275,19 @@ public sealed partial class Painter
         if (_recolor)
         {
             // Editing: the selected glyphs again in the ::selection color, clipped to the highlight by the caller.
-            DrawRun(_recolorId, in run, ox, oy, _recolorColor, count, text, 0f);
+            if (_recolorShadows is { } rs)
+            {
+                for (int k = rs.Length - 1; k >= 0; k--)
+                {
+                    DrawRun(Id2(f, 9, k), in run, ox + C(rs[k].OffsetX), oy + C(rs[k].OffsetY), rs[k].Color, kept, text, C(rs[k].Blur), first);
+                }
+            }
+
+            if (_recolorColor.A > 0f)
+            {
+                DrawRun(_recolorId, in run, ox, oy, _recolorColor, kept, text, 0f, first);
+            }
+
             return;
         }
 

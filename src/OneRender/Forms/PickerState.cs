@@ -37,6 +37,9 @@ internal sealed class PickerState
     /// <summary>The value the input had when the popup opened; Escape goes back to it.</summary>
     public string Original { get; set; } = string.Empty;
 
+    /// <summary>Today as days since 1970-01-01 when the host gave a clock, else <see cref="long.MinValue"/> (the popup then has no Today button).</summary>
+    public long TodayDays { get; set; } = long.MinValue;
+
     /// <summary>The year of the month the calendar shows.</summary>
     public int ViewYear { get; set; }
 

@@ -808,6 +808,13 @@ public sealed partial class InteractivePage
         }
 
         TemporalEditor ed = TemporalFor(input, create: true)!;
+        if (nav && (int)id == 3 && pk.TodayDays != long.MinValue)
+        {
+            // The Today button picks the host's current date like a day of the grid.
+            id = pk.TodayDays;
+            nav = false;
+        }
+
         if (nav)
         {
             int a = (int)id;

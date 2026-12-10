@@ -398,6 +398,41 @@ public class SpellingTests
         Assert.Equal(0, RedWaves(p));
     }
 
+    [Fact]
+    public void SpellingErrorColorShadowAndThicknessApplyToTheRangeOnly()
+    {
+        InteractivePage p = Ix.Page("<textarea id=t>helo</textarea>", 400, 300,
+            "textarea::spelling-error{color:#00ff00;text-shadow:2px 3px 0 #0000ff;text-decoration:underline solid #ff00ff;text-decoration-thickness:3px}");
+        p.SpellingHost = new Host { Page = p };
+        p.Focus(Ix.Id(p, "t"));
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        int green = 0, blue = 0, thick = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.GlyphRun && it.GlyphRun.Color is { G: > 0.9f, R: < 0.1f, B: < 0.1f })
+            {
+                green++;
+            }
+
+            if (it.Kind == ItemKind.GlyphRun && it.GlyphRun.Color is { B: > 0.9f, R: < 0.1f, G: < 0.1f })
+            {
+                blue++;
+            }
+
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color is { R: > 0.9f, B: > 0.9f, G: < 0.1f } && it.Rect.Height >= 2.9f)
+            {
+                thick++;
+            }
+        }
+
+        Assert.True(green > 0, "the range's text color");
+        Assert.True(blue > 0, "the range's text shadow");
+        Assert.True(thick > 0, "the range's decoration thickness");
+        Assert.Equal(0, RedWaves(p));
+    }
+
     // The squiggle against Chrome's own (testdata/spelling, a probe page typed into with "helo wrld ok "): the band under the first line of text (below the glyphs, which are the font code's),
     // mean absolute difference per channel, under 2.5 (Chrome anti-aliases the wave; ours is whole pixels with a faint fringe). Glyphs, the frame, the focus ring and the caret are not compared here.
     [Theory]

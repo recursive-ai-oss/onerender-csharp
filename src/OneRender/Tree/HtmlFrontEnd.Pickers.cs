@@ -381,7 +381,7 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private int Cell(int parent, string text, ControlKind kind, double id, bool selected, bool cursor, bool dim, double width, double height, bool bold = false, AlignKind justify = AlignKind.Center, ColorValue? color = null, double padLeft = 0, bool shrinkToText = false)
+    private int Cell(int parent, string text, ControlKind kind, double id, bool selected, bool cursor, bool dim, double width, double height, bool bold = false, AlignKind justify = AlignKind.Center, ColorValue? color = null, double padLeft = 0, bool shrinkToText = false, double padRight = 0)
     {
         (StyleId b, ComputedValues v) = Start(parent, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         v.BoxSizing = BoxSizingKind.BorderBox;
@@ -402,6 +402,11 @@ public sealed partial class HtmlFrontEnd
         if (padLeft > 0)
         {
             v.PaddingLeft = Length.FromPx(padLeft);
+        }
+
+        if (padRight > 0)
+        {
+            v.PaddingRight = Length.FromPx(padRight);
         }
 
         v.Control = kind;
@@ -595,6 +600,10 @@ public sealed partial class HtmlFrontEnd
         if (foot >= 0)
         {
             _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
+            if (pk.TodayDays != long.MinValue && type == TemporalType.Date)
+            {
+                _ = Cell(foot, "Today", ControlKind.PickerNav, 3, false, false, false, 0, 28, justify: AlignKind.FlexEnd, color: Rgba(0, 120, 212), padRight: 11);
+            }
         }
     }
 

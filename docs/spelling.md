@@ -25,7 +25,7 @@ An edit asks again only for the paragraphs whose text changed. Marks outside the
 
 A misspelled range gets the user agent's squiggle: a red line at three quarters opacity, one device pixel thick, stepping through three rows over six pixel columns, starting at the first pixel of the word, its top two pixels under the baseline (measured from Chrome 149 captures of a text area, a field and an editing host; `testdata/spelling`). A single-line field clips it to its content box, as Chrome does.
 
-`::spelling-error` (CSS Pseudo-Elements 4 §3) changes it: `background-color` fills behind the glyphs, and `text-decoration-line`, `-style` and `-color` draw the author's decoration instead of the squiggle. `color` and `text-shadow` on the highlight are not applied yet. Text in vertical writing modes is not marked.
+`::spelling-error` (CSS Pseudo-Elements 4 §3) changes it: `background-color` fills behind the glyphs, and `text-decoration-line`, `-style` and `-color` draw the author's decoration instead of the squiggle. `color` and `text-shadow` on the highlight apply to the marked glyphs only (drawn over the text from the range's own glyphs), and `text-decoration-thickness` sets the thickness of the author's decoration lines. `::grammar-error` is computed by the cascade but nothing draws it: the host seam reports spelling only. Text in vertical writing modes is not marked.
 
 While a page has marks, `InteractivePage.Repaint` paints the whole list rather than patching it.
 

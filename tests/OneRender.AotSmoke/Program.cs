@@ -275,6 +275,18 @@ if (spellOk)
     spellOk = fm.GetValue(fmText).StartsWith("helo world", StringComparison.Ordinal) && smokeList.Count > 10;
 }
 
+// resize: a box with a handle is dragged to a new size, and a host-consumed wheel turn scrolls nothing.
+InteractivePage rz = InteractivePage.Create(
+    "<body style='margin:0'><div id=d style='resize:both;overflow:auto;width:100px;height:80px'></div><div style='height:2000px'></div></body>",
+    new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+OneRender.Layout.Rect rzBox = rz.Layout.GetBoundingClientRect(rz.Page.Document.GetElementById("d"));
+rz.HandlePointer(new PointerInput { Action = PointerAction.Move, X = rzBox.Width - 5, Y = rzBox.Height - 5, Time = 1 });
+rz.HandlePointer(new PointerInput { Action = PointerAction.Down, X = rzBox.Width - 5, Y = rzBox.Height - 5, Button = 0, Buttons = MouseButtons.Primary, Time = 2 });
+rz.HandlePointer(new PointerInput { Action = PointerAction.Move, X = rzBox.Width + 35, Y = rzBox.Height + 15, Buttons = MouseButtons.Primary, Time = 3 });
+rz.HandlePointer(new PointerInput { Action = PointerAction.Up, X = rzBox.Width + 35, Y = rzBox.Height + 15, Button = 0, Time = 4 });
+rz.HandleWheel(new WheelInput { X = 250, Y = 150, DeltaY = 100, HostConsumed = true, Time = 5 });
+bool resizeOk = rz.Layout.GetBoundingClientRect(rz.Page.Document.GetElementById("d")).Width == rzBox.Width + 40 && rz.Scroll.ViewportY == 0;
+
 // Animations: a keyframe animation and a transition, ticked with the host clock; the events and the animated value must come out.
 InteractivePage mo = InteractivePage.Create(
     "<style>@keyframes f{from{opacity:0;transform:rotate(0deg)}to{opacity:1;transform:rotate(90deg)}}#a{width:20px;height:20px;animation:f 1s linear both}#b{width:10px;height:10px;opacity:0;transition:opacity 1s linear}#b:focus{opacity:1}</style><body style='margin:0'><div id=a></div><div id=b tabindex=0></div></body>",
@@ -333,7 +345,7 @@ bool pagedOk = paged.PageCount >= 3 && paged.Destinations.Count == 1 && paged.Ge
 
 bool colorOk = ColorGlyphsOk() && MorxOk();
 
-return colorOk && editOk && spellOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+return colorOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
 // Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
 static bool ColorGlyphsOk()

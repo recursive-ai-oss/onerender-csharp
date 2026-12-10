@@ -370,6 +370,11 @@ public sealed partial class InteractivePage
 
         var pk = new PickerState(PickerKind.DateTime, input.Index) { Original = value };
         InitCalendar(t, ed, pk);
+        if (t == TemporalType.Date && FormHost?.Now is { } now)
+        {
+            pk.TodayDays = TemporalValues.DaysFromCivil(now.Year, now.Month, now.Day);
+        }
+
         return ShowPicker(pk, ct);
     }
 

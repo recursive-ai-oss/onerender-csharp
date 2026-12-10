@@ -128,6 +128,12 @@ public sealed partial class InteractivePage
             outcome |= ContinueBarDrag(in input);
         }
 
+        if (_resizeDrag.Active)
+        {
+            // A resize in progress takes every pointer input: the page hears nothing until the release.
+            return outcome | ResizeStep(in input, cancellationToken) | FlushStates(cancellationToken);
+        }
+
         Node target = default;
         int hitFragment = -1;
         HitResult hit = default;
@@ -139,7 +145,18 @@ public sealed partial class InteractivePage
             found = true;
         }
 
+        if (input.Action == PointerAction.Down && input.Button == 0 && hitFragment >= 0 && ResizePress(in input, hitFragment))
+        {
+            return outcome | FlushStates(cancellationToken);
+        }
+
+        _mediaMenuTookInput = false;
         outcome |= MediaPointer(in input, found, in hit);
+        if (_mediaMenuTookInput)
+        {
+            _mediaMenuTookInput = false;
+            return outcome | FlushStates(cancellationToken);
+        }
 
         // Pointer Events §4.1.3: pending capture is processed before the pointer event fires, and a captured pointer's events go to the
         // capturing element instead of the hit-test result (so the boundary events below treat the capture target as what the pointer is over).

@@ -366,6 +366,9 @@ public sealed partial class InteractivePage
 
     // Called with every pointer input before the element hooks run: tracks the pointer over the controls, presses, drags the sliders and
     // activates a button on release. The click event itself still goes through the ordinary path.
+    // Set when the pointer is over an open menu that lies outside its element: the input is the menu's alone.
+    private bool _mediaMenuTookInput;
+
     private InputOutcome MediaPointer(in PointerInput input, bool found, in HitResult hit)
     {
         if (_page.Form.MediaCount == 0 && _mediaDrag is null)
@@ -389,6 +392,32 @@ public sealed partial class InteractivePage
             ly = hit.LocalY - b.Top - p.Top;
             _mediaOriginX = input.X - lx;
             _mediaOriginY = input.Y - ly;
+        }
+
+        // A video's open menu can rise above the element: a point over the panel there belongs to the menu, not to what lies under it.
+        double outsideW = -1, outsideH = -1;
+        if (input.Action != PointerAction.Leave)
+        {
+            foreach (HtmlMediaElement open in _page.Form.MediaElements)
+            {
+                if (open.Menu == MediaMenuKind.None || ReferenceEquals(open, under) || !TryMediaBox(open, out MediaLayout ol, out double oleft, out double otop))
+                {
+                    continue;
+                }
+
+                if (MenuPanelOf(open, ol.W, ol.H).Contains(input.X - oleft, input.Y - otop))
+                {
+                    under = open;
+                    lx = input.X - oleft;
+                    ly = input.Y - otop;
+                    _mediaOriginX = oleft;
+                    _mediaOriginY = otop;
+                    outsideW = ol.W;
+                    outsideH = ol.H;
+                    _mediaMenuTookInput = true;
+                    break;
+                }
+            }
         }
 
         // A press anywhere else dismisses a menu that is open on another element, and is not a click on what is under it.
@@ -419,9 +448,20 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        Rect bb = hit.Fragment.BorderBox;
-        Insets bd = hit.Fragment.Border, pd = hit.Fragment.Padding;
-        double cw = bb.Width - bd.Horizontal - pd.Horizontal, ch = bb.Height - bd.Vertical - pd.Vertical;
+        double cw, ch;
+        if (outsideW >= 0)
+        {
+            cw = outsideW;
+            ch = outsideH;
+        }
+        else
+        {
+            Rect bb = hit.Fragment.BorderBox;
+            Insets bd = hit.Fragment.Border, pd = hit.Fragment.Padding;
+            cw = bb.Width - bd.Horizontal - pd.Horizontal;
+            ch = bb.Height - bd.Vertical - pd.Vertical;
+        }
+
         if (!under.PointerInside || (input.Action == PointerAction.Move && under.BarHidden))
         {
             under.BarHidden = false;

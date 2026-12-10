@@ -288,7 +288,7 @@ public sealed partial class Painter
         bool speed = m.Menu == MediaMenuKind.Speed;
         int rows = speed ? MediaMenuLayout.Rates.Length : m.MenuItems.Length;
         double rowH = speed ? MediaMenuLayout.SpeedRow : MediaMenuLayout.MainRow;
-        MediaRect pr = MediaMenuLayout.Panel(audio, cr.Width, cr.Height, rows, rowH);
+        MediaRect pr = MediaMenuLayout.Panel(audio, cr.Width, cr.Height, rows, rowH, cr.Y);
         var panel = new RectF((float)(cr.X + pr.X), (float)(cr.Y + pr.Y), (float)pr.W, (float)pr.H);
         PaintColor bg = dark ? Rgb(59, 59, 59) : Rgb(255, 255, 255);
         PaintColor hoverBg = dark ? Rgb(84, 84, 84) : Rgb(224, 224, 224);

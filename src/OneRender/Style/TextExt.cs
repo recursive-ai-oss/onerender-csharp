@@ -139,6 +139,9 @@ internal struct TextExt
     /// <summary><c>app-region</c> (non-standard, as shells use it): 0 none, 1 drag, 2 no-drag. Not inherited.</summary>
     public byte AppRegion;
 
+    /// <summary><c>resize</c> (CSS UI 4 §5.1) as a <see cref="ResizeKind"/>; 0 is <c>none</c>. Not inherited.</summary>
+    public byte Resize;
+
     /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
     public byte FontSizeAdjustMetric;
 
@@ -250,6 +253,9 @@ internal struct TextExt
     /// <summary>The keywords of <c>app-region</c>, indexed by <see cref="AppRegionKind"/>.</summary>
     public static readonly string[] AppRegionWords = ["none", "drag", "no-drag"];
 
+    /// <summary>The keywords of <c>resize</c>, indexed by <see cref="ResizeKind"/>.</summary>
+    public static readonly string[] ResizeWords = ["none", "both", "horizontal", "vertical", "block", "inline"];
+
     /// <summary>The keywords of <c>user-select</c>, indexed by <see cref="UserSelectKind"/>.</summary>
     public static readonly string[] UserSelectWords = ["auto", "text", "none", "contain", "all"];
 
@@ -302,7 +308,7 @@ internal struct TextExt
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && HangPunct == o.HangPunct
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
-        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && AppRegion == o.AppRegion;
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && AppRegion == o.AppRegion && Resize == o.Resize;
 
     public readonly void Add(ref HashCode h)
     {
@@ -370,6 +376,7 @@ internal struct TextExt
         h.Add(UserSelect);
         h.Add(ForcedColorAdjust);
         h.Add(AppRegion);
+        h.Add(Resize);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -408,6 +415,7 @@ internal struct TextExt
             case PropertyId.UserSelect: d.UserSelect = s.UserSelect; break;
             case PropertyId.ForcedColorAdjust: d.ForcedColorAdjust = s.ForcedColorAdjust; break;
             case PropertyId.AppRegion: d.AppRegion = s.AppRegion; break;
+            case PropertyId.Resize: d.Resize = s.Resize; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
             case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
             case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
@@ -560,6 +568,8 @@ internal struct TextExt
                 return ForcedColorAdjustWords[Math.Min((int)v.Ext.ForcedColorAdjust, ForcedColorAdjustWords.Length - 1)];
             case PropertyId.AppRegion:
                 return AppRegionWords[Math.Min((int)v.Ext.AppRegion, AppRegionWords.Length - 1)];
+            case PropertyId.Resize:
+                return ResizeWords[Math.Min((int)v.Ext.Resize, ResizeWords.Length - 1)];
             case PropertyId.UserSelect:
                 return UserSelectWords[Math.Min((int)v.Ext.UserSelect, UserSelectWords.Length - 1)];
             case PropertyId.ContainerType:

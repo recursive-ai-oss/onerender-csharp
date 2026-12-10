@@ -289,6 +289,12 @@ public readonly struct WheelInput
 
     /// <summary>The host's time in milliseconds.</summary>
     public double Time { get; init; }
+
+    /// <summary>
+    /// True when the host has taken the wheel turn for itself (Ctrl+wheel as page zoom, say): the <c>wheel</c> event still reaches the page's
+    /// listeners, which may see it, but the turn causes no default scroll. Default false.
+    /// </summary>
+    public bool HostConsumed { get; init; }
 }
 
 /// <summary>A key input from the host.</summary>

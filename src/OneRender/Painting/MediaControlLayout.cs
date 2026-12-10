@@ -238,12 +238,15 @@ internal static class MediaMenuLayout
 
     public static string RateLabel(double rate) => rate == 1 ? "Normal" : rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The panel for <paramref name="rows"/> rows. A list taller than the room above the bar is cut at the top of the element and scrolls.</summary>
-    public static MediaRect Panel(bool audio, double w, double h, int rows, double rowHeight)
+    /// <summary>
+    /// The panel for <paramref name="rows"/> rows. A video's list rises above the element as far as it needs (Chrome draws it over the page, not
+    /// inside the video) but never past the top of the page, where it is cut and scrolls; an audio list is cut a little above its pill and scrolls.
+    /// </summary>
+    public static MediaRect Panel(bool audio, double w, double h, int rows, double rowHeight, double spaceAbove = double.PositiveInfinity)
     {
         double right = audio ? w - 14 : w - 4;
         double bottom = audio ? h - 15 : h - 28;
-        double top = Math.Max(audio ? -7 : 0, bottom - (rows * rowHeight));
+        double top = audio ? Math.Max(-7, bottom - (rows * rowHeight)) : Math.Max(-Math.Max(0, spaceAbove), bottom - (rows * rowHeight));
         return new MediaRect(right - Width, top, Width, bottom - top);
     }
 
