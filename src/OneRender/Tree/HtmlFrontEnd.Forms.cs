@@ -635,7 +635,7 @@ public sealed partial class HtmlFrontEnd
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
     /// </summary>
     private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle) =>
-        ApplyTopLayer(element, ApplyOpenPicker(element, AdjustWidgetStyle(element, style, parentStyle)));
+        ApplyLinkColors(element, ApplyTopLayer(element, ApplyOpenPicker(element, AdjustWidgetStyle(element, style, parentStyle))), parentStyle);
 
     // HTML §6.12.1 / CSS Position 4 (top layer): a modal dialog or a showing popover paints and hit-tests above the whole page. The host's
     // form state says which elements are in it; the style carries the place so layout, paint and hit testing read it from the box.

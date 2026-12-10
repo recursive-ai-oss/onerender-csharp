@@ -28,6 +28,7 @@ public sealed partial class InteractivePage
         public double ExtraWidth, ExtraHeight; // padding and border: what a content-box size leaves out
         public bool Width, Height;
         public bool BorderBox;
+        public bool Rtl; // the handle is in the bottom left corner and a drag to the left widens
         public Length MinWidth, MaxWidth, MinHeight, MaxHeight;
         public string? Style;
     }
@@ -75,7 +76,10 @@ public sealed partial class InteractivePage
             }
 
             Rect abs = _hits.AbsoluteBox(f);
-            if (qx >= abs.X + abs.Width - ResizeHandleSize && qx <= abs.X + abs.Width && qy >= abs.Y + abs.Height - ResizeHandleSize && qy <= abs.Y + abs.Height)
+            // A right-to-left box has its handle in the bottom left corner, as Chrome puts it.
+            bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+            bool inX = rtl ? qx >= abs.X && qx <= abs.X + ResizeHandleSize : qx >= abs.X + abs.Width - ResizeHandleSize && qx <= abs.X + abs.Width;
+            if (inX && qy >= abs.Y + abs.Height - ResizeHandleSize && qy <= abs.Y + abs.Height)
             {
                 fragment = f;
                 return true;
@@ -121,6 +125,7 @@ public sealed partial class InteractivePage
             ExtraHeight = border.Vertical + padding.Vertical,
             Width = width,
             Height = height,
+            Rtl = v.Direction == DirectionKind.Rtl && !vertical,
             BorderBox = v.BoxSizing == BoxSizingKind.BorderBox,
             MinWidth = v.MinWidth,
             MaxWidth = v.MaxWidth,
@@ -144,7 +149,7 @@ public sealed partial class InteractivePage
         double? cw = null, ch = null;
         if (d.Width)
         {
-            cw = Clamp(d.StartWidth + (p.X - d.StartX), d.ExtraWidth, d.BorderBox, d.MinWidth, d.MaxWidth);
+            cw = Clamp(d.StartWidth + (d.Rtl ? d.StartX - p.X : p.X - d.StartX), d.ExtraWidth, d.BorderBox, d.MinWidth, d.MaxWidth);
         }
 
         if (d.Height)

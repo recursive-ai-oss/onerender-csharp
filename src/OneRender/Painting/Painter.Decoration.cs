@@ -339,7 +339,8 @@ public sealed partial class Painter
             }
             else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
             {
-                PaintResizer(f, g.Border.X + g.Border.Width - SnapWidth(v.BorderRightWidth), g.Border.Y + g.Border.Height - SnapWidth(v.BorderBottomWidth), Pal(v.DarkScheme), v.DarkScheme);
+                bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+                PaintResizer(f, rtl ? g.Border.X + SnapWidth(v.BorderLeftWidth) : g.Border.X + g.Border.Width - SnapWidth(v.BorderRightWidth), g.Border.Y + g.Border.Height - SnapWidth(v.BorderBottomWidth), Pal(v.DarkScheme), v.DarkScheme, rtl);
             }
         }
 
@@ -2098,6 +2099,12 @@ public sealed partial class Painter
 
         // Chrome keeps the focus ring on a control of a media element and takes it off the element itself while a control has the focus.
         if (v.OutlineAuto && MediaOf(box) is { PartFocus: >= 0 })
+        {
+            return;
+        }
+
+        // An audio element's own ring is painted by its controls, under the pill (PaintMediaBox).
+        if (v.OutlineAuto && !_audioRing && box.Node.TagName.Equals("audio", StringComparison.Ordinal) && (box.Node.Tree?.MediaFlagsOf(box.Node.Index) & 1) != 0)
         {
             return;
         }

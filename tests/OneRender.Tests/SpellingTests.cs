@@ -481,4 +481,43 @@ public class SpellingTests
         double mean = sum / (w * h * 3);
         Assert.True(mean < 2.5, reference + " mean difference " + mean);
     }
+
+    // The wave scales with the page: Chrome's at 1.5 and 2 (testdata/spelling/dpr-probe.html typed into with "helo wrld ") against ours, over the band under the first line
+    // of text where the red rows are; mean absolute difference per channel, under 18 (the zigzag lines up with Chrome's to a pixel, but Chrome anti-aliases its stroke and ours is whole pixels; an unscaled 1x wave measured 19 to 23 here).
+    [Theory]
+    [InlineData(1.5, 18, 36, 112, 12)]
+    [InlineData(2.0, 24, 48, 148, 16)]
+    public void TheSquiggleScalesWithTheDevicePixelRatioLikeChromes(double dpr, int x, int y, int w, int h)
+    {
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "spelling", "dpr-probe.html"));
+        MutableDocument md = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 100, DevicePixelRatio = dpr });
+        p.SpellingHost = new Host { Page = p };
+        p.Focus(p.Page.Document.GetElementById("t"));
+        Type(p, "helo wrld ");
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        p.Repaint(painter, list, new PaintOptions(300, 100) { Fonts = FontProviders.CreateDefault(), DevicePixelRatio = dpr });
+        int width = (int)(300 * dpr), height = (int)(100 * dpr);
+        RgbaImage ours = DisplayListRasterizer.Render(list.Current, width, height, new RasterOptions { DevicePixelRatio = (float)dpr });
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "ours-dpr-" + dpr.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".png"), ours.ToPng());
+        }
+
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "spelling", "chrome-dpr-" + dpr.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + ".png"));
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        double sum = 0;
+        for (int row = y; row < y + h; row++)
+        {
+            for (int col = x; col < x + w; col++)
+            {
+                int i = (row * width) + col;
+                sum += Math.Abs(px[i].R - ours.Pixels[i * 4]) + Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]) + Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2]);
+            }
+        }
+
+        double mean = sum / (w * h * 3);
+        Assert.True(mean < 18, "DPR " + dpr + " mean difference " + mean);
+    }
 }

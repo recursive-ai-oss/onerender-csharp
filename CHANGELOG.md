@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.SetVisitedLinks`: the host's visited-link set. Visited links paint the color properties of their `:visited` rules (alpha from the unvisited style); layout, `GetResolvedValue`, selectors and hit testing answer as if nothing were visited. Needs OneHtml 1.10.
+- In forced colors mode a link is `LinkText` (`VisitedText` when visited) even under an author `a { color: inherit }`, as in Chrome.
+- A right-to-left box's resize handle is at the bottom left, mirrored, and a leftward drag widens the box.
 - `resize` (CSS UI 4 §5.1) is computed (`ComputedValues.Resize`, `ResizeKind`; `textarea` has `both` from the user agent style sheet). A scroll container with `resize` draws the handle above its content, and a press on the handle drags the element's inline `width` and `height` (the box's own min and max sizes cap them; `horizontal`, `vertical`, `block` and `inline` limit the axis). `InteractivePage.IsOverResizeHandle(x, y)` tells a host when to show a resize cursor; `GetCursor` answers `se-resize` there. The handle is drawn as Chrome draws it (whole-pixel strokes from the padding box corner; black and white at 60% in the light scheme) and compared with a captured reference.
 - `::spelling-error` applies `color` and `text-shadow` to the marked glyphs and `text-decoration-thickness` to the decoration it draws.
 - `WheelInput.HostConsumed`: the host took a wheel turn for itself (Ctrl+wheel as zoom, say); the `wheel` event still reaches the page's listeners, but nothing scrolls.
@@ -44,6 +47,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
 
 ### Changed
+
+- The spelling squiggle scales with the device pixel ratio as Chrome's does (a zigzag above 1x).
+- Audio controls: Tab visits play, timeline, volume, mute, overflow (Chrome's order); the focus rings of the timeline, volume slider, mute and more buttons have Chrome's size, and the element's own ring lies under the pill.
+- An `audio` element with a width and no height is 54 px tall (it has no intrinsic ratio), as in Chrome.
 
 - Dark audio controls follow Chrome (pill, track, played fill and volume pill), and a media element no longer draws its own focus ring while one of its controls has the focus.
 - The month arrows of the date picker are drawn thin and wide, as Chrome's, instead of text arrows.

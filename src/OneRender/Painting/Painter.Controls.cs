@@ -172,7 +172,8 @@ public sealed partial class Painter
         }
         else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
-            PaintResizer(f, r.X + r.Width - 1, r.Y + r.Height - 1, Pal(v.DarkScheme), v.DarkScheme);
+            bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+            PaintResizer(f, rtl ? r.X + 1 : r.X + r.Width - 1, r.Y + r.Height - 1, Pal(v.DarkScheme), v.DarkScheme, rtl);
         }
     }
 
@@ -232,7 +233,8 @@ public sealed partial class Painter
     // long, the first pixel 3 px in from the right edge and 9 px up from the bottom, each followed by a lighter stroke one pixel to the right.
     // The dark stroke is black at 60% and the light one white at 60% (so #666 and white over white, and darker and lighter over a grey).
     // The dark scheme keeps the colors measured earlier (#171717, #b0b0b0).
-    private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark)
+    // In a right-to-left box the handle is the mirror image in the bottom left corner, one pixel lower (Chrome's capture): `right` then is the padding box's left edge.
+    private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark, bool rtl = false)
     {
         PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
         PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
@@ -244,8 +246,9 @@ public sealed partial class Painter
             for (int k = 0; k < 10; k++)
             {
                 // The long stroke is seven cells going down and left from (R-3, B-9); the short one three from (R-3, B-5).
-                float cx = right - 3 - (k < 7 ? k : k - 7) + pass;
-                float cy = k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7);
+                int step = k < 7 ? k : k - 7;
+                float cx = rtl ? right + 1 + step - pass : right - 3 - step + pass;
+                float cy = (k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7)) + (rtl ? 1 : 0);
                 int v0 = cells * 5, c0 = cells * 8;
                 vb[v0] = (byte)PathVerb.Move;
                 vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;
@@ -278,8 +281,9 @@ public sealed partial class Painter
 
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
-        double right = Snap(_absX[f] + bb.Width - border.Right), bottom = Snap(_absY[f] + bb.Height - border.Bottom);
-        PaintResizer(f, C(right), C(bottom), Pal(v.DarkScheme), v.DarkScheme);
+        bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+        double right = Snap(rtl ? _absX[f] + border.Left : _absX[f] + bb.Width - border.Right), bottom = Snap(_absY[f] + bb.Height - border.Bottom);
+        PaintResizer(f, C(right), C(bottom), Pal(v.DarkScheme), v.DarkScheme, rtl);
     }
 
     // ------------------------------------------------------------------ native parts over the CSS box

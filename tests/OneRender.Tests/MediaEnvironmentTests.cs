@@ -274,7 +274,7 @@ public class MediaEnvironmentTests
         Assert.Equal("none", Value("p", "text-shadow"));
         Assert.Equal("none", Value("g", "background-image"));
         Assert.Equal("rgba(0, 0, 0, 0.5)", Value("t", "background-color")); // the author's alpha stays
-        Assert.Equal("rgb(255, 255, 255)", Value("l", "color"));
+        Assert.Equal("rgb(255, 255, 0)", Value("l", "color")); // a link is LinkText
         Assert.Equal("rgb(26, 235, 255)", Value("s", "color")); // a system color the author chose is kept
         Assert.Equal("rgb(0, 0, 0)", Value("s", "background-color"));
 

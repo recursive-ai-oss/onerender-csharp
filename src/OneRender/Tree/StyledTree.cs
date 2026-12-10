@@ -494,6 +494,32 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void ReplaceStyle(int i, StyleId style) => _style[i] = style.Index;
 
+    private Dictionary<int, StyleId>? _unvisited;
+
+    /// <summary>The style a node had before its visited-link colors were put on it; queries answer from it so the history cannot be read back.</summary>
+    internal bool TryGetUnvisitedStyle(int i, out StyleId style)
+    {
+        if (_unvisited is not null && _unvisited.TryGetValue(i, out style))
+        {
+            return true;
+        }
+
+        style = default;
+        return false;
+    }
+
+    internal void SetUnvisitedStyle(int i, StyleId style)
+    {
+        if (style.IsNone)
+        {
+            _unvisited?.Remove(i);
+        }
+        else
+        {
+            (_unvisited ??= new())[i] = style;
+        }
+    }
+
     internal int ColumnSpanOf(int i) => _span[i] & 0x7FF;
 
     internal int RowSpanOf(int i) => _span[i] >> 11;
@@ -914,6 +940,14 @@ public sealed partial class StyledTree : IStyleHolder
 
     // The documents of this tree's frames, when the tree belongs to a page with markup; layout asks it for the content height of a frame.
     internal NestedFrames? Frames { get; set; }
+
+    // The default size of an audio element: 300 by 54 with no ratio, so a width alone leaves it 54 px tall (as in Chrome).
+    internal void SetNaturalWithoutRatio(int idx, double w, double h)
+    {
+        _naturalW[idx] = w;
+        _naturalH[idx] = h;
+        _naturalDefault[idx] = true;
+    }
 
     internal void SetNatural(int idx, double w, double h)
     {
