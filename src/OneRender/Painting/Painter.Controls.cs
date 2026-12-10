@@ -233,7 +233,7 @@ public sealed partial class Painter
     // long, the first pixel 3 px in from the right edge and 9 px up from the bottom, each followed by a lighter stroke one pixel to the right.
     // The dark stroke is black at 60% and the light one white at 60% (so #666 and white over white, and darker and lighter over a grey).
     // The dark scheme keeps the colors measured earlier (#171717, #b0b0b0).
-    // In a right-to-left box the handle is the mirror image in the bottom left corner: `right` then is the padding box's left edge.
+    // In a right-to-left box the handle is the mirror image in the bottom left corner, one pixel lower (Chrome's capture): `right` then is the padding box's left edge.
     private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark, bool rtl = false)
     {
         PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
@@ -247,8 +247,8 @@ public sealed partial class Painter
             {
                 // The long stroke is seven cells going down and left from (R-3, B-9); the short one three from (R-3, B-5).
                 int step = k < 7 ? k : k - 7;
-                float cx = rtl ? right + 2 + step - pass : right - 3 - step + pass;
-                float cy = k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7);
+                float cx = rtl ? right + 1 + step - pass : right - 3 - step + pass;
+                float cy = (k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7)) + (rtl ? 1 : 0);
                 int v0 = cells * 5, c0 = cells * 8;
                 vb[v0] = (byte)PathVerb.Move;
                 vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;

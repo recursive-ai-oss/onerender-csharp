@@ -134,4 +134,54 @@ public class ResizeTests
         double mean = sum / (15 * 15 * 3);
         Assert.True(mean < 2.0, id + " handle mean difference " + mean);
     }
+
+    // A right-to-left box has its handle in the bottom left corner (Chrome's capture of testdata/resize/rtl-probe.html): same look mirrored, same mean difference bound.
+    [Theory]
+    [InlineData("t")]
+    [InlineData("a")]
+    [InlineData("n")]
+    public void TheHandleOfARightToLeftBoxIsAtTheLeftAndLooksLikeChromes(string id)
+    {
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "resize", "rtl-probe.html"));
+        var md = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 380, ViewportHeight = 220 });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        p.Repaint(painter, list, new PaintOptions(380, 220) { Fonts = FontProviders.CreateDefault() });
+        RgbaImage ours = DisplayListRasterizer.Render(list.Current, 380, 220, new RasterOptions());
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "ours-resize-rtl.png"), ours.ToPng());
+        }
+
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "resize", "chrome-resize-rtl.png"));
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, id));
+        int x0 = (int)Math.Round(r.X) + 1, y0 = (int)Math.Round(r.Y + r.Height) - 16;
+        double sum = 0;
+        for (int row = y0; row < y0 + 15; row++)
+        {
+            for (int col = x0; col < x0 + 15; col++)
+            {
+                int i = (row * 380) + col;
+                sum += Math.Abs(px[i].R - ours.Pixels[i * 4]) + Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]) + Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2]);
+            }
+        }
+
+        double mean = sum / (15 * 15 * 3);
+        Assert.True(mean < 2.0, id + " handle mean difference " + mean);
+        Assert.True(p.IsOverResizeHandle(r.X + 4, r.Y + r.Height - 4));
+        Assert.False(p.IsOverResizeHandle(r.X + r.Width - 4, r.Y + r.Height - 4));
+    }
+
+    [Fact]
+    public void DraggingTheLeftHandleOfARightToLeftBoxLeftwardsWidensIt()
+    {
+        InteractivePage p = Ix.Page("<div dir=rtl><div id=d style='resize:both;overflow:auto;width:100px;height:80px;border:1px solid'>x</div></div>", 400, 300);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "d"));
+        Drag(p, r.X + 5, r.Y + r.Height - 5, r.X - 35, r.Y + r.Height + 15);
+        Layout.Rect after = p.Layout.GetBoundingClientRect(Ix.Id(p, "d"));
+        Assert.Equal(r.Width + 40, after.Width);
+        Assert.Equal(r.Height + 20, after.Height);
+    }
 }
