@@ -685,13 +685,20 @@ public sealed partial class InteractivePage
     {
         if (!s.Multiline)
         {
+            // A single-line field scrolls the moment the caret moves, not at the next paint, so a click or a query between sees the scroll.
+            TextGeometry line = EditGeometry();
+            if (line.IsValid)
+            {
+                s.View.FollowCaret(line, s.Editor.Length);
+            }
+
             return;
         }
 
         TextGeometry g = EditGeometry();
         StyledNode control = _page.Styled.FindBySource(_editElement.Index);
         Box box = _page.Boxes.PrincipalBox(control);
-        if (!g.IsValid || box.IsNull || !g.TryContentRect(out Rect content) || !g.TryCaret(s.View.CaretOffset, out double x, out double y, out double h))
+        if (!g.IsValid || box.IsNull || !g.TryClientRect(out Rect client) || !g.TryCaret(s.View.CaretOffset, out double x, out double y, out double h))
         {
             return;
         }
@@ -701,15 +708,15 @@ public sealed partial class InteractivePage
         if (alignTop)
         {
             // The caret line's top at the top of the padding box, which is where Chrome's page keys leave it.
-            ny = g.TryClientRect(out Rect client) ? y - client.Y : y - content.Y;
+            ny = y - client.Y;
         }
-        else if (y < content.Y + oy)
+        else if (y < client.Y + oy)
         {
-            ny = y - content.Y;
+            ny = y - client.Y;
         }
-        else if (y + h > content.Y + oy + content.Height)
+        else if (y + h > client.Y + oy + client.Height)
         {
-            ny = y + h - content.Y - content.Height;
+            ny = y + h - client.Y - client.Height;
         }
 
         _ = x;
@@ -862,7 +869,8 @@ public sealed partial class InteractivePage
         _dragDy = y - p.Y;
         _dragScroll0 = s.Multiline ? 0 : s.View.ScrollX;
         _editOutcome |= InputOutcome.EditChanged;
-        RevealCaret(s);
+
+        // A click never scrolls the control: the caret lands under the pointer, which is already in view. Only a drag past an edge does.
         return _editOutcome;
     }
 

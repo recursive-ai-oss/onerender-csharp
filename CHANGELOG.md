@@ -83,6 +83,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A default-ignorable character the font maps no longer takes room or draws: U+FE0F is 1.4 em wide in Segoe UI Emoji and left a gap after a heart. A keycap ligature that a font forms over `1 U+20E3` alone now forms when the text has U+FE0F too.
 - A click in a scrolled `textarea` on its padding or below the last line placed the caret as if the textarea were not scrolled.
+- `InteractivePage.FocusedElement` is the null node while `blur` and `focusout` run (HTML §6.6.4 focus update steps: nothing is focused until the new element is designated), as `document.activeElement` already was.
+- A text control scrolls to its caret as Chrome's does: the caret rectangle is revealed inside the padding box, edge to edge (a textarea whose caret is at the end no longer scrolls to its bottom padding), a click never scrolls, and a single-line field scrolls the moment the caret moves rather than at the next paint, so a click in a field scrolled to its end puts the caret under the pointer and keeps the scroll.
+- The native `meter` bar is half as high as the control, centered, with its edges on whole pixels (7 px in a 14 px control, 10 in 20, 15 in 30), instead of a fixed 8 px.
+- A color bitmap or SVG glyph (emoji) takes the alpha of the text color, as Chrome fades emoji under `color: rgba(...)`.
 
 ## [1.7.1] - 2026-12-09
 

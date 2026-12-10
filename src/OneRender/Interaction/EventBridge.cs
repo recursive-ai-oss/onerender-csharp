@@ -216,5 +216,13 @@ internal sealed class EventBridge : H.EventHostHooks
 
     public override void ResetForm(MutableNode form) => Page?.ResetFormFromDom(form);
 
+    public override void FocusChanged(MutableNode oldFocus, MutableNode newFocus)
+    {
+        if (Page is { } p)
+        {
+            p._focusLeaving = newFocus.IsNull && !oldFocus.IsNull;
+        }
+    }
+
     public override bool IsFocusable(MutableNode element) => Page is { } p ? p.IsFocusableForDom(element) : H.Focus.IsFocusableByMarkup(element);
 }

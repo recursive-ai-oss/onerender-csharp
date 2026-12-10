@@ -336,7 +336,14 @@ public sealed partial class InteractivePage
         doc.FocusVisible = _focusVisible;
         // HTML §6.6.4 focus update steps: OneHtml records the new focus before blur and focusout run, so a listener that asks
         // document.activeElement or :focus sees the new state.
-        H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        try
+        {
+            H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        }
+        finally
+        {
+            _focusLeaving = false;
+        }
 
         _bridge.ThrowPendingCancel();
         target = Renode(target);
