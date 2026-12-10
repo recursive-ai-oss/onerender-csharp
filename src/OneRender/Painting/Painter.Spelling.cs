@@ -133,46 +133,83 @@ public sealed partial class Painter
         }
     }
 
-    // The user agent's squiggle: a red zigzag just under the baseline.
+    // The user agent's squiggle, as Chrome 149 draws it on Linux (probed on captures of a text area, a field and an editing host): one device pixel per
+    // column in red at three quarters opacity, stepping top, middle, bottom, bottom, middle, top over six columns from the word's first pixel, the top
+    // row two pixels under the baseline. Spec: CSS Text Decoration 4 section 2.1 leaves the look of spelling-error to the user agent.
+    private static readonly int[] SquiggleRows = [0, 1, 2, 2, 1, 0];
+
     private void DrawSpellingWave(int f, int part, double x0, double x1, double baseline)
     {
-        PaintColor color = new(1f, 0f, 0f, 1f);
-        double top = baseline + 1;
-        double w = x1 - x0;
-        if (!(w > 0))
+        PaintColor color = new(1f, 0f, 0f, 0.75f);
+        double dpr = _dpr > 0 ? _dpr : 1;
+        double px = 1 / dpr;
+        double left = Math.Round(x0 * dpr) / dpr;
+        double top = Math.Round((baseline + 2) * dpr) / dpr;
+        int columns = (int)Math.Min(4000, Math.Round((x1 - left) / px));
+        if (columns < 1)
         {
             return;
         }
 
-        const double Step = 2, Height = 2, Thick = 1;
-        int segments = (int)Math.Min(2000, Math.Ceiling(w / Step));
-        int points = (segments + 1) * 2;
-        if (_wavVerbs.Length < points + 1)
+        // One rectangle per run of columns on the same row, all in one path; the faint fringe Chrome's anti-aliasing leaves (about 13% red beside a
+        // flat run and above or below it) is a second path.
+        int need = (columns * 5) + 1;
+        if (_wavVerbs.Length < need * 6 || _wavCoords.Length < need * 14)
         {
-            _wavVerbs = new byte[points + 1];
-            _wavCoords = new float[(points + 1) * 2];
+            _wavVerbs = new byte[need * 6];
+            _wavCoords = new float[need * 14];
         }
 
-        int v = 0, c = 0;
-        for (int i = 0; i <= segments; i++)
+        int verbs = 0, coords = 0;
+        int fringeVerbs = need * 2, fringeCoords = need * 4;
+        int fv = fringeVerbs, fc = fringeCoords;
+        int i = 0;
+        while (i < columns)
         {
-            double px = Math.Min(x1, x0 + (i * Step));
-            double py = top + ((i & 1) == 0 ? 0 : Height);
-            _wavVerbs[v++] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
-            _wavCoords[c++] = C(px);
-            _wavCoords[c++] = C(py);
+            int row = SquiggleRows[i % SquiggleRows.Length];
+            int j = i + 1;
+            while (j < columns && SquiggleRows[j % SquiggleRows.Length] == row)
+            {
+                j++;
+            }
+
+            AddRect(_wavVerbs, _wavCoords, ref verbs, ref coords, left + (i * px), top + (row * px), (j - i) * px, px);
+            if (j - i > 1 || row != 1)
+            {
+                if (i > 0)
+                {
+                    AddRect(_wavVerbs, _wavCoords, ref fv, ref fc, left + ((i - 1) * px), top + (row * px), px, px);
+                }
+
+                AddRect(_wavVerbs, _wavCoords, ref fv, ref fc, left + (j * px), top + (row * px), px, px);
+                if (row != 1)
+                {
+                    AddRect(_wavVerbs, _wavCoords, ref fv, ref fc, left + (i * px), top + ((row == 0 ? -1 : 3) * px), (j - i) * px, px);
+                }
+            }
+
+            i = j;
         }
 
-        for (int i = segments; i >= 0; i--)
-        {
-            double px = Math.Min(x1, x0 + (i * Step));
-            double py = top + Thick + ((i & 1) == 0 ? 0 : Height);
-            _wavVerbs[v++] = (byte)PathVerb.Line;
-            _wavCoords[c++] = C(px);
-            _wavCoords[c++] = C(py);
-        }
+        _list.FillPath(ControlId(f, part + 64), _wavVerbs.AsSpan(fringeVerbs, fv - fringeVerbs), _wavCoords.AsSpan(fringeCoords, fc - fringeCoords), new PaintColor(1f, 0f, 0f, 0.13f));
+        _list.FillPath(ControlId(f, part), _wavVerbs.AsSpan(0, verbs), _wavCoords.AsSpan(0, coords), color);
+    }
 
-        _wavVerbs[v++] = (byte)PathVerb.Close;
-        _list.FillPath(ControlId(f, part), _wavVerbs.AsSpan(0, v), _wavCoords.AsSpan(0, c), color);
+    private static void AddRect(byte[] verbs, float[] coords, ref int v, ref int c, double x, double y, double w, double h)
+    {
+        float xa = C(x), xb = C(x + w), ya = C(y), yb = C(y + h);
+        verbs[v++] = (byte)PathVerb.Move;
+        coords[c++] = xa;
+        coords[c++] = ya;
+        verbs[v++] = (byte)PathVerb.Line;
+        coords[c++] = xb;
+        coords[c++] = ya;
+        verbs[v++] = (byte)PathVerb.Line;
+        coords[c++] = xb;
+        coords[c++] = yb;
+        verbs[v++] = (byte)PathVerb.Line;
+        coords[c++] = xa;
+        coords[c++] = yb;
+        verbs[v++] = (byte)PathVerb.Close;
     }
 }

@@ -1,4 +1,5 @@
 using OneRender.Image;
+using System.IO;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
@@ -11,7 +12,7 @@ namespace OneRender.Tests;
 /// <summary>Spellchecking of editable text: what is asked of the host, when, what is drawn, and replacing a word through the editing path.</summary>
 public class SpellingTests
 {
-    private static readonly HashSet<string> Known = new(StringComparer.OrdinalIgnoreCase) { "hello", "world", "ok", "the", "cat", "sat", "on", "a", "mat", "this", "is", "fine", "one", "two", "three", "don't" };
+    private static readonly HashSet<string> Known = new(StringComparer.OrdinalIgnoreCase) { "hello", "world", "the", "cat", "sat", "on", "a", "mat", "this", "is", "fine", "one", "two", "three", "don't" };
 
     // Checks synchronously against a word list, or holds the requests so a test can answer them when it likes.
     private sealed class Host : ISpellingHost
@@ -87,7 +88,7 @@ public class SpellingTests
         for (int i = 0; i < list.Count; i++)
         {
             // The squiggle is the only red path on these pages.
-            if (list[i].Kind == ItemKind.FillPath && list[i].Paint.Color is { R: > 0.9f, G: < 0.1f, B: < 0.1f })
+            if (list[i].Kind == ItemKind.FillPath && list[i].Paint.Color is { R: > 0.9f, G: < 0.1f, B: < 0.1f, A: > 0.5f })
             {
                 n++;
             }
@@ -369,5 +370,45 @@ public class SpellingTests
         Assert.True(yellow, "the background of ::spelling-error");
         Assert.True(blueLine, "the dotted underline of ::spelling-error");
         Assert.Equal(0, RedWaves(p));
+    }
+
+    // The squiggle against Chrome's own (testdata/spelling, a probe page typed into with "helo wrld ok "): the band under the first line of text (below the glyphs, which are the font code's),
+    // mean absolute difference per channel, under 2.5 (Chrome anti-aliases the wave; ours is whole pixels with a faint fringe). Glyphs, the frame, the focus ring and the caret are not compared here.
+    [Theory]
+    [InlineData("ta", "chrome-ta.png", 14, 28, 84, 6)]
+    [InlineData("in", "chrome-in.png", 14, 81, 84, 7)]
+    [InlineData("ce", "chrome-ce.png", 14, 116, 84, 6)]
+    public void TheSquiggleLooksLikeChromes(string id, string reference, int x, int y, int w, int h)
+    {
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "spelling", "probe.html"));
+        MutableDocument md = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 340, ViewportHeight = 150 });
+        p.SpellingHost = new Host { Page = p };
+        Node field = p.Page.Document.GetElementById(id);
+        p.Focus(field);
+        Type(p, "helo wrld ok ");
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        p.Repaint(painter, list, new PaintOptions(340, 150) { Fonts = FontProviders.CreateDefault() });
+        RgbaImage ours = DisplayListRasterizer.Render(list.Current, 340, 150, new RasterOptions());
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "ours-" + reference), ours.ToPng());
+        }
+
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "spelling", reference));
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        double sum = 0;
+        for (int row = y; row < y + h; row++)
+        {
+            for (int col = x; col < x + w; col++)
+            {
+                int i = (row * 340) + col;
+                sum += Math.Abs(px[i].R - ours.Pixels[i * 4]) + Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]) + Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2]);
+            }
+        }
+
+        double mean = sum / (w * h * 3);
+        Assert.True(mean < 2.5, reference + " mean difference " + mean);
     }
 }
