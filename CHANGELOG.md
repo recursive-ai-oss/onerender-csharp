@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The language handed to the spelling host (`SpellCheckRequest.Language`, `Misspelling.Language`) is the nearest ancestor's `lang`, then the document's, also when elements without a box (`style`, `script`, `display: none`) come before the field; the lookup used a source node index where a styled index belongs.
 - Dragging a resize handle works when a frame is drawn between the press and the moves; the drag held a snapshot node that the frame replaced.
 - `zoom` on form controls: the built-in sizes of color, checkbox, radio, range, select, file, date and time inputs scale with the zoom as the lengths an author writes do (they stayed at their unzoomed size).
 - An input inside a `datalist` reports its validity flags (`valueMissing` and the others) while still being left out of form validation, as browsers do.
