@@ -341,4 +341,57 @@ public class MediaElementTests
         double mean = sum / (px.Length * 3);
         Assert.True(mean < 3, reference + " mean difference " + mean);
     }
+
+    // Keyboard focus on each part of an audio element's controls and the pointer over the mute button, against Chrome's captures of the same page (testdata/media):
+    // the ring's shape and the pill that opens with the volume slider. Mean absolute difference per channel over the 430 by 80 capture.
+    [Theory]
+    [InlineData(1, "chrome-audio-tab1.png", 0, 0)]
+    [InlineData(2, "chrome-audio-tab2.png", 0, 0)]
+    [InlineData(3, "chrome-audio-tab3.png", 0, 0)]
+    [InlineData(4, "chrome-audio-tab4.png", 0, 0)]
+    [InlineData(5, "chrome-audio-tab5.png", 0, 0)]
+    [InlineData(6, "chrome-audio-tab6.png", 0, 0)]
+    [InlineData(0, "chrome-audio-hover345.png", 345, 35)]
+    [InlineData(0, "chrome-audio-hover360.png", 360, 35)]
+    public void AudioPartsShowFocusAndHoverLikeChromes(int tabs, string reference, double hoverX, double hoverY)
+    {
+        (InteractivePage p, Host host, ImageStore store) = Make(
+            "<style>body{margin:0;background:#fff}audio{position:absolute;left:10px;top:10px;width:400px}</style><audio id=a controls src=tone.wav></audio>", 430, 80);
+        Layout.Rect ar = p.Layout.GetBoundingClientRect(Ix.Id(p, "a"));
+        Assert.True(ar.Height == 54, "audio box " + ar.X + "," + ar.Y + " " + ar.Width + "x" + ar.Height);
+        Player pl = host.Players[0];
+        pl.Sink.Metadata(3, 0, 0);
+        pl.Sink.Ready(MediaReadyState.EnoughData);
+        for (int k = 0; k < tabs; k++)
+        {
+            p.HandleKey(Ix.Key("Tab", true));
+            p.HandleKey(Ix.Key("Tab", false));
+        }
+
+        if (hoverX > 0)
+        {
+            p.HandlePointer(Ix.Move(hoverX, hoverY, 1));
+            p.HandlePointer(Ix.Move(hoverX + 1, hoverY, 2));
+        }
+
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        p.Repaint(painter, list, new PaintOptions(430, 80) { Images = store, Fonts = FontProviders.CreateDefault() });
+        RgbaImage ours = DisplayListRasterizer.Render(list.Current, 430, 80, new RasterOptions { Images = store });
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "ours-" + reference), ours.ToPng());
+        }
+
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "media", reference));
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        double sum = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            sum += Math.Abs(px[i].R - ours.Pixels[i * 4]) + Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]) + Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2]);
+        }
+
+        double mean = sum / (px.Length * 3);
+        Assert.True(mean < 3, reference + " mean difference " + mean);
+    }
 }

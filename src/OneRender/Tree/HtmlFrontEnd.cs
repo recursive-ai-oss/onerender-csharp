@@ -599,7 +599,7 @@ public sealed partial class HtmlFrontEnd
 
             if (tag.Equals("audio", StringComparison.Ordinal))
             {
-                _tree.SetNatural(idx, 300, 54);
+                _tree.SetNaturalWithoutRatio(idx, 300, 54);
             }
 
             if (replaced == ReplacedKind.Video && element.Namespace == ElementNamespace.Html)

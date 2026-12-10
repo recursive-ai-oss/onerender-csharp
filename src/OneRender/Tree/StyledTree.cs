@@ -941,6 +941,14 @@ public sealed partial class StyledTree : IStyleHolder
     // The documents of this tree's frames, when the tree belongs to a page with markup; layout asks it for the content height of a frame.
     internal NestedFrames? Frames { get; set; }
 
+    // The default size of an audio element: 300 by 54 with no ratio, so a width alone leaves it 54 px tall (as in Chrome).
+    internal void SetNaturalWithoutRatio(int idx, double w, double h)
+    {
+        _naturalW[idx] = w;
+        _naturalH[idx] = h;
+        _naturalDefault[idx] = true;
+    }
+
     internal void SetNatural(int idx, double w, double h)
     {
         _naturalW[idx] = w;

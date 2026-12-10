@@ -2103,6 +2103,12 @@ public sealed partial class Painter
             return;
         }
 
+        // An audio element's own ring is painted by its controls, under the pill (PaintMediaBox).
+        if (v.OutlineAuto && !_audioRing && box.Node.TagName.Equals("audio", StringComparison.Ordinal) && (box.Node.Tree?.MediaFlagsOf(box.Node.Index) & 1) != 0)
+        {
+            return;
+        }
+
         Rect bb = _tree.BorderBoxOf(f);
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);

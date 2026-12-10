@@ -63,6 +63,8 @@ public sealed partial class Painter
     private Interaction.HtmlMediaElement? MediaOf(Box box) =>
         _form is not null && _form.TryGetMedia(box.Node.SourceIndex, out Interaction.HtmlMediaElement m) ? m : null;
 
+    private bool _audioRing;
+
     private bool HasMediaPoster(string? src) => !string.IsNullOrEmpty(src) && _images is not null && _images.TryGetImage(src, false, out _);
 
     // A video or an audio element: the content (poster or current frame), then the controls over it.
@@ -78,6 +80,14 @@ public sealed partial class Painter
             SyncTags(f, true);
             if (!cr.IsEmpty && controls)
             {
+                if (v.HasOutline && v.OutlineAuto)
+                {
+                    // Chrome paints the focus ring of an audio element under its pill, so the pill's rounded ends cover the ring's inner row at the top and bottom.
+                    _audioRing = true;
+                    PaintOutline(f);
+                    _audioRing = false;
+                }
+
                 PaintMediaControls(f, in v, cr, true, m);
             }
 
@@ -178,7 +188,11 @@ public sealed partial class Painter
             FillMediaIcon(f, ref id, which, ox + cx, oy + l.Cy, icon);
             if (focus == part)
             {
-                MediaFocusRing(f, ref id, new RectF((float)(ox + box.X), (float)(oy + box.Y), (float)box.W, (float)box.H), !audio);
+                // Chrome's audio controls ring a 28 by 30 box around a button that is not the play button (captures of each part).
+                RectF ring = audio && part != (int)MediaPart.Play
+                    ? new RectF((float)(ox + cx - 14), (float)(oy + l.Cy - 15), 28, 30)
+                    : new RectF((float)(ox + box.X), (float)(oy + box.Y), (float)box.W, (float)box.H);
+                MediaFocusRing(f, ref id, ring, !audio);
             }
         }
 
@@ -215,7 +229,9 @@ public sealed partial class Painter
 
                 if (focus == (int)MediaPart.Volume)
                 {
-                    MediaFocusRing(f, ref id, new RectF((float)(ox + l.VolumeHit.X), (float)(oy + l.VolumeHit.Y), (float)l.VolumeHit.W, (float)l.VolumeHit.H), !audio);
+                    MediaFocusRing(f, ref id, audio
+                        ? new RectF((float)(ox + l.VolTrackX0 + 1), (float)(oy + l.Cy - 15), (float)(l.VolTrackX1 - l.VolTrackX0 - 2), 30)
+                        : new RectF((float)(ox + l.VolumeHit.X), (float)(oy + l.VolumeHit.Y), (float)l.VolumeHit.W, (float)l.VolumeHit.H), !audio);
                 }
             }
 
@@ -265,7 +281,7 @@ public sealed partial class Painter
 
                 if (focus == (int)MediaPart.Timeline)
                 {
-                    MediaFocusRing(f, ref id, audio ? new RectF((float)(ox + l.TrackX0 - 6), (float)(oy + l.TrackCy - 7), (float)(len + 12), 14) : new RectF(ox, (float)(oy + h - 30), (float)w, 14), !audio);
+                    MediaFocusRing(f, ref id, audio ? new RectF((float)(ox + l.TrackX0 - 15), (float)(oy + l.TrackCy - 15), (float)(len + 30), 30) : new RectF(ox, (float)(oy + h - 30), (float)w, 14), !audio);
                 }
             }
         }

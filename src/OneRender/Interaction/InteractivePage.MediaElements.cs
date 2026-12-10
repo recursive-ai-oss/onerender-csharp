@@ -642,7 +642,7 @@ public sealed partial class InteractivePage
         return !f.IsNull && IsMediaTag(f) && _page.Form.TryGetMedia(f, out HtmlMediaElement? m) && m.Controls ? m : null;
     }
 
-    private static readonly MediaPart[] PartOrder = [MediaPart.Play, MediaPart.Volume, MediaPart.Mute, MediaPart.Fullscreen, MediaPart.Overflow, MediaPart.Timeline];
+    private static readonly MediaPart[] PartOrder = [MediaPart.Play, MediaPart.Timeline, MediaPart.Volume, MediaPart.Mute, MediaPart.Fullscreen, MediaPart.Overflow];
 
     private int[] MediaTabStops(HtmlMediaElement m)
     {
