@@ -102,6 +102,28 @@ public class PickerControlTests
     }
 
     [Fact]
+    public void TextInsertedWhileAMonthFieldIsFocusedIsIgnoredAsInChrome()
+    {
+        InteractivePage p = Focused("<input type=month id=m value='2026-06' style=\"" + Style + "\">", "m");
+        Key(p, "Backspace");
+        p.InsertText("07");
+        Key(p, "Tab");
+        Key(p, "Delete");
+        Assert.Equal(string.Empty, Value(p, "m"));
+        Assert.True(p.GetValidity(Ix.Id(p, "m")).Valid);
+    }
+
+    [Fact]
+    public void AnInputInsideADatalistReportsItsFlagsButIsNotValidated()
+    {
+        InteractivePage p = Page("<form id=f><datalist id=dl><input id=a required><input id=b required disabled></datalist></form><input id=e required>");
+        Assert.True(p.GetValidity(Ix.Id(p, "a")).ValueMissing);
+        Assert.False(p.GetValidity(Ix.Id(p, "b")).ValueMissing);
+        Assert.True(p.GetValidity(Ix.Id(p, "e")).ValueMissing);
+        Assert.True(p.CheckValidity(Ix.Id(p, "f")));
+    }
+
+    [Fact]
     public void TabWalksTheFieldsThenThePickerIndicatorThenLeaves()
     {
         InteractivePage p = Focused("<input type=date id=d value='2026-06-15' style=\"" + Style + "\"><input id=after>", "d");

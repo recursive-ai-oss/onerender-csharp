@@ -297,6 +297,7 @@ public sealed partial class HtmlFrontEnd
     {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
+        double z = v.Zoom; // every length here is in zoomed px (CSS Viewport 1 §4)
         if (v.Display.IsNone)
         {
             return style;
@@ -309,12 +310,12 @@ public sealed partial class HtmlFrontEnd
             v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.Zero;
             if (v.Width.IsAuto)
             {
-                v.Width = Length.FromPx(24);
+                v.Width = Length.FromPx(24 * z);
             }
 
             if (v.Height.IsAuto)
             {
-                v.Height = Length.FromPx(24);
+                v.Height = Length.FromPx(24 * z);
             }
 
             v.WidthIsIntrinsic = v.HeightIsIntrinsic = true;
@@ -332,9 +333,9 @@ public sealed partial class HtmlFrontEnd
             // and a disabled input keeps it too; only an author border replaces it.
             bool authorBorder = authoredStyle is not null && (AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-top-width") || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-top-style")
                 || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-left-width") || AppearanceDisabling.IsAuthorDeclared(authoredStyle, "border-left-style"));
-            if (!authorBorder && v.BorderLeftWidth != 1)
+            if (!authorBorder && v.BorderLeftWidth != z)
             {
-                v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+                v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = z;
                 v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
                 if (!disabledColor)
                 {
@@ -347,7 +348,7 @@ public sealed partial class HtmlFrontEnd
         {
             // Chrome's sheet gives a color input a 1 px black border on #efefef; the plain text-field look must not show through where the
             // family sheet has not caught up.
-            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = z;
             v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
             v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = new ColorValue(0, 0, 0, 1);
             v.BackgroundColor = new ColorValue(239 / 255f, 239 / 255f, 239 / 255f, 1);
@@ -363,13 +364,13 @@ public sealed partial class HtmlFrontEnd
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         if (v.Width.IsAuto)
         {
-            v.Width = Length.FromPx(borderBox ? 50 : 50 - FormMetrics.Extra(in v, true));
+            v.Width = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, true));
             v.WidthIsIntrinsic = true;
         }
 
         if (v.Height.IsAuto)
         {
-            v.Height = Length.FromPx(borderBox ? 27 : 27 - FormMetrics.Extra(in v, false));
+            v.Height = Length.FromPx(borderBox ? 27 * z : (27 * z) - FormMetrics.Extra(in v, false));
             v.HeightIsIntrinsic = true;
         }
 
@@ -469,9 +470,10 @@ public sealed partial class HtmlFrontEnd
         StyleId wrapStyle = table.GetAnonymous(owner, DisplayType.Block);
         ComputedValues w = table[wrapStyle];
         bool plain = table[owner].Appearance == AppearanceKind.Base;
+        double z = table[owner].Zoom;
         w.BoxSizing = BoxSizingKind.BorderBox;
-        w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4);
-        w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2);
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4 * z);
+        w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2 * z);
         w.Width = Length.FromPercent(100);
         w.Height = Length.FromPercent(100);
         int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(wrapStyle, in w), -1);
@@ -484,7 +486,7 @@ public sealed partial class HtmlFrontEnd
         ComputedValues s = table[swatchStyle];
         s.BoxSizing = BoxSizingKind.BorderBox;
         s.Height = Length.FromPercent(100);
-        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = plain ? 0 : 1;
+        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = plain ? 0 : z;
         s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
         var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
         s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
@@ -531,10 +533,11 @@ public sealed partial class HtmlFrontEnd
         ComputedValues v = table[anon];
         bool dark = v.DarkScheme;
         v.BoxSizing = BoxSizingKind.BorderBox;
-        v.PaddingTop = v.PaddingBottom = Length.FromPx(1);
-        v.PaddingLeft = v.PaddingRight = Length.FromPx(6);
-        v.MarginRight = Length.FromPx(4);
-        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 2;
+        double fz = v.Zoom;
+        v.PaddingTop = v.PaddingBottom = Length.FromPx(fz);
+        v.PaddingLeft = v.PaddingRight = Length.FromPx(6 * fz);
+        v.MarginRight = Length.FromPx(4 * fz);
+        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 2 * fz;
         v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Outset;
         var line = dark ? new ColorValue(107 / 255f, 107 / 255f, 107 / 255f, 1) : new ColorValue(118 / 255f, 118 / 255f, 118 / 255f, 1);
         v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = line;
@@ -830,8 +833,8 @@ public sealed partial class HtmlFrontEnd
                 {
                     // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
                     bool autoSize = v.Height.IsAuto;
-                    SetContentWidth(ref v, 13, borderBox);
-                    SetContentHeight(ref v, 13, borderBox);
+                    SetContentWidth(ref v, 13 * v.Zoom, borderBox);
+                    SetContentHeight(ref v, 13 * v.Zoom, borderBox);
                     v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
                 }
@@ -845,21 +848,26 @@ public sealed partial class HtmlFrontEnd
                 {
                     // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
                     // wide as its track.
-                    SetContentHeight(ref v, 129, borderBox);
+                    SetContentHeight(ref v, 129 * v.Zoom, borderBox);
                     if (!v.Width.IsAuto)
                     {
-                        SetContentWidth(ref v, 16, borderBox);
+                        SetContentWidth(ref v, 16 * v.Zoom, borderBox);
                     }
 
                     v.BaselineAtBorderEdge = true;
                     break;
                 }
 
-                SetContentWidth(ref v, 129, borderBox);
+                SetContentWidth(ref v, 129 * v.Zoom, borderBox);
                 bool autoHeight = v.Height.IsAuto;
                 if (!autoHeight)
                 {
-                    SetContentHeight(ref v, 16, borderBox);
+                    SetContentHeight(ref v, 16 * v.Zoom, borderBox);
+                }
+                else if (!Forms.DataLists.ListOf(element).IsNull)
+                {
+                    // HTML §4.10.5.1.13: a range whose list names a datalist has room for tick marks, 22 px high in Chrome 156 (the datalist may be empty).
+                    SetContentHeight(ref v, 22 * v.Zoom, borderBox, stretchable: true);
                 }
 
                 // Probe (Chrome 156, grid and flex stretch of a range): a slider fills the stretched area and centers its track in it.
@@ -1336,11 +1344,11 @@ public sealed partial class HtmlFrontEnd
         if (native)
         {
             // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
-            v.ControlInnerPadding = 20;
-            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + 4);
-            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + 16);
-            v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + 1);
-            v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + 1);
+            v.ControlInnerPadding = 20 * v.Zoom;
+            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + (4 * v.Zoom));
+            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + (16 * v.Zoom));
+            v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + v.Zoom);
+            v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + v.Zoom);
         }
         if (v.AspectRatio > 0 && v.Height.Kind == LengthKind.Px && v.Width.IsAuto)
         {

@@ -113,4 +113,22 @@ public class InputPartTests
         var styled = p.Page.Styled.FindBySource(d.Index);
         Assert.True(p.Page.Styled.GetStates(styled).HasFlag(ElementStates.FocusVisible));
     }
+
+    [Fact]
+    public void ARangeNamingADatalistIs22PxHighAndOneNamingNothingIs16()
+    {
+        InteractivePage p = Ix.Page("<datalist id=l></datalist><input id=a type=range list=l><input id=b type=range list=none><input id=c type=range>", 400, 200);
+        Near(22, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Height, 0.5);
+        Near(16, p.Layout.GetBoundingClientRect(Ix.Id(p, "b")).Height, 0.5);
+        Near(16, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Height, 0.5);
+    }
+
+    [Fact]
+    public void ADateRowIsCenteredInAnAuthorHeightTallerThanIt()
+    {
+        InteractivePage p = Ix.Page("<body style=margin:0><input type=date id=d style=\"margin:0;height:60px;font:16px 'Liberation Sans'\">", 400, 200);
+        Rect box = p.Layout.GetBoundingClientRect(Ix.Id(p, "d"));
+        Rect month = Part(p, "d", ControlPart.DateTimeMonthField);
+        Near(box.Y + (box.Height / 2), month.Y + (month.Height / 2), 2);
+    }
 }
