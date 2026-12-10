@@ -122,9 +122,9 @@ public class EmojiPlatformFontTests
         return fb.Build();
     }
 
-    // OneFont 1.9.0-preview.1 drops a glyph whose first character is a joiner, even when it is a ligature of the joiner and the next character:
-    // A U+200D B gives [A] (the ligature, and with it B, is gone). That is why Segoe UI Emoji's families show their first figure only.
-    [Fact(Skip = "OneFont drops a ligature glyph that starts with U+200D; needs a OneFont change (it hides default-ignorable characters by their first character, not by being the character's own glyph).")]
+    // A ligature of U+200D and the next character is a glyph of its own: only a joiner's own glyph is hidden, so A U+200D B shapes as
+    // [A, ligature]. Segoe UI Emoji's families are built this way.
+    [Fact]
     public void AGlyphMadeFromAJoinerAndTheCharacterAfterItIsKept()
     {
         byte[] font = JoinerLigatureFont();
