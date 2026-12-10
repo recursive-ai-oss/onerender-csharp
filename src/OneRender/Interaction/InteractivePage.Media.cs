@@ -171,7 +171,7 @@ public sealed partial class InteractivePage
 
         // Whether the page's own colors move: the scheme, forced colors and the palette are read by the style table, not by the cascade.
         HtmlPageOptions options = _options.WithViewport(_options.ViewportWidth, _options.ViewportHeight, _options.DevicePixelRatio, next, colors, replaceEnvironment: true);
-        bool environmentChanged = options.DarkScheme != _options.DarkScheme || options.ForcedColors != _options.ForcedColors || !Equals(colors, currentColors);
+        bool environmentChanged = options.HasFinePointer != _options.HasFinePointer || options.DarkScheme != _options.DarkScheme || options.ForcedColors != _options.ForcedColors || !Equals(colors, currentColors);
         DocumentStyles before = CurrentView();
         StyleContext context = before.Context;
         bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, current, next);

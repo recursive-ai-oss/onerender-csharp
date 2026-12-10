@@ -9,28 +9,35 @@ namespace OneRender.Tree;
 // that pick a value. Chrome 156 measurements are in docs/forms.md ("Date and time inputs").
 public sealed partial class HtmlFrontEnd
 {
-    // The picker indicator: its box is 19 px wide (2 px of padding round a 15 px icon); the space before it makes the whole indicator
-    // IndicatorSpace wide. Fitted to the five date and time inputs of Chrome 156 at 16 px (docs/forms.md).
+    // The picker indicator's drawn box is 20 px wide (2 px of padding round a 15 px icon).
     private const double IndicatorWidth = 20;
-    private const double CalendarSpace = 39.4;
-    private const double LocalSpace = 37.7;
-    private const double ClockSpace = 31.3;
 
     private const double FieldPadding = 1;
 
-    // The room after the fields (the edit area's own slack, the gap and the indicator) is the 16 px value above plus what it grows with the font:
-    // Chrome 156 measured at 12, 13.33, 16 and 20 px in two families, the five types fitted to within a pixel and a half (docs/forms.md).
-    private static double IndicatorSpace(TemporalType type, double fontSize, double zoom)
+    // What a date or time input is as wide as, measured in Chrome 156 (bundled fonts, 12 to 20 px, two families, docs/forms.md):
+    // - the edit area is the widest text of its fields and separators rounded up to a whole pixel; for the calendar types the year is
+    //   reserved room for six digits, which is two more than the four it shows, unless both min and max are valid, which bound it;
+    // - the indicator is the font size plus 4 px wide for the calendar types, and 1.05 times the font size plus 6 px for a time;
+    // - the input adds 1 px of padding before the fields, and a time keeps 8 px between its edit area and its clock.
+    private static double TemporalContentWidth(TemporalType type, double fields, double digit, double fontSize, double zoom, bool bounded)
     {
-        (double at16, double perPx) = type switch
+        if (type == TemporalType.Time)
         {
-            TemporalType.Time => (ClockSpace, 1.06),
-            TemporalType.DateTimeLocal => (LocalSpace, 1.979),
-            TemporalType.Month => (CalendarSpace, 2.059),
-            TemporalType.Week => (CalendarSpace, 2.097),
-            _ => (CalendarSpace, 2.068),
-        };
-        return Math.Max(0, at16 + (perPx * ((fontSize / zoom) - 16))) * zoom;
+            double indicator = Math.Floor(((1.05 * fontSize) + (6 * zoom)) * 64) / 64;
+            return ((1 + 8) * zoom) + RoundUp(fields) + indicator;
+        }
+
+        return zoom + RoundUp(fields + (bounded ? 0 : 2 * digit)) + fontSize + (4 * zoom);
+    }
+
+    // Layout units are 1/64 px; an edit area is rounded up from what they hold.
+    private static double RoundUp(double width) => Math.Ceiling(Math.Floor(width * 64) / 64);
+
+    // The text between two fields as drawn and measured. Before AM or PM the locale's pattern holds a narrow no-break space (U+202F), not a space.
+    private static string SeparatorText(TemporalEditor ed, int index)
+    {
+        string sep = ed.Separator(index);
+        return index >= 0 && sep == " " && index + 1 < ed.FieldCount && ed.FieldAt(index + 1) == TemporalField.Meridiem ? "\u202F" : sep;
     }
 
     private static ColorValue Rgba(int r, int g, int b, float a = 1f) => new(r / 255f, g / 255f, b / 255f, a);
@@ -95,7 +102,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         TemporalEditor ed = EditorForRender(element, type);
-        double width = Measure(fonts, ed.Separator(-1), in v);
+        double width = Measure(fonts, SeparatorText(ed, -1), in v);
         for (int i = 0; i < ed.FieldCount; i++)
         {
             double widest = 0;
@@ -104,7 +111,7 @@ public sealed partial class HtmlFrontEnd
                 widest = Math.Max(widest, Measure(fonts, candidate, in v));
             }
 
-            width += widest + (2 * FieldPadding * v.Zoom) + Measure(fonts, ed.Separator(i), in v);
+            width += widest + (2 * FieldPadding * v.Zoom) + Measure(fonts, SeparatorText(ed, i), in v);
         }
 
         if (Form is not null && Form.TemporalFocus == element.Index && ed.OnIndicator)
@@ -114,14 +121,9 @@ public sealed partial class HtmlFrontEnd
             v.OutlineAuto = false;
         }
 
-        width += IndicatorSpace(type, v.FontSize, v.Zoom);
-        if (type != TemporalType.Time
-            && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _))
-        {
-            // Chrome 156 draws a calendar field with both a valid minimum and a valid maximum 18 px (17 for datetime-local) narrower: it measured
-            // 120 against 138 for date, 148 against 166 for month, 137 against 155 for week and 203 against 220 for datetime-local.
-            width -= (type == TemporalType.DateTimeLocal ? 17 : 18) * v.Zoom;
-        }
+        bool bounded = type != TemporalType.Time
+            && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _);
+        width = TemporalContentWidth(type, width, Measure(fonts, "0", in v), v.FontSize, v.Zoom, bounded);
 
         double line = FormMetrics.UsedLineHeight(fonts, in v);
         double inner = type == TemporalType.Time ? Math.Max(line, ClockHeight(in v)) : line;
@@ -231,19 +233,13 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        AddText(fields, ed.Separator(-1));
+        AddText(fields, SeparatorText(ed, -1));
         for (int i = 0; i < ed.FieldCount; i++)
         {
             (StyleId fieldBase, ComputedValues f) = Start(fields, DisplayType.Inline);
             f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding * zoom);
             f.Control = ControlKind.TemporalField;
             f.ControlFraction = i;
-            if (i > 0 && ed.FieldAt(i) == TemporalField.Meridiem && ed.Separator(i - 1) == " ")
-            {
-                // Chrome 156 leaves about 3.2 px (not a whole space) between the last time field and AM/PM, at 16 px and at 20 px alike.
-                f.MarginLeft = Length.FromPx((3.2 * zoom) - Measure(table.Fonts, " ", in owner));
-            }
-
             f.Cursor = CursorKind.Default;
             if (disabled)
             {
@@ -262,7 +258,7 @@ public sealed partial class HtmlFrontEnd
                 AddText(field, ed.FieldText(i));
             }
 
-            AddText(fields, ed.Separator(i));
+            AddText(fields, SeparatorText(ed, i));
         }
 
         (StyleId indBase, ComputedValues ind) = Start(wrap, DisplayType.Block);
@@ -271,7 +267,7 @@ public sealed partial class HtmlFrontEnd
         ind.Width = Length.FromPx(indWidth);
         ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15 * zoom));
         ind.FlexShrink = 0;
-        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type, owner.FontSize, zoom) - indWidth));
+        ind.MarginLeft = Length.FromPx(type == TemporalType.Time ? 8 * zoom : 0);
         if (disabled || element.HasAttribute("readonly"))
         {
             // Chrome 156 draws no calendar or clock on a disabled or read-only field; the room stays.

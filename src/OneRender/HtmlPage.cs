@@ -132,6 +132,8 @@ public sealed class HtmlPageOptions
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
+    internal bool HasFinePointer => Media is not { } m || m.AnyPointer == PointerCapability.Fine;
+
     internal bool ForcedColors => Media is { } m && m.ForcedColors;
 
     /// <summary>
@@ -1044,7 +1046,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, ResizeHandles = Options.HasFinePointer }, cancellationToken);
     }
 
     /// <summary>

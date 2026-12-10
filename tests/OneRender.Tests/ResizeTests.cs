@@ -5,6 +5,7 @@ using OneRender.Painting;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Css;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -247,5 +248,89 @@ public class ResizeTests
         FingerDrag(p, r.X + r.Width + 3, r.Y + r.Height + 3, r.X + r.Width + 40, r.Y + r.Height + 40);
         Assert.Equal(r.Width, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Width);
         Assert.Equal(r.Height, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Height);
+    }
+
+    // A phone has no fine pointer: its browsers draw no handle and offer no resize (checked in a touch-emulating Chrome, where computed `resize`
+    // stays `both`). A host with a mouse or touchpad keeps both.
+    private const string TouchOnlyPage = "<style>body{margin:8px}</style><textarea id=t style='width:160px;height:80px'>hello</textarea><div id=d style='resize:both;overflow:auto;width:120px;height:60px;border:1px solid #888'>box</div>";
+
+    private static InteractivePage Phone(string html, PointerCapability any)
+    {
+        var media = new MediaFeatures { PrimaryPointer = any, AnyPointer = any, Hover = HoverCapability.None, AnyHover = HoverCapability.None };
+        return InteractivePage.Create(Ix.Head + html + "</body></html>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden, Media = media });
+    }
+
+    private static RgbaImage Draw(InteractivePage p)
+    {
+        var list = new RetainedDisplayList();
+        p.Repaint(new Painter(), list, new PaintOptions(300, 200) { Fonts = FontProviders.CreateDefault() });
+        return DisplayListRasterizer.Render(list.Current, 300, 200, new RasterOptions());
+    }
+
+    private static void Dump(string name, RgbaImage image)
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, name), image.ToPng());
+        }
+    }
+
+    // How many pixels of the box's bottom right 16 px square differ from the same square of an image painted with no handle at all.
+    private static int Differing(RgbaImage a, RgbaImage b, Layout.Rect r)
+    {
+        int n = 0;
+        for (int y = (int)Math.Round(r.Y + r.Height) - 16; y < (int)Math.Round(r.Y + r.Height); y++)
+        {
+            for (int x = (int)Math.Round(r.X + r.Width) - 16; x < (int)Math.Round(r.X + r.Width); x++)
+            {
+                int i = ((y * a.Width) + x) * 4;
+                if (!a.Pixels.AsSpan(i, 4).SequenceEqual(b.Pixels.AsSpan(i, 4)))
+                {
+                    n++;
+                }
+            }
+        }
+
+        return n;
+    }
+
+    [Theory]
+    [InlineData(PointerCapability.Coarse)]
+    [InlineData(PointerCapability.None)]
+    public void WithoutAFinePointerNoHandleIsDrawnAndNoneDrags(PointerCapability any)
+    {
+        InteractivePage touch = Phone(TouchOnlyPage, any);
+        InteractivePage mouse = Phone(TouchOnlyPage, PointerCapability.Fine);
+        RgbaImage coarse = Draw(touch), fine = Draw(mouse);
+        Dump("resize-" + any + ".png", coarse);
+        Dump("resize-fine.png", fine);
+        foreach (string id in new[] { "t", "d" })
+        {
+            Layout.Rect r = mouse.Layout.GetBoundingClientRect(Ix.Id(mouse, id));
+            Assert.True(Differing(coarse, fine, r) > 8, id + ": the fine-pointer page draws a handle, the coarse one does not");
+            Assert.Equal("both", touch.GetResolvedValue(Ix.Id(touch, id), "resize"));
+            Assert.False(touch.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
+            Assert.True(mouse.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
+            Drag(touch, r.X + r.Width - 5, r.Y + r.Height - 5, r.X + r.Width + 40, r.Y + r.Height + 20);
+            FingerDrag(touch, r.X + r.Width - 5, r.Y + r.Height - 5, r.X + r.Width + 40, r.Y + r.Height + 20);
+            Layout.Rect after = touch.Layout.GetBoundingClientRect(Ix.Id(touch, id));
+            Assert.Equal(r.Width, after.Width);
+            Assert.Equal(r.Height, after.Height);
+        }
+    }
+
+    [Fact]
+    public void TheHandleFollowsTheHostsPointerAtRunTime()
+    {
+        InteractivePage p = Phone(TouchOnlyPage, PointerCapability.Fine);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
+        RgbaImage withHandle = Draw(p);
+        p.SetMedia(new MediaFeatures { PrimaryPointer = PointerCapability.Coarse, AnyPointer = PointerCapability.Coarse });
+        RgbaImage without = Draw(p);
+        Assert.True(Differing(withHandle, without, r) > 8);
+        Assert.False(p.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
+        p.SetMedia(new MediaFeatures());
+        Assert.True(p.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
+        Assert.Equal(0, Differing(withHandle, Draw(p), r));
     }
 }

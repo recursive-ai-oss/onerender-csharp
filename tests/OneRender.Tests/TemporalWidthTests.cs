@@ -8,7 +8,8 @@ namespace OneRender.Tests;
 
 /// <summary>
 /// The width of a date, time, month, datetime-local and week input at 12, 13.33, 16 and 20 px, against Chrome 156's (bundled fonts, both
-/// families, a value set). The room after the fields grows with the font; the remaining difference is the text measure of the family.
+/// families, a value set), within a pixel. The edit area is the widest text rounded up to a whole pixel, the calendar types reserve six digits
+/// for the year (two more than shown) unless both <c>min</c> and <c>max</c> bound it, and the space before AM or PM is U+202F.
 /// </summary>
 public class TemporalWidthTests
 {
@@ -59,6 +60,27 @@ public class TemporalWidthTests
         string html = $"<!doctype html><body style='margin:0'><input id=i type={type} value='{value}' style='font:{px.ToString(System.Globalization.CultureInfo.InvariantCulture)}px {family}'>";
         InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
         double width = p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Width;
-        Assert.True(Math.Abs(width - chrome) <= 2.5, $"{family} {px}px {type}: {width:0.00} against Chrome's {chrome}");
+        Assert.True(Math.Abs(width - chrome) <= 1.0, $"{family} {px}px {type}: {width:0.00} against Chrome's {chrome}");
+    }
+
+    // Chrome 156 with a valid min and max on each type, Liberation Sans 16 px: the year needs no reserve.
+    [Theory]
+    [InlineData("date", 120)]
+    [InlineData("month", 148)]
+    [InlineData("week", 137)]
+    [InlineData("datetime-local", 203)]
+    public void AnInputWithBothBoundsIsNarrowerAsInChrome(string type, double chrome)
+    {
+        (string value, string min, string max) = type switch
+        {
+            "date" => ("2026-06-15", "2020-01-01", "2030-12-31"),
+            "month" => ("2026-06", "2020-01", "2030-12"),
+            "week" => ("2026-W24", "2020-W01", "2030-W52"),
+            _ => ("2026-06-15T09:30", "2020-01-01T00:00", "2030-12-31T23:59"),
+        };
+        string html = $"<!doctype html><body style='margin:0'><input id=i type={type} value='{value}' min='{min}' max='{max}' style='font:16px Liberation Sans'>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        double width = p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Width;
+        Assert.True(Math.Abs(width - chrome) <= 1.0, $"{type} with min and max: {width:0.00} against Chrome's {chrome}");
     }
 }
