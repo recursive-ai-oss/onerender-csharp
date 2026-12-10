@@ -141,7 +141,8 @@ public sealed partial class Painter
 
                 PathBuffer path = _glyphPath ??= new PathBuffer();
                 path.Clear();
-                outline.Write(new PathSink(path));
+                (_pathSink ??= new PathSink()).Path = path;
+                outline.Write(_pathSink);
                 (float minX, float minY, float maxX, float maxY) = outline.ControlBox();
                 _list.PushClipPath(PaintId(), path);
                 _scopes++;
@@ -563,16 +564,20 @@ public sealed partial class Painter
         _list.FillRect(PaintId(), extent, paint);
     }
 
-    private sealed class PathSink(PathBuffer path) : OneFont.IOutlineSink
+    private PathSink? _pathSink;
+
+    private sealed class PathSink : OneFont.IOutlineSink
     {
-        public void MoveTo(float x, float y) => path.MoveTo(x, y);
+        public PathBuffer Path = null!;
 
-        public void LineTo(float x, float y) => path.LineTo(x, y);
+        public void MoveTo(float x, float y) => Path.MoveTo(x, y);
 
-        public void QuadTo(float cx, float cy, float x, float y) => path.QuadTo(cx, cy, x, y);
+        public void LineTo(float x, float y) => Path.LineTo(x, y);
 
-        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y) => path.CubicTo(c1x, c1y, c2x, c2y, x, y);
+        public void QuadTo(float cx, float cy, float x, float y) => Path.QuadTo(cx, cy, x, y);
 
-        public void Close() => path.Close();
+        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y) => Path.CubicTo(c1x, c1y, c2x, c2y, x, y);
+
+        public void Close() => Path.Close();
     }
 }

@@ -13,6 +13,11 @@ using OneRender.Text;
 // First, on a fresh runtime: this is the minimal reproduction of the crash described below.
 PagesAcrossCollections();
 
+if (!ColorGlyphsOk())
+{
+    throw new InvalidOperationException("colour glyphs did not draw");
+}
+
 Console.WriteLine(EngineInfo.Name);
 FontFaceInfo face = DefaultFonts.GetFaces("Carlito")[0];
 byte[] bytes = face.ReadAllBytes();
@@ -202,6 +207,42 @@ static void PagesAcrossCollections()
     Console.WriteLine("pages across collections ok");
 }
 
+
+// Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
+static bool ColorGlyphsOk()
+{
+    foreach ((byte[] font, string family, string glyph) in new (byte[], string, string)[]
+    {
+        (OneRender.TestSupport.ColorFontMaker.Colr(), "ColrTest", "B"),
+        (OneRender.TestSupport.ColorFontMaker.Sbix(), "SbixTest", "A"),
+        (OneRender.TestSupport.ColorFontMaker.Svg(true), "SvgTest", "A"),
+    })
+    {
+        OneRender.Text.TextFontProvider fonts = FontProviders.CreateDefault();
+        if (!fonts.Catalog.AddFont(font))
+        {
+            return false;
+        }
+
+        RgbaImage img = HtmlRender.ToImage("<body style=\"margin:0;font:60px " + family + ";line-height:60px\">" + glyph + "</body>", new HtmlRenderOptions { Width = 80, Height = 80, Fonts = fonts });
+        bool coloured = false;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            if (img.Pixels[i] < 200 && img.Pixels[i + 2] > 100)
+            {
+                coloured = true;
+                break;
+            }
+        }
+
+        if (!coloured)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 internal sealed class NoFonts : OneRender.Layout.IFontProvider
 {
