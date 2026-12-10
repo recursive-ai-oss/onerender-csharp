@@ -391,6 +391,20 @@ public sealed partial class InteractivePage
             _mediaOriginY = input.Y - ly;
         }
 
+        // A press anywhere else dismisses a menu that is open on another element, and is not a click on what is under it.
+        bool dismissed = false;
+        if (input.Action == PointerAction.Down && input.Button == 0)
+        {
+            foreach (HtmlMediaElement other in _page.Form.MediaElements)
+            {
+                if (other.Menu != MediaMenuKind.None && !ReferenceEquals(other, under))
+                {
+                    CloseMediaMenu(other);
+                    dismissed = true;
+                }
+            }
+        }
+
         if (!ReferenceEquals(_mediaHover, under) && _mediaHover is { } left)
         {
             left.PointerInside = false;
@@ -416,9 +430,14 @@ public sealed partial class InteractivePage
 
         under.PointerInside = true;
         under.LastMoveTime = input.Time;
-        bool barVisible = !under.IsVideo || under.Paused || under.Ended || !under.BarHidden;
+        bool barVisible = !under.IsVideo || under.Paused || under.Ended || !under.BarHidden || under.Menu != MediaMenuKind.None;
         MediaLayout layout = LayoutOf(under, cw, ch, VolumeOpen(under));
         int part = barVisible ? (int)layout.HitTest(lx, ly) : -1;
+        if (under.Menu != MediaMenuKind.None && MediaMenuPointer(under, in input, lx, ly, cw, ch, part == (int)MediaPart.Overflow))
+        {
+            return InputOutcome.None;
+        }
+
         if (under.PartHover != part)
         {
             under.PartHover = part;
@@ -435,7 +454,7 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
-            under.PressWasPart = part >= 0;
+            under.PressWasPart = part >= 0 || dismissed;
             if (part >= 0 && under.ControlsEnabled || part == (int)MediaPart.Overflow)
             {
                 under.PartPress = part;
@@ -528,7 +547,7 @@ public sealed partial class InteractivePage
     }
 
     // What a button of the controls does (the engine's own default actions, HTML §4.8.11.14 user interface).
-    private static InputOutcome ActivateMediaPart(HtmlMediaElement m, MediaPart part)
+    private InputOutcome ActivateMediaPart(HtmlMediaElement m, MediaPart part, bool keyboard = false)
     {
         switch (part)
         {
@@ -548,6 +567,9 @@ public sealed partial class InteractivePage
                 break;
             case MediaPart.Fullscreen:
                 _ = m.SetFullscreen(!m.Fullscreen);
+                break;
+            case MediaPart.Overflow:
+                ToggleMediaMenu(m, keyboard);
                 break;
         }
 
@@ -651,10 +673,21 @@ public sealed partial class InteractivePage
         }
 
         string key = input.Key ?? string.Empty;
+        if (m.Menu != MediaMenuKind.None)
+        {
+            return MediaMenuKey(m, key, out outcome);
+        }
+
         int part = m.PartFocus;
         if (part == (int)MediaPart.Overflow)
         {
-            return key is " " or "Enter";
+            if (key is " " or "Enter")
+            {
+                outcome |= ActivateMediaPart(m, MediaPart.Overflow, keyboard: true);
+                return true;
+            }
+
+            return false;
         }
 
         if (!m.ControlsEnabled && key != "Tab")
@@ -738,6 +771,7 @@ public sealed partial class InteractivePage
         {
             o.Focused = false;
             o.PartFocus = -1;
+            CloseMediaMenu(o);
             o.Touch();
         }
 
@@ -856,7 +890,7 @@ public sealed partial class InteractivePage
 
         foreach (HtmlMediaElement m in _page.Form.MediaElements)
         {
-            if (m.IsVideo && m.PointerInside && !m.BarHidden && m.IsPlaying && !m.ScrubbingDrag && m.PartFocus < 0 && nowMs - m.LastMoveTime >= 3000)
+            if (m.IsVideo && m.PointerInside && !m.BarHidden && m.IsPlaying && !m.ScrubbingDrag && m.PartFocus < 0 && m.Menu == MediaMenuKind.None && nowMs - m.LastMoveTime >= 3000)
             {
                 m.BarHidden = true;
                 m.Touch();

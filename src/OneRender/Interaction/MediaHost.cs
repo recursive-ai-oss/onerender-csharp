@@ -74,6 +74,20 @@ public enum MediaErrorCode : byte
 /// <param name="End">Where the span ends.</param>
 public readonly record struct MediaTimeRange(double Start, double End);
 
+/// <summary>What a host can do for the built-in controls beyond playing; the overflow menu only offers what the host says it can.</summary>
+[Flags]
+public enum MediaHostFeatures : byte
+{
+    /// <summary>Nothing beyond playing.</summary>
+    None = 0,
+
+    /// <summary>The player honours <see cref="IMediaPlayer.SetPlaybackRate"/>, so the menu offers playback speed.</summary>
+    PlaybackRate = 1,
+
+    /// <summary>The host can show a video in a floating window (<see cref="IMediaHost.SetPictureInPicture"/>), so the menu offers picture in picture.</summary>
+    PictureInPicture = 2,
+}
+
 /// <summary>
 /// What a page asks of its host to play <c>video</c> and <c>audio</c>: say which types it can play and open a player for a chosen resource.
 /// The engine owns the element (selection of the resource, events, controls, layout, painting); the host owns loading, decoding and the clock.
@@ -104,6 +118,18 @@ public interface IMediaHost
     /// <param name="enter">True to enter, false to leave.</param>
     /// <returns>True when the host takes the request and will report the outcome with <see cref="MediaSink.FullscreenChanged"/>; false to decline.</returns>
     bool SetFullscreen(Node element, bool enter) => false;
+
+    /// <summary>What the host can do for the overflow menu. The default is playback speed only; a host that cannot change the rate returns <see cref="MediaHostFeatures.None"/>.</summary>
+    MediaHostFeatures Features => MediaHostFeatures.PlaybackRate;
+
+    /// <summary>
+    /// Shows a video in a floating window or brings it back (the overflow menu's picture-in-picture entry). Only asked when <see cref="Features"/>
+    /// includes <see cref="MediaHostFeatures.PictureInPicture"/>.
+    /// </summary>
+    /// <param name="element">The <c>video</c> element.</param>
+    /// <param name="enter">True to float it, false to bring it back.</param>
+    /// <returns>True when the host takes the request; false when it cannot now (the entry then does nothing).</returns>
+    bool SetPictureInPicture(Node element, bool enter) => false;
 }
 
 /// <summary>What the engine hands the host to open one resource.</summary>

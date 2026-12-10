@@ -349,6 +349,11 @@ public sealed partial class Painter
             PaintGapRules(f, in v);
         }
 
+        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.0 or 1.0 && !g.Border.IsEmpty)
+        {
+            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0);
+        }
+
         if (look is NativeLook.Overlay or NativeLook.Bare)
         {
             PaintNativeParts(f, in v, in g);
@@ -2087,6 +2092,12 @@ public sealed partial class Painter
         }
 
         if (v.Visibility != VisibilityKind.Visible || !v.HasOutline)
+        {
+            return;
+        }
+
+        // Chrome keeps the focus ring on a control of a media element and takes it off the element itself while a control has the focus.
+        if (v.OutlineAuto && MediaOf(box) is { PartFocus: >= 0 })
         {
             return;
         }

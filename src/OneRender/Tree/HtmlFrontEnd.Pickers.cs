@@ -399,11 +399,6 @@ public sealed partial class HtmlFrontEnd
         v.AlignItems = AlignKind.Center;
         v.TextAlign = TextAlignKind.Center;
         v.FontWeight = bold ? 700 : 400;
-        if (text is "\u2191" or "\u2193")
-        {
-            v.FontSize = 26;
-        }
-
         if (padLeft > 0)
         {
             v.PaddingLeft = Length.FromPx(padLeft);
@@ -532,8 +527,8 @@ public sealed partial class HtmlFrontEnd
         {
             string title = s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture);
             TitleWithCaret(row, title);
-            _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
+            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
         }
 
         int head = Row(root, 24, marginTop: 11);
@@ -609,8 +604,8 @@ public sealed partial class HtmlFrontEnd
         if (row >= 0)
         {
             TitleWithCaret(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
+            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
         }
 
         for (int r = 0; r < 3; r++)

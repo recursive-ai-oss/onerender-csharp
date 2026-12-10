@@ -207,3 +207,60 @@ internal struct MediaLayout
         _ => false,
     };
 }
+
+/// <summary>Which menu of the overflow button is showing.</summary>
+internal enum MediaMenuKind : byte
+{
+    None,
+    Main,
+    Speed,
+}
+
+/// <summary>An entry of the overflow menu.</summary>
+internal enum MediaMenuItem : byte
+{
+    PlaybackSpeed,
+    PictureInPicture,
+}
+
+/// <summary>
+/// Where the overflow menu of a <c>video</c> or <c>audio</c> sits in the element's content box (origin at its top left, CSS px), measured on
+/// Chrome's: a 200 px panel above the bar, 4 px in from the right edge of a video and 14 px for audio, rows of 46 px (48 px in the speed list).
+/// </summary>
+internal static class MediaMenuLayout
+{
+    public const double Width = 200;
+    public const double MainRow = 46;
+    public const double SpeedRow = 48;
+
+    /// <summary>The playback rates of the speed list, top to bottom.</summary>
+    public static readonly double[] Rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+    public static string RateLabel(double rate) => rate == 1 ? "Normal" : rate.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The panel for <paramref name="rows"/> rows. A list taller than the room above the bar is cut at the top of the element and scrolls.</summary>
+    public static MediaRect Panel(bool audio, double w, double h, int rows, double rowHeight)
+    {
+        double right = audio ? w - 14 : w - 4;
+        double bottom = audio ? h - 15 : h - 28;
+        double top = Math.Max(audio ? -7 : 0, bottom - (rows * rowHeight));
+        return new MediaRect(right - Width, top, Width, bottom - top);
+    }
+
+    /// <summary>The scroll offset that keeps row <paramref name="row"/> in view, given the current one.</summary>
+    public static double ScrollTo(MediaRect panel, int rows, double rowHeight, int row, double current)
+    {
+        double max = Math.Max(0, (rows * rowHeight) - panel.H);
+        double top = row * rowHeight, bottom = top + rowHeight;
+        if (top < current)
+        {
+            current = top;
+        }
+        else if (bottom > current + panel.H)
+        {
+            current = bottom - panel.H;
+        }
+
+        return Math.Clamp(current, 0, max);
+    }
+}

@@ -192,6 +192,15 @@ public sealed class HtmlMediaElement
 
     internal bool BarHidden { get; set; }
 
+    // The overflow menu: which one shows, its entries, the row the pointer or the arrow keys are on (-1 none) and the speed list's scroll offset.
+    internal MediaMenuKind Menu { get; set; }
+
+    internal MediaMenuItem[] MenuItems { get; set; } = [];
+
+    internal int MenuHover { get; set; } = -1;
+
+    internal double MenuScroll { get; set; }
+
     internal double LastMoveTime { get; set; }
 
     internal bool ScrubbingDrag { get; set; }
