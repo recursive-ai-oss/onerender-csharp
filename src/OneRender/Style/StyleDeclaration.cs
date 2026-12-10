@@ -458,6 +458,8 @@ internal sealed class OneHtmlSource : DeclarationSource
         return sv?.Source?.SheetUrl;
     }
 
+    public override SpecifiedValue GetSpecified(PropertyId id) => _style is null ? default : _style.GetSpecified(DeclaredName(id));
+
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
     {
         value = default;

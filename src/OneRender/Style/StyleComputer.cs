@@ -33,6 +33,13 @@ internal abstract class DeclarationSource
     /// (CSS Values 4 §4.5.1), anywhere else to the document.
     /// </summary>
     public virtual string? SheetUrl(PropertyId id) => null;
+
+    /// <summary>
+    /// How the winning declaration of <paramref name="id"/> wrote its value (a system color, a CSS-wide keyword, anything else), which CSS Color
+    /// Adjust 1 §3.1 needs because a system color the author wrote survives forced colors and the same color arrived at any other way does not.
+    /// A source that cannot tell answers <see cref="SpecifiedKind.None"/>, and the computed value alone decides.
+    /// </summary>
+    public virtual SpecifiedValue GetSpecified(PropertyId id) => default;
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
