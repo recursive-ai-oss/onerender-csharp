@@ -23,6 +23,7 @@ public sealed partial class InteractivePage
     {
         public bool Active;
         public Node Element;
+        public RecursiveAI.OneHtml.Mutation.MutableNode Live; // the element on a live document: a frame between two inputs replaces the snapshot
         public double StartX, StartY;
         public double StartWidth, StartHeight; // border box, CSS px
         public double ExtraWidth, ExtraHeight; // padding and border: what a content-box size leaves out
@@ -117,6 +118,7 @@ public sealed partial class InteractivePage
         {
             Active = true,
             Element = element,
+            Live = _mutable is not null ? _snap!.ToMutable(element) : default,
             StartX = p.X,
             StartY = p.Y,
             StartWidth = bb.Width,
@@ -163,7 +165,15 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        InputOutcome o = SetAttribute(Renode(d.Element), "style", next, ct);
+        // A frame drawn since the press replaced the snapshot the press saw; the live node is found again in the current one.
+        Node target = _mutable is not null ? _bridge.ToNode(d.Live) : Renode(d.Element);
+        if (target.IsNull)
+        {
+            _resizeDrag = default;
+            return InputOutcome.None;
+        }
+
+        InputOutcome o = SetAttribute(target, "style", next, ct);
         _resizeDrag.Style = next;
         return o;
     }

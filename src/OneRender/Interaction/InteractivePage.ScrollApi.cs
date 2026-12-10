@@ -296,6 +296,11 @@ public sealed partial class InteractivePage
     internal bool ScrollToFragment(Node element)
     {
         FlushPending();
+        if (!element.IsNull && RevealHiddenUntilFound(element))
+        {
+            FlushPending();
+        }
+
         int f = element.IsNull ? -1 : FragmentIndexOf(element);
         if (f < 0)
         {

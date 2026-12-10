@@ -40,7 +40,59 @@ public sealed partial class InteractivePage
         return 0;
     }
 
-    private void HookTopLayer() => _page.Form.TopLayerOrderOf = TopLayerOrderOf;
+    // The modal dialogs, the one added first first. The topmost makes the rest of the document inert (HTML "blocked by a modal dialog").
+    private readonly List<MutableNode> _modals = [];
+
+    // Whether a modal dialog blocks the node: there is one, and the node is not an inclusive descendant of the topmost (shadow trees count
+    // through their host).
+    private bool BlockedByModal(Node node)
+    {
+        WorkingSnapshot snap = _bridge.Snap;
+        if (_modals.Count == 0 || !ReferenceEquals(node.Document, snap.Document))
+        {
+            return false;
+        }
+
+        MutableNode top = _modals[^1];
+        for (MutableNode m = snap.ToMutable(node); !m.IsNull; m = m.Parent.IsNull ? m.Host : m.Parent)
+        {
+            if (m == top)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void HookTopLayer()
+    {
+        _page.Form.TopLayerOrderOf = TopLayerOrderOf;
+        _page.Form.BlockedByModal = BlockedByModal;
+        _page.Form.ModalCount = _modals.Count;
+    }
+
+    // Records a modal change. Returns whether the set of modal dialogs changed.
+    private bool NoteModal(Node element, bool modal)
+    {
+        MutableNode m = _bridge.Snap.ToMutable(element);
+        int at = m.IsNull ? -1 : _modals.IndexOf(m);
+        if (m.IsNull || modal == (at >= 0))
+        {
+            return false;
+        }
+
+        if (modal)
+        {
+            _modals.Add(m);
+        }
+        else
+        {
+            _modals.RemoveAt(at);
+        }
+
+        return true;
+    }
 
     // Records a modal or popover change. Returns whether the top layer's membership changed.
     private bool NoteTopLayer(Node element, bool inLayer)
@@ -82,7 +134,8 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// Sets whether an element is in the top layer as a modal (<c>dialog.showModal()</c>, fullscreen). It feeds <c>:modal</c>; the page does
-    /// not draw a backdrop or make the rest of the document inert.
+    /// makes the rest of the document inert, as a modal dialog does (HTML "blocked by a modal dialog"): the page outside the topmost modal
+    /// is not hit, cannot take focus and its text cannot be selected, and its <c>::backdrop</c> covers the viewport and is hit in its place.
     /// </summary>
     /// <param name="element">The element.</param>
     /// <param name="modal">True when it is modal.</param>
@@ -220,6 +273,10 @@ public sealed partial class InteractivePage
                     if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
                     {
                         topLayerChanged |= NoteTopLayer(c.Element, c.Value == true);
+                        if (c.Kind == FormStateKind.Modal)
+                        {
+                            topLayerChanged |= NoteModal(c.Element, c.Value == true);
+                        }
                     }
 
                     break;
