@@ -1,0 +1,514 @@
+using OneRender.Forms;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Events;
+
+namespace OneRender.Interaction;
+
+// Date and time inputs, color and file inputs, datalist suggestions and the popups that pick a value (HTML §4.10.5.1.7 to §4.10.5.1.18, §4.10.8).
+// A popup is part of the page while it is open: the front end builds it into the control's subtree (in the top layer, like an open drop-down), so
+// it is painted, hit-tested and read through the same fragment tree as everything else. Judging it is by :open, the value and the events.
+public sealed partial class InteractivePage
+{
+    private bool _focusBackward;
+
+    /// <summary>
+    /// What the page asks of its host for form controls that need the operating system: the file chooser of <c>input type=file</c>, and optionally
+    /// a native color or date picker. Null (the default): choosing files is unavailable and the page shows its own color and date popups.
+    /// </summary>
+    public IFormHost? FormHost { get; set; }
+
+    /// <summary>
+    /// The kind of host request that last found no host to take it (a click on a file input while <see cref="FormHost"/> is null or declined it), or
+    /// <see cref="HostRequestKind.None"/>. The same call also returns <see cref="InputOutcome.HostUnavailable"/>.
+    /// </summary>
+    public HostRequestKind UnavailableRequest { get; private set; }
+
+    // ------------------------------------------------------------------ values of the controls this file owns
+
+    private static bool IsFileInput(Node n) => FocusRules.IsHtml(n, "input") && TypeOf(n) == "file";
+
+    private static bool IsColorInput(Node n) => FocusRules.IsHtml(n, "input") && TypeOf(n) == "color";
+
+    private static bool IsNumberInput(Node n) => FocusRules.IsHtml(n, "input") && TypeOf(n) == "number";
+
+    private TemporalEditor? TemporalFor(Node input, bool create)
+    {
+        TemporalType t = TemporalInputs.TypeOf(input);
+        if (t == TemporalType.None)
+        {
+            return null;
+        }
+
+        if (_page.Form.TryGetTemporal(input, out TemporalEditor? ed))
+        {
+            Node cur = DocumentSnapshots.Current(input);
+            ed.Min = cur.GetAttribute("min");
+            ed.Max = cur.GetAttribute("max");
+            return ed;
+        }
+
+        if (!create)
+        {
+            return null;
+        }
+
+        ed = TemporalInputs.NewEditor(input, t, TemporalInputs.AttributeValue(input, t));
+        _page.Form.SetTemporal(input, ed);
+        return ed;
+    }
+
+    private string TemporalValueOf(Node input)
+    {
+        TemporalEditor? ed = TemporalFor(input, create: false);
+        return ed is not null ? ed.Value : TemporalInputs.AttributeValue(input, TemporalInputs.TypeOf(input));
+    }
+
+    private bool TemporalIsBad(Node input) => TemporalFor(input, create: false) is { IsBad: true };
+
+    private string ColorValueOf(Node input) => _page.Form.TryGetColor(input, out string v) ? v : ColorValues.Sanitize(DocumentSnapshots.Attr(input, "value"));
+
+    private Interaction.HostFile[] FilesOf(Node input) => _page.Form.TryGetFiles(input, out Interaction.HostFile[] f) ? f : [];
+
+    // The value property of the controls that have no text session: a date or time, a color, the fake path of a chosen file.
+    private bool TryGetPickerValue(Node control, out string value)
+    {
+        value = string.Empty;
+        if (!FocusRules.IsHtml(control, "input"))
+        {
+            return false;
+        }
+
+        if (TemporalInputs.TypeOf(control) != TemporalType.None)
+        {
+            value = TemporalValueOf(control);
+            return true;
+        }
+
+        if (IsColorInput(control))
+        {
+            value = ColorValueOf(control);
+            return true;
+        }
+
+        if (IsFileInput(control))
+        {
+            Interaction.HostFile[] files = FilesOf(control);
+            value = files.Length > 0 ? "C:\\fakepath\\" + files[0].Name : string.Empty;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TrySetPickerValue(Node control, string value, CancellationToken ct, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (!FocusRules.IsHtml(control, "input"))
+        {
+            return false;
+        }
+
+        TemporalType t = TemporalInputs.TypeOf(control);
+        if (t != TemporalType.None)
+        {
+            TemporalEditor ed = TemporalFor(control, create: true)!;
+            ed.Load(TemporalValues.Sanitize(t, value));
+            _page.Form.SetTemporal(control, ed);
+            outcome = Rebuild(ct);
+            return true;
+        }
+
+        if (IsColorInput(control))
+        {
+            _page.Form.SetColor(control, ColorValues.Sanitize(value));
+            outcome = Rebuild(ct);
+            return true;
+        }
+
+        if (IsFileInput(control))
+        {
+            // HTML §4.10.5.1.18: only the empty string may be set; it empties the list.
+            if (value.Length == 0 && FilesOf(control).Length > 0)
+            {
+                _page.Form.SetFiles(control, []);
+                outcome = Rebuild(ct);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // ------------------------------------------------------------------ file input
+
+    /// <summary>The files chosen for a file input.</summary>
+    /// <param name="input">An <c>input type=file</c>.</param>
+    /// <returns>The files in the order chosen; empty for anything else.</returns>
+    public IReadOnlyList<HostFile> GetFiles(Node input) => IsFileInput(input) ? FilesOf(input) : [];
+
+    /// <summary>
+    /// Gives a file input the files the user chose (the answer to <see cref="IFormHost.RequestFiles"/>, or a host's drop): the list is replaced (an input
+    /// without <c>multiple</c> keeps only the first file), the label shows the name, and <c>input</c> then <c>change</c> fire. Choosing exactly the files the
+    /// input already holds changes nothing and fires nothing; an empty list is a cancel (see <see cref="CancelFileChooser"/>).
+    /// </summary>
+    /// <param name="input">An <c>input type=file</c>.</param>
+    /// <param name="files">The files.</param>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ChooseFiles(Node input, IReadOnlyList<HostFile> files, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        if (input.IsNull || !IsFileInput(input) || IsDisabledControl(input))
+        {
+            return InputOutcome.None;
+        }
+
+        if (files.Count == 0)
+        {
+            return CancelFileChooser(input, cancellationToken);
+        }
+
+        bool multiple = FocusRules.HasAttribute(input, "multiple");
+        int n = multiple ? files.Count : 1;
+        var list = new HostFile[n];
+        for (int i = 0; i < n; i++)
+        {
+            list[i] = files[i];
+        }
+
+        HostFile[] old = FilesOf(input);
+        bool same = old.Length == list.Length;
+        for (int i = 0; same && i < list.Length; i++)
+        {
+            same = old[i].Name == list[i].Name && old[i].Size == list[i].Size && old[i].Type == list[i].Type && old[i].LastModified == list[i].LastModified;
+        }
+
+        _page.Form.SetFiles(input, list);
+        if (same)
+        {
+            return InputOutcome.None;
+        }
+
+        InputOutcome o = Rebuild(cancellationToken);
+        FireSimple("input", true, false, input, _lastTime);
+        FireSimple("change", true, false, input, _lastTime);
+        return o;
+    }
+
+    /// <summary>Tells a file input that the user closed the file chooser without choosing: a <c>cancel</c> event fires on it (HTML §4.10.5.1.18) and nothing changes.</summary>
+    /// <param name="input">An <c>input type=file</c>.</param>
+    /// <param name="cancellationToken">Reserved.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome CancelFileChooser(Node input, CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        if (input.IsNull || !IsFileInput(input))
+        {
+            return InputOutcome.None;
+        }
+
+        FireSimple("cancel", true, false, input, _lastTime);
+        return InputOutcome.None;
+    }
+
+    private InputOutcome RequestFiles(Node input)
+    {
+        if (IsDisabledControl(input))
+        {
+            return InputOutcome.None;
+        }
+
+        var request = new FileChooserRequest(input, FocusRules.HasAttribute(input, "multiple"), DocumentSnapshots.Attr(input, "accept") ?? string.Empty);
+        if (FormHost is { } host && host.RequestFiles(request))
+        {
+            return InputOutcome.None;
+        }
+
+        UnavailableRequest = HostRequestKind.FileChooser;
+        return InputOutcome.HostUnavailable;
+    }
+
+    // ------------------------------------------------------------------ color input
+
+    /// <summary>
+    /// Gives a color input the color the user picked (the answer to <see cref="IFormHost.RequestColor"/>): the value becomes the sanitized color, the swatch
+    /// follows, and <c>input</c> then <c>change</c> fire, even when the color is the one the input already has, as a picker's commit does.
+    /// </summary>
+    /// <param name="input">An <c>input type=color</c>.</param>
+    /// <param name="value">A CSS color; it is sanitized to <c>#rrggbb</c>, anything unusable becomes <c>#000000</c>.</param>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ChooseColor(Node input, string value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (input.IsNull || !IsColorInput(input) || IsDisabledControl(input))
+        {
+            return InputOutcome.None;
+        }
+
+        _page.Form.SetColor(input, ColorValues.Sanitize(value));
+        _page.Form.ClosePicker();
+        InputOutcome o = Rebuild(cancellationToken);
+        FireSimple("input", true, false, input, _lastTime);
+        FireSimple("change", true, false, input, _lastTime);
+        return o;
+    }
+
+    // ------------------------------------------------------------------ date and time inputs: the host's answer
+
+    /// <summary>
+    /// Gives a date or time input the value the user picked (the answer to <see cref="IFormHost.RequestDateTime"/>): the value is sanitized for the input's
+    /// type, the fields follow, and <c>input</c> then <c>change</c> fire when it differs from the current value. An empty string clears the input.
+    /// </summary>
+    /// <param name="input">A date, time, datetime-local, month or week input.</param>
+    /// <param name="value">The valid value string for the type.</param>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ChooseDateTime(Node input, string value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        TemporalType t = TemporalInputs.TypeOf(input);
+        if (t == TemporalType.None || IsDisabledControl(input) || FocusRules.HasAttribute(input, "readonly"))
+        {
+            return InputOutcome.None;
+        }
+
+        string before = TemporalValueOf(input);
+        TemporalEditor ed = TemporalFor(input, create: true)!;
+        ed.Load(TemporalValues.Sanitize(t, value));
+        _page.Form.SetTemporal(input, ed);
+        _page.Form.ClosePicker();
+        InputOutcome o = Rebuild(cancellationToken);
+        if (!string.Equals(before, ed.Value, StringComparison.Ordinal))
+        {
+            FireSimple("input", true, false, input, _lastTime);
+            FireSimple("change", true, false, input, _lastTime);
+        }
+
+        return o;
+    }
+
+    // ------------------------------------------------------------------ opening and closing popups
+
+    /// <summary>Whether a control's picker popup is open: the calendar of a date input, the color chooser, the suggestion list of a text input. What <c>:open</c> reports for these controls.</summary>
+    /// <param name="input">An input.</param>
+    /// <returns>True while its popup is open.</returns>
+    public bool IsPickerOpen(Node input) => !input.IsNull && _page.Form.Picker is { } pk && pk.Index == input.Index;
+
+    /// <summary>
+    /// Opens the picker of an input as the indicator, Space, F4 or Alt+ArrowDown would: <see cref="IFormHost.RequestDateTime"/> or
+    /// <see cref="IFormHost.RequestColor"/> first, then the page's own popup. A disabled or read-only control, and a control with no picker, do nothing.
+    /// </summary>
+    /// <param name="input">A date, time, datetime-local, month, week or color input, or a text input with a <c>list</c>.</param>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome OpenPicker(Node input, CancellationToken cancellationToken = default)
+    {
+        if (input.IsNull || !input.IsElement || IsDisabledControl(input))
+        {
+            return InputOutcome.None;
+        }
+
+        TemporalType t = TemporalInputs.TypeOf(input);
+        if (t != TemporalType.None)
+        {
+            return FocusRules.HasAttribute(input, "readonly") ? InputOutcome.None : OpenDatePicker(input, t, cancellationToken);
+        }
+
+        if (IsColorInput(input))
+        {
+            return OpenColorPicker(input, cancellationToken);
+        }
+
+        if (DataLists.SupportsList(input) && !IsNumberInput(input) && !FocusRules.HasAttribute(input, "readonly"))
+        {
+            return OpenDataList(input, 0, cancellationToken);
+        }
+
+        return InputOutcome.None;
+    }
+
+    /// <summary>Closes the open picker popup, if any, keeping the value. The page does this itself when focus leaves the control, on Escape, and on a press outside.</summary>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ClosePicker(CancellationToken cancellationToken = default)
+    {
+        if (_page.Form.Picker is null)
+        {
+            return InputOutcome.None;
+        }
+
+        _page.Form.ClosePicker();
+        return Rebuild(cancellationToken);
+    }
+
+    private InputOutcome ShowPicker(PickerState pk, CancellationToken ct)
+    {
+        _page.Form.OpenPicker(pk);
+        return Rebuild(ct);
+    }
+
+    private InputOutcome OpenDatePicker(Node input, TemporalType t, CancellationToken ct)
+    {
+        TemporalEditor ed = TemporalFor(input, create: true)!;
+        string value = ed.Value;
+        Layout.Rect box = _queries.GetBoundingClientRect(input);
+        if (FormHost is { } host && host.RequestDateTime(new DateTimePickerRequest(input, t switch
+        {
+            TemporalType.Date => "date",
+            TemporalType.Month => "month",
+            TemporalType.Week => "week",
+            TemporalType.Time => "time",
+            _ => "datetime-local",
+        }, value, DocumentSnapshots.Attr(input, "min") ?? string.Empty, DocumentSnapshots.Attr(input, "max") ?? string.Empty, DocumentSnapshots.Attr(input, "step") ?? string.Empty, box)))
+        {
+            return InputOutcome.None;
+        }
+
+        var pk = new PickerState(PickerKind.DateTime, input.Index) { Original = value };
+        InitCalendar(t, ed, pk);
+        return ShowPicker(pk, ct);
+    }
+
+    // The month the calendar opens on and the day with the keyboard cursor: those of the value, else of min, else January 1970 (the engine has no wall clock).
+    private static void InitCalendar(TemporalType t, TemporalEditor ed, PickerState pk)
+    {
+        string v = ed.Value;
+        if (v.Length == 0 && ed.Min is { Length: > 0 } min)
+        {
+            v = TemporalValues.Sanitize(t, min);
+        }
+
+        long days = 0;
+        if (v.Length > 0 && TemporalValues.TryToNumber(t, v, out long n))
+        {
+            days = t switch
+            {
+                TemporalType.Month => n,
+                TemporalType.Time => 0,
+                _ => FloorDiv(n, 86_400_000L),
+            };
+        }
+
+        pk.Cursor = days;
+        SetViewOf(t, pk);
+    }
+
+    private static long FloorDiv(long a, long b) => (a / b) - (((a % b) != 0 && ((a < 0) != (b < 0))) ? 1 : 0);
+
+    private static void SetViewOf(TemporalType t, PickerState pk)
+    {
+        if (t == TemporalType.Month)
+        {
+            pk.ViewYear = (int)(1970 + FloorDiv(pk.Cursor, 12));
+            pk.ViewMonth = (int)(pk.Cursor - (FloorDiv(pk.Cursor, 12) * 12)) + 1;
+            return;
+        }
+
+        TemporalValues.CivilFromDays(pk.Cursor, out long y, out int m, out _);
+        pk.ViewYear = (int)y;
+        pk.ViewMonth = m;
+    }
+
+    private InputOutcome OpenColorPicker(Node input, CancellationToken ct)
+    {
+        string value = ColorValueOf(input);
+        Layout.Rect box = _queries.GetBoundingClientRect(input);
+        if (FormHost is { } host && host.RequestColor(new ColorPickerRequest(input, value, box)))
+        {
+            return InputOutcome.None;
+        }
+
+        var pk = new PickerState(PickerKind.Color, input.Index) { Original = value };
+        int cur = Convert.ToInt32(value.AsSpan(1).ToString(), 16);
+        for (int i = 0; i < 72; i++)
+        {
+            if (HtmlFrontEnd.PaletteColor(i) == cur)
+            {
+                pk.Highlight = i;
+                break;
+            }
+        }
+
+        return ShowPicker(pk, ct);
+    }
+
+    private InputOutcome OpenDataList(Node input, int highlight, CancellationToken ct)
+    {
+        string text = GetValue(input);
+        List<DataListItem> items = DataLists.Items(input, text);
+        if (items.Count == 0)
+        {
+            return InputOutcome.None;
+        }
+
+        var pk = new PickerState(PickerKind.DataList, input.Index) { Original = text, Highlight = Math.Min(highlight, items.Count - 1) };
+        return ShowPicker(pk, ct);
+    }
+
+    // Called after the text of a text control changed by the user: a control with a datalist shows the suggestions that match what is typed.
+    private void OnTextEdited(Node control)
+    {
+        if (control.IsNull || IsNumberInput(control) || !DataLists.SupportsList(control))
+        {
+            return;
+        }
+
+        string text = GetValue(control);
+        bool owned = IsPickerOpen(control);
+        List<DataListItem> items = DataLists.Items(control, text);
+        if (items.Count == 0)
+        {
+            if (owned)
+            {
+                _page.Form.ClosePicker();
+                Rebuild(_editToken);
+            }
+
+            return;
+        }
+
+        _page.Form.OpenPicker(new PickerState(PickerKind.DataList, control.Index) { Original = text, Highlight = -1 });
+        Rebuild(_editToken);
+    }
+
+    // ------------------------------------------------------------------ focus
+
+    // Keeps the page's state of the focused date or time input and the open popup in step with focus.
+    private InputOutcome RefreshPickerFocus(Node old, Node target, FocusReason reason, CancellationToken ct)
+    {
+        InputOutcome o = InputOutcome.None;
+        bool rebuild = false;
+        if (_page.Form.Picker is { } pk && (target.IsNull || target.Index != pk.Index))
+        {
+            _page.Form.ClosePicker();
+            rebuild = true;
+        }
+
+        int want = -1;
+        if (!target.IsNull && TemporalInputs.TypeOf(target) != TemporalType.None && !IsDisabledControl(target))
+        {
+            want = target.Index;
+            TemporalEditor ed = TemporalFor(target, create: true)!;
+            if (!old.Equals(target))
+            {
+                ed.Active = _focusBackward && reason == FocusReason.Keyboard ? ed.FieldCount - 1 : 0;
+            }
+        }
+
+        if (_page.Form.TemporalFocus != want)
+        {
+            _page.Form.TemporalFocus = want;
+            rebuild = true;
+        }
+
+        if (rebuild)
+        {
+            o |= Rebuild(ct);
+        }
+
+        return o;
+    }
+}

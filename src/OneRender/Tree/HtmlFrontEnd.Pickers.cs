@@ -1,0 +1,660 @@
+using OneRender.Forms;
+using OneRender.Style;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender.Tree;
+
+// Date, time, color and datalist controls (HTML §4.10.5.1.7 to §4.10.5.1.16 and §4.10.8): the boxes a date or time input is made of, and the popups
+// that pick a value. Chrome 156 measurements are in docs/forms.md ("Date and time inputs").
+public sealed partial class HtmlFrontEnd
+{
+    // The picker indicator: its box is 19 px wide (2 px of padding round a 15 px icon); the space before it makes the whole indicator
+    // IndicatorSpace wide. Fitted to the five date and time inputs of Chrome 156 at 16 px (docs/forms.md).
+    private const double IndicatorWidth = 19;
+    private const double CalendarSpace = 39.4;
+    private const double LocalSpace = 37.7;
+    private const double ClockSpace = 31.3;
+
+    private const double FieldPadding = 1;
+
+    private static double IndicatorSpace(TemporalType type) => type switch
+    {
+        TemporalType.Time => ClockSpace,
+        TemporalType.DateTimeLocal => LocalSpace,
+        _ => CalendarSpace,
+    };
+
+    private static ColorValue Rgba(int r, int g, int b, float a = 1f) => new(r / 255f, g / 255f, b / 255f, a);
+
+    private TemporalEditor EditorForRender(Node element, TemporalType type)
+    {
+        if (Form is not null && Form.TryGetTemporal(element, out TemporalEditor? ed))
+        {
+            return ed;
+        }
+
+        return TemporalInputs.NewEditor(element, type, TemporalInputs.AttributeValue(element, type));
+    }
+
+    private static double Measure(Layout.IFontProvider? fonts, string text, in ComputedValues v)
+    {
+        if (text.Length == 0)
+        {
+            return 0;
+        }
+
+        return fonts is null ? text.Length * v.FontSize * 0.55 : fonts.Shape(text, in v).Width;
+    }
+
+    // The height of the clock icon: the line of a time input is taller than the text's by what the icon needs (Chrome 156: 20.797 px at 16 px).
+    private static double ClockHeight(in ComputedValues v) => Math.Floor(1.3 * v.FontSize * 64) / 64;
+
+    // Sizes the input: padding 0 (the fields carry their own), the width of the widest content plus the indicator, the height of one line.
+    private void AdjustTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
+    {
+        ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-top"))
+        {
+            v.PaddingTop = Length.Zero;
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-bottom"))
+        {
+            v.PaddingBottom = Length.Zero;
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-left"))
+        {
+            v.PaddingLeft = Length.Zero;
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-right"))
+        {
+            v.PaddingRight = Length.Zero;
+        }
+
+        TemporalEditor ed = EditorForRender(element, type);
+        double width = Measure(fonts, ed.Separator(-1), in v);
+        for (int i = 0; i < ed.FieldCount; i++)
+        {
+            double widest = 0;
+            foreach (string candidate in ed.FieldCandidates(i))
+            {
+                widest = Math.Max(widest, Measure(fonts, candidate, in v));
+            }
+
+            width += widest + (2 * FieldPadding) + Measure(fonts, ed.Separator(i), in v);
+        }
+
+        width += IndicatorSpace(type);
+        double line = FormMetrics.UsedLineHeight(fonts, in v);
+        double inner = type == TemporalType.Time ? Math.Max(line, ClockHeight(in v)) : line;
+        SetContentWidth(ref v, Math.Floor(width * 64) / 64, borderBox);
+        SetContentHeight(ref v, inner + 2, borderBox, stretchable: true);
+        SingleLine(ref v);
+        if (Form?.Picker is { } pk && pk.Index == element.Index)
+        {
+            OpenPopupOwner(ref v);
+        }
+    }
+
+    // The popup is positioned against its input and must not be clipped by it.
+    private static void OpenPopupOwner(ref ComputedValues v)
+    {
+        if (v.Position == PositionKind.Static)
+        {
+            v.Position = PositionKind.Relative;
+        }
+
+        v.OverflowX = OverflowKind.Visible;
+        v.OverflowY = OverflowKind.Visible;
+    }
+
+    // An input with an open popup (a color input, a datalist's text field) is its popup's positioning context.
+    private StyleId ApplyOpenPicker(Node element, StyleId style)
+    {
+        if (Form?.Picker is not { } pk || pk.Index != element.Index)
+        {
+            return style;
+        }
+
+        ComputedValues v = _tree.Styles[style];
+        if (v.Display.IsNone || (v.Position != PositionKind.Static && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible))
+        {
+            return style;
+        }
+
+        OpenPopupOwner(ref v);
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    // ------------------------------------------------------------------ the fields of a date or time input
+
+    private (StyleId Base, ComputedValues V) Start(int parent, DisplayType display)
+    {
+        StyleId s = _tree.Styles.GetAnonymous(_tree.StyleOf(parent), display);
+        return (s, _tree.Styles[s]);
+    }
+
+    private int Finish(int parent, StyleId s, in ComputedValues v) => _tree.NewNode(StyledNodeKind.Element, parent, _tree.Styles.Derive(s, in v), -1);
+
+    private void AddText(int parent, string text)
+    {
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        int t = _tree.NewNode(StyledNodeKind.Text, parent, _tree.Styles.GetAnonymous(_tree.StyleOf(parent), DisplayType.Inline), -1);
+        if (t >= 0)
+        {
+            _tree.SetText(t, text);
+        }
+    }
+
+    private void AddTemporalParts(Node element, int idx, TemporalType type)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues owner = table[_tree.StyleOf(idx)];
+        TemporalEditor ed = EditorForRender(element, type);
+        bool disabled = element.Matches(DisabledSelector);
+        bool focused = !disabled && Form is not null && Form.TemporalFocus == element.Index;
+        double line = FormMetrics.UsedLineHeight(table.Fonts, in owner);
+        double icon = type == TemporalType.Time ? Math.Max(line, ClockHeight(in owner)) : line;
+
+        (StyleId wrapBase, ComputedValues w) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
+        w.BoxSizing = BoxSizingKind.BorderBox;
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(1);
+        w.AlignItems = AlignKind.Center;
+        w.Width = Length.FromPercent(100);
+        w.Height = Length.FromPx(icon + 2);
+        int wrap = Finish(idx, wrapBase, in w);
+        if (wrap < 0)
+        {
+            return;
+        }
+
+        (StyleId fieldsBase, ComputedValues fb) = Start(wrap, DisplayType.Block);
+        fb.FlexGrow = 1;
+        fb.FlexShrink = 1;
+        fb.FlexBasis = Length.FromPercent(0);
+        fb.MinWidth = Length.Zero;
+        fb.OverflowX = fb.OverflowY = OverflowKind.Hidden;
+        fb.LineHeight = Length.FromPx(line);
+        SingleLine(ref fb);
+        int fields = Finish(wrap, fieldsBase, in fb);
+        if (fields < 0)
+        {
+            return;
+        }
+
+        AddText(fields, ed.Separator(-1));
+        for (int i = 0; i < ed.FieldCount; i++)
+        {
+            (StyleId fieldBase, ComputedValues f) = Start(fields, DisplayType.Inline);
+            f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding);
+            f.Control = ControlKind.TemporalField;
+            f.ControlFraction = i;
+            if (disabled)
+            {
+                f.Color = f.DarkScheme ? Rgba(255, 255, 255, 0.3f) : Rgba(16, 16, 16, 0.3f);
+            }
+
+            if (focused && ed.Active == i)
+            {
+                f.BackgroundColor = Rgba(51, 103, 209);
+                f.Color = Rgba(255, 255, 255);
+            }
+
+            int field = Finish(fields, fieldBase, in f);
+            if (field >= 0)
+            {
+                AddText(field, ed.FieldText(i));
+            }
+
+            AddText(fields, ed.Separator(i));
+        }
+
+        (StyleId indBase, ComputedValues ind) = Start(wrap, DisplayType.Block);
+        ind.BoxSizing = BoxSizingKind.BorderBox;
+        ind.Width = Length.FromPx(IndicatorWidth);
+        ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15));
+        ind.FlexShrink = 0;
+        ind.MarginLeft = Length.FromPx(Math.Max(0, IndicatorSpace(type) - IndicatorWidth));
+        ind.Control = type == TemporalType.Time ? ControlKind.ClockIndicator : ControlKind.DateIndicator;
+        ind.Appearance = AppearanceKind.Auto;
+        ind.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
+        _ = Finish(wrap, indBase, in ind);
+    }
+
+    // ------------------------------------------------------------------ popups
+
+    private int PopupRoot(Node element, int idx, double width, bool full)
+    {
+        StyleTable table = _tree.Styles;
+        (StyleId b, ComputedValues v) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
+        bool dark = v.DarkScheme;
+        v.Position = PositionKind.Absolute;
+        v.Left = Length.FromPx(full ? -1 : 0);
+        if (full)
+        {
+            v.Right = Length.FromPx(-1);
+        }
+        else
+        {
+            v.Width = Length.FromPx(width);
+        }
+
+        if (Form?.Picker is { Above: true })
+        {
+            v.Top = Length.Auto;
+            v.Bottom = Length.FromPercent(100);
+            v.MarginBottom = Length.FromPx(1);
+        }
+        else
+        {
+            v.Top = Length.FromPercent(100);
+            v.MarginTop = Length.FromPx(1);
+        }
+
+        v.BoxSizing = BoxSizingKind.BorderBox;
+        v.ZIndexAuto = false;
+        v.ZIndex = int.MaxValue;
+        v.BackgroundColor = dark ? Rgba(59, 59, 59) : Rgba(255, 255, 255);
+        v.Color = dark ? Rgba(255, 255, 255) : Rgba(0, 0, 0);
+        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+        v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+        v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = dark ? Rgba(133, 133, 133) : Rgba(118, 118, 118);
+        v.FontSize = 13.333;
+        v.FontWeight = 400;
+        v.LineHeight = Length.Auto;
+        v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Collapse;
+        v.TextAlign = TextAlignKind.Left;
+        v.Cursor = CursorKind.Default;
+        v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.FromPx(full ? 0 : 8);
+        v.Control = ControlKind.SelectPopup;
+        _ = table;
+        return Finish(idx, b, in v);
+    }
+
+    private void AddPickerPopup(Node element, int idx, PickerState pk)
+    {
+        switch (pk.Kind)
+        {
+            case PickerKind.DateTime:
+                AddCalendarPopup(element, idx, pk);
+                break;
+            case PickerKind.Color:
+                AddColorPopup(element, idx, pk);
+                break;
+            default:
+                AddDataListPopup(element, idx, pk);
+                break;
+        }
+    }
+
+    private int Cell(int parent, string text, ControlKind kind, double id, bool selected, bool cursor, bool dim, double width, double height, bool bold = false, AlignKind justify = AlignKind.Center)
+    {
+        (StyleId b, ComputedValues v) = Start(parent, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
+        v.BoxSizing = BoxSizingKind.BorderBox;
+        v.Width = width > 0 ? Length.FromPx(width) : Length.Auto;
+        v.Height = Length.FromPx(height);
+        v.FlexGrow = width > 0 ? 0 : 1;
+        v.FlexShrink = 0;
+        v.JustifyContent = justify;
+        v.AlignItems = AlignKind.Center;
+        v.TextAlign = TextAlignKind.Center;
+        v.FontWeight = bold ? 700 : 400;
+        v.Control = kind;
+        v.ControlFraction = id;
+        v.Appearance = AppearanceKind.None;
+        v.Cursor = CursorKind.Default;
+        if (dim)
+        {
+            v.Color = v.DarkScheme ? Rgba(150, 150, 150) : Rgba(160, 160, 160);
+        }
+
+        if (selected)
+        {
+            v.BackgroundColor = Rgba(51, 103, 209);
+            v.Color = Rgba(255, 255, 255);
+            v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomLeftRadius = v.BorderBottomRightRadius = new CornerRadius(Length.FromPx(3), Length.FromPx(3));
+        }
+
+        if (cursor)
+        {
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = selected ? Rgba(255, 255, 255) : Rgba(51, 103, 209);
+            v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomLeftRadius = v.BorderBottomRightRadius = new CornerRadius(Length.FromPx(3), Length.FromPx(3));
+        }
+
+        int c = Finish(parent, b, in v);
+        if (c >= 0)
+        {
+            AddText(c, text);
+        }
+
+        return c;
+    }
+
+    private int Row(int parent, double height = 0)
+    {
+        (StyleId b, ComputedValues v) = Start(parent, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
+        v.Width = Length.FromPercent(100);
+        if (height > 0)
+        {
+            v.Height = Length.FromPx(height);
+        }
+
+        v.AlignItems = AlignKind.Center;
+        return Finish(parent, b, in v);
+    }
+
+    private static readonly string[] s_months =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    private static readonly string[] s_monthShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+    private void AddCalendarPopup(Node element, int idx, PickerState pk)
+    {
+        TemporalType type = TemporalInputs.TypeOf(element);
+        TemporalEditor ed = EditorForRender(element, type);
+        string current = ed.Value;
+        TemporalValues.TryToNumber(type, current, out long currentNumber);
+        bool hasValue = current.Length > 0;
+        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 280, full: false);
+        if (root < 0)
+        {
+            return;
+        }
+
+        if (type != TemporalType.Time)
+        {
+            if (type == TemporalType.Month)
+            {
+                AddMonthGrid(root, pk, currentNumber, hasValue);
+            }
+            else
+            {
+                AddDayGrid(root, pk, type, current, hasValue);
+            }
+        }
+
+        if (type is TemporalType.Time or TemporalType.DateTimeLocal)
+        {
+            AddTimeColumns(root, ed, pk);
+        }
+    }
+
+    private void AddDayGrid(int root, PickerState pk, TemporalType type, string current, bool hasValue)
+    {
+        int row = Row(root, 28);
+        if (row >= 0)
+        {
+            _ = Cell(row, s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerNav, 0, false, false, false, 0, 28, bold: true, justify: AlignKind.FlexStart);
+            _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
+            _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
+        }
+
+        int head = Row(root, 24);
+        if (head >= 0)
+        {
+            string days = "SMTWTFS";
+            if (type == TemporalType.Week)
+            {
+                _ = Cell(head, "Wk", ControlKind.PickerNav, 0, false, false, true, 28, 24);
+            }
+
+            for (int d = 0; d < 7; d++)
+            {
+                _ = Cell(head, days[d].ToString(), ControlKind.PickerNav, 0, false, false, false, 0, 24);
+            }
+        }
+
+        // The first cell is the Sunday on or before the first of the month.
+        long first = TemporalValues.DaysFromCivil(pk.ViewYear, pk.ViewMonth, 1);
+        long start = first - TemporalValues.DayOfWeek(first);
+        long selected = long.MinValue;
+        long selectedWeek = long.MinValue;
+        if (hasValue)
+        {
+            if (type == TemporalType.Week)
+            {
+                TemporalValues.TryToNumber(type, current, out long ms);
+                selectedWeek = ms / 86_400_000L;
+            }
+            else
+            {
+                TemporalValues.TryToNumber(type == TemporalType.DateTimeLocal ? TemporalType.Date : type, type == TemporalType.DateTimeLocal ? current[..Math.Min(10, current.Length)] : current, out long ms);
+                selected = ms / 86_400_000L;
+            }
+        }
+
+        for (int w = 0; w < 6; w++)
+        {
+            int r = Row(root, 28);
+            if (r < 0)
+            {
+                continue;
+            }
+
+            long rowStart = start + (w * 7L);
+            if (type == TemporalType.Week)
+            {
+                long monday = rowStart + 1;
+                TemporalValues.WeekOfDays(monday, out _, out int wk);
+                _ = Cell(r, wk.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, monday, false, false, true, 28, 28);
+            }
+
+            for (int d = 0; d < 7; d++)
+            {
+                long day = rowStart + d;
+                TemporalValues.CivilFromDays(day, out _, out int month, out int dom);
+                bool sel = type == TemporalType.Week ? selectedWeek == rowStart + 1 : selected == day;
+                bool cur = type == TemporalType.Week ? pk.Cursor == rowStart + 1 : pk.Cursor == day;
+                _ = Cell(r, dom.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, day, sel, cur && !sel, month != pk.ViewMonth, 0, 28);
+            }
+        }
+
+        int foot = Row(root, 28);
+        if (foot >= 0)
+        {
+            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart);
+        }
+    }
+
+    private void AddMonthGrid(int root, PickerState pk, long currentMonths, bool hasValue)
+    {
+        int row = Row(root, 28);
+        if (row >= 0)
+        {
+            _ = Cell(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerNav, 0, false, false, false, 0, 28, bold: true, justify: AlignKind.FlexStart);
+            _ = Cell(row, "\u2191", ControlKind.PickerNav, -1, false, false, false, 28, 28);
+            _ = Cell(row, "\u2193", ControlKind.PickerNav, 1, false, false, false, 28, 28);
+        }
+
+        for (int r = 0; r < 3; r++)
+        {
+            int rr = Row(root, 40);
+            if (rr < 0)
+            {
+                continue;
+            }
+
+            for (int c = 0; c < 4; c++)
+            {
+                int m = (r * 4) + c;
+                long months = ((pk.ViewYear - 1970L) * 12) + m;
+                _ = Cell(rr, s_monthShort[m], ControlKind.PickerItem, months, hasValue && months == currentMonths, pk.Cursor == months && !(hasValue && months == currentMonths), false, 0, 40);
+            }
+        }
+
+        int foot = Row(root, 28);
+        if (foot >= 0)
+        {
+            _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart);
+        }
+    }
+
+    // The time columns: hours, minutes and AM/PM. An item's id is 1000 + hour (1 to 12), 2000 + minute, 3000 + 0 or 1.
+    private void AddTimeColumns(int root, TemporalEditor ed, PickerState pk)
+    {
+        TemporalEditor.TimeParts(ed, out int hour12, out int minute, out int meridiem);
+        (StyleId b, ComputedValues v) = Start(root, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
+        v.Width = Length.FromPercent(100);
+        v.Height = Length.FromPx(160);
+        int cols = Finish(root, b, in v);
+        if (cols < 0)
+        {
+            return;
+        }
+
+        int column = Column(cols);
+        for (int h = 1; h <= 12; h++)
+        {
+            _ = Cell(column, h.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 1000 + h, h == hour12, false, false, 0, 24);
+        }
+
+        column = Column(cols);
+        for (int m = 0; m < 60; m++)
+        {
+            _ = Cell(column, m.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 2000 + m, m == minute, false, false, 0, 24);
+        }
+
+        column = Column(cols);
+        _ = Cell(column, "AM", ControlKind.PickerItem, 3000, meridiem == 0, false, false, 0, 24);
+        _ = Cell(column, "PM", ControlKind.PickerItem, 3001, meridiem == 1, false, false, 0, 24);
+    }
+
+    private int Column(int parent)
+    {
+        (StyleId b, ComputedValues v) = Start(parent, DisplayType.Block);
+        v.Width = Length.FromPx(0);
+        v.FlexGrow = 1;
+        v.FlexShrink = 1;
+        v.FlexBasis = Length.FromPercent(0);
+        v.Height = Length.FromPercent(100);
+        v.OverflowY = OverflowKind.Auto;
+        return Finish(parent, b, in v);
+    }
+
+    // ------------------------------------------------------------------ color popup
+
+    /// <summary>The palette of the color popup: 5 rows of 12 hues from light to dark, then 12 grays; the id of a swatch is its 24-bit color.</summary>
+    internal static int PaletteColor(int index)
+    {
+        if (index >= 60)
+        {
+            int g = (index - 60) * 255 / 11;
+            return (g << 16) | (g << 8) | g;
+        }
+
+        int row = index / 12, hue = (index % 12) * 30;
+        double l = 0.85 - (row * 0.15);
+        const double S = 0.85;
+        double c = (1 - Math.Abs((2 * l) - 1)) * S;
+        double h6 = hue / 60.0;
+        double x = c * (1 - Math.Abs((h6 % 2) - 1));
+        double m = l - (c / 2);
+        (double r, double g2, double b) = h6 switch
+        {
+            < 1 => (c, x, 0.0),
+            < 2 => (x, c, 0.0),
+            < 3 => (0.0, c, x),
+            < 4 => (0.0, x, c),
+            < 5 => (x, 0.0, c),
+            _ => (c, 0.0, x),
+        };
+        int R = (int)Math.Round((r + m) * 255), G = (int)Math.Round((g2 + m) * 255), B = (int)Math.Round((b + m) * 255);
+        return (R << 16) | (G << 8) | B;
+    }
+
+    private void AddColorPopup(Node element, int idx, PickerState pk)
+    {
+        string current = CurrentColor(element);
+        int cur = Convert.ToInt32(current.AsSpan(1).ToString(), 16);
+        int root = PopupRoot(element, idx, 12 * 22 + 16, full: false);
+        if (root < 0)
+        {
+            return;
+        }
+
+        for (int r = 0; r < 6; r++)
+        {
+            int row = Row(root, 22);
+            if (row < 0)
+            {
+                continue;
+            }
+
+            for (int c = 0; c < 12; c++)
+            {
+                int index = (r * 12) + c;
+                int rgb = PaletteColor(index);
+                (StyleId b, ComputedValues v) = Start(row, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
+                v.BoxSizing = BoxSizingKind.BorderBox;
+                v.Width = Length.FromPx(22);
+                v.Height = Length.FromPx(22);
+                v.FlexShrink = 0;
+                v.BackgroundColor = Rgba((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+                v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 2;
+                v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+                ColorValue edge = rgb == cur ? Rgba(0, 0, 0) : (pk.Highlight == index ? Rgba(51, 103, 209) : v.BackgroundColor);
+                v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = edge;
+                v.Control = ControlKind.PickerItem;
+                v.ControlFraction = rgb;
+                v.Appearance = AppearanceKind.None;
+                v.Cursor = CursorKind.Default;
+                _ = Finish(row, b, in v);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ datalist popup
+
+    private void AddDataListPopup(Node element, int idx, PickerState pk)
+    {
+        string text = Form is not null && Form.TryGetText(element, out TextEditSession? s) ? s.Editor.Text.ToString() : InitialValue(element, ControlKind.TextField);
+        List<DataListItem> items = DataLists.Items(element, text);
+        int root = PopupRoot(element, idx, 0, full: true);
+        if (root < 0)
+        {
+            return;
+        }
+
+        ComputedValues rv = _tree.Styles[_tree.StyleOf(root)];
+        _ = rv;
+        for (int i = 0; i < items.Count; i++)
+        {
+            DataListItem item = items[i];
+            (StyleId b, ComputedValues v) = Start(root, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
+            v.BoxSizing = BoxSizingKind.BorderBox;
+            v.PaddingTop = v.PaddingBottom = Length.FromPx(2);
+            v.PaddingLeft = v.PaddingRight = Length.FromPx(4);
+            v.Control = ControlKind.PickerItem;
+            v.ControlFraction = i;
+            v.Appearance = AppearanceKind.None;
+            v.Cursor = CursorKind.Default;
+            v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Preserve;
+            v.TextWrapMode = TextWrapModeKind.NoWrap;
+            if (pk.Highlight == i)
+            {
+                v.BackgroundColor = v.DarkScheme ? Rgba(153, 200, 255) : Rgba(0, 117, 255);
+                v.Color = v.DarkScheme ? Rgba(59, 59, 59) : Rgba(255, 255, 255);
+            }
+
+            int row = Finish(root, b, in v);
+            if (row >= 0)
+            {
+                AddText(row, item.Label.Length > 0 && !string.Equals(item.Label, item.Value, StringComparison.Ordinal) ? item.Value + "  " + item.Label : item.Value);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ color input value
+
+    private string CurrentColor(Node element) =>
+        Form is not null && Form.TryGetColor(element, out string v) ? v : ColorValues.Sanitize(element.GetAttribute("value"));
+}
