@@ -295,7 +295,7 @@ public sealed partial class InteractivePage
     /// <summary>Whether a control's picker popup is open: the calendar of a date input, the color chooser, the suggestion list of a text input. What <c>:open</c> reports for these controls.</summary>
     /// <param name="input">An input.</param>
     /// <returns>True while its popup is open.</returns>
-    public bool IsPickerOpen(Node input) => !input.IsNull && _page.Form.Picker is { } pk && pk.Index == input.Index;
+    public bool IsPickerOpen(Node input) => !input.IsNull && _page.Form.Picker is { } pk && pk.Kind != PickerKind.Validation && pk.Index == input.Index;
 
     /// <summary>
     /// Opens the picker of an input as the indicator, Space, F4 or Alt+ArrowDown would: <see cref="IFormHost.RequestDateTime"/> or
