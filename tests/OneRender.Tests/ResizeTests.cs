@@ -1,6 +1,9 @@
+using System.IO;
+using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.Style;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -84,12 +87,51 @@ public class ResizeTests
         int lines = 0;
         for (int i = 0; i < list.Count; i++)
         {
-            if (list[i].Kind == ItemKind.FillPath && list[i].Paint.Color is { R: > 0.35f and < 0.45f })
+            if (list[i].Kind == ItemKind.FillPath && list[i].Paint.Color is { R: < 0.1f, A: > 0.55f and < 0.65f })
             {
                 lines++;
             }
         }
 
-        Assert.True(lines >= 2, "the two dark strokes of the handle");
+        Assert.True(lines >= 1, "the dark stroke of the handle");
+    }
+
+    // The handle against Chrome's own (testdata/resize, a probe page captured at 1x): the 16 px square at the bottom right of each box, mean absolute
+    // difference per channel.
+    [Theory]
+    [InlineData("t")]
+    [InlineData("a")]
+    [InlineData("h")]
+    [InlineData("n")]
+    public void TheHandleLooksLikeChromes(string id)
+    {
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "resize", "probe.html"));
+        var md = MutableDocument.Parse(html);
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 380, ViewportHeight = 220 });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        p.Repaint(painter, list, new PaintOptions(380, 220) { Fonts = FontProviders.CreateDefault() });
+        RgbaImage ours = DisplayListRasterizer.Render(list.Current, 380, 220, new RasterOptions());
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "ours-resize.png"), ours.ToPng());
+        }
+
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "resize", "chrome-resize.png"));
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, id));
+        int x0 = (int)Math.Round(r.X + r.Width) - 16, y0 = (int)Math.Round(r.Y + r.Height) - 16;
+        double sum = 0;
+        for (int row = y0; row < y0 + 15; row++)
+        {
+            for (int col = x0; col < x0 + 15; col++)
+            {
+                int i = (row * 380) + col;
+                sum += Math.Abs(px[i].R - ours.Pixels[i * 4]) + Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]) + Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2]);
+            }
+        }
+
+        double mean = sum / (15 * 15 * 3);
+        Assert.True(mean < 2.0, id + " handle mean difference " + mean);
     }
 }

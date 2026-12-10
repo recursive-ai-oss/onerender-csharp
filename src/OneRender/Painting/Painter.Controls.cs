@@ -172,7 +172,7 @@ public sealed partial class Painter
         }
         else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
-            PaintResizer(f, r, Pal(v.DarkScheme));
+            PaintResizer(f, r.X + r.Width - 1, r.Y + r.Height - 1, Pal(v.DarkScheme), v.DarkScheme);
         }
     }
 
@@ -228,15 +228,31 @@ public sealed partial class Painter
         FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
     }
 
-    // Probe: two diagonal 1 px strokes in the bottom right corner, 7 px and 3 px long, 3.5 px in from the edges (#666 light, #171717 dark),
-    // each followed by a lighter stroke one pixel to the right (white, #b0b0b0 dark).
-    private void PaintResizer(int f, in RectF r, FormPalette pal)
+    // Probe (Chrome, light scheme, 1x, on white and on #eee): two diagonal strokes of whole pixels in the corner of the padding box, 7 and 3 pixels
+    // long, the first pixel 3 px in from the right edge and 9 px up from the bottom, each followed by a lighter stroke one pixel to the right.
+    // The dark stroke is black at 60% and the light one white at 60% (so #666 and white over white, and darker and lighter over a grey).
+    // The dark scheme keeps the colors measured earlier (#171717, #b0b0b0).
+    private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark)
     {
-        float right = r.X + r.Width, bottom = r.Y + r.Height;
-        FillLine(ControlId(f, 2), right - 3.5f, bottom - 9.5f, right - 9.5f, bottom - 3.5f, 1f, pal.ResizerDark);
-        FillLine(ControlId(f, 3), right - 3.5f, bottom - 5.5f, right - 5.5f, bottom - 3.5f, 1f, pal.ResizerDark);
-        FillLine(ControlId(f, 4), right - 2.5f, bottom - 9.5f, right - 8.5f, bottom - 3.5f, 1f, pal.ResizerLight);
-        FillLine(ControlId(f, 5), right - 2.5f, bottom - 5.5f, right - 4.5f, bottom - 3.5f, 1f, pal.ResizerLight);
+        PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
+        PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int verbs = 0, coords = 0, dx = pass;
+            var vb = new byte[5 * 10];
+            var cd = new float[8 * 10];
+            for (int k = 0; k < 7; k++)
+            {
+                AddRect(vb, cd, ref verbs, ref coords, right - 3 - k + dx, bottom - 9 + k, 1, 1);
+            }
+
+            for (int k = 0; k < 3; k++)
+            {
+                AddRect(vb, cd, ref verbs, ref coords, right - 3 - k + dx, bottom - 5 + k, 1, 1);
+            }
+
+            _list.FillPath(ControlId(f, 2 + pass), vb.AsSpan(0, verbs), cd.AsSpan(0, coords), pass == 0 ? ink : rim);
+        }
     }
 
     // CSS UI 4 §5.1: a scroll container with `resize` draws the handle in the corner of its padding box, above its content and bars. A textarea's
@@ -252,10 +268,8 @@ public sealed partial class Painter
 
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
-        // The handle sits where a one pixel border would put it: the probe of a textarea measures it from its border box.
-        double x = Snap(_absX[f] + border.Left), y = Snap(_absY[f] + border.Top);
-        double w = Math.Max(0, bb.Width - border.Horizontal) + 1, h = Math.Max(0, bb.Height - border.Vertical) + 1;
-        PaintResizer(f, new RectF(C(x), C(y), C(w), C(h)), Pal(v.DarkScheme));
+        double right = Snap(_absX[f] + bb.Width - border.Right), bottom = Snap(_absY[f] + bb.Height - border.Bottom);
+        PaintResizer(f, C(right), C(bottom), Pal(v.DarkScheme), v.DarkScheme);
     }
 
     // ------------------------------------------------------------------ native parts over the CSS box
