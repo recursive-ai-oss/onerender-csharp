@@ -371,15 +371,23 @@ public sealed class TextShaper
     {
         for (int i = baseIndex + 1; i < count; i++)
         {
-            if (cps[i] == 0xFE0E)
+            // UTS #51 section 1.4.2: a selector after a character with no emoji form is ignored.
+            if (cps[i] == 0xFE0E && EmojiTables.Contains(EmojiTables.Emoji, baseCp))
             {
                 return 1;
             }
 
-            if (cps[i] == 0xFE0F)
+            if (cps[i] == 0xFE0F && EmojiTables.Contains(EmojiTables.Emoji, baseCp))
             {
                 return 2;
             }
+        }
+
+        // UTS #51 section 2: keycap, ZWJ, modifier, flag and tag sequences are emoji sequences; a face that draws them whole as colour
+        // emoji beats a text face that has only their first character.
+        if (IsEmojiSequence(cps, count, baseIndex, baseCp))
+        {
+            return 2;
         }
 
         if (_emojiRequest == 0 || !EmojiTables.Contains(EmojiTables.Emoji, baseCp))
@@ -388,6 +396,31 @@ public sealed class TextShaper
         }
 
         return _emojiRequest == FontFeatureSettings.EmojiText ? 1 : _emojiRequest == FontFeatureSettings.EmojiEmoji ? 2 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
+    }
+
+    private static bool IsEmojiSequence(Span<int> cps, int count, int baseIndex, int baseCp)
+    {
+        bool emojiBase = EmojiTables.Contains(EmojiTables.Emoji, baseCp);
+        for (int i = baseIndex + 1; i < count; i++)
+        {
+            int cp = cps[i];
+            if (cp == 0x20E3 && baseCp is '#' or '*' or (>= '0' and <= '9'))
+            {
+                return true;
+            }
+
+            if (emojiBase && (cp is >= 0x1F3FB and <= 0x1F3FF or >= 0xE0020 and <= 0xE007F || (cp == 0x200D && i + 1 < count && EmojiTables.Contains(EmojiTables.Emoji, cps[i + 1]))))
+            {
+                return true;
+            }
+
+            if (cp is >= 0x1F1E6 and <= 0x1F1FF && baseCp is >= 0x1F1E6 and <= 0x1F1FF)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // A face with color glyphs in any of the formats a font can carry them in draws emoji presentation.
@@ -667,6 +700,7 @@ public sealed class TextShaper
             int clusterStart = run.ClusterCountInternal;
             float advance = 0;
             bool upright = _segOrient[s] != 0;
+            bool filtered = false;
             try
             {
                 if (upright && _segOrient[s] == 2)
@@ -674,7 +708,18 @@ public sealed class TextShaper
                     upright = HasVerticalForm(text.Slice(start, length), face, rtl, list);
                 }
 
-                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options));
+                ShapingOptions? shapeOptions = upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options);
+                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, shapeOptions);
+                if (!upright && SelectorWentMissing())
+                {
+                    // A font that has no glyph for a variation selector (Noto Color Emoji has none for U+FE0F) still has the ligature for the
+                    // sequence without it, as in a keycap: shape the text with the selectors left out and keep their place in the clusters.
+                    filtered = FilterSelectors(text.Slice(start, length));
+                    if (filtered)
+                    {
+                        TextShaping.ShapeRun(_vsText.AsSpan(0, _vsFiltered), face.Face, _shaped, rtl, shapeOptions);
+                    }
+                }
             }
             catch (FontFormatException)
             {
@@ -687,11 +732,22 @@ public sealed class TextShaper
 
             foreach (ShapedClusterRange c in _shaped.Clusters)
             {
+                int cs = c.Start, cl = c.Length;
+                if (filtered)
+                {
+                    // The selectors were left out of what the font saw; the cluster's text range still covers them (after its base).
+                    int e = c.Start + c.Length;
+                    cs = c.Start == 0 ? 0 : _vsMap[c.Start];
+                    cl = (e >= _vsFiltered ? length : _vsMap[e]) - cs;
+                }
+
                 int clusterGlyphStart = run.GlyphCount;
                 float clusterAdvance = 0;
                 // Unicode default-ignorable format characters (bidi controls, joiners, invisible operators) never draw and take no room,
                 // even in a font that has a glyph for them (Unicode 15 §5.21).
-                bool formatChar = c.Length > 0 && IsFormatControl(CodePointAt(text, start + c.Start, out int fl)) && fl == c.Length;
+                // A cluster whose only unanswered characters are default-ignorable (a selector, a tag character) is not a missing glyph.
+                bool clusterMissing = c.HasMissingGlyph && !(cl > 1 && HasVariationSelector(text.Slice(start + cs, cl)) && OnlyIgnorablesMissing(face.Face, text.Slice(start + cs, cl)));
+                bool formatChar = cl > 0 && IsFormatControl(CodePointAt(text, start + cs, out int fl)) && fl == cl;
                 foreach (ShapedGlyph g in _shaped.GlyphsOf(c))
                 {
                     if (upright)
@@ -700,7 +756,7 @@ public sealed class TextShaper
                         // of it. The run is laid out as a line turned a quarter turn, so the advance is along the line and the glyph's x
                         // offset is how far below the line's centre its origin lies.
                         float vadv = formatChar ? 0 : -g.YAdvance * scale;
-                        run.AddGlyph(formatChar ? 0 : g.GlyphId, vadv, -g.YOffset * scale, -g.XOffset * scale, start + c.Start);
+                        run.AddGlyph(formatChar ? 0 : g.GlyphId, vadv, -g.YOffset * scale, -g.XOffset * scale, start + cs);
                         clusterAdvance += vadv;
                         continue;
                     }
@@ -709,18 +765,18 @@ public sealed class TextShaper
                     // drawn as the character (Unicode 15 §5.8: they are not graphic characters).
                     // A variation selector no font glyph answers to (the font has no variation sequence for it) is a default-ignorable character
                     // too: it takes no room and draws nothing next to its base.
-                    bool lostSelector = !formatChar && g.GlyphId == 0 && c.Length > 1 && HasVariationSelector(text.Slice(start + c.Start, c.Length));
-                    int sepGlyph = !c.HasMissingGlyph && c.Length == 1 && start + c.Start < text.Length && text[start + c.Start] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
+                    bool lostSelector = !formatChar && g.GlyphId == 0 && cl > 1 && HasVariationSelector(text.Slice(start + cs, cl));
+                    int sepGlyph = !c.HasMissingGlyph && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
                     float adv = formatChar || lostSelector ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
-                    run.AddGlyph(formatChar ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
+                    run.AddGlyph(formatChar ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + cs);
                     clusterAdvance += adv;
                 }
 
                 advance += clusterAdvance;
-                run.AddCluster(start + c.Start, c.Length, clusterGlyphStart, run.GlyphCount - clusterGlyphStart, clusterAdvance, c.HasMissingGlyph);
-                if (c.HasMissingGlyph && !formatChar)
+                run.AddCluster(start + cs, cl, clusterGlyphStart, run.GlyphCount - clusterGlyphStart, clusterAdvance, clusterMissing);
+                if (clusterMissing && !formatChar)
                 {
-                    ReportMissing(run, text, start + c.Start, c.Length);
+                    ReportMissing(run, text, start + cs, cl);
                 }
             }
 
@@ -730,12 +786,84 @@ public sealed class TextShaper
         run.Finish(rtl);
     }
 
+    private char[] _vsText = new char[64];
+    private int[] _vsMap = new int[65];
+    private int _vsFiltered;
+
+    // True when a cluster that holds a variation selector got glyph 0 for some glyph.
+    private bool SelectorWentMissing()
+    {
+        foreach (ShapedGlyph g in _shaped.Glyphs)
+        {
+            if (g.GlyphId == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Copies the piece without U+FE00..FE0F and U+E0100..E01EF, remembering each kept character's place. False when it holds none.
+    private bool FilterSelectors(ReadOnlySpan<char> piece)
+    {
+        if (_vsText.Length < piece.Length)
+        {
+            _vsText = new char[Math.Max(piece.Length, _vsText.Length * 2)];
+            _vsMap = new int[_vsText.Length + 1];
+        }
+
+        int n = 0;
+        bool any = false;
+        for (int i = 0; i < piece.Length;)
+        {
+            int cp = CodePointAt(piece, i, out int len);
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+            {
+                any = true;
+            }
+            else
+            {
+                for (int k = 0; k < len; k++)
+                {
+                    _vsMap[n] = i + k;
+                    _vsText[n++] = piece[i + k];
+                }
+            }
+
+            i += len;
+        }
+
+        _vsFiltered = n;
+        return any && n > 0;
+    }
+
+    private static bool OnlyIgnorablesMissing(FontFace face, ReadOnlySpan<char> cluster)
+    {
+        for (int i = 0; i < cluster.Length;)
+        {
+            int cp = CodePointAt(cluster, i, out int len);
+            i += len;
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0000 and <= 0xE0FFF) or 0x200D or 0x200C)
+            {
+                continue;
+            }
+
+            if (face.GetGlyphIndex(cp) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool HasVariationSelector(ReadOnlySpan<char> cluster)
     {
         for (int i = 0; i < cluster.Length;)
         {
             int cp = CodePointAt(cluster, i, out int len);
-            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0100 and <= 0xE01EF))
+            if (cp is (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0000 and <= 0xE0FFF))
             {
                 return true;
             }
