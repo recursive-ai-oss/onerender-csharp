@@ -30,7 +30,7 @@ public sealed partial class InteractivePage
         }
 
         var e = new FormDataEvent(entries);
-        _events.Dispatch(e, EventTarget.Of(form));
+        _events.Dispatch(e, TargetOf(form));
         FormSubmitted?.Invoke(form, entries);
     }
 

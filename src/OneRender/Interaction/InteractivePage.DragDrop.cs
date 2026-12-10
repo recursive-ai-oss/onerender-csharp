@@ -604,7 +604,7 @@ public sealed partial class InteractivePage
         bool notCanceled;
         try
         {
-            notCanceled = _events.Dispatch(e, EventTarget.Of(tn));
+            notCanceled = _events.Dispatch(e, TargetOf(tn));
         }
         finally
         {

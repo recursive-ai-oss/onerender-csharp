@@ -405,7 +405,7 @@ public sealed partial class InteractivePage
             _spell.Add(c);
         }
 
-        c.Language = SpellLanguageOf(control);
+        c.Language = SpellLanguageOf(_page.Styled.FindBySource(control.Index));
         var fresh = new List<SpellFresh>();
         AddFreshControlParagraphs(GetValue(control), fresh);
         SpellDiff(c, fresh);
@@ -414,9 +414,8 @@ public sealed partial class InteractivePage
 
     // HTML 3.2.6.2: the nearest ancestor's lang, then the document's (set on the root when the styled tree is built). The styled tree is
     // indexed by styled index, which differs from the source node index as soon as a node without a box precedes the field.
-    private string SpellLanguageOf(MutableNode m)
+    private string SpellLanguageOf(StyledNode s)
     {
-        StyledNode s = StyledOfMutable(m);
         return s.IsNull ? string.Empty : _page.Styled.LanguageOf(s.Index);
     }
 
@@ -450,7 +449,7 @@ public sealed partial class InteractivePage
             _spell.Add(c);
         }
 
-        c.Language = SpellLanguageOf(host);
+        c.Language = SpellLanguageOf(StyledOfMutable(host));
         var fresh = new List<SpellFresh>();
         EnumerateHostParagraphs(host, fresh);
         SpellDiff(c, fresh);

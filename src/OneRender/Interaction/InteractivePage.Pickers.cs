@@ -193,8 +193,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = Rebuild(cancellationToken);
-        FireSimple("input", true, false, input, _lastTime);
-        FireSimple("change", true, false, input, _lastTime);
+        FireInputThenChange(input);
         return o;
     }
 
@@ -252,8 +251,36 @@ public sealed partial class InteractivePage
         _page.Form.SetColor(input, ColorValues.Sanitize(value));
         _page.Form.ClosePicker();
         InputOutcome o = Rebuild(cancellationToken);
+        FireInputThenChange(input);
+        return o;
+    }
+
+    /// <summary>
+    /// Gives a color input the color a still open picker shows right now (HTML §4.10.5.1.8: <c>input</c> fires as the user changes the color, <c>change</c>
+    /// when the picker commits). The value becomes the sanitized color and the swatch follows; <c>input</c> fires, and only when the color differs
+    /// from the current one. The picker stays open; commit with <see cref="ChooseColor"/>.
+    /// </summary>
+    /// <param name="input">An <c>input type=color</c>.</param>
+    /// <param name="value">A CSS color; it is sanitized to <c>#rrggbb</c>, anything unusable becomes <c>#000000</c>.</param>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome InputColor(Node input, string value, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (input.IsNull || !IsColorInput(input) || IsDisabledControl(input))
+        {
+            return InputOutcome.None;
+        }
+
+        string sanitized = ColorValues.Sanitize(value);
+        if (string.Equals(GetValue(input), sanitized, StringComparison.OrdinalIgnoreCase))
+        {
+            return InputOutcome.None;
+        }
+
+        _page.Form.SetColor(input, sanitized);
+        InputOutcome o = Rebuild(cancellationToken);
         FireSimple("input", true, false, input, _lastTime);
-        FireSimple("change", true, false, input, _lastTime);
         return o;
     }
 
@@ -284,8 +311,7 @@ public sealed partial class InteractivePage
         InputOutcome o = Rebuild(cancellationToken);
         if (!string.Equals(before, ed.Value, StringComparison.Ordinal))
         {
-            FireSimple("input", true, false, input, _lastTime);
-            FireSimple("change", true, false, input, _lastTime);
+            FireInputThenChange(input);
         }
 
         return o;

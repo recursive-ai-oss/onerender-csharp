@@ -261,7 +261,7 @@ public sealed partial class InteractivePage
         e.InputType = inputType;
         e.Data = data;
         e.IsComposing = composing;
-        return _events.Dispatch(e, EventTarget.Of(target));
+        return _events.Dispatch(e, TargetOf(target));
     }
 
     private void FireHostComposition(string type, string data, Node target, double time)
@@ -270,7 +270,7 @@ public sealed partial class InteractivePage
         e.Reset(type, true, true, time);
         e.Detail = 0;
         e.Data = data;
-        _events.Dispatch(e, EventTarget.Of(target));
+        _events.Dispatch(e, TargetOf(target));
     }
 
     private bool FireHostClipboard(string type, Node target, double time) => FireClipboard(type, target, time);
