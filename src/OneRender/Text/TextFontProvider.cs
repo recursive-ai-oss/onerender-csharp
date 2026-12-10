@@ -32,8 +32,8 @@ public sealed class TextFontProvider : IFontProvider
     public FontCatalog Catalog { get; }
 
     /// <summary>
-    /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.English"/>, which
-    /// serves English only; text in other languages is then not hyphenated automatically. Set it before layout.
+    /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.BuiltIn"/>, which
+    /// serves the languages listed in <c>docs/text.md</c>; text in another language, or with none, is not hyphenated automatically. Set it before layout.
     /// </summary>
     public IHyphenator? Hyphenator { get; set; }
 
@@ -148,13 +148,9 @@ public sealed class TextFontProvider : IFontProvider
         {
             shaped.ZeroAdvances();
         }
-        else if (style.Ext.Features?.Get(FontFeatureSet.Position) is { } position && !style.Ext.NoPositionSynthesis)
-        {
-            shaped = SynthesizePosition(text, in style, request, shaped, position.Equals("sub", StringComparison.OrdinalIgnoreCase), rightToLeft);
-        }
         else if (!rightToLeft && style.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps && IsSmallCapsKeyword(caps) && (style.FontSynthesisOff & 4) == 0)
         {
-            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase));
+            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase), caps.Equals("unicase", StringComparison.OrdinalIgnoreCase));
         }
 
         return shaped;
@@ -162,15 +158,17 @@ public sealed class TextFontProvider : IFontProvider
 
     private static bool IsSmallCapsKeyword(string caps) =>
         caps.Equals("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-small-caps", StringComparison.OrdinalIgnoreCase)
-        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase);
+        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase)
+        || caps.Equals("unicase", StringComparison.OrdinalIgnoreCase);
 
     // The size of synthesized small capitals relative to the font size (the specification leaves it to the user agent).
     private const float SmallCapsScale = 0.7f;
 
     // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
-    // of the run, they are drawn as capital letters scaled down; with the all- keywords the capitals too. Uppercase mapping is done one
-    // character to one character, so a character whose capital is longer (the sharp s) stays as it is.
-    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all)
+    // of the run, they are drawn as capital letters scaled down; with the all- keywords every character of the run is drawn scaled, spaces
+    // and punctuation too, as Chrome does. Uppercase mapping is done one character to one character, so a character whose capital is longer
+    // (the sharp s) stays as it is. With unicase (section 6.5) the capitals are the scaled ones and the lowercase letters stay as they are.
+    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all, bool unicase)
     {
         ComputedValues plainStyle = style;
         plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Caps, null);
@@ -185,7 +183,7 @@ public sealed class TextFontProvider : IFontProvider
 
         for (int i = 0; i < text.Length; i++)
         {
-            if (IsLowerWithCapital(text[i], out _) || (all && char.IsUpper(text[i])))
+            if (IsSmall(text[i], all, unicase))
             {
                 anyLower = true;
             }
@@ -216,16 +214,16 @@ public sealed class TextFontProvider : IFontProvider
         int start = 0;
         while (start < text.Length)
         {
-            bool small = IsSmall(text[start], all);
+            bool small = IsSmall(text[start], all, unicase);
             int end = start + 1;
-            while (end < text.Length && IsSmall(text[end], all) == small)
+            while (end < text.Length && IsSmall(text[end], all, unicase) == small)
             {
                 end++;
             }
 
             for (int i = start; i < end; i++)
             {
-                buffer[i - start] = small && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
+                buffer[i - start] = small && !unicase && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
             }
 
             Shaper.ShapeInto(part, buffer.AsSpan(0, end - start), small ? plainRequest.WithSize(size * SmallCapsScale) : plainRequest, false);
@@ -237,45 +235,12 @@ public sealed class TextFontProvider : IFontProvider
         return result;
     }
 
-    private static bool IsSmall(char c, bool all) => IsLowerWithCapital(c, out _) || (all && char.IsUpper(c));
+    private static bool IsSmall(char c, bool all, bool unicase) => unicase ? char.IsUpper(c) : all || IsLowerWithCapital(c, out _);
 
     private static bool IsLowerWithCapital(char c, out char upper)
     {
         upper = char.ToUpperInvariant(c);
         return upper != c && char.IsLower(c);
-    }
-
-    // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the
-    // whole run is synthesized from the ordinary glyphs, drawn smaller and shifted. A font that has a glyph for every character is used as it is.
-    private ShapedText SynthesizePosition(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool sub, bool rightToLeft)
-    {
-        ComputedValues plainStyle = style;
-        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Position, null);
-        FontRequest plainRequest = GetRequest(in plainStyle);
-        ShapedText plain = Shaper.Shape(text, plainRequest, rightToLeft);
-        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
-        if (a.Length == 0 || a.Length != b.Length)
-        {
-            return shaped; // nothing to draw, or the font replaced glyphs one to many: it has its own forms
-        }
-
-        bool lacking = false;
-        for (int i = 0; i < a.Length && !lacking; i++)
-        {
-            lacking = a[i] == b[i];
-        }
-
-        if (!lacking)
-        {
-            return shaped;
-        }
-
-        // Proportions (the specification leaves them open): 0.7 of the size, raised by 0.35 em or lowered by 0.14 em.
-        float size = request.Size;
-        var run = new ShapedText();
-        Shaper.ShapeInto(run, text, plainRequest.WithSize(size * 0.7f), rightToLeft);
-        run.ShiftY(sub ? size * 0.14f : -size * 0.35f);
-        return run;
     }
 
     /// <inheritdoc/>

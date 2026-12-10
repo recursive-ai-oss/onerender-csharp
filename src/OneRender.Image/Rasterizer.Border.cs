@@ -143,8 +143,9 @@ internal sealed partial class Rasterizer
                     // Two half-width rings, one dark and one light; which is outer depends on the side and on groove/ridge.
                     bool topLeft = side is 0 or 3;
                     bool outerDark = (style == BorderStyle.Groove) == topLeft;
-                    Brush outer = Brush.Solid(ToRgba(outerDark ? Dark(s.Color) : s.Color));
-                    Brush inner = Brush.Solid(ToRgba(outerDark ? s.Color : Dark(s.Color)));
+                    BorderShades.Of(s.Color, out PaintColor light, out PaintColor dark);
+                    Brush outer = Brush.Solid(ToRgba(outerDark ? dark : light));
+                    Brush inner = Brush.Solid(ToRgba(outerDark ? light : dark));
                     FillRing(outer, rect, radii, 0, 0, 0, 0, wT / 2, wR / 2, wB / 2, wL / 2, wedge);
                     FillRing(inner, rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, wT, wR, wB, wL, wedge);
                     break;
@@ -154,8 +155,9 @@ internal sealed partial class Rasterizer
             case BorderStyle.Outset:
                 {
                     bool topLeft = side is 0 or 3;
-                    bool dark = (style == BorderStyle.Inset) == topLeft;
-                    Brush brush = Brush.Solid(ToRgba(dark ? Dark(s.Color) : s.Color));
+                    bool isDark = (style == BorderStyle.Inset) == topLeft;
+                    BorderShades.Of(s.Color, out PaintColor light, out PaintColor dark);
+                    Brush brush = Brush.Solid(ToRgba(isDark ? dark : light));
                     FillRing(brush, rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, wedge);
                     break;
                 }
@@ -180,10 +182,6 @@ internal sealed partial class Rasterizer
         float device = w * _dpr;
         return Math.Max(1f, MathF.Floor(((device + 0.001f) + 1f) / 3f)) / _dpr;
     }
-
-    // The darker color of groove, ridge, inset and outset: two thirds of each channel. Chrome-style special handling of black is
-    // not done, so a black inset border looks like a solid one.
-    private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
 
     private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, int side, float wT, float wR, float wB, float wL, Path wedge)
     {

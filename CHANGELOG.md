@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Find in page: `InteractivePage.FindText(query, FindOptions)` finds text across inline elements (not across blocks or line breaks) and in `input` and `textarea` values, highlights every match yellow and the active one orange with black text as the browser's find does, selects the active match, and scrolls it to the middle of the viewport when it is out of view. `FindNext`, `FindCount`, `FindActiveIndex`, `FindMatches` (`FindMatch`) and `ClearFind` complete it; the highlights follow edits to the document. See `docs/find.md`.
+- Hyphenation patterns for 24 more languages (`PatternHyphenator.BuiltIn`, the default of `hyphens: auto`): British English, Afrikaans, Albanian, Belarusian, Bulgarian, Danish, Dutch, Estonian, French, Galician, Georgian, German, Italian, Latin, Lithuanian, Polish, Portuguese, Slovak, Slovenian, Spanish, Turkmen, Ukrainian and Welsh, from the hyph-utf8 files whose licence is MIT, BSD or the Unlicense (`THIRD-PARTY-NOTICES.md`). The text's `lang` picks the patterns; a language without any is not hyphenated.
+- `BorderShades.Of(color, out light, out dark)`: the two shades `groove`, `ridge`, `inset` and `outset` borders are drawn with.
+- `font-variant-caps: unicase` draws capital letters as small capitals when the font has no unicase glyphs.
 - A modal dialog makes the rest of the page inert (HTML "blocked by a modal dialog"): `SetModal` (or the form-state feed's `Modal`) puts the page outside the topmost modal out of hit testing, focus and text selection, and its `::backdrop` stands in for it. The `inert` attribute does the same for its subtree; changing it restyles the subtree. Popovers stay in the top layer with their `::backdrop` and do not block the page.
 - `formdata` (HTML §4.10.21.4): a submission that no `submit` listener canceled builds the entry list and fires `FormDataEvent` at the form; `InteractivePage.FormSubmitted` hands the final `FormEntries` to the host.
 - `InteractivePage.RevealHiddenUntilFound`: fires `beforematch` at each `hidden="until-found"` ancestor of a match and removes the attribute; fragment navigation inside a nested frame calls it.
@@ -52,6 +56,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
 
 ### Changed
+
+- `inset`, `outset`, `groove` and `ridge` borders use the shades a browser draws: the light side raises, and the dark side lowers, the brightest channel by a third (`#3b82f6` outset is `#3d87ff` and `#2655a2`), and a very dark color (black is the common one) gets two lighter shades instead, so a default button's black `ButtonBorder` outset border is grey (`#a8a8a8` top and left, `#545454` bottom and right) rather than a solid black frame, and a button with an author background no longer has a black border.
+- `font-variant-caps: all-small-caps` and `all-petite-caps` draw every character of the run at the small size, spaces and punctuation too.
+- `font-variant-position: sub | super` no longer synthesizes a smaller, shifted run when the font has no such glyphs; as in a browser the text is drawn as it is (a font with `subs` or `sups` still uses them).
+- Moving selected text inside one `input` or `textarea` by dragging is one step of undo: `insertFromDrop` and `deleteByDrag` go back and come back together.
+
 
 - The spelling squiggle scales with the device pixel ratio as Chrome's does (a zigzag above 1x).
 - Audio controls: Tab visits play, timeline, volume, mute, overflow (Chrome's order); the focus rings of the timeline, volume slider, mute and more buttons have Chrome's size, and the element's own ring lies under the pill.

@@ -57,6 +57,7 @@
     <Project Path="tools/emoji/OneRender.EmojiProbe/OneRender.EmojiProbe.csproj" />
     <Project Path="tools/OneRender.WptRunner.Chrome/OneRender.WptRunner.Chrome.csproj" />
     <Project Path="tools/geomdiff/OneRender.GeomDiff.csproj" />
+    <Project Path="tools/shot/OneRender.Shot.csproj" />
     <Project Path="tools/pdf/OneRender.PdfRun/OneRender.PdfRun.csproj" />
     <Project Path="tools/bench/OneRender.ChromePdf/OneRender.ChromePdf.csproj" />
     <Project Path="tools/bench/OneRender.PdfCli/OneRender.PdfCli.csproj" />

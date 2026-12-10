@@ -63,6 +63,46 @@ The copyright line in a Noto script package's `OFL.txt` is the repository's ("Co
 
 > Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved.
 
+`src/OneRender/Text/Hyphenation/<tag>.txt` embeds the patterns and exceptions of the following files from the same collection and commit (`hyph-utf8/tex/generic/hyph-utf8/patterns/tex/hyph-<name>.tex`), converted by `tools/gen/gen_hyphenation.py` to the same plain list. Only files that are free under a permissive licence are used; where a file is offered under several licences the MIT one is taken.
+
+| Tag | Source file | Copyright | Licence |
+|---|---|---|---|
+| af | hyph-af | 2013 Tilla Fick and Chris Swanepoel | MIT |
+| be | hyph-be | 2016 Maksim Salau | MIT |
+| bg | hyph-bg | 2000, 2004, 2017 Anton Zinoviev | the file's own terms, equivalent to 3-clause BSD (below) |
+| cy | hyph-cy | 1996 Yannis Haralambous | MIT (also LPPL) |
+| da | hyph-da | 1994 Frank Jensen | MIT (also LPPL) |
+| de | hyph-de-1996 | 2013-2024 Stephan Hennig, Werner Lemberg, Günter Milde, Sander van Geloven, Georg Pfeiffer, Gisbert W. Selke, Tobias Wendorf, Keno Wehr | MIT |
+| en-gb | hyph-en-gb | 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal | MIT |
+| es | hyph-es | 1993, 1997 Javier Bezos, 2001-2019 Javier Bezos, CervanTeX | MIT |
+| et | hyph-et | 2004-2015 Enn Saar | MIT |
+| fr | hyph-fr | 1994-2002 Daniel Flipo, Bernard Gaulle, 2016 Arthur Reutenauer | MIT |
+| gl | hyph-gl | 2006-2010 Javier A. Múgica | Unlicense (public domain dedication) |
+| it | hyph-it | 2008-2011 Claudio Beccari | MIT (also LPPL) |
+| ka | hyph-ka | 2013 Levan Shoshiashvili | MIT |
+| la | hyph-la | 1999-2016 Claudio Beccari | MIT |
+| lt | hyph-lt | 1992 Sigitas Tolušis, Yannis Haralambous | MIT |
+| nl | hyph-nl | 1996 Piet Tutelaers | MIT |
+| pl | hyph-pl | 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko | MIT |
+| pt | hyph-pt | 1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo Araujo and Aline Benevides | BSD 3-clause (below) |
+| sk | hyph-sk | 1992 Jana Chlebíková | MIT |
+| sl | hyph-sl | 1990 Matjaž Vrečko | MIT (also LPPL) |
+| sq | hyph-sq | 2020 Claudio Beccari, Sabina Koliqi, 2025 Arthur Rosendahl | MIT |
+| tk | hyph-tk | 2010-2015 Nazar Annagurban | MIT |
+| uk | hyph-uk | 1998-2001 Maksym Polyakov | MIT (also LPPL) |
+
+Each file's own header (copyright and licence fields, plus the permission text for the MIT, BSD and public-domain ones) was read at that commit and agrees with the table; all of them permit redistribution in source and binary form with the notices kept, which `MIT OR Apache-2.0` packaging satisfies. The licences of the files left out are LPPL-only or GPL/LGPL (ru, sv, cs, el, hu, tr, ca, hr, hy, id, ga, sr, mk), which this package does not take on.
+
+The MIT licence of those files:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The terms of the Bulgarian file:
+
+> This software may be used, modified, copied, distributed, and sold, both in source and binary form provided that the above copyright notice and these terms are retained. The name of the author may not be used to endorse or promote products derived from this software without prior permission. THIS SOFTWARE IS PROVIDES "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE.
+
+The BSD 3-clause licence of the Portuguese file: redistribution and use in source and binary forms, with or without modification, are permitted provided that the copyright notice, this list of conditions and the disclaimer are retained in source and reproduced in binary form, and that the names of the University of Campinas, the University of Minho and the contributors are not used to endorse or promote derived products without prior written permission. THE SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+
 ## web-platform-tests (test use only)
 
 The reftest runner reads the web-platform-tests suite at the commit pinned in `tools/wpt/WPT_COMMIT`. It is fetched by `tools/wpt/fetch-wpt.sh` into a local cache and is not committed. Result files under `testdata/wpt-results/` contain test file names only.
