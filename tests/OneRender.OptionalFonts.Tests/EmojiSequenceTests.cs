@@ -100,7 +100,7 @@ public class EmojiSequenceTests
     public void ColorGlyphsDrawAsPixelsForSequences()
     {
         TextFontProvider fonts = FontProviders.CreateDefault();
-        foreach (string s in new[] { "1\uFE0F\u20E3", "\u2764\uFE0F", "\U0001F468\u200D\U0001F469\u200D\U0001F467" })
+        foreach (string s in new[] { "1\uFE0F\u20E3", "\u2764\uFE0F", "\U0001F469\u200D\U0001F680", "\U0001F44D\U0001F3FD" })
         {
             RgbaImage img = HtmlRender.ToImage(
                 "<html><body style=\"margin:8px;font:32px sans-serif\"><p style=\"margin:0\">" + s + "</p></body></html>",
