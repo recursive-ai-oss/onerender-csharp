@@ -23,6 +23,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A run of 17 to 32 clusters in a font that shapes with an AAT `morx` table and has no `GSUB` threw `IndexOutOfRangeException` from the shaper: the spare cluster buffer it swaps in was sized with the glyph buffer, not by its own length. Any page whose text reached such a font (`system-ui` on macOS: Menlo, Helvetica Neue, Geneva, Optima, Palatino and 25 other installed faces) crashed at its first layout.
+
 - A default-ignorable character the font maps no longer takes room or draws: U+FE0F is 1.4 em wide in Segoe UI Emoji and left a gap after a heart. A keycap ligature that a font forms over `1 U+20E3` alone now forms when the text has U+FE0F too.
 - A click in a scrolled `textarea` on its padding or below the last line placed the caret as if the textarea were not scrolled.
 

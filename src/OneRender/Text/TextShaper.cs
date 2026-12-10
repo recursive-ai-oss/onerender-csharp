@@ -965,10 +965,16 @@ public sealed class TextShaper
             return;
         }
 
+        // The two pairs of buffers swap roles below, and the cluster arrays are sized by clusters while the glyph arrays are sized by glyphs, so
+        // each is checked on its own: a run of more than 16 clusters in a font with morx once found the spare cluster array too short.
         if (_wg.Length < result.Length)
         {
             _wg = new ViewGlyph[Math.Max(result.Length, _wg.Length * 2)];
-            _wc = new ViewCluster[_wg.Length];
+        }
+
+        if (_wc.Length < result.Length)
+        {
+            _wc = new ViewCluster[Math.Max(result.Length, _wc.Length * 2)];
         }
 
         int cn = 0;
