@@ -25,6 +25,7 @@ internal static class Program
         ["displaylist"] = DisplayListTarget.Run,
         ["fontdata"] = FontDataTarget.Run,
         ["colorglyphs"] = ColorGlyphTarget.Run,
+        ["colormorx"] = ColorTablesTarget.RunMorx,
         ["colorsbix"] = ColorTablesTarget.RunSbix,
         ["colorsvg"] = ColorTablesTarget.RunSvg,
         ["colorcolr"] = ColorTablesTarget.RunColr,
@@ -79,6 +80,11 @@ internal static class Program
             if (args[1] == "paged")
             {
                 return PagedTarget.WriteSeeds(args[2]);
+            }
+
+            if (args[1] == "colormorx")
+            {
+                return ColorTablesTarget.WriteMorxSeeds(args[2]);
             }
 
             if (args[1] is "colorsbix" or "colorsvg" or "colorcolr")

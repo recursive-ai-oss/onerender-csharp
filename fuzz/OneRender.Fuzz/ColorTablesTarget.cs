@@ -71,6 +71,49 @@ internal static class ColorTablesTarget
             new HtmlRenderOptions { Width = 260, Height = 60, Fonts = fonts });
     }
 
+    /// <summary>A <c>morx</c> table (any bytes) spliced into a font with no GSUB; text of flags, families, keycaps, skin tones and letters is shaped through the engine. The clusters must tile the text.</summary>
+    public static void RunMorx(ReadOnlySpan<byte> data)
+    {
+        const string Text = "A\U0001F1E9\U0001F1EAB\U0001F468\u200D\U0001F469\u200D\U0001F467C1\uFE0F\u20E3\U0001F44D\U0001F3FDDE";
+        byte[] font = ColorFontMaker.SetTables(MorxBase, ("morx", data.ToArray()));
+        var catalog = new FontCatalog();
+        if (!catalog.AddFont(font, "MorxTest"))
+        {
+            return;
+        }
+
+        ShapedText run = new TextShaper(catalog).Shape(Text, new FontRequest([new FontFamilyName("MorxTest")], 40));
+        int at = 0;
+        foreach (GlyphCluster c in run.Clusters)
+        {
+            if (c.TextStart != at || c.TextLength < 0 || c.GlyphStart < 0 || c.GlyphStart + c.GlyphCount > run.GlyphCount)
+            {
+                throw new InvalidOperationException("clusters that do not tile the text");
+            }
+
+            at += c.TextLength;
+        }
+
+        if (at != Text.Length || run.GlyphCount > (8 * Text.Length) + 512)
+        {
+            throw new InvalidOperationException("a run that does not cover its text");
+        }
+    }
+
+    private static readonly byte[] MorxBase = MorxFontMaker.SampleFont();
+
+    public static int WriteMorxSeeds(string outDir)
+    {
+        Directory.CreateDirectory(outDir);
+        byte[][] tables = MorxFontMaker.SampleTables();
+        for (int i = 0; i < tables.Length; i++)
+        {
+            File.WriteAllBytes(Path.Combine(outDir, "morx-" + i), tables[i]);
+        }
+
+        return 0;
+    }
+
     public static int WriteSeeds(string outDir)
     {
         Directory.CreateDirectory(outDir);

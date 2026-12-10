@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- AAT `morx` shaping for faces that have it and no GSUB (Apple Color Emoji): rearrangement, contextual, ligature, noncontextual and insertion subtables, so flags, keycaps, skin tones and ZWJ families are one glyph each. See `docs/color-glyphs.md`.
+- `ISystemFontProvider.FindColorEmojiFace()`, a default interface method (default null): the host names its installed colour emoji font, the engine asks for it the first time an emoji presentation cluster is shaped and loads the file only then. Clusters in emoji presentation (`Emoji_Presentation`, a following `U+FE0F`, emoji sequences) try the installed colour face, then a registered colour face, before any symbol face that covers the character as outlines.
 - Colour glyphs of every kind system emoji fonts use. `COLR` version 0 layers and version 1 paint graphs (solid, linear, radial and sweep gradients, translate/scale/rotate/skew/matrix transforms, composite modes, clip boxes, `font-palette`) become ordinary display list items (clip paths, fills, gradients, groups), so every backend, `.Image` and `.Pdf` (as vectors) included, draws them with nothing new. `sbix` strikes (PNG and JPEG, `dupe` glyphs) and `SVG ` documents (plain or gzip) are drawn by `.Image` and as pictures by `.Pdf`; the strike that suits the device size is picked. Public readers and helpers: `ColorBitmapGlyphs.TryGet(face, glyph, pixelsPerEm, out glyph)` (and `ColorBitmapGlyph.Format`), `SvgGlyphs`, and in `.Image` `ColorGlyphBitmaps.TryRasterize` and `RenderSvgGlyph` with `ColorGlyphPicture`, for hosts that draw glyph runs themselves. See `docs/color-glyphs.md`.
 - Emoji sequences stay in one face as one glyph: keycaps, ZWJ sequences, flags, skin-tone modifiers and tag sequences. `U+FE0E` and `U+FE0F` choose a text or an emoji face for a character that has both, and `font-variant-emoji: normal | text | emoji | unicode` does it for a whole run. A variation selector no glyph answers to takes no room and is not a missing glyph.
 - `FontLimits.Installed` and `FontCatalog.InstalledLimits`: installed fonts (system provider faces and `local()`) load up to 512 MiB, so Apple Color Emoji (190 MB) and Noto CJK collections fit; web fonts keep `FontLimits.Default`. `SystemFontFace.FileKey` lets the faces of one collection share one read of the file.
@@ -13,6 +15,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SystemFontFace` takes an optional face index (`FaceIndex`), so installed fonts in `.ttc`/`.otc` collections load through the system-font and `local()` paths under the usual limits. `url()` web fonts that are collections are still rejected.
 - `ISystemFontProvider.FindFallback(int codePoint, string? language)`, a default interface method that calls the one-argument overload; the shaper passes the text's language and the negative-result memo is keyed by (code point, language).
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
+
+### Fixed
+
+- A default-ignorable character the font maps no longer takes room or draws: U+FE0F is 1.4 em wide in Segoe UI Emoji and left a gap after a heart. A keycap ligature that a font forms over `1 U+20E3` alone now forms when the text has U+FE0F too.
 
 ## [1.7.1] - 2026-12-09
 

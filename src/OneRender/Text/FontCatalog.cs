@@ -764,6 +764,37 @@ public sealed partial class FontCatalog
 
     // ---- fallback --------------------------------------------------------------------------------------------------
 
+    // The host's installed colour emoji face, asked for once per provider and loaded on first use.
+    private ISystemFontProvider? _emojiProvider;
+    private ResolvedFace? _installedEmoji;
+
+    internal ResolvedFace? FindInstalledColorEmoji()
+    {
+        ISystemFontProvider? provider = SystemFonts;
+        if (provider is null)
+        {
+            return null;
+        }
+
+        if (!ReferenceEquals(_emojiProvider, provider))
+        {
+            _emojiProvider = provider;
+            _installedEmoji = null;
+            SystemFontFace? sf = provider.FindColorEmojiFace();
+            if (sf is not null && (_nextId - _released) < MaxFaces)
+            {
+                _installedEmoji = new ResolvedFace(FaceEntry.FromSystem(_nextId++, sf), false, false, 0);
+            }
+        }
+
+        if (_installedEmoji is { } rf && !rf.Entry.IsFailed && rf.Entry.EnsureLoaded(this))
+        {
+            return rf;
+        }
+
+        return null;
+    }
+
     internal ResolvedFace? FindSystemFallback(int codePoint, string? language)
     {
         ISystemFontProvider? provider = SystemFonts;

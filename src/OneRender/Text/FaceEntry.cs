@@ -125,6 +125,20 @@ public interface ISystemFontProvider
     /// <param name="language">The BCP 47 language tag of the text (<c>ja</c>, <c>zh-Hans</c>), or null when none is known.</param>
     /// <returns>A face, or null. The default implementation ignores the language and calls <see cref="FindFallback(int)"/>.</returns>
     SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
+
+    /// <summary>
+    /// Names the installed colour emoji font (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), or null when the host has none.
+    /// The engine asks for it the first time a cluster in emoji presentation (UTS #51 section 4: <c>Emoji_Presentation</c>, a following U+FE0F,
+    /// or an emoji sequence) is shaped and then uses it before any registered text or symbol face that also covers the character; a registered
+    /// colour face is used when this returns null or the face lacks the cluster. A font the author names in <c>font-family</c> still wins.
+    /// </summary>
+    /// <remarks>
+    /// The face may be lazy: <see cref="SystemFontFace"/> reads its file only when the engine first needs a glyph from it, so a host can return a
+    /// description of a 190 MB collection without reading it and an app that never shows an emoji never pays for it. The result is asked for once
+    /// per catalog and kept. The default implementation returns null.
+    /// </remarks>
+    /// <returns>The face, or null.</returns>
+    SystemFontFace? FindColorEmojiFace() => null;
 }
 
 internal enum FaceOrigin : byte
@@ -190,6 +204,24 @@ internal sealed class FaceEntry
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
+
+    private MorxTable? _morx;
+    private bool _morxRead;
+
+    /// <summary>The face's AAT <c>morx</c> table when it forms sequences that way: a font with one and no GSUB. Read once; null otherwise.</summary>
+    public MorxTable? GetMorx()
+    {
+        if (!_morxRead && Face is { } f)
+        {
+            _morxRead = true;
+            if (f.HasTable("morx") && !f.HasTable("GSUB"))
+            {
+                _morx = MorxTable.Parse(f.GetTable("morx"));
+            }
+        }
+
+        return _morx;
+    }
 
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;

@@ -13,7 +13,7 @@ using OneRender.Text;
 // First, on a fresh runtime: this is the minimal reproduction of the crash described below.
 PagesAcrossCollections();
 
-if (!ColorGlyphsOk())
+if (!ColorGlyphsOk() || !MorxOk())
 {
     throw new InvalidOperationException("colour glyphs did not draw");
 }
@@ -242,6 +242,20 @@ static bool ColorGlyphsOk()
     }
 
     return true;
+}
+
+// AAT morx: a font with no GSUB forms a flag from two regional indicators through its ligature subtable.
+static bool MorxOk()
+{
+    byte[] font = OneRender.TestSupport.MorxFontMaker.WithMorx(OneRender.TestSupport.MorxFontMaker.SampleFont(), OneRender.TestSupport.MorxFontMaker.SampleTables()[0]);
+    var catalog = new OneRender.Text.FontCatalog();
+    if (!catalog.AddFont(font))
+    {
+        return false;
+    }
+
+    OneRender.Text.ShapedText run = new OneRender.Text.TextShaper(catalog).Shape("A\U0001F1E9\U0001F1EAB", new OneRender.Text.FontRequest([new OneRender.Text.FontFamilyName("MorxTest")], 40));
+    return run.GlyphCount == 3 && run.Clusters.Length == 3 && run.Clusters[1].TextLength == 4;
 }
 
 internal sealed class NoFonts : OneRender.Layout.IFontProvider
