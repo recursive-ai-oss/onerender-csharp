@@ -49,9 +49,6 @@ internal readonly struct StyleSource
     public IReadOnlyList<ResolvedKeyframes?> GetAnimationKeyframes(ComputedStyle style) =>
         _live is not null ? _live.GetAnimationKeyframes(style) : _snapshot!.GetAnimationKeyframes(style);
 
-    /// <summary>The host's visited-link function, or null when no link is visited.</summary>
-    public Func<Node, bool>? VisitedLinks => _live is not null ? _live.GetContext().VisitedLinks : _snapshot!.Context.VisitedLinks;
-
     /// <summary>The style the element paints its colors with where the host's visited links match <c>:visited</c>; read only the visited color properties from it.</summary>
     public ComputedStyle GetVisitedStyle(Node element) => ToSnapshot().GetVisitedStyle(element);
 

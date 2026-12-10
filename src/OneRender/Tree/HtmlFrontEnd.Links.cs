@@ -10,6 +10,9 @@ public sealed partial class HtmlFrontEnd
     // descendant of one inherits them. The second cascade (DocumentStyles.GetVisitedStyle) is read for those properties alone, alpha stays the
     // unvisited style's, and the style every query and layout reads is the unvisited one, so nothing but the pixels shows the history.
     // CSS Color Adjust 1 section 3.1: under forced colors a link is LinkText (VisitedText when visited) whatever the author's color says.
+    /// <summary>The host's visited-link function, from the style context the page was built under; null when no link is visited.</summary>
+    internal Func<Node, bool>? VisitedLinks { get; init; }
+
     private StyleId _unvisitedStyle;
 
     private StyleId ApplyLinkColors(Node element, StyleId style, StyleId parentStyle)
@@ -21,7 +24,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         StyleTable table = _tree.Styles;
-        Func<Node, bool>? visitedLinks = _current.VisitedLinks;
+        Func<Node, bool>? visitedLinks = VisitedLinks;
         bool visited = visitedLinks is not null && InVisitedLink(element, visitedLinks);
         bool link = IsLinkElement(element);
         bool forced = table.ForcedColors && link;
