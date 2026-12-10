@@ -58,7 +58,8 @@ internal sealed partial class Rasterizer
     }
 
     // A run in a color bitmap font (CBDT/CBLC, as Noto Color Emoji): each glyph is its PNG, scaled from the strike's pixels per em to
-    // the run's font size and placed by the glyph's bearings. The text color does not apply; the bitmap carries its own colors.
+    // the run's font size and placed by the glyph's bearings. The bitmap carries its own colors, so the text color's hue does not apply, but its
+    // alpha does, as in Chrome: a translucent text color fades the glyph.
     private void DrawColorBitmapGlyphs(in DisplayItem it)
     {
         GlyphRunView run = it.GlyphRun;
@@ -111,7 +112,7 @@ internal sealed partial class Rasterizer
 
             Matrix3x2 srcToLocal = new(dst.Width / img.Width, 0, 0, dst.Height / img.Height, dst.X, dst.Y);
             Brush brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
-            DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+            DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero, Math.Clamp(run.Color.A, 0f, 1f));
         }
     }
 
@@ -138,7 +139,7 @@ internal sealed partial class Rasterizer
         var dst = new RectF(run.OriginX + x + (bmp.LeftEm * size), run.OriginY + y - (bmp.TopEm * size), bmp.WidthEm * size, bmp.HeightEm * size);
         Matrix3x2 srcToLocal = new(dst.Width / bmp.Image.Width, 0, 0, dst.Height / bmp.Image.Height, dst.X, dst.Y);
         Brush brush = new ImageSamplerBrush(bmp.Image, default, srcToLocal * _ctm, smooth: true);
-        DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+        DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero, Math.Clamp(run.Color.A, 0f, 1f));
         return true;
     }
 }

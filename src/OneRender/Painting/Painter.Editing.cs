@@ -142,24 +142,8 @@ public sealed partial class Painter
         if (!e.Multiline && g.TryContentRect(out Rect content))
         {
             // The field shows a window onto its text that follows the caret (HTML §15.5.1: the inner editor scrolls horizontally).
+            e.FollowCaret(g, _editTextNode.Text.Length);
             double sx = e.ScrollX;
-            if (g.TryCaret(e.CaretOffset, out double cx, out _, out _) && g.TryCaret(_editTextNode.Text.Length, out double endX, out _, out _))
-            {
-                double local = cx - content.X, total = endX - content.X, w = content.Width;
-                // Chrome 156 lets the caret sit 1 px past the content edge, in the padding (probe: scrollLeft 284 for a caret at the end).
-                if (local - sx > w + 1)
-                {
-                    sx = Math.Ceiling(local - w - 1);
-                }
-
-                if (local < sx)
-                {
-                    sx = local;
-                }
-
-                sx = Math.Clamp(sx, 0, Math.Max(0, Math.Ceiling(total - w - 1)));
-                e.ScrollX = sx;
-            }
 
             if (_scopes + 2 < MaxScopes)
             {

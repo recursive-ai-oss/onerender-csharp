@@ -197,8 +197,14 @@ public sealed partial class InteractivePage : IDisposable
     /// <summary>The element being pressed, or the null node.</summary>
     public Node ActiveElement => _active;
 
-    /// <summary>The focused element, or the null node.</summary>
-    public Node FocusedElement => _focused;
+    /// <summary>
+    /// The focused element, or the null node. While <c>blur</c> and <c>focusout</c> run the old element has already lost focus and the new one is
+    /// not yet designated (HTML §6.6.4 focus update steps), so this is the null node there.
+    /// </summary>
+    public Node FocusedElement => _focusLeaving ? default : _focused;
+
+    // True from the old element losing the focus until the new one is designated, so listeners of blur and focusout see nothing focused.
+    internal bool _focusLeaving;
 
     /// <summary>The topmost element at a viewport point (<c>document.elementFromPoint</c>).</summary>
     /// <param name="x">Viewport x in CSS px.</param>

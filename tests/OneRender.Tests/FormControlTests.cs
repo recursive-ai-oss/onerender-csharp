@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Image;
 using OneRender.Forms;
 using OneRender.Interaction;
@@ -226,6 +227,46 @@ public class FormControlTests
         Assert.True(HasFill(Paint(Page("<progress value=0.5></progress>")), Blue));
         Assert.True(HasFill(Paint(Page("<meter value=0.5></meter>")), c => Math.Abs(c.G - 124 / 255f) < 0.01f && Math.Abs(c.R - 16 / 255f) < 0.01f));
         Assert.True(HasFill(Paint(Page("<meter min=0 max=10 low=3 high=8 optimum=9 value=2></meter>")), c => Math.Abs(c.R - 216 / 255f) < 0.01f));
+    }
+
+    [Theory]
+    [InlineData(14, 12, 19)]
+    [InlineData(20, 33, 43)]
+    [InlineData(30, 62, 77)]
+    [InlineData(9, 92, 97)]
+    public void TheMeterBarIsHalfTheControlHighWithItsEdgesOnWholePixels(int height, int top, int bottom)
+    {
+        // Chrome 156: the bar of a 100 px wide meter of the given height, drawn in a column at x 30, from `top` to `bottom` (exclusive).
+        // The meters stack with 6 px between them under an 8 px margin, so each case is its own page offset by the earlier ones.
+        int[] heights = [14, 20, 30, 9];
+        int y = 8;
+        foreach (int h in heights)
+        {
+            if (h == height)
+            {
+                break;
+            }
+
+            y += h + 6;
+        }
+
+        string meters = string.Concat(heights.Select(h => $"<meter value=0.6 style='height:{h}px'></meter>"));
+        RgbaImage img = HtmlRender.ToImage(
+            "<html><body style='margin:8px'><style>meter{display:block;margin:0 0 6px;width:100px}</style>" + meters + "</body></html>",
+            new HtmlRenderOptions { Width = 140, Height = 160, Fonts = FontProviders.CreateDefault() });
+        int first = -1, last = -1;
+        for (int row = y; row < y + height; row++)
+        {
+            int i = ((row * img.Width) + 30) * 4;
+            if (img.Pixels[i] < 250 || img.Pixels[i + 1] < 250 || img.Pixels[i + 2] < 250)
+            {
+                first = first < 0 ? row : first;
+                last = row;
+            }
+        }
+
+        Assert.Equal(top, first);
+        Assert.Equal(bottom, last + 1);
     }
 
     [Fact]

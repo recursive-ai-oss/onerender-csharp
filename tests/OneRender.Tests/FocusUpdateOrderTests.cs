@@ -91,6 +91,28 @@ public class FocusUpdateOrderTests
     }
 
     [Fact]
+    public void FocusedElementOfThePageFollowsTheDocumentWhileBlurAndFocusRun()
+    {
+        (MutableDocument md, InteractivePage p) = Make();
+        var log = new List<string>();
+        string Now() => p.FocusedElement.IsNull ? "none" : p.FocusedElement.GetAttribute("id") ?? "?";
+        foreach (string id in new[] { "a", "b" })
+        {
+            foreach (string type in new[] { "blur", "focusout", "focus", "focusin" })
+            {
+                string t = type, i = id;
+                p.Events.AddEventListener(EventTarget.Of(p.NodeOf(Find(md, id))), t, e => log.Add($"{t}@{i} {Now()}"));
+            }
+        }
+
+        p.Focus(p.NodeOf(Find(md, "a")));
+        log.Clear();
+        p.Focus(p.NodeOf(Find(md, "b")));
+        Assert.Equal(["blur@a none", "focusout@a none", "focus@b b", "focusin@b b"], log);
+        Assert.Equal("b", Now());
+    }
+
+    [Fact]
     public void ScriptFocusAndBlurLeaveTheRightElementFocused()
     {
         (MutableDocument md, InteractivePage p) = Make();

@@ -232,6 +232,25 @@ public class OptionalFontTests
         }
     }
 
+    // The text color's hue does not apply to a colour glyph but its alpha does: under rgba(200,0,0,.5) the emoji is half faded into the page.
+    [Fact]
+    public void ColorEmojiTakesTheAlphaOfTheTextColor()
+    {
+        TextFontProvider fonts = FontProviders.CreateDefault();
+        RgbaImage solid = Render(fonts, "\U0001F600", "color:#c80000");
+        RgbaImage faded = Render(fonts, "\U0001F600", "color:rgba(200,0,0,.5)");
+        Assert.Equal(solid.Pixels.Length, faded.Pixels.Length);
+        long darkSolid = 0, darkFaded = 0;
+        for (int i = 0; i < solid.Pixels.Length; i += 4)
+        {
+            darkSolid += 255 - solid.Pixels[i + 2];
+            darkFaded += 255 - faded.Pixels[i + 2];
+        }
+
+        // The glyph's blue channel carries its own yellow, so what is left on the page is about half as much when faded.
+        Assert.InRange((double)darkFaded / darkSolid, 0.4, 0.6);
+    }
+
     // Colour bitmap glyphs at device pixel ratio 2 against a Chrome capture of the same page: the baseline snaps to whole device pixels,
     // so a bitmap strike lands on the same pixel rows as Chrome's and its edges stay sharp.
     [Fact]

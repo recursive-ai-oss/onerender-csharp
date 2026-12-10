@@ -652,11 +652,15 @@ public sealed partial class Painter
     private void PaintMeter(int f, in ComputedValues v, in RectF r)
     {
         FormPalette pal = Pal(v.DarkScheme);
-        float cy = r.Y + (r.Height / 2);
-        var track = new RectF(r.X, cy - 4f, r.Width, 8f);
+
+        // The bar is half as high as the control and centered, its edges on whole pixels (probed on Chrome 156: 7 px in a 14 px control, 10 in
+        // 20, 15 in 30, 5 in 9, 12 in 24).
+        float cy = r.Y + (r.Height / 2), half = r.Height / 4;
+        float top = MathF.Round(cy - half, MidpointRounding.AwayFromZero), bottom = MathF.Round(cy + half, MidpointRounding.AwayFromZero);
+        var track = new RectF(r.X, top, r.Width, Math.Max(0, bottom - top));
         PaintTrack(f, track, pal.MeterFill, pal.MeterBorder, 0);
         PaintColor c = (v.ControlState & ControlStates.MeterBad) != 0 ? pal.MeterBad : (v.ControlState & ControlStates.MeterSuboptimum) != 0 ? pal.MeterSuboptimum : pal.MeterOptimum;
-        var inner = new RectF(track.X + 1f, track.Y + 1f, Math.Max(0, track.Width - 2f), 6f);
+        var inner = new RectF(track.X + 1f, track.Y + 1f, Math.Max(0, track.Width - 2f), Math.Max(0, track.Height - 2f));
         PaintFilledPart(f, inner, c, inner.Width * (float)Math.Clamp(v.ControlFraction, 0, 1), 2, PaintColor.Transparent);
     }
 
