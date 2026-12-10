@@ -210,6 +210,19 @@ ix.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 5, Y = 5, B
 ix.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Button = 0, Time = 2 });
 bool ixOk = ixHit && ixClicks == 1 && ix.FocusedElement.Equals(ixButton);
 
+// Host-started drag with a file, clipboard data and the navigation starting point.
+var hostDrop = new DataTransfer();
+hostDrop.AddFile(new DataTransferFile("a.txt", "text/plain", 1, () => new System.IO.MemoryStream([65])));
+var dropped = 0;
+ix.Events.AddEventListener(ixButton, "dragenter", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "dragover", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "drop", e => { dropped += ((DragEvent)e).DataTransfer!.Files.Count; e.PreventDefault(); });
+ix.BeginExternalDrag(hostDrop, new PointerInput { Action = PointerAction.Move, X = 5, Y = 5, Time = 3 });
+ix.DropExternalDrag(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Time = 4 }, out string hostEffect);
+ix.SetNavigationStart(ix.Page.Document.GetElementById("b"));
+bool hostOk = dropped == 1 && hostEffect == "copy";
+Console.WriteLine($"host drag dropped={dropped} effect={hostEffect} ixOk={ixOk}");
+
 // Media environment: a runtime change of the preferences and the system colors restyles in place and flips a matchMedia watch once.
 var mediaFlips = 0;
 var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
@@ -302,7 +315,7 @@ bool pagedOk = paged.PageCount >= 3 && paged.Destinations.Count == 1 && paged.Ge
 
 bool colorOk = ColorGlyphsOk() && MorxOk();
 
-return colorOk && editOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+return colorOk && editOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
 // Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
 static bool ColorGlyphsOk()

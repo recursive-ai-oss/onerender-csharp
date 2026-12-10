@@ -131,6 +131,19 @@ public sealed partial class InteractivePage
         return _snap!.ToNode(node);
     }
 
+    /// <summary>
+    /// <see cref="SetNavigationStart(Node)"/> for a node of the mutable document the page follows. Pending edits are shown first.
+    /// </summary>
+    /// <param name="node">A node of the mutable document, or the null node to clear the starting point. A node that is not attached clears it.</param>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public void SetNavigationStart(MutableNode node)
+    {
+        CheckMutableNode(node);
+        FlushPending();
+        _navigationStart = node.IsNull ? default : _snap!.ToNode(node);
+    }
+
     /// <summary>The mutable node a page node stands for, for a node of the current snapshot or of the one before the latest flush.</summary>
     /// <param name="node">A node of this page.</param>
     /// <returns>The mutable node; the null node for the null node.</returns>
@@ -359,6 +372,10 @@ public sealed partial class InteractivePage
     // Renode finds them again by identity. Emptied by the first flush that happens outside any dispatch.
     private readonly List<WorkingSnapshot> _replacedInDispatch = [];
 
+    // Above zero while a pointer input is handled: the press's own default actions flush at dispatch depth 0 and still hold nodes of the
+    // numbering they started with, so the snapshots those flushes replace are kept until the input is done.
+    private int _holdReplaced;
+
     // The node in the page's current snapshot for a node of an older one; the null node when it has left the document.
     private Node Renode(Node node)
     {
@@ -493,7 +510,7 @@ public sealed partial class InteractivePage
         LiveDocumentStyles live = LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
 
         // From here the page and its state are numbered by the new snapshot.
-        if (_events.Depth == 0)
+        if (_events.Depth == 0 && _holdReplaced == 0)
         {
             _replacedInDispatch.Clear();
         }

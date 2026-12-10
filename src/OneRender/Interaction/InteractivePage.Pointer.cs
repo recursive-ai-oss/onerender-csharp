@@ -86,6 +86,22 @@ public sealed partial class InteractivePage
 
     private InputOutcome HandlePointerCore(in PointerInput input, CancellationToken cancellationToken)
     {
+        _holdReplaced++;
+        try
+        {
+            return HandlePointerBody(in input, cancellationToken);
+        }
+        finally
+        {
+            if (--_holdReplaced == 0 && _events.Depth == 0)
+            {
+                _replacedInDispatch.Clear();
+            }
+        }
+    }
+
+    private InputOutcome HandlePointerBody(in PointerInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (TryRoutePointerToFrame(in input, cancellationToken, out InputOutcome framed))
         {
@@ -630,18 +646,28 @@ public sealed partial class InteractivePage
             outcome |= InputOutcome.DefaultPrevented;
         }
 
-        // A listener may have committed edits, which renumbers the page's nodes.
+        // A listener may have committed edits, which renumbers the page's nodes. Edits it left pending are applied now, so that nothing below
+        // holds a node of the old numbering across a flush of its own.
+        if (_mutable is not null && HasPendingChanges)
+        {
+            FlushPending();
+        }
+
         target = Renode(target);
 
         // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.
-        if (button == 0 && !mouseCanceled)
+        if (button == 0 && !mouseCanceled && !target.IsNull)
         {
             // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
             bool mayDrag = BeginDragCandidate(target, in p, out _);
+            target = Renode(target);
             Node focusable = FocusableAncestorOrSelf(target);
             _navigationStart = target;
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+            target = Renode(target);
+            _navigationStart = Renode(_navigationStart);
             outcome |= BeginRangeDrag(target, in p, default);
+            target = Renode(target);
             if (!mayDrag)
             {
                 outcome |= EditPointerDown(target, in p, default);

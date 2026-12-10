@@ -2147,6 +2147,14 @@ public sealed partial class Painter
     private void EnclosedExtent(int f, out RectF? extent)
     {
         extent = null;
+        // A box that clips its overflow (a scrolled textarea, an overflow:auto block) shows nothing outside its padding box, so the ring has
+        // nothing to enclose beyond the border box; its scrolled content must not stretch it.
+        ref readonly ComputedValues ov = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        if (ov.OverflowX != OverflowKind.Visible || ov.OverflowY != OverflowKind.Visible)
+        {
+            return;
+        }
+
         Rect own = _tree.BorderBoxOf(f);
         double x0 = _absX[f], y0 = _absY[f], x1 = x0 + own.Width, y1 = y0 + own.Height;
         bool grew = false;

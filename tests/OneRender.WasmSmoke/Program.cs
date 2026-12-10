@@ -99,8 +99,19 @@ var mediaFlips = 0;
 var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
 mediaWatch.Changed += _ => mediaFlips++;
 ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+// Host-started drag with a file, clipboard data and the navigation starting point.
+var hostDrop = new DataTransfer();
+hostDrop.AddFile(new DataTransferFile("a.txt", "text/plain", 1, () => new System.IO.MemoryStream([65])));
+var dropped = 0;
+ix.Events.AddEventListener(ixButton, "dragenter", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "dragover", e => e.PreventDefault());
+ix.Events.AddEventListener(ixButton, "drop", e => { dropped += ((DragEvent)e).DataTransfer!.Files.Count; e.PreventDefault(); });
+ix.BeginExternalDrag(hostDrop, new PointerInput { Action = PointerAction.Move, X = 5, Y = 5, Time = 3 });
+ix.DropExternalDrag(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Time = 4 }, out string hostEffect);
+ix.SetNavigationStart(ix.Page.Document.GetElementById("b"));
+
 Console.WriteLine($"interaction hit={ixHit} clicks={ixClicks} focused={ix.FocusedElement.Equals(ixButton)} media flips={mediaFlips}");
-if (!ixHit || ixClicks != 1 || mediaFlips != 1 || !mediaWatch.Matches)
+if (dropped != 1 || hostEffect != "copy" || !ixHit || ixClicks != 1 || mediaFlips != 1 || !mediaWatch.Matches)
 {
     throw new InvalidOperationException("interaction failed");
 }
