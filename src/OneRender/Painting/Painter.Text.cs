@@ -458,7 +458,10 @@ public sealed partial class Painter
                 {
                     _layerGlyph[0] = ids[j];
                     var carrier = new ItemId(unchecked((id.Value ^ 0x5F00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL)));
-                    _list.DrawGlyphRun(carrier, run.Face, (float)run.FontSize, ox, oy, new PaintColor(0f, 0f, 0f, 0f), _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), own, run.RightToLeft, 0f, run.SyntheticBold);
+                    // Drawn at opacity 0: nothing shows, and the PDF keeps it as selectable text.
+                    _list.PushGroup(new ItemId(carrier.Value ^ 0x1UL), 0f);
+                    _list.DrawGlyphRun(carrier, run.Face, (float)run.FontSize, ox, oy, color, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), own, run.RightToLeft, 0f, run.SyntheticBold);
+                    _list.PopGroup();
                 }
 
                 continue;
