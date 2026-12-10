@@ -16,3 +16,4 @@ for hx in 345 360; do
   DSF=1 WINDOW=430x80 WAIT=1 FOCUS=body HOVER=$hx,35 python3 $P/spelling-shot.py $PWD/$P/probes/audio-controls.html out/chrome-audio-hover$hx.png
 done
 google-chrome --version
+python3 $P/probes/forced-links.py $PWD/$P/probes/forced-links.html

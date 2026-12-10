@@ -232,6 +232,10 @@ ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.O
 ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
 ixOk = ixOk && mediaFlips == 1 && mediaWatch.Matches && ix.FocusedElement.Equals(ixButton);
 
+// Visited links: the host's set restyles in place, then clears.
+ix.SetVisitedLinks(_ => true);
+ix.SetVisitedLinks(null);
+
 // Form controls: native layout and paint, a checkbox toggled by a click, and a select opened and closed.
 InteractivePage fm = InteractivePage.Create(
     "<body style='margin:0'><input id=c type=checkbox style='margin:0'><select id=s style='margin:0'><option>a</option><option>b</option></select><input id=t value=hello></body>",
