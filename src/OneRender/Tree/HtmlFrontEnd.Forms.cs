@@ -562,7 +562,10 @@ public sealed partial class HtmlFrontEnd
         int label = _tree.NewNode(StyledNodeKind.Text, idx, table.GetAnonymous(owner, DisplayType.Inline), -1);
         if (label >= 0)
         {
-            _tree.SetText(label, element.HasAttribute("multiple") ? "No files chosen" : "No file chosen");
+            // HTML §4.10.5.1.18: the control shows the chosen file's name, or the count when several are chosen.
+            Interaction.HostFile[] chosen = Form is not null && Form.TryGetFiles(element, out Interaction.HostFile[] f) ? f : [];
+            _tree.SetText(label, chosen.Length == 0 ? (element.HasAttribute("multiple") ? "No files chosen" : "No file chosen")
+                : chosen.Length == 1 ? chosen[0].Name : chosen.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " files");
         }
     }
 

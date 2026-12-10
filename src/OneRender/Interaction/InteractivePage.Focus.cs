@@ -340,6 +340,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = InputOutcome.FocusChanged;
+        o |= RefreshPickerFocus(old, target, reason, default);
         if (scroll && !target.IsNull)
         {
             o |= ScrollIntoViewCore(target);

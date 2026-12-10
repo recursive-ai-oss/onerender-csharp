@@ -11,6 +11,9 @@ internal enum PickerKind : byte
 
     /// <summary>The suggestion list of a text input with a <c>list</c>.</summary>
     DataList,
+
+    /// <summary>The validation bubble under an invalid control.</summary>
+    Validation,
 }
 
 /// <summary>
@@ -48,6 +51,9 @@ internal sealed class PickerState
 
     /// <summary>True when a pick has been previewed (the input fired <c>input</c> for it) and not yet committed.</summary>
     public bool Previewed { get; set; }
+
+    /// <summary>The text of a validation bubble.</summary>
+    public string Message { get; set; } = string.Empty;
 
     /// <summary>Whether the popup opens above its input because it does not fit below.</summary>
     public bool Above { get; set; }

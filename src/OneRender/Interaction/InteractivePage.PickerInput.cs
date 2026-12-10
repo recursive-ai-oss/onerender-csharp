@@ -181,6 +181,11 @@ public sealed partial class InteractivePage
                 return HandleCalendarKey(f, pk, key, ct, out outcome);
             case PickerKind.Color:
                 return HandleColorPopupKey(f, pk, key, ct, out outcome);
+            case PickerKind.Validation:
+                // The bubble goes away on the next key and the key goes on to its own behaviour.
+                _page.Form.ClosePicker();
+                outcome = Rebuild(ct);
+                return false;
             default:
                 return HandleDataListKey(f, pk, key, ct, out outcome);
         }
@@ -505,15 +510,15 @@ public sealed partial class InteractivePage
         string text = GetValue(input);
         string? stepAttr = DocumentSnapshots.Attr(input, "step");
         decimal step = 1;
-        if (stepAttr is not null && !stepAttr.Trim().Equals("any", StringComparison.OrdinalIgnoreCase) && TryDecimal(stepAttr, out decimal sa) && sa > 0)
+        if (stepAttr is not null && !stepAttr.Trim().Equals("any", StringComparison.OrdinalIgnoreCase) && TryPickerDecimal(stepAttr, out decimal sa) && sa > 0)
         {
             step = sa;
         }
 
-        bool hasMin = TryDecimal(DocumentSnapshots.Attr(input, "min"), out decimal min);
-        bool hasMax = TryDecimal(DocumentSnapshots.Attr(input, "max"), out decimal max);
-        decimal baseValue = hasMin ? min : TryDecimal(DocumentSnapshots.Attr(input, "value"), out decimal va) ? va : 0;
-        decimal value = TryDecimal(text, out decimal cur) ? cur : 0;
+        bool hasMin = TryPickerDecimal(DocumentSnapshots.Attr(input, "min"), out decimal min);
+        bool hasMax = TryPickerDecimal(DocumentSnapshots.Attr(input, "max"), out decimal max);
+        decimal baseValue = hasMin ? min : TryPickerDecimal(DocumentSnapshots.Attr(input, "value"), out decimal va) ? va : 0;
+        decimal value = TryPickerDecimal(text, out decimal cur) ? cur : 0;
         decimal rel = (value - baseValue) / step;
         decimal snapped = direction > 0 ? Math.Floor(rel) + 1 : Math.Ceiling(rel) - 1;
         decimal next = baseValue + (snapped * step);
@@ -533,7 +538,7 @@ public sealed partial class InteractivePage
         }
 
         // A value already at or past the bound the key moves toward stays where it is.
-        if ((direction > 0 && TryDecimal(text, out decimal now) && next <= now && text.Length > 0) || (direction < 0 && TryDecimal(text, out now) && next >= now && text.Length > 0))
+        if ((direction > 0 && TryPickerDecimal(text, out decimal now) && next <= now && text.Length > 0) || (direction < 0 && TryPickerDecimal(text, out now) && next >= now && text.Length > 0))
         {
             return InputOutcome.None;
         }
@@ -560,7 +565,7 @@ public sealed partial class InteractivePage
         return o | InputOutcome.EditChanged;
     }
 
-    private static bool TryDecimal(string? text, out decimal value)
+    private static bool TryPickerDecimal(string? text, out decimal value)
     {
         value = 0;
         if (string.IsNullOrWhiteSpace(text) || text.Length > 40)

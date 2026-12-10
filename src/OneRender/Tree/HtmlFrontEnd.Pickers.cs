@@ -230,7 +230,7 @@ public sealed partial class HtmlFrontEnd
 
     // ------------------------------------------------------------------ popups
 
-    private int PopupRoot(Node element, int idx, double width, bool full)
+    private int PopupRoot(Node element, int idx, double width, bool full, bool bubble = false)
     {
         StyleTable table = _tree.Styles;
         (StyleId b, ComputedValues v) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flow));
@@ -274,6 +274,21 @@ public sealed partial class HtmlFrontEnd
         v.Cursor = CursorKind.Default;
         v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.FromPx(full ? 0 : 8);
         v.Control = ControlKind.SelectPopup;
+        if (bubble)
+        {
+            v.Width = Length.Auto;
+            v.MinWidth = Length.FromPx(160);
+            v.MaxWidth = Length.FromPx(320);
+            v.PaddingTop = v.PaddingBottom = Length.FromPx(6);
+            v.PaddingLeft = v.PaddingRight = Length.FromPx(10);
+            v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomLeftRadius = v.BorderBottomRightRadius = new CornerRadius(Length.FromPx(4), Length.FromPx(4));
+            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = Rgba(255, 140, 0);
+            v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Collapse;
+            v.TextWrapMode = TextWrapModeKind.Wrap;
+            v.PointerEvents = PointerEventsKind.None;
+            v.Control = ControlKind.None;
+        }
+
         _ = table;
         return Finish(idx, b, in v);
     }
@@ -287,6 +302,9 @@ public sealed partial class HtmlFrontEnd
                 break;
             case PickerKind.Color:
                 AddColorPopup(element, idx, pk);
+                break;
+            case PickerKind.Validation:
+                AddValidationBubble(element, idx, pk);
                 break;
             default:
                 AddDataListPopup(element, idx, pk);
@@ -650,6 +668,16 @@ public sealed partial class HtmlFrontEnd
             {
                 AddText(row, item.Label.Length > 0 && !string.Equals(item.Label, item.Value, StringComparison.Ordinal) ? item.Value + "  " + item.Label : item.Value);
             }
+        }
+    }
+
+    // The validation bubble (HTML §4.10.20.3 "report the problems"): a small box under the control with the message.
+    private void AddValidationBubble(Node element, int idx, PickerState pk)
+    {
+        int root = PopupRoot(element, idx, 0, full: false, bubble: true);
+        if (root >= 0)
+        {
+            AddText(root, pk.Message);
         }
     }
 

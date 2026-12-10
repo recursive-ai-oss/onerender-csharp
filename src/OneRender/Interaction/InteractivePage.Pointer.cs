@@ -236,6 +236,7 @@ public sealed partial class InteractivePage
                 break;
             case PointerAction.Down:
                 outcome |= CloseDropdownOnOutsidePress(target, cancellationToken);
+                outcome |= ClosePickerOnOutsidePress(target, in input, cancellationToken);
                 outcome |= PointerDown(target, in input);
                 if (touch && slot is not null)
                 {
@@ -641,6 +642,7 @@ public sealed partial class InteractivePage
             Node focusable = FocusableAncestorOrSelf(target);
             _navigationStart = target;
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+            outcome |= TemporalPointerDown(focusable.IsNull ? target : focusable, in p, default);
             outcome |= BeginRangeDrag(target, in p, default);
             if (!mayDrag)
             {

@@ -590,7 +590,7 @@ public sealed class HitTester
         if (kind == CursorKind.Auto)
         {
             // CSS UI 4: auto is text over selectable text or an editable text control, the default cursor elsewhere.
-            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
+            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea or Forms.ControlKind.TemporalField
                 ? CursorKind.Text
                 : CursorKind.Default;
         }

@@ -451,6 +451,12 @@ public sealed partial class InteractivePage
     // Called after the text of a text control changed by the user: a control with a datalist shows the suggestions that match what is typed.
     private void OnTextEdited(Node control)
     {
+        if (!control.IsNull && _page.Form.Picker is { Kind: PickerKind.Validation } bubble && bubble.Index == control.Index)
+        {
+            _page.Form.ClosePicker();
+            Rebuild(_editToken);
+        }
+
         if (control.IsNull || IsNumberInput(control) || !DataLists.SupportsList(control))
         {
             return;
