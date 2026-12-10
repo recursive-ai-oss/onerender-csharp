@@ -286,7 +286,6 @@ public sealed partial class HtmlFrontEnd
             v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Collapse;
             v.TextWrapMode = TextWrapModeKind.Wrap;
             v.PointerEvents = PointerEventsKind.None;
-            v.Control = ControlKind.None;
         }
 
         _ = table;

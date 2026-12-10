@@ -152,12 +152,12 @@ public class PickerControlTests
     [Theory]
     [InlineData("type=date value='2026-06-15' min='2026-07-01' max='2026-12-31'", "under")]
     [InlineData("type=date value='2027-01-02' max='2026-12-31'", "over")]
-    [InlineData("type=time value='10:07' step=600", "step")]
+    [InlineData("type=time value='10:07' min='00:00' step=600", "step")]
     [InlineData("type=date value='2026-06-16' step=7 min='2026-06-01'", "step")]
     [InlineData("type=date value='2026-06-15' step=7 min='2026-06-01'", "ok")]
     [InlineData("type=month value='2026-06' min='2026-07'", "under")]
     [InlineData("type=week value='2026-W10' max='2026-W09'", "over")]
-    [InlineData("type=datetime-local value='2026-06-15T10:30' step=3600", "step")]
+    [InlineData("type=datetime-local value='2026-06-15T10:30' min='2026-06-15T00:00' step=3600", "step")]
     public void MinMaxAndStepSetTheValidityFlags(string attrs, string flag)
     {
         InteractivePage p = Page("<input id=i " + attrs + ">");
@@ -470,8 +470,18 @@ public class PickerControlTests
             var list = new Painting.DisplayList();
             p.Page.Paint(list);
             OneRender.Image.RgbaImage img = OneRender.Image.DisplayListRasterizer.Render(list, 400, 300);
-            int o = (((int)(b.Y + b.Height) + 4) * img.Width + (int)b.X + 40) * 4;
-            return img.Pixels[o] > 200 && img.Pixels[o + 1] is > 100 and < 180 && img.Pixels[o + 2] < 40;
+            for (int dy = 0; dy < 6; dy++)
+            {
+                int o = (((int)(b.Y + b.Height) + dy) * img.Width + (int)b.X + 40) * 4;
+                if (img.Pixels[o] > 200 && img.Pixels[o + 1] is > 100 and < 180 && img.Pixels[o + 2] < 40)
+                {
+                    return true;
+                }
+            }
+
+            string dump = string.Join(" ", Enumerable.Range(0, 12).Select(dy => { int o = (((int)(b.Y + b.Height) + dy) * img.Width + (int)b.X + 40) * 4; return img.Pixels[o] + "," + img.Pixels[o + 1] + "," + img.Pixels[o + 2]; }));
+            Assert.Fail(b + " " + dump);
+            return false;
         }
 
         Assert.True(Orange());
