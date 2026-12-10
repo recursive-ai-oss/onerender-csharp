@@ -56,14 +56,26 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        if (TryPopupHoldsKey(in input, cancellationToken, out InputOutcome held))
+        if (TryPopupHoldsKey(in input, cancellationToken, out InputOutcome held) || TryDataListHoldsKey(in input, cancellationToken, out held))
         {
             return held | FlushStates(cancellationToken);
         }
 
         string key = input.Key ?? string.Empty;
         KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keydown") : _ke;
-        e.Reset(input.Down ? "keydown" : "keyup", true, true, input.Time);
+        bool cancelable = true;
+        if (DataListPickPending(in input))
+        {
+            cancelable = false;
+            _nonCancelableUp = true;
+        }
+        else if (!input.Down && _nonCancelableUp && key == "Enter")
+        {
+            cancelable = false;
+            _nonCancelableUp = false;
+        }
+
+        e.Reset(input.Down ? "keydown" : "keyup", true, cancelable, input.Time);
         e.Detail = 0;
         e.Key = key;
         e.Code = input.Code ?? string.Empty;

@@ -231,6 +231,50 @@ public sealed partial class InteractivePage
         return HandleOpenPickerKey(_focused, open, input.Key ?? string.Empty, input.Modifiers, ct, out outcome);
     }
 
+    // A text input with a datalist: the arrow keys and Escape belong to the suggestion list, which the page never sees press or release.
+    private string? _heldKey;
+    private bool _nonCancelableUp;
+
+    private bool TryDataListHoldsKey(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        string key = input.Key ?? string.Empty;
+        if (!input.Down)
+        {
+            if (_heldKey is not null && key == _heldKey)
+            {
+                _heldKey = null;
+                return true;
+            }
+
+            return false;
+        }
+
+        Node f = _focused;
+        if (f.IsNull || !f.IsElement || !FocusRules.IsHtml(f, "input") || IsDisabledControl(f) || key is not ("ArrowDown" or "ArrowUp" or "Escape")
+            || (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt | KeyModifiers.Shift)) != 0
+            || TemporalInputs.TypeOf(f) != TemporalType.None || IsNumberInput(f) || !DataLists.SupportsList(f) || FocusRules.HasAttribute(f, "readonly"))
+        {
+            return false;
+        }
+
+        bool handled = _page.Form.Picker is { Kind: PickerKind.DataList } pk && pk.Index == f.Index
+            ? HandleDataListKey(f, pk, key, ct, out outcome)
+            : key == "ArrowDown" && HandleDataListArrow(f, true, ct, out outcome);
+        if (handled)
+        {
+            _heldKey = key;
+        }
+
+        return handled;
+    }
+
+    // Enter that takes the highlighted suggestion reaches the page as a key press nobody can cancel.
+    private bool DataListPickPending(in KeyInput input)
+    {
+        return input.Down && input.Key == "Enter" && !_focused.IsNull && _page.Form.Picker is { Kind: PickerKind.DataList, Highlight: >= 0 } pk && pk.Index == _focused.Index;
+    }
+
     private bool HandleCalendarKey(Node f, PickerState pk, string key, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
