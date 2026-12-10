@@ -1723,6 +1723,13 @@ public sealed partial class HtmlFrontEnd
             _tree.SetNatural(idx, m.VideoWidth, m.VideoHeight);
             _tree.SetNaturalRatio(idx, (double)m.VideoWidth / m.VideoHeight);
         }
+        else if (!tag.Equals("audio", StringComparison.Ordinal) && Images is not null && element.GetAttribute("poster") is { Length: > 0 } poster
+            && Images.TryGetImage(poster, true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
+        {
+            // HTML §15.4.2: until a frame is known, the video is as large as its poster.
+            _tree.SetNatural(idx, info.Width, info.Height);
+            _tree.SetNaturalRatio(idx, (double)info.Width / info.Height);
+        }
     }
 
     private static bool TryParseDimension(ReadOnlySpan<char> text, out double value)

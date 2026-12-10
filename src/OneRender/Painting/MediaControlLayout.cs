@@ -92,8 +92,19 @@ internal struct MediaLayout
             double rightGroup = l.HasMute ? l.Mute.X : l.HasOverflow ? l.Overflow.X : w - 16;
             l.TrackX1 = Math.Max(l.TrackX0, rightGroup - 16);
             l.TrackCy = l.Cy;
+            l.VolumeShown = volumeShown && l.HasMute;
+            if (l.VolumeShown)
+            {
+                // The open slider takes the room: the timeline stops 16 px before it.
+                l.TrackX1 = Math.Max(l.TrackX0, l.MuteCx - 84 - 16);
+                l.VolumePill = new MediaRect(l.MuteCx - 84, l.Cy - 16, 100, 32);
+                l.VolTrackX0 = l.MuteCx - 67;
+                l.VolTrackX1 = l.MuteCx - 17;
+                l.VolumeHit = new MediaRect(l.MuteCx - 84, l.Cy - 16, 68, 32);
+            }
+
             l.TimelineHit = new MediaRect(l.TrackX0 - 6, l.Cy - 12, l.TrackX1 - l.TrackX0 + 12, 24);
-            l.VolumeShown = false;
+
             return l;
         }
 
@@ -107,7 +118,7 @@ internal struct MediaLayout
         l.HasTimeline = true;
         l.VolumeShown = volumeShown && l.HasMute;
         // Chrome's flex row pushes the buttons right while the volume slider is open; the slider and the buttons overflow the box then.
-        double shift = l.VolumeShown ? 10.5 : 0;
+        double shift = l.VolumeShown ? 19 : 0;
         const double bw = 48;
         l.PlayCx = 24;
         l.MuteCx = w - 120 + shift;
@@ -126,10 +137,10 @@ internal struct MediaLayout
         l.TimelineHit = new MediaRect(0, h - 24, w, 24);
         if (l.VolumeShown)
         {
-            l.VolumePill = new MediaRect(l.MuteCx - 84, l.Cy - 18, 104, 36);
-            l.VolTrackX0 = l.MuteCx - 69.5;
-            l.VolTrackX1 = l.MuteCx - 23.5;
-            l.VolumeHit = new MediaRect(l.MuteCx - 84, l.Cy - 18, 60, 36);
+            l.VolumePill = new MediaRect(l.MuteCx - 91, l.Cy - 18, 111, 36);
+            l.VolTrackX0 = l.MuteCx - 76;
+            l.VolTrackX1 = l.MuteCx - 24;
+            l.VolumeHit = new MediaRect(l.MuteCx - 91, l.Cy - 18, 67, 36);
         }
 
         return l;

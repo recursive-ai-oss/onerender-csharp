@@ -16,6 +16,8 @@ public sealed partial class Painter
 
     private static PathBuffer[]? s_mediaIcons;
 
+    private static readonly FontFamilyList s_controlFamily = new(["sans-serif"], [true]);
+
     private const int IconPlay = 0, IconPause = 1, IconVolume = 2, IconMuted = 3, IconFullscreen = 4, IconMore = 5;
 
     private static readonly string[] IconPaths =
@@ -102,7 +104,7 @@ public sealed partial class Painter
         bool muted = m is not null && (m.Muted || m.Volume == 0);
         double volume = m is null ? 1 : m.Muted ? 0 : m.Volume;
         int hover = m?.PartHover ?? -1, press = m?.PartPress ?? -1, focus = m?.PartFocus ?? -1;
-        bool volumeShown = !audio && (hover is (int)MediaPart.Mute or (int)MediaPart.Volume || focus is (int)MediaPart.Mute or (int)MediaPart.Volume || press == (int)MediaPart.Volume);
+        bool volumeShown = (hover is (int)MediaPart.Mute or (int)MediaPart.Volume || focus is (int)MediaPart.Mute or (int)MediaPart.Volume || press == (int)MediaPart.Volume);
         string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : string.Empty;
         MediaLayout l = MediaLayout.Compute(audio, w, h, known, cur, dur, volumeShown);
         if (!audio)
@@ -152,7 +154,12 @@ public sealed partial class Painter
 
         void Button(MediaRect box, double cx, int which, int part)
         {
-            bool on = hover == part && enabledOrAlways(part) || press == part;
+            bool on = hover == part && enabledOrAlways(part) || press == part || focus == part;
+            if (audio && part == (int)MediaPart.Mute && l.VolumeShown && press != part && focus != part)
+            {
+                on = false;
+            }
+
             if (on)
             {
                 PaintColor shade = audio ? new PaintColor(0, 0, 0, .054f) : new PaintColor(0, 0, 16 / 255f, .23f);
@@ -175,7 +182,7 @@ public sealed partial class Painter
 
         if (l.HasTime && _fonts is not null)
         {
-            string text = l.HasDuration ? cur + (volumeShown ? " " : " / ") + dur : cur;
+            string text = l.HasDuration ? cur + (volumeShown && !audio ? " " : " / ") + dur : cur;
             PaintColor tc = audio ? new PaintColor(0, 0, 0, .87f) : new PaintColor(1, 1, 1, 1);
             PaintMediaText(f, in v, text, ox + (float)l.TimeX, oy + (float)l.TimeBaseline, tc);
         }
@@ -184,22 +191,22 @@ public sealed partial class Painter
         {
             if (l.VolumeShown)
             {
-                _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + l.VolumePill.X), (float)(oy + l.VolumePill.Y), (float)l.VolumePill.W, (float)l.VolumePill.H), CornerRadii.Uniform(18), new PaintColor(0, 0, 16 / 255f, .23f));
+                PaintColor pillShade = audio ? new PaintColor(0, 0, 0, .054f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + l.VolumePill.X), (float)(oy + l.VolumePill.Y), (float)l.VolumePill.W, (float)l.VolumePill.H), CornerRadii.Uniform((float)(l.VolumePill.H / 2)), pillShade);
                 double len = l.VolTrackX1 - l.VolTrackX0;
                 float ty = (float)(oy + l.Cy - MediaLayout.TrackHeight / 2);
                 float tx = (float)(ox + l.VolTrackX0);
-                float fx = (float)(tx + (volume * len));
-                PaintColor rest = new(1, 1, 1, .69f * inkAlpha);
+                PaintColor rest = audio ? new PaintColor(0, 0, 0, .655f * inkAlpha) : new PaintColor(1, 1, 1, .69f * inkAlpha);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, (float)len, 4), CornerRadii.Uniform(2), rest);
-                if (fx > tx)
+                if (hover == (int)MediaPart.Volume || press == (int)MediaPart.Volume || focus == (int)MediaPart.Volume)
                 {
-                    _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, fx - tx, 4), CornerRadii.Uniform(2), new PaintColor(1, 1, 1, inkAlpha));
+                    float cx = (float)(tx + 6 + (volume * (len - 12)));
+                    _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(cx - 6, (float)(oy + l.Cy - 6), 12, 12), CornerRadii.Uniform(6), audio ? new PaintColor(0, 0, 0, inkAlpha) : new PaintColor(1, 1, 1, inkAlpha));
                 }
 
-                _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(fx - 6, (float)(oy + l.Cy - 6), 12, 12), CornerRadii.Uniform(6), new PaintColor(1, 1, 1, inkAlpha));
                 if (focus == (int)MediaPart.Volume)
                 {
-                    MediaFocusRing(f, ref id, new RectF((float)(ox + l.VolumeHit.X), (float)(oy + l.VolumeHit.Y), (float)l.VolumeHit.W, (float)l.VolumeHit.H), true);
+                    MediaFocusRing(f, ref id, new RectF((float)(ox + l.VolumeHit.X), (float)(oy + l.VolumeHit.Y), (float)l.VolumeHit.W, (float)l.VolumeHit.H), !audio);
                 }
             }
 
@@ -235,7 +242,7 @@ public sealed partial class Painter
 
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, (float)len, 4), CornerRadii.Uniform(2), rest);
                 float fx = (float)(ox + thumbX - (audio ? 0 : 0.9));
-                if (enabled && fx > tx)
+                if (enabled && frac > 0 && fx > tx)
                 {
                     _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, Math.Min(fx - tx, (float)len), 4), CornerRadii.Uniform(2), played);
                 }
@@ -249,7 +256,7 @@ public sealed partial class Painter
 
                 if (focus == (int)MediaPart.Timeline)
                 {
-                    MediaFocusRing(f, ref id, audio ? new RectF((float)(ox + l.TrackX0 - 6), (float)(oy + l.TrackCy - 7), (float)(len + 12), 14) : new RectF(ox, (float)(oy + h - 28), (float)w, 10), !audio);
+                    MediaFocusRing(f, ref id, audio ? new RectF((float)(ox + l.TrackX0 - 6), (float)(oy + l.TrackCy - 7), (float)(len + 12), 14) : new RectF(ox, (float)(oy + h - 30), (float)w, 14), !audio);
                 }
             }
         }
@@ -278,11 +285,12 @@ public sealed partial class Painter
         _list.FillPath(Id2(f, MediaItemKind, id++), src.Verbs, scaled, color, FillRule.NonZero);
     }
 
-    // Chrome's `outline: auto` ring around a part: 2 px inside, 1 px outside, light on the dark bar and dark on the pill.
+    // Chrome's `outline: auto` ring around a part: 2 px dark just outside the box, then 1 px white outside that (the same on the dark bar and the pill).
     private void MediaFocusRing(int f, ref int id, RectF box, bool dark)
     {
-        PaintColor inner = dark ? Rgb(238, 238, 238) : Rgb(16, 16, 16);
-        PaintColor outer = dark ? Rgb(16, 16, 16) : Rgb(255, 255, 255);
+        _ = dark;
+        PaintColor inner = Rgb(16, 16, 16);
+        PaintColor outer = Rgb(255, 255, 255);
         float r = 4;
         var ring = new RectF(box.X - 2, box.Y - 2, box.Width + 4, box.Height + 4);
         var side = new BorderSide(2, BorderStyle.Solid, inner);
@@ -295,6 +303,8 @@ public sealed partial class Painter
     private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color)
     {
         ComputedValues t = host;
+        // Chrome sets the controls in the system's sans face whatever the page's font is.
+        t.FontFamily = s_controlFamily;
         t.FontSize = MediaLayout.TimeFontSize;
         t.FontWeight = 400;
         t.FontStyle = FontStyleKind.Normal;

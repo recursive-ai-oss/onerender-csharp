@@ -15,6 +15,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [reading-order.md](reading-order.md) | `reading-flow` and `reading-order`: which elements are items, the sort keys of each keyword, out-of-flow items, `display: contents` groups, slots, and how focus navigation uses the order. |
 | [multicol-fragmentation.md](multicol-fragmentation.md) | How a multi-column container's content is cut into columns: spanners inside blocks, floats, nested containers, fixed-height overflow. |
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
+| [media.md](media.md) | `video` and `audio`: the host seam, events, built-in controls and their measurements, accessibility, limits. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
 | [media-environment.md](media-environment.md) | The host's media features at creation and at runtime (`SetMedia`, `MatchMedia`), system colors, forced colors mode. |
