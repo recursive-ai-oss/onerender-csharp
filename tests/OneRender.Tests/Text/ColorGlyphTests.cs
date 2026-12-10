@@ -126,4 +126,16 @@ public class ColorGlyphTests
         (int r, int b) = Count(img);
         Assert.True(b > 0 && r == 0, $"{r} {b}"); // 12 px at 2x is 24 device pixels per em: past the 20 ppem strike
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SvgGlyphsDrawFromTheirDocument(bool compressed)
+    {
+        RgbaImage img = Render(ColorFontMaker.Svg(compressed), "A", "font-family:SvgTest;font-size:100px;color:rgb(255,0,0)");
+        (int r, int b) = Count(img);
+        // The box is 100 by 80 px, blue; nothing is painted in the text colour.
+        Assert.InRange(b, 7000, 8300);
+        Assert.Equal(0, r);
+    }
 }

@@ -624,7 +624,8 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         float scale = run.FontSize / Math.Max(1, face.UnitsPerEm);
-        if (run.Blur <= 0f && !run.SyntheticBold && IsUnitScaleTurn(in _ctm))
+        bool svgFont = run.Blur <= 0f && SvgGlyphs.HasDocuments(face);
+        if (!svgFont && run.Blur <= 0f && !run.SyntheticBold && IsUnitScaleTurn(in _ctm))
         {
             DrawGlyphsTurned(in run, face, scale);
             return;
@@ -640,6 +641,11 @@ internal sealed partial class Rasterizer : IDisposable
             if (ids[i] == 0)
             {
                 continue; // .notdef is never drawn: a character no face has keeps its advance and shows nothing, as in the PDF output
+            }
+
+            if (svgFont && DrawSvgGlyph(in run, face, ids[i], xs[i], ys[i]))
+            {
+                continue;
             }
 
             GlyphOutline outline = face.GetOutline(ids[i]);

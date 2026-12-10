@@ -388,4 +388,35 @@ public static class ColorFontMaker
         byte[] sbix = Concat(U16(1), U16(1), U32(2), U32(16), U32(16 + s20.Length), s20, s160);
         return SetTables(font, ("sbix", sbix));
     }
+
+    /// <summary>
+    /// A font whose glyph <c>A</c> (id 1) has an <c>SVG </c> document: a blue box, 1000 by 800 units, standing on the baseline (font units, y down),
+    /// stored gzip-compressed when <paramref name="compress"/> is true. Its outline is a box too, so a renderer that ignores the table paints it in the text colour.
+    /// </summary>
+    /// <param name="compress">Whether to store the document gzip-compressed.</param>
+    /// <returns>A font file.</returns>
+    public static byte[] Svg(bool compress = false)
+    {
+        var fb = new FontBuilder(1000) { FamilyName = "SvgTest" };
+        int a = fb.AddGlyph(Box(0, 0, 1000, 800), 1000);
+        fb.Map('A', a);
+        fb.Map(' ', fb.AddGlyph(null, 500));
+        byte[] font = fb.Build();
+        string doc = "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 -1000 1000 1200\"><g id=\"glyph" + a + "\"><rect x=\"0\" y=\"-800\" width=\"1000\" height=\"800\" fill=\"#0000ff\"/></g></svg>";
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(doc);
+        if (compress)
+        {
+            using var ms = new MemoryStream();
+            using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                gz.Write(bytes);
+            }
+
+            bytes = ms.ToArray();
+        }
+
+        // Header: version, offset to the list (10); list: one entry with the document at offset 14 from the list start.
+        byte[] svg = Concat(U16(0), U32(10), U32(0), U16(1), U16(a), U16(a), U32(14), U32(bytes.Length), bytes);
+        return SetTables(font, ("SVG ", svg));
+    }
 }

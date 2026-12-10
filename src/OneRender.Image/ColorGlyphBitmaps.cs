@@ -1,4 +1,10 @@
+using System.IO;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using OneFont;
 using OneImage;
+using OneRender.Text;
 
 namespace OneRender.Image;
 
@@ -33,4 +39,180 @@ public static class ColorGlyphBitmaps
             return null;
         }
     }
+
+    /// <summary>
+    /// Renders one glyph of an OpenType <c>SVG </c> font (<see cref="SvgGlyphs"/>) to pixels. The glyph's element is drawn in font units scaled
+    /// to <paramref name="pixelsPerEm"/>, into a box that reaches half an em left of the origin, 1.25 em above it, and 0.5 em below it and
+    /// 1.5 em right of it, so ink beyond the em box survives.
+    /// </summary>
+    /// <param name="face">The font face.</param>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="pixelsPerEm">Device pixels per em to render at; limited to 1 to 512.</param>
+    /// <returns>The picture and its placement, or <see langword="null"/> when the font has no document for the glyph or it cannot be rendered (the glyph is then drawn from its outline, if it has one).</returns>
+    public static SvgGlyphBitmap? RenderSvgGlyph(FontFace face, int glyphId, double pixelsPerEm)
+    {
+        ArgumentNullException.ThrowIfNull(face);
+        if (!SvgGlyphs.TryGetDocument(face, glyphId, out ReadOnlyMemory<byte> raw, out bool gz))
+        {
+            return null;
+        }
+
+        try
+        {
+            string source;
+            if (gz)
+            {
+                using var input = new MemoryStream(raw.ToArray());
+                using var zip = new GZipStream(input, CompressionMode.Decompress);
+                using var output = new MemoryStream();
+                var buffer = new byte[8192];
+                int n;
+                while ((n = zip.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, n);
+                    if (output.Length > MaxSvgGlyphDocumentBytes)
+                    {
+                        return null; // a compressed bomb
+                    }
+                }
+
+                source = Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+            }
+            else
+            {
+                source = Encoding.UTF8.GetString(raw.Span);
+            }
+
+            double ppem = Math.Clamp(pixelsPerEm, 1, 512);
+            int upem = Math.Max(1, face.UnitsPerEm);
+            int w = Math.Max(1, (int)Math.Ceiling(2 * ppem)), h = Math.Max(1, (int)Math.Ceiling(1.75 * ppem));
+            string? doc = GlyphDocument(source, glyphId, upem, w, h);
+            if (doc is null)
+            {
+                return null;
+            }
+
+            OneImage.Image img = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), Rasterizer.SvgLoadOptions);
+            Rgba32[] px = img.ToArray<Rgba32>();
+            byte[] bytes = new byte[px.Length * 4];
+            for (int i = 0; i < px.Length; i++)
+            {
+                bytes[i * 4] = px[i].R;
+                bytes[(i * 4) + 1] = px[i].G;
+                bytes[(i * 4) + 2] = px[i].B;
+                bytes[(i * 4) + 3] = px[i].A;
+            }
+
+            // The picture covers w by h device pixels for 2 by 1.75 em: express its box in em, so the caller scales by its own font size.
+            return new SvgGlyphBitmap(new RgbaImage(img.Width, img.Height, bytes), -0.5f, 1.25f, 2f, 1.75f);
+        }
+        catch (Exception ex) when (ex is ImageException or InvalidDataException or ArgumentException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private const int MaxSvgGlyphDocumentBytes = 2 * 1024 * 1024;
+
+    // The glyph's element is kept under <defs> and drawn by a <use>, so the document's other glyphs stay out of the picture. The root keeps
+    // its own attributes except the size and view box.
+    private static string? GlyphDocument(string source, int glyphId, int upem, int w, int h)
+    {
+        int root = source.IndexOf("<svg", StringComparison.Ordinal);
+        if (root < 0)
+        {
+            return null;
+        }
+
+        int end = root + 4;
+        char quote = '\0';
+        while (end < source.Length)
+        {
+            char c = source[end];
+            if (quote != '\0')
+            {
+                quote = c == quote ? '\0' : quote;
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '>')
+            {
+                break;
+            }
+
+            end++;
+        }
+
+        int close = source.LastIndexOf("</svg>", StringComparison.Ordinal);
+        if (end >= source.Length || source[end - 1] == '/' || close < end)
+        {
+            return null;
+        }
+
+        string tag = StripAttributes(source.Substring(root, end - root), ["width", "height", "viewBox"]);
+        if (!tag.Contains("xmlns=", StringComparison.Ordinal))
+        {
+            tag += " xmlns=\"http://www.w3.org/2000/svg\"";
+        }
+
+        CultureInfo c0 = CultureInfo.InvariantCulture;
+        string view = string.Create(c0, $"{-upem / 2.0:R} {-1.25 * upem:R} {2.0 * upem:R} {1.75 * upem:R}");
+        var sb = new StringBuilder();
+        sb.Append(tag).Append(string.Create(c0, $" width=\"{w}\" height=\"{h}\" viewBox=\"{view}\">"));
+        sb.Append("<defs>").Append(source, end + 1, close - end - 1).Append("</defs>");
+        sb.Append(string.Create(c0, $"<use href=\"#glyph{glyphId}\"/></svg>"));
+        return sb.ToString();
+    }
+
+    private static string StripAttributes(string tag, string[] names)
+    {
+        foreach (string name in names)
+        {
+            int from = 0;
+            while (true)
+            {
+                int at = tag.IndexOf(name + "=", from, StringComparison.Ordinal);
+                if (at < 0)
+                {
+                    break;
+                }
+
+                bool boundary = at > 0 && char.IsWhiteSpace(tag[at - 1]);
+                if (!boundary)
+                {
+                    from = at + 1;
+                    continue;
+                }
+
+                int q = at + name.Length + 1;
+                if (q >= tag.Length || (tag[q] != '"' && tag[q] != '\''))
+                {
+                    from = at + 1;
+                    continue;
+                }
+
+                int closeQ = tag.IndexOf(tag[q], q + 1);
+                if (closeQ < 0)
+                {
+                    break;
+                }
+
+                tag = tag.Remove(at, closeQ - at + 1);
+                from = at;
+            }
+        }
+
+        return tag;
+    }
 }
+
+
+/// <summary>A glyph of an <c>SVG </c> font rendered to pixels (see <see cref="ColorGlyphBitmaps.RenderSvgGlyph"/>), with its placement in em.</summary>
+/// <param name="Image">The pixels, straight alpha.</param>
+/// <param name="LeftEm">The picture's left edge relative to the pen position, in em (positive right).</param>
+/// <param name="TopEm">The picture's top edge above the baseline, in em (positive up).</param>
+/// <param name="WidthEm">The width the picture covers, in em.</param>
+/// <param name="HeightEm">The height the picture covers, in em.</param>
+public sealed record SvgGlyphBitmap(RgbaImage Image, float LeftEm, float TopEm, float WidthEm, float HeightEm);

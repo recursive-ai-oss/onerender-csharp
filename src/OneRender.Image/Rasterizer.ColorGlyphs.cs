@@ -114,4 +114,31 @@ internal sealed partial class Rasterizer
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
         }
     }
+
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), SvgGlyphBitmap?> _svgGlyphs = [];
+
+    // A glyph of an SVG font, rendered at the size it is drawn at on the device and placed by its box in em. False when the font has no
+    // document for the glyph, so the caller draws its outline.
+    private bool DrawSvgGlyph(in GlyphRunView run, FontFace face, int glyph, float x, float y)
+    {
+        double ppem = run.FontSize * ScaleOf(_ctm);
+        int key = (int)Math.Clamp(Math.Ceiling(ppem), 1, 512);
+        if (!_svgGlyphs.TryGetValue((face, glyph, key), out SvgGlyphBitmap? bmp))
+        {
+            bmp = ColorGlyphBitmaps.RenderSvgGlyph(face, glyph, key);
+            _svgGlyphs[(face, glyph, key)] = bmp;
+        }
+
+        if (bmp is null)
+        {
+            return false;
+        }
+
+        float size = run.FontSize;
+        var dst = new RectF(run.OriginX + x + (bmp.LeftEm * size), run.OriginY + y - (bmp.TopEm * size), bmp.WidthEm * size, bmp.HeightEm * size);
+        Matrix3x2 srcToLocal = new(dst.Width / bmp.Image.Width, 0, 0, dst.Height / bmp.Image.Height, dst.X, dst.Y);
+        Brush brush = new ImageSamplerBrush(bmp.Image, default, srcToLocal * _ctm, smooth: true);
+        DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+        return true;
+    }
 }
