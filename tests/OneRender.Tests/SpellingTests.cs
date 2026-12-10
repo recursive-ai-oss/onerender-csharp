@@ -1,5 +1,5 @@
-using OneRender.Image;
 using System.IO;
+using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
@@ -78,6 +78,19 @@ public class SpellingTests
             p.HandleKey(Ix.Key(c.ToString()));
             p.HandleKey(Ix.Key(c.ToString(), down: false));
         }
+    }
+
+    // With ONERENDER_DUMP set, writes what the page shows to a PNG there, for reading.
+    private static void Dump(InteractivePage p, string name)
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is not { Length: > 0 } dir)
+        {
+            return;
+        }
+
+        var list = new RetainedDisplayList();
+        p.Repaint(new Painter(), list, new PaintOptions(400, 300) { Fonts = FontProviders.CreateDefault() });
+        File.WriteAllBytes(Path.Combine(dir, name), DisplayListRasterizer.Render(list.Current, 400, 300, new RasterOptions()).ToPng());
     }
 
     private static int RedWaves(InteractivePage p)
@@ -239,8 +252,10 @@ public class SpellingTests
         Assert.True(p.RequestSuggestions(m, s => got = s));
         Assert.Equal(["hello", "help"], got);
 
+        Dump(p, "replace-before.png");
         log.Clear();
         p.ReplaceMisspelling(m, "hello");
+        Dump(p, "replace-after.png");
         Assert.Equal("hello wrld", p.GetValue(Ix.Id(p, "t")));
         Assert.Equal(["beforeinput insertReplacementText:hello", "input insertReplacementText:hello"], log);
         Assert.Equal(1, RedWaves(p));
