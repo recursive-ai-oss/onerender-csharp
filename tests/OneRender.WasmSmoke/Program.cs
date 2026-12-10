@@ -95,8 +95,12 @@ ix.Events.AddEventListener(ixButton, "click", _ => ixClicks++);
 bool ixHit = ix.ElementFromPoint(5, 5).Equals(ixButton);
 ix.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 5, Y = 5, Button = 0, Buttons = MouseButtons.Primary, Time = 1 });
 ix.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Button = 0, Time = 2 });
-Console.WriteLine($"interaction hit={ixHit} clicks={ixClicks} focused={ix.FocusedElement.Equals(ixButton)}");
-if (!ixHit || ixClicks != 1)
+var mediaFlips = 0;
+var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
+mediaWatch.Changed += _ => mediaFlips++;
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+Console.WriteLine($"interaction hit={ixHit} clicks={ixClicks} focused={ix.FocusedElement.Equals(ixButton)} media flips={mediaFlips}");
+if (!ixHit || ixClicks != 1 || mediaFlips != 1 || !mediaWatch.Matches)
 {
     throw new InvalidOperationException("interaction failed");
 }

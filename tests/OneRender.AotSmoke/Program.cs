@@ -210,6 +210,14 @@ ix.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 5, Y = 5, B
 ix.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 5, Y = 5, Button = 0, Time = 2 });
 bool ixOk = ixHit && ixClicks == 1 && ix.FocusedElement.Equals(ixButton);
 
+// Media environment: a runtime change of the preferences and the system colors restyles in place and flips a matchMedia watch once.
+var mediaFlips = 0;
+var mediaWatch = ix.MatchMedia("(prefers-contrast: more)");
+mediaWatch.Changed += _ => mediaFlips++;
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
+ixOk = ixOk && mediaFlips == 1 && mediaWatch.Matches && ix.FocusedElement.Equals(ixButton);
+
 // Form controls: native layout and paint, a checkbox toggled by a click, and a select opened and closed.
 InteractivePage fm = InteractivePage.Create(
     "<body style='margin:0'><input id=c type=checkbox style='margin:0'><select id=s style='margin:0'><option>a</option><option>b</option></select><input id=t value=hello></body>",
