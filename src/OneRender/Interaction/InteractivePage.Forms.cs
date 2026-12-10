@@ -485,6 +485,12 @@ public sealed partial class InteractivePage
                 return n;
             }
 
+            // HTML §4.10.4: a click on interactive content inside a label is that content's own click; the label's activation is not run.
+            if (IsLabelable(n) && !FocusRules.IsHtml(n, "meter") && !FocusRules.IsHtml(n, "progress"))
+            {
+                return default;
+            }
+
             if (FocusRules.IsHtml(n, "a") || FocusRules.IsHtml(n, "summary") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option"))
             {
                 return default;
@@ -563,6 +569,16 @@ public sealed partial class InteractivePage
         if (!notCanceled)
         {
             return false;
+        }
+
+        if (label && !control.IsNull)
+        {
+            // The click a label forwards opens what a click on a file or color input opens.
+            Node forwarded = Renode(control);
+            if (!forwarded.IsNull && (IsFileInput(forwarded) || IsColorInput(forwarded)))
+            {
+                outcome |= PickerActivation(forwarded, click, ct);
+            }
         }
 
         if (submitter && !_submitRequested && !_submitInvalid)

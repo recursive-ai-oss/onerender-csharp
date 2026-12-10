@@ -32,6 +32,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A click on a file, color, date or any other labelable control inside a `<label>` did nothing: the label's activation won. Per HTML §4.10.4 a click on interactive content inside a label is that content's own click, so the file chooser, color picker and date popup open; a click on the label's text now opens the chooser of the file or color input it labels.
+- A key held down over a color or date control no longer keeps a node of a replaced snapshot when the page is shown meanwhile.
 - A tap on a page whose listeners change the document threw `The target belongs to another document` when the page was shown between the finger going down and lifting: the element a touch started on is now followed through every flush, as the mouse press target is.
 - A form reset left the old text of text fields on screen; it now rebuilds the page and clears date, color, file and popup state.
 - Controls whose box holds parts the engine adds (a file input's button and label, a color swatch) answered `ElementFromPoint` and pointer events with no element; they now answer the control.
