@@ -55,6 +55,9 @@ public sealed class StyleTable
     /// <summary>Counts the resets of any table; caches keyed by style row drop their entries when it changes.</summary>
     internal static int ResetGeneration { get; private set; }
 
+    /// <summary>Counts the resets of this table. A style id obtained before a reset names no row any more.</summary>
+    internal int Resets { get; private set; }
+
     private readonly StyleComputer _computer = new();
     private readonly Dictionary<StyleKey, int> _intern = new(256);
     private readonly Dictionary<long, int> _anonymous = new(16);
@@ -226,6 +229,7 @@ public sealed class StyleTable
     public void Reset()
     {
         ResetGeneration++;
+        Resets++;
         _intern.Clear();
         _bySource.Clear();
         _anonymous.Clear();

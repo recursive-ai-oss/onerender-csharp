@@ -18,6 +18,20 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         set => _current = value;
     }
 
+    // Parts a control generates (a colour swatch, a date field's segments) have no element of their own to cascade from; their styles are
+    // derived when the tree is built and kept as they are. A table reset since then (a new viewport, a new color scheme) leaves those ids
+    // naming rows that no longer exist, so the page is built again instead of restyled in place.
+    private int _resetsAtBuild;
+    private bool _generatedStale;
+
+    /// <summary>Whether a restyle met a generated part whose style the table no longer holds; the tree must be built again. Reading it clears it.</summary>
+    internal bool TakeGeneratedStale()
+    {
+        bool stale = _generatedStale;
+        _generatedStale = false;
+        return stale;
+    }
+
     StyleId INodeStyler.ComputeElement(StyledTree tree, int node, StyleId parentStyle)
     {
         StyleSource styles = _current;
@@ -30,6 +44,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
 
         if (styles.IsNull || doc is null || source < 0)
         {
+            if (source < 0 && tree.Styles.Resets != _resetsAtBuild && !_wrapperOf.ContainsKey(node))
+            {
+                _generatedStale = true;
+            }
+
             return _wrapperOf.TryGetValue(node, out int owner) ? FieldsetContentStyle(tree.StyleOf(owner), owner) : new StyleId(tree.StyleOf(node).Index);
         }
 

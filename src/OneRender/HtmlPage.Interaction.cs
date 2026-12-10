@@ -99,6 +99,10 @@ public sealed partial class HtmlPage
         // A restyle of the whole tree records no old styles, so the display kinds are read before and after.
         byte[]? displays = checkAllDisplays ? DisplayKinds(st, ref _displayScratch) : null;
         _updater.Restyle();
+        if (_front.TakeGeneratedStale())
+        {
+            return false;
+        }
 
         // A change set that outgrew its list says which nodes changed no more, so transitions and animations cannot start from it: a page
         // that has any is built again, which compares the old and new trees.
