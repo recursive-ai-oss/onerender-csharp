@@ -66,8 +66,24 @@ public sealed partial class InteractivePage
         return created;
     }
 
-    /// <summary>The mutable document the page follows, or null for a page made from HTML or a parsed document.</summary>
+    /// <summary>The mutable document the page follows, or null for a page made from HTML or a parsed document that has not needed one. A page made from HTML starts to follow its event document's twin when an editing host first takes focus (see <see cref="DesignMode"/>), so <c>contenteditable</c> text can be edited.</summary>
     public MutableDocument? MutableDocument => _mutable;
+
+    // A page made from parsed HTML edits a document no one else holds, so editing needs the mutable layer under it: the twin of the parsed
+    // document that events already use. Version 0 of the twin is the parsed document itself (same nodes, same numbering), so nothing the
+    // page, the host or the listeners hold is renumbered by the switch; the first edit's flush is an ordinary mutation flush from there.
+    private void EnsureMutableLayer()
+    {
+        if (_mutable is not null || _disposed)
+        {
+            return;
+        }
+
+        _mutable = _bridge.Doc;
+        _snap = _bridge.Snap;
+        _seenVersion = _snap.Version;
+        _ = Feed;
+    }
 
     /// <summary>True when the mutable document has edits the page has not shown yet (always false for other pages).</summary>
     public bool HasPendingChanges => _mutable is not null && !_disposed && !_flushing && (_mutable.HasPendingChanges || _mutable.Version != _seenVersion);

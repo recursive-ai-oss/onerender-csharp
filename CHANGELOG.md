@@ -100,6 +100,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A text control scrolls to its caret as Chrome's does: the caret rectangle is revealed inside the padding box, edge to edge (a textarea whose caret is at the end no longer scrolls to its bottom padding), a click never scrolls, and a single-line field scrolls the moment the caret moves rather than at the next paint, so a click in a field scrolled to its end puts the caret under the pointer and keeps the scroll.
 - The native `meter` bar is half as high as the control, centered, with its edges on whole pixels (7 px in a 14 px control, 10 in 20, 15 in 30), instead of a fixed 8 px.
 - A color bitmap or SVG glyph (emoji) takes the alpha of the text color, as Chrome fades emoji under `color: rgba(...)`.
+- An underline, overline or line-through takes its thickness and position from the decorating box's primary font, so a run in a fallback face (an emoji among Latin text) continues one line across the whole line box instead of drawing its own. An automatic thickness is a tenth of the font size in whole pixels, as Chrome draws it (1, 2, 3 and 3 px at 15, 28, 30 and 32 px), where the font's own thickness gave 1, 2, 2 and 2; `from-font` keeps the font's.
+- The fallback bar of a `meter` with `appearance: none` is half the content box high with its edges on whole pixels (7 px in a 14 px box), as the native bar's are; its gradients now fall on the same rows as Chrome's.
+- Editing `contenteditable` text on a page made from HTML: the first editing host that takes focus (or `DesignMode` turned on) moves the page onto the mutable twin of its document, so typing, deletion, paste and the rest edit the text, fire `beforeinput` with its target range and `input`, as they do on a page that follows a `MutableDocument`. No node is renumbered by the switch.
 
 ## [1.7.1] - 2026-12-09
 

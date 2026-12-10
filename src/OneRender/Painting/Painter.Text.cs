@@ -1,3 +1,5 @@
+using OneFont;
+using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Text;
@@ -578,7 +580,7 @@ public sealed partial class Painter
             float k = (float)Math.Tan(run.SyntheticSlant * Math.PI / 180);
             // The shear holds still the glyphs' central baseline, midway between the face's ascent and descent, which lies that far above
             // the alphabetic baseline the run's origin is on.
-            FontFaceMetrics(run, out double upem, out double asc, out _, out _, out _, out _);
+            FontFaceMetrics(run.Face, out double upem, out double asc, out _, out _, out _, out _);
             double desc = Math.Abs(run.Face.Metrics.Descender);
             float centre = (float)((asc - desc) / 2 * run.FontSize / upem);
             _list.PushTransform(new ItemId(id.Value ^ 0x5600000000000000UL), new System.Numerics.Matrix3x2(1, 0, -k, 1, k * (oy - centre), 0));
@@ -676,7 +678,7 @@ public sealed partial class Painter
 
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
-        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
+        FontFaceMetrics(run.Face, out double runUpem, out double runAsc, out double runUlPos, out double runUlThick, out _, out _);
         double fsRun = run.FontSize;
         double ownFs = _boxes.Make(_tree.BoxOf(f)).Values.FontSize;
         double runAdjust = ownFs > 0 && fsRun > 0 ? fsRun / ownFs : 1;
@@ -695,10 +697,21 @@ public sealed partial class Painter
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
             double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
+
+            // Text Decoration 3 §2.2: the thickness and position come from the decorating box's primary font, so a run drawn in a fallback face
+            // (an emoji among Latin text) continues the same line instead of having one of its own.
+            double upem = runUpem, asc = runAsc, ulPos = runUlPos, ulThick = runUlThick;
+            double adjust = runAdjust;
+            if (FormMetrics.PrimaryFace(_fonts, in dv) is { } primary && !ReferenceEquals(primary, run.Face))
+            {
+                FontFaceMetrics(primary, out upem, out asc, out ulPos, out ulThick, out _, out _);
+                adjust = 1;
+            }
+
             // The font's own measures (thickness, position, glyph outlines) are those of the size the glyphs are drawn at, which differs from the
             // decorating box's font size by the face's size-adjust and by font-size-adjust (CSS Fonts 5 §2.5, CSS Fonts 4 size-adjust); em and
             // percentage lengths still follow the font size itself.
-            double scale = fs * runAdjust / upem;
+            double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
             PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
@@ -718,8 +731,11 @@ public sealed partial class Painter
             };
             if (!(thick > 0))
             {
-                // auto and from-font: the font's own thickness, at least a device pixel (Text Decoration 4 §2.3).
-                thick = Math.Max(ulThick * scale, 1.0 / _dpr);
+                // from-font: the font's own thickness, at least a device pixel (Text Decoration 4 §2.3). auto: Chrome 156 draws a tenth of
+                // the font size, in whole CSS px (probed at 15, 28, 30 and 32 px: 1, 2, 3 and 3 px, where the font's thickness would give 1, 2, 2
+                // and 2), and not less than the font's own.
+                double fromFont = Math.Max(ulThick * scale, 1.0 / _dpr);
+                thick = dv.TextDecorationThickness.Kind == LengthKind.Normal ? fromFont : Math.Max(fromFont, Math.Floor(fs * adjust / 10));
             }
 
             if (inset)
@@ -959,9 +975,9 @@ public sealed partial class Painter
         _ => l.Resolve(basis),
     };
 
-    private static void FontFaceMetrics(in GlyphRun run, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
+    private static void FontFaceMetrics(FontFace face, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
     {
-        OneFont.FontMetrics m = run.Face.Metrics;
+        OneFont.FontMetrics m = face.Metrics;
         upem = Math.Max(1, m.UnitsPerEm);
         ascent = m.Ascender;
         // Measured against Chrome 156 with the packaged fonts (tools/snap/probe.py, sizes 10 to 48 px): the underline's center sits half

@@ -56,6 +56,11 @@ public sealed partial class InteractivePage
 
             FlushPending();
             _designMode = value;
+            if (value)
+            {
+                EnsureMutableLayer();
+            }
+
             RefreshHostView(_lastTime, restart: true);
         }
     }

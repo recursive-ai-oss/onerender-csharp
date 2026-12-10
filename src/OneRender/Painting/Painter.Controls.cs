@@ -410,7 +410,9 @@ public sealed partial class Painter
         }
         else
         {
-            var bar = new RectF(r.X, r.Y + (r.Height / 4), r.Width, r.Height / 2);
+            // Half the content box high and centered, its edges on whole pixels as the native bar's are (Chrome: 7 px in a 14 px box).
+            float barTop = MathF.Round(r.Y + (r.Height / 4), MidpointRounding.AwayFromZero), barBottom = MathF.Round(r.Y + (r.Height * 0.75f), MidpointRounding.AwayFromZero);
+            var bar = new RectF(r.X, barTop, r.Width, Math.Max(0, barBottom - barTop));
             _list.FillRect(ControlId(f, 10), bar, BarGradient(bar, Rgb(0xdd, 0xdd, 0xdd), Rgb(0xee, 0xee, 0xee), Rgb(0xcc, 0xcc, 0xcc)));
             if (t > 0)
             {

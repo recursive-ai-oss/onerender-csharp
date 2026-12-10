@@ -232,6 +232,37 @@ public class OptionalFontTests
         }
     }
 
+    // Text Decoration 3: the line belongs to the decorating box, so an emoji run (another face) continues the line of its Latin neighbours at the
+    // same rows and thickness instead of drawing one of its own.
+    [Fact]
+    public void AnUnderlineRunsUnbrokenAcrossAnEmojiRun()
+    {
+        TextFontProvider fonts = FontProviders.CreateDefault();
+        RgbaImage img = Render(fonts, "\u00A0ab \U0001F600 ab", "text-decoration:underline;text-decoration-skip-ink:none;line-height:48px;font-size:32px", 300, 60);
+        int[] rowsAt(int x)
+        {
+            var rows = new List<int>();
+            for (int y = 0; y < img.Height; y++)
+            {
+                if (img.Pixels[((y * img.Width) + x) * 4] < 64 && img.Pixels[(((y * img.Width) + x) * 4) + 1] < 64)
+                {
+                    rows.Add(y);
+                }
+            }
+
+            return [.. rows];
+        }
+
+        int[] left = rowsAt(9);
+        Assert.Equal(3, left.Length);
+        for (int x = 9; x < 200; x++)
+        {
+            // Dark pixels beside the line's own rows would be a second line of another thickness or position; the emoji's ink may hide part of it.
+            int[] rows = rowsAt(x).Where(y => y >= left[0] - 1 && y <= left[^1] + 1).ToArray();
+            Assert.True(rows.All(y => left.Contains(y)), "x " + x + ": " + string.Join(",", rows) + " against " + string.Join(",", left));
+        }
+    }
+
     // The text color's hue does not apply to a colour glyph but its alpha does: under rgba(200,0,0,.5) the emoji is half faded into the page.
     [Fact]
     public void ColorEmojiTakesTheAlphaOfTheTextColor()

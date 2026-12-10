@@ -313,6 +313,12 @@ public sealed partial class InteractivePage
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
         _focused = target;
+        if (_mutable is null && !target.IsNull && !HostOf(target).IsNull)
+        {
+            // Text in an editing host is edited as DOM mutations, which a page made from parsed HTML has no document for yet.
+            EnsureMutableLayer();
+        }
+
         MediaFocusMoved(old, target);
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
