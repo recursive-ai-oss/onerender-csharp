@@ -15,7 +15,7 @@ page.SpellingHost = new MyHost(); // an ISpellingHost
 
 ## What the host is asked
 
-`ISpellingHost.RequestCheck(SpellCheckRequest)`: one paragraph. A paragraph is the text of one block of an editing host (a `br`, an image or control, or an element with `spellcheck=false` also ends one), or one line of a `textarea`; a single-line field is one paragraph. The request carries the text, the language from `lang`, and the paragraph's words by UAX #29 word boundaries (segments with a letter and no digit); a host that segments for itself can ignore them.
+`ISpellingHost.RequestCheck(SpellCheckRequest)`: one paragraph. A paragraph is the text of one block of an editing host (a `br`, an image or control, or an element with `spellcheck=false` also ends one), or one line of a `textarea`; a single-line field is one paragraph. The request carries the text, the language from `lang`, and the paragraph's words by UAX #29 word boundaries (segments with a letter and no digit; Han, kana and bopomofo letters do not count, since UAX #29 cuts those scripts at every character and no segment is a word); a host that segments for itself can ignore them, but a range it reports is cut down to the parts that lie on listed words, so such text is never marked. A paragraph with no listed word is not sent.
 
 Return true to take the request and answer, now or later, with `InteractivePage.CompleteSpellCheck(request, ranges)` on the page's thread. Return false to decline: the paragraph is not asked about again until its text changes or `InvalidateSpelling()` is called. An answer for a paragraph that changed meanwhile is ignored (the page asked again), ranges outside the text are dropped, and so are overlapping ones.
 

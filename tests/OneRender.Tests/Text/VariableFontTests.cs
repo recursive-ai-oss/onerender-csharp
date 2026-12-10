@@ -201,3 +201,26 @@ public class VariableFontTests
         Assert.Equal(700, Axis(italic.Face, "wght"));
     }
 }
+
+/// <summary>An installed variable font is reported as one face at one weight; the request's weight still reaches its weight axis.</summary>
+public class InstalledVariableFontTests
+{
+    [Fact]
+    public void AnInstalledVariableFaceFollowsTheRequestedWeightOnTheFirstShape()
+    {
+        byte[] data = TestFonts.Data("variable/schibsted-grotesk/schibsted-grotesk-latin-arrows-wght.woff2");
+        var system = new FakeSystemFonts();
+        system.Faces.Add(new SystemFontFace("Host Variable", 400, FontStyleKind.Normal, 100, "Host Variable", "HostVariable", () => data));
+        FontCatalog catalog = TestFonts.Defaults(null, system);
+        var shaper = new TextShaper(catalog);
+
+        ShapedText bold = shaper.Shape("Verify", TestFonts.Request("Host Variable", 20, 700));
+        FontFace face = bold.Segments[0].Face.Face;
+        Assert.Equal(700, face.Variations.First(v => v.Tag == "wght").Value);
+        Assert.False(bold.Segments[0].Face.SyntheticBold, "the weight axis supplies the bold, nothing is faked on top");
+
+        ShapedText regular = shaper.Shape("Verify", TestFonts.Request("Host Variable", 20, 400));
+        Assert.Equal(400, regular.Segments[0].Face.Face.Variations.First(v => v.Tag == "wght").Value);
+        Assert.True(bold.Width > regular.Width, "700 is wider than 400");
+    }
+}
