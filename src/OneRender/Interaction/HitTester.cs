@@ -594,10 +594,16 @@ public sealed class HitTester
 
         ref readonly ComputedValues v = ref hit.Fragment.Box.Values;
         CursorKind kind = v.Cursor;
+        if (kind == CursorKind.Auto && v.Control is Forms.ControlKind.DateIndicator or Forms.ControlKind.ClockIndicator or Forms.ControlKind.PickerItem or Forms.ControlKind.PickerNav)
+        {
+            // The picker indicator and the entries of a popup keep the keyword the page's style sheet gives them: the host draws its own cursor there.
+            return new CursorInfo(CursorKind.Auto, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+        }
+
         if (kind == CursorKind.Auto)
         {
             // CSS UI 4: auto is text over selectable text or an editable text control, the default cursor elsewhere.
-            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea or Forms.ControlKind.TemporalField
+            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
                 ? CursorKind.Text
                 : CursorKind.Default;
         }

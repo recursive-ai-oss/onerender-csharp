@@ -196,6 +196,7 @@ public sealed partial class HtmlFrontEnd
             f.PaddingLeft = f.PaddingRight = Length.FromPx(FieldPadding);
             f.Control = ControlKind.TemporalField;
             f.ControlFraction = i;
+            f.Cursor = CursorKind.Default;
             if (disabled)
             {
                 f.Color = f.DarkScheme ? Rgba(255, 255, 255, 0.3f) : Rgba(16, 16, 16, 0.3f);
@@ -326,7 +327,7 @@ public sealed partial class HtmlFrontEnd
         v.Control = kind;
         v.ControlFraction = id;
         v.Appearance = AppearanceKind.None;
-        v.Cursor = CursorKind.Default;
+        v.Cursor = CursorKind.Auto;
         if (dim)
         {
             v.Color = v.DarkScheme ? Rgba(150, 150, 150) : Rgba(160, 160, 160);
@@ -653,7 +654,7 @@ public sealed partial class HtmlFrontEnd
             v.Control = ControlKind.PickerItem;
             v.ControlFraction = i;
             v.Appearance = AppearanceKind.None;
-            v.Cursor = CursorKind.Default;
+            v.Cursor = CursorKind.Auto;
             v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Preserve;
             v.TextWrapMode = TextWrapModeKind.NoWrap;
             if (pk.Highlight == i)
