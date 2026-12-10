@@ -181,7 +181,11 @@ public sealed partial class Painter
 
             if (on)
             {
-                PaintColor shade = audio ? new PaintColor(0, 0, 0, .054f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                // A video's volume pill is a lighter dark than the bar, and the mute button on it barely shows its hover (fitted to Chrome's pixels over the
+                // bar's gradient: the pill is (32, 32, 36) at .69, the hovered circle one level above it).
+                PaintColor shade = audio ? new PaintColor(0, 0, 0, .054f)
+                    : part == (int)MediaPart.Mute && l.VolumeShown ? new PaintColor(40 / 255f, 40 / 255f, 45 / 255f, .12f)
+                    : new PaintColor(0, 0, 16 / 255f, .23f);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + cx - circle / 2), (float)(oy + l.Cy - circle / 2), (float)circle, (float)circle), CornerRadii.Uniform((float)(circle / 2)), shade);
             }
 
@@ -214,7 +218,7 @@ public sealed partial class Painter
         {
             if (l.VolumeShown)
             {
-                PaintColor pillShade = inkDark ? new PaintColor(0, 0, 0, .054f) : audio ? new PaintColor(0, 0, 0, .036f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                PaintColor pillShade = inkDark ? new PaintColor(0, 0, 0, .054f) : audio ? new PaintColor(0, 0, 0, .036f) : new PaintColor(32 / 255f, 32 / 255f, 36 / 255f, .69f);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + l.VolumePill.X), (float)(oy + l.VolumePill.Y), (float)l.VolumePill.W, (float)l.VolumePill.H), CornerRadii.Uniform((float)(l.VolumePill.H / 2)), pillShade);
                 double len = l.VolTrackX1 - l.VolTrackX0;
                 float ty = (float)(oy + l.Cy - MediaLayout.TrackHeight / 2);

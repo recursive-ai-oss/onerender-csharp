@@ -222,7 +222,19 @@ public sealed partial class InteractivePage
         return _order.AsSpan(0, _orderCount).ToArray();
     }
 
-    private bool IsFocusableNode(Node n) => FocusRules.IsFocusable(n, _page.Styled);
+    private bool IsFocusableNode(Node n) => FocusRules.IsFocusable(n, _page.Styled, _fallbackHidden ??= FallbackHidden);
+
+    private Func<Node, bool, bool>? _fallbackHidden;
+
+    // What a canvas keeps as fallback content has no box, so the cascade is asked directly whether author styles hide it (display: none,
+    // visibility: hidden), the way they would on a rendered element.
+    private bool FallbackHidden(Node n, bool self)
+    {
+        Node inSnapshot = InSnapshot(n);
+        ComputedStyle s = _live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot);
+        // display: none hides the whole subtree; visibility inherits, so the element's own computed value already has its ancestors in it.
+        return !s.Display.IsRendered || (self && s.Visibility != VisibilityValue.Visible);
+    }
 
     // The element a focus request lands on: the node itself when it is focusable, its focus delegate when it is a shadow host whose root
     // delegates focus (HTML §6.6.4), and nothing otherwise. A host that already contains the focus keeps it.

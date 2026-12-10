@@ -145,7 +145,7 @@ public sealed partial class InteractivePage
                 int at = Array.IndexOf(MediaMenuLayout.Rates, m.PlaybackRate);
                 m.MenuHover = at;
                 MediaRect panel = MenuPanelOf(m, cw, ch);
-                m.MenuScroll = at < 0 ? 0 : MediaMenuLayout.ScrollTo(panel, MediaMenuLayout.Rates.Length, MediaMenuLayout.SpeedRow, at, 0);
+                m.MenuScroll = at < 0 ? 0 : MediaMenuLayout.OpeningScroll(panel, MediaMenuLayout.Rates.Length, MediaMenuLayout.SpeedRow, at);
                 m.Touch();
                 break;
             }

@@ -122,10 +122,10 @@ public class MediaMenuTests
         (double rx, double ry) = MainRow(0);
         Click(p, rx, ry);
         Assert.Equal(MediaMenuKind.Speed, m.Menu);
-        // The list opens scrolled to the current rate (Normal); the row at this height is 0.75.
+        // The list opens with the current rate (Normal) as its first visible row, as Chrome's does; the row at this height is the one after it.
         Click(p, rx, 60);
-        Assert.Equal(0.75, m.PlaybackRate);
-        Assert.Contains("rate 0.75", host.Log);
+        Assert.Equal(1.25, m.PlaybackRate);
+        Assert.Contains("rate 1.25", host.Log);
         Assert.Equal(MediaMenuKind.None, m.Menu);
         Assert.True(m.Paused); // a click on a menu row is not a click on the picture
     }
@@ -154,6 +154,26 @@ public class MediaMenuTests
         Assert.Equal(0.25, m.PlaybackRate);
         Assert.Equal(MediaMenuKind.None, m.Menu);
         Assert.True(m.Paused);
+    }
+
+    // Chrome 156, a video 10 px from the top of the page: the list is cut by the page and opens with the current rate ("Normal", the fourth row)
+    // as its first visible row, not merely in view at the bottom.
+    [Fact]
+    public void ASpeedListCutByThePageTopOpensWithTheCurrentRateAtItsTop()
+    {
+        var host = new Host(MediaHostFeatures.PlaybackRate);
+        const string html = "<!DOCTYPE html><html><body style='margin:0'><video id=v src=a.mp4 controls width=300 height=168 style='position:absolute;left:10px;top:10px'></video></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 330, ViewportHeight = 270, Images = new ImageStore(_ => null), Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        p.MediaHost = host;
+        HtmlMediaElement m = p.GetMedia(Ix.Id(p, "v"))!;
+        host.Sink!.Metadata(10, 320, 180);
+        host.Sink.Ready(MediaReadyState.EnoughData);
+        (double x, double y) = MoreButton(p);
+        Click(p, x, y);
+        MediaRect row = MediaMenuLayout.Panel(false, 300, 168, 1, MediaMenuLayout.MainRow);
+        Click(p, 10 + row.X + 50, 10 + row.Y + 20);
+        Assert.Equal(MediaMenuKind.Speed, m.Menu);
+        Assert.Equal(3 * MediaMenuLayout.SpeedRow, m.MenuScroll);
     }
 
     [Fact]

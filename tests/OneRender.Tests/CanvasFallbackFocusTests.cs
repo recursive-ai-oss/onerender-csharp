@@ -44,4 +44,28 @@ public class CanvasFallbackFocusTests
         p.Focus(Ix.Id(p, "b"));
         Assert.NotEqual("b", Ix.IdOf(p.FocusedElement));
     }
+
+    [Fact]
+    public void AuthorStylesThatHideFallbackContentTakeItOutOfFocus()
+    {
+        InteractivePage p = Ix.Page("<style>.n{display:none}.v{visibility:hidden}.v2{visibility:hidden}.v2 .back{visibility:visible}</style>"
+            + "<canvas width=100 height=50><button id=ok>a</button><button id=n class=n>b</button><button id=v class=v>c</button>"
+            + "<div class=n><button id=inner>d</button></div><div class=v2><button id=back class=back>e</button></div></canvas>");
+        Assert.Equal(["ok", "back"], p.GetTabOrder().Select(Ix.IdOf).ToList());
+        p.Focus(Ix.Id(p, "n"));
+        Assert.NotEqual("n", Ix.IdOf(p.FocusedElement));
+        p.Focus(Ix.Id(p, "inner"));
+        Assert.NotEqual("inner", Ix.IdOf(p.FocusedElement));
+        p.Focus(Ix.Id(p, "back"));
+        Assert.Equal("back", Ix.IdOf(p.FocusedElement));
+    }
+
+    [Fact]
+    public void FocusInFallbackContentSurvivesALaterRelayout()
+    {
+        InteractivePage p = Ix.Page("<canvas width=100 height=50><button id=b>x</button></canvas>");
+        p.Focus(Ix.Id(p, "b"));
+        p.Resize(300, 200);
+        Assert.Equal("b", Ix.IdOf(p.FocusedElement));
+    }
 }

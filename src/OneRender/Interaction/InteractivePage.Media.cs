@@ -220,7 +220,7 @@ public sealed partial class InteractivePage
             ResnapAll(0);
             outcome |= ClampScrollPositions();
             RefreshHover();
-            if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+            if (!_focused.IsNull && !IsFocusableNode(_focused))
             {
                 outcome |= SetFocus(default, FocusReason.Script, false);
             }
