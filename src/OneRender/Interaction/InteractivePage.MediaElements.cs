@@ -280,7 +280,7 @@ public sealed partial class InteractivePage
         // HTML §4.8.11.5: media events do not bubble and cannot be canceled.
         var e = new DomEvent(type, false, false);
         e.Reset(type, false, false, _lastTime);
-        _events.Dispatch(e, EventTarget.Of(n));
+        _events.Dispatch(e, TargetOf(n));
     }
 
     internal void MediaRelayout(HtmlMediaElement m)

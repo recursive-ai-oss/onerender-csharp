@@ -287,7 +287,7 @@ public sealed partial class InteractivePage
                 e.PropertyName = p.Name;
                 e.PseudoElement = pseudoName;
                 e.ElapsedTime = p.ElapsedSeconds;
-                _events.Dispatch(e, EventTarget.Of(target));
+                _events.Dispatch(e, TargetOf(target));
             }
             else
             {
@@ -296,7 +296,7 @@ public sealed partial class InteractivePage
                 e.AnimationName = p.Name;
                 e.PseudoElement = pseudoName;
                 e.ElapsedTime = p.ElapsedSeconds;
-                _events.Dispatch(e, EventTarget.Of(target));
+                _events.Dispatch(e, TargetOf(target));
             }
         }
     }

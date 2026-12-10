@@ -148,8 +148,7 @@ public sealed partial class InteractivePage
         f = Renode(f);
         if (!f.IsNull && !string.Equals(before, ed.Value, StringComparison.Ordinal))
         {
-            FireSimple("input", true, false, f, _lastTime);
-            FireSimple("change", true, false, f, _lastTime);
+            FireInputThenChange(f);
         }
 
         return o;
@@ -580,8 +579,7 @@ public sealed partial class InteractivePage
         }
 
         input = Renode(input);
-        FireSimple("input", true, false, input, _lastTime);
-        FireSimple("change", true, false, input, _lastTime);
+        FireInputThenChange(input);
         return o;
     }
 
@@ -636,11 +634,12 @@ public sealed partial class InteractivePage
         e.Reset("beforeinput", true, true, _lastTime);
         e.InputType = "insertText";
         e.Data = result;
-        if (!_events.Dispatch(e, EventTarget.Of(input)))
+        if (!_events.Dispatch(e, TargetOf(input)))
         {
             return InputOutcome.DefaultPrevented;
         }
 
+        input = Renode(input);
         InputOutcome o = SetValue(input, result, ct);
         if (_edit is { } s && _editElement.Equals(input))
         {
@@ -648,8 +647,7 @@ public sealed partial class InteractivePage
         }
 
         input = Renode(input);
-        FireSimple("input", true, false, input, _lastTime);
-        FireSimple("change", true, false, input, _lastTime);
+        FireInputThenChange(input);
         return o | InputOutcome.EditChanged;
     }
 
@@ -832,8 +830,7 @@ public sealed partial class InteractivePage
                 InputOutcome oc = Rebuild(ct);
                 if (was.Length > 0)
                 {
-                    FireSimple("input", true, false, input, _lastTime);
-                    FireSimple("change", true, false, input, _lastTime);
+                    FireInputThenChange(input);
                 }
 
                 return oc;
@@ -886,8 +883,7 @@ public sealed partial class InteractivePage
             input = Renode(input);
             if (!string.Equals(before, ed.Value, StringComparison.Ordinal))
             {
-                FireSimple("input", true, false, input, _lastTime);
-                FireSimple("change", true, false, input, _lastTime);
+                FireInputThenChange(input);
             }
 
             return ot;
@@ -908,8 +904,7 @@ public sealed partial class InteractivePage
         input = Renode(input);
         if (!string.Equals(before, value, StringComparison.Ordinal))
         {
-            FireSimple("input", true, false, input, _lastTime);
-            FireSimple("change", true, false, input, _lastTime);
+            FireInputThenChange(input);
         }
 
         return o;

@@ -41,7 +41,7 @@ public sealed partial class InteractivePage
             e.InputType = inputType;
             e.Data = data;
             e.IsComposing = composing;
-            return page._events.Dispatch(e, EventTarget.Of(page._editElement)) || composing;
+            return page._events.Dispatch(e, page.TargetOf(page._editElement)) || composing;
         }
 
         public override void Input(string inputType, string? data, bool composing, double time)
@@ -52,7 +52,7 @@ public sealed partial class InteractivePage
             e.InputType = inputType;
             e.Data = data;
             e.IsComposing = composing;
-            page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            page._events.Dispatch(e, page.TargetOf(page._editElement));
             page.OnTextEdited(page._editElement);
         }
 
@@ -74,7 +74,7 @@ public sealed partial class InteractivePage
             e.Reset(type, true, true, time);
             e.Detail = 0;
             e.Data = data;
-            page._events.Dispatch(e, EventTarget.Of(page._editElement));
+            page._events.Dispatch(e, page.TargetOf(page._editElement));
         }
 
         public override bool ClipboardEvent(string type, double time)

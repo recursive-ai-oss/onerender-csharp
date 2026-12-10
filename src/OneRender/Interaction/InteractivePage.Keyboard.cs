@@ -85,7 +85,7 @@ public sealed partial class InteractivePage
         e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
         e.CharCode = 0;
         e.Modifiers = input.Modifiers;
-        bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
+        bool notCanceled = _events.Dispatch(e, TargetOf(target));
         InputOutcome outcome = InputOutcome.None;
         if (!notCanceled)
         {

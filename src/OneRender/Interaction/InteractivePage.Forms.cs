@@ -511,7 +511,7 @@ public sealed partial class InteractivePage
         bool label = !activation.IsNull && FocusRules.IsHtml(activation, "label");
         if (activation.IsNull || (!label && IsDisabledControl(activation)))
         {
-            bool ok = _events.Dispatch(click, EventTarget.Of(target));
+            bool ok = _events.Dispatch(click, TargetOf(target));
             target = Renode(target);
             if (ok && activation.IsNull && !target.IsNull)
             {
@@ -556,7 +556,7 @@ public sealed partial class InteractivePage
         bool notCanceled;
         try
         {
-            notCanceled = _events.Dispatch(click, EventTarget.Of(target));
+            notCanceled = _events.Dispatch(click, TargetOf(target));
         }
         finally
         {
@@ -889,12 +889,25 @@ public sealed partial class InteractivePage
         return FocusRules.IsHtml(n, "button") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "textarea") || FocusRules.IsHtml(n, "meter") || FocusRules.IsHtml(n, "progress");
     }
 
+    // The input event and then the change event of one control. A listener of the first may flush the page, which numbers its nodes anew and
+    // leaves the handle the caller holds in an older snapshot, so the control is found again through its mutable node for the second.
+    private void FireInputThenChange(Node target)
+    {
+        MutableNode key = _mutable is not null && !target.IsNull && ReferenceEquals(_snap!.Document, target.Document) ? _snap.ToMutable(target) : default;
+        FireSimple("input", true, false, target, _lastTime);
+        Node again = key.IsNull ? Renode(target) : SnapNode(key);
+        if (!again.IsNull)
+        {
+            FireSimple("change", true, false, again, _lastTime);
+        }
+    }
+
     private void FireSimple(string type, bool bubbles, bool cancelable, Node target, double time)
     {
         // Events the engine fires for the user's action (change after a commit or a pick) are trusted (DOM Standard §2.2 isTrusted; HTML §4.10.5.5).
         var e = new DomEvent(type, bubbles, cancelable);
         e.Reset(type, bubbles, cancelable, time);
-        _events.Dispatch(e, EventTarget.Of(target));
+        _events.Dispatch(e, TargetOf(target));
     }
 }
 
@@ -1265,8 +1278,7 @@ public sealed partial class InteractivePage
             AddScratch(ref n, select);
             AddScratch(ref n, option);
             o |= ApplyFormChange(n, ct);
-            FireSimple("input", true, false, select, _lastTime);
-            FireSimple("change", true, false, select, _lastTime);
+            FireInputThenChange(select);
             return o;
         }
 
@@ -1296,8 +1308,7 @@ public sealed partial class InteractivePage
 
         AddScratch(ref n, select);
         InputOutcome outcome = ApplyFormChange(n, ct);
-        FireSimple("input", true, false, select, _lastTime);
-        FireSimple("change", true, false, select, _lastTime);
+        FireInputThenChange(select);
         return outcome;
     }
 
@@ -1372,8 +1383,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome o = ApplyFormChange(n, ct);
-        FireSimple("input", true, false, select, _lastTime);
-        FireSimple("change", true, false, select, _lastTime);
+        FireInputThenChange(select);
         return o;
     }
 

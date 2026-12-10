@@ -32,7 +32,7 @@ public sealed partial class InteractivePage
         bool notCanceled;
         try
         {
-            notCanceled = _events.Dispatch(e, EventTarget.Of(target));
+            notCanceled = _events.Dispatch(e, TargetOf(target));
             if (!notCanceled && !paste && clip is not null && store.Items.Count + store.Files.Count > 0)
             {
                 store.Mode = DragDataMode.ReadOnly;

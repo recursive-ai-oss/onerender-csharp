@@ -921,7 +921,7 @@ public sealed partial class InteractivePage
         e.Ctx ??= _bridge;
         e.Reset(type, bubbles, cancelable, p.Time);
         FillPointer(e, in p, detail, related);
-        return _events.Dispatch(e, EventTarget.Of(target));
+        return _events.Dispatch(e, TargetOf(target));
     }
 
     private void FillPointer(PointerEvent e, in PointerInput p, int detail, Node related)
@@ -976,7 +976,7 @@ public sealed partial class InteractivePage
         e.Ctx ??= _bridge;
         e.Reset(type, bubbles, cancelable, p.Time);
         FillMouse(e, in p, detail, related);
-        return _events.Dispatch(e, EventTarget.Of(target));
+        return _events.Dispatch(e, TargetOf(target));
     }
 
     private void FillMouse(MouseEvent e, in PointerInput p, int detail, Node related)
