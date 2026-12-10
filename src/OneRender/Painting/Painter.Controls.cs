@@ -236,22 +236,32 @@ public sealed partial class Painter
     {
         PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
         PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
+        Span<byte> vb = stackalloc byte[5 * 10];
+        Span<float> cd = stackalloc float[8 * 10];
         for (int pass = 0; pass < 2; pass++)
         {
-            int verbs = 0, coords = 0, dx = pass;
-            var vb = new byte[5 * 10];
-            var cd = new float[8 * 10];
-            for (int k = 0; k < 7; k++)
+            int cells = 0;
+            for (int k = 0; k < 10; k++)
             {
-                AddRect(vb, cd, ref verbs, ref coords, right - 3 - k + dx, bottom - 9 + k, 1, 1);
+                // The long stroke is seven cells going down and left from (R-3, B-9); the short one three from (R-3, B-5).
+                float cx = right - 3 - (k < 7 ? k : k - 7) + pass;
+                float cy = k < 7 ? bottom - 9 + k : bottom - 5 + (k - 7);
+                int v0 = cells * 5, c0 = cells * 8;
+                vb[v0] = (byte)PathVerb.Move;
+                vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;
+                vb[v0 + 4] = (byte)PathVerb.Close;
+                cd[c0] = cx;
+                cd[c0 + 1] = cy;
+                cd[c0 + 2] = cx + 1;
+                cd[c0 + 3] = cy;
+                cd[c0 + 4] = cx + 1;
+                cd[c0 + 5] = cy + 1;
+                cd[c0 + 6] = cx;
+                cd[c0 + 7] = cy + 1;
+                cells++;
             }
 
-            for (int k = 0; k < 3; k++)
-            {
-                AddRect(vb, cd, ref verbs, ref coords, right - 3 - k + dx, bottom - 5 + k, 1, 1);
-            }
-
-            _list.FillPath(ControlId(f, 2 + pass), vb.AsSpan(0, verbs), cd.AsSpan(0, coords), pass == 0 ? ink : rim);
+            _list.FillPath(ControlId(f, 2 + pass), vb, cd, pass == 0 ? ink : rim);
         }
     }
 
