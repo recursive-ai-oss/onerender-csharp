@@ -258,9 +258,12 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        bool handled = _page.Form.Picker is { Kind: PickerKind.DataList } pk && pk.Index == f.Index
-            ? HandleDataListKey(f, pk, key, ct, out outcome)
-            : key == "ArrowDown" && HandleDataListArrow(f, true, ct, out outcome);
+        if (_page.Form.Picker is not { Kind: PickerKind.DataList } pk || pk.Index != f.Index)
+        {
+            return false;
+        }
+
+        bool handled = HandleDataListKey(f, pk, key, ct, out outcome);
         if (handled)
         {
             _heldKey = key;
