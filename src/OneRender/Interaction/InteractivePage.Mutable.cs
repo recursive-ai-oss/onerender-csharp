@@ -116,6 +116,8 @@ public sealed partial class InteractivePage
             FlushMediaRelayout();
         }
 
+        ApplyHostStates();
+
         // What a query shows first is still news to the host: the next Flush reports it, so a host that repaints on a non-None result sees it.
         if (_mutable is not null && HasPendingChanges)
         {
@@ -796,6 +798,7 @@ public sealed partial class InteractivePage
 
         Array.Clear(_order, 0, _order.Length);
         _orderCount = 0;
+        _openApplied = _openApplied >= 0 && _openApplied < oldToNew.Length ? oldToNew[_openApplied] : -1;
         _listAnchor = _listAnchor >= 0 && _listAnchor < oldToNew.Length ? oldToNew[_listAnchor] : -1;
         _listAnchorSelect = _listAnchorSelect >= 0 && _listAnchorSelect < oldToNew.Length ? oldToNew[_listAnchorSelect] : -1;
         _listFocus = _listFocus >= 0 && _listFocus < oldToNew.Length ? oldToNew[_listFocus] : -1;

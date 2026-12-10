@@ -259,7 +259,7 @@ internal sealed partial class StyleComputer
         Finalize(isRoot);
         if (env.ForcedColors)
         {
-            ApplyForcedColors();
+            ApplyForcedColors(hasParent);
         }
 
         return _r;

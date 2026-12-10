@@ -44,13 +44,26 @@ Painted by the engine from the element's state, measured on Chrome's controls; t
 
 Focus: Tab visits the element, play, volume, mute, fullscreen, overflow, timeline. A focused part draws the hover circle and Chrome's ring (2 px dark, 1 px white outside it). Keys: Space/Enter activate; on the timeline arrows seek 5 s, PageUp/PageDown a tenth, Home/End; on the volume slider arrows change by 0.1; `k`, `m`, `f`, `j`, `l` as the player shortcuts.
 
+## Overflow menu
+
+The overflow button opens Chrome's menu: a 200 px panel above the bar (4 px in from the right edge of a video, 14 px for audio), rows of 46 px, a 24 px icon and 12 px text; white with a grey hover row under the light scheme, `rgb(59 59 59)` and `rgb(84 84 84)` under the dark one. What it offers is what the host says it can do (`IMediaHost.Features`):
+
+- `MediaHostFeatures.PlaybackRate` (the default): *Playback speed* opens a list of 0.25 to 2 with *Normal* for 1 and a check beside the current rate; a pick sets `HtmlMediaElement.PlaybackRate`.
+- `MediaHostFeatures.PictureInPicture`: *Picture in picture* (video only) calls `IMediaHost.SetPictureInPicture`.
+
+An entry the host cannot do is not shown, and with none the button does nothing. Keys: Enter or Space on the button opens it, arrows move the row, Enter picks, Left leaves the speed list, Escape closes. A press outside closes it and is not a click on the picture.
+
+## Style state
+
+The element's state reaches style rules through OneHtml's host form state: `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted` and `:volume-locked` match from `HtmlMediaElement` (`IsPlaying`, `Paused`, `Seeking`, `IsBuffering`, `IsStalled`, `Muted`, `VolumeLocked`). The host reports a stall with `MediaSink.Stalled()` (cleared by new data or a seek) and sets `HtmlMediaElement.VolumeLocked` when it cannot change the volume. A state no rule reads costs no relayout.
+
 ## Accessibility
 
-`page.GetMediaControls(node)` lists each control with role (`button` or `slider`), name (`play`, `pause`, `mute`, `unmute`, `enter full screen`, `show more media controls`, `video time scrubber`, `volume`), value text, bounds, focus and disabled state. `page.PerformMediaControl(node, kind, value)` performs an action. The overflow button is never disabled but opens no menu.
+`page.GetMediaControls(node)` lists each control with role (`button` or `slider`), name (`play`, `pause`, `mute`, `unmute`, `enter full screen`, `show more media controls`, `video time scrubber`, `volume`), value text, bounds, focus and disabled state. `page.PerformMediaControl(node, kind, value)` performs an action. The overflow button opens the overflow menu (below); it is never disabled, and does nothing when the host offers no entry.
 
 ## Limits
 
 - `:playing`, `:paused` and `:muted` do not match yet: OneHtml parses them as never matching.
 - The controls are painted, not DOM: they cannot be styled or reached by selectors.
 - The element's own focus outline is still drawn when a part has focus.
-- The overflow menu (download, playback speed, picture in picture) is not implemented.
+- The overflow menu has no download entry (the engine does not save files), and the speed list is cut at the top of the element and scrolls, where Chrome lets it run past the element.

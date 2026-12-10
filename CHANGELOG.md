@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Host state in style rules, with OneHtml 1.10: `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted` and `:volume-locked` match from a media element's state, and `:open` matches a `select` while its drop-down shows and a date, time or color input or a datalist text field while its picker does. New `MediaSink.Stalled()`, `HtmlMediaElement.IsStalled`, `IsBuffering` and `VolumeLocked`.
+- `forced-color-adjust` (`auto`, `none`, `preserve-parent-color`) is computed (`ComputedValues.ForcedColorAdjust`) and honoured in forced colors mode: an element with `none`, and what inherits it, keeps its author colors.
+- `app-region` is computed (`ComputedValues.AppRegion`) and `LayoutQueries.GetAppRegion(x, y)` answers `drag`, `no-drag` or `none` at a viewport point, for hosts that draw their own window frame.
+- The overflow menu of the built-in media controls, as Chrome's: playback speed (with a list of rates) and picture in picture, offered according to the new `IMediaHost.Features` (`MediaHostFeatures`) and `IMediaHost.SetPictureInPicture`. See `docs/media.md`.
+
 - `InteractivePage.ReloadFrames(address)`: the host makes `iframe`, `object` and `embed` frames ask the resolver again, for one address or all frames, so a document fetched asynchronously can appear without changing the element. See `docs/nested-documents.md`.
 - `video` and `audio` in `InteractivePage`: the engine owns layout, the built-in controls, events and paint; the host (`IMediaHost`, set as `InteractivePage.MediaHost`) loads, decodes and keeps the clock through an `IMediaPlayer` and reports back through a `MediaSink` (metadata, ready state, time, buffered, frame image, ended, errors, fullscreen). `HtmlMediaElement` (`InteractivePage.GetMedia`) is the script-free element API (play, pause, currentTime, volume, muted, rate, loop, readyState, ...) and fires the HTMLMediaElement events in spec order. Controls are painted like Chrome's (play, time, timeline, volume, fullscreen, overflow; a pill for audio), operable by pointer and keyboard, and listed for accessibility by `GetMediaControls`/`PerformMediaControl`. A video is as large as its poster until a frame is known; a new frame damages only the video's box. See `docs/media.md`.
 - A host can start a drag over the page: `InteractivePage.BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` (and `CancelDrag`, `IsExternalDrag`) run the HTML drag-and-drop processing model for a drag that began outside the page, so raw `dragenter`/`dragover`/`drop` listeners get the data and a dropped `text/plain` is inserted into a text control or editing host. `DataTransfer.Files`, `DataTransfer.AddFile` and `DataTransferFile` (name, type, size, `Open()`, host `Handle`) carry files; `Types` lists `Files`.
@@ -30,6 +35,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SystemFontFace` takes an optional face index (`FaceIndex`), so installed fonts in `.ttc`/`.otc` collections load through the system-font and `local()` paths under the usual limits. `url()` web fonts that are collections are still rejected.
 - `ISystemFontProvider.FindFallback(int codePoint, string? language)`, a default interface method that calls the one-argument overload; the shaper passes the text's language and the negative-result memo is keyed by (code point, language).
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
+
+### Changed
+
+- Dark audio controls follow Chrome (pill, track, played fill and volume pill), and a media element no longer draws its own focus ring while one of its controls has the focus.
+- The month arrows of the date picker are drawn thin and wide, as Chrome's, instead of text arrows.
+- Pins OneHtml 1.10.0 (host state, `forced-color-adjust`, `app-region`, forced-colors link colors).
 
 ### Fixed
 

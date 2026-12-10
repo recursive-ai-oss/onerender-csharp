@@ -28,7 +28,13 @@ public sealed partial class Painter
         "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z",
         "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z",
         "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+        // The overflow menu's entries: playback speed, picture in picture, and the check mark of the chosen rate.
+        "M13.05 9.79L10 7.5v9l3.05-2.29L16 12zM11 4.07V2.05c-2.01.2-3.84 1-5.32 2.21L11 4.07zM5.69 7.1L4.26 5.68C3.05 7.16 2.25 8.99 2.05 11h2.02c.18-1.46.76-2.79 1.62-3.9zM4.07 13H2.05c.2 2.01 1 3.84 2.21 5.32l1.43-1.43c-.86-1.1-1.44-2.43-1.62-3.89zm1.61 6.74C7.16 20.95 8.99 21.75 11 21.95v-2.02c-1.46-.18-2.79-.76-3.9-1.62l-1.42 1.43zM22 12c0 5.16-3.92 9.42-8.95 9.95v-2.02C16.97 19.4 20 16.05 20 12s-3.03-7.4-6.95-7.93V2.05C18.08 2.58 22 6.84 22 12z",
+        "M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z",
+        "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
     ];
+
+    private const int IconSpeed = 6, IconPip = 7, IconCheck = 8;
 
     // The scrim's opacity every 4 px up from the bottom of a video, measured from Chrome (an eased ramp, 111 px tall).
     private static readonly float[] ScrimAlpha =
@@ -107,9 +113,12 @@ public sealed partial class Painter
         bool volumeShown = (hover is (int)MediaPart.Mute or (int)MediaPart.Volume || focus is (int)MediaPart.Mute or (int)MediaPart.Volume || press == (int)MediaPart.Volume);
         string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : string.Empty;
         MediaLayout l = MediaLayout.Compute(audio, w, h, known, cur, dur, volumeShown);
+        // The audio pill is light with dark ink, or dark with light ink under a dark scheme; a video's bar is always dark under white ink.
+        bool dark = v.DarkScheme;
+        bool inkDark = audio && !dark;
         if (!audio)
         {
-            bool visible = m is null || paused || m.PointerInside && !m.BarHidden || m.Focused || focus >= 0 || press >= 0 || m.ScrubbingDrag;
+            bool visible = m is null || paused || m.PointerInside && !m.BarHidden || m.Focused || focus >= 0 || press >= 0 || m.ScrubbingDrag || m.Menu != MediaMenuKind.None;
             if (!visible)
             {
                 return;
@@ -128,7 +137,7 @@ public sealed partial class Painter
         int id = 2;
         if (audio)
         {
-            _list.FillRoundedRect(Id2(f, MediaItemKind, id++), cr, CornerRadii.Uniform((float)Math.Min(27, Math.Min(w, h) / 2)), Rgb(241, 243, 244));
+            _list.FillRoundedRect(Id2(f, MediaItemKind, id++), cr, CornerRadii.Uniform((float)Math.Min(27, Math.Min(w, h) / 2)), dark ? Rgb(56, 56, 56) : Rgb(241, 243, 244));
         }
         else
         {
@@ -147,7 +156,7 @@ public sealed partial class Painter
             _list.FillRect(Id2(f, MediaItemKind, id++), new RectF(ox, gy, (float)w, (float)gh), scrim);
         }
 
-        PaintColor ink = audio ? Rgb(0, 0, 0) : Rgb(255, 255, 255);
+        PaintColor ink = inkDark ? Rgb(0, 0, 0) : Rgb(255, 255, 255);
         float inkAlpha = enabled ? 1f : .3f;
         PaintColor icon = new(ink.R, ink.G, ink.B, inkAlpha);
         double circle = audio ? 32 : 36;
@@ -183,7 +192,7 @@ public sealed partial class Painter
         if (l.HasTime && _fonts is not null)
         {
             string text = l.HasDuration ? cur + (volumeShown && !audio ? " " : " / ") + dur : cur;
-            PaintColor tc = audio ? new PaintColor(0, 0, 0, .87f) : new PaintColor(1, 1, 1, 1);
+            PaintColor tc = inkDark ? new PaintColor(0, 0, 0, .87f) : new PaintColor(1, 1, 1, 1);
             PaintMediaText(f, in v, text, ox + (float)l.TimeX, oy + (float)l.TimeBaseline, tc);
         }
 
@@ -191,17 +200,17 @@ public sealed partial class Painter
         {
             if (l.VolumeShown)
             {
-                PaintColor pillShade = audio ? new PaintColor(0, 0, 0, .054f) : new PaintColor(0, 0, 16 / 255f, .23f);
+                PaintColor pillShade = inkDark ? new PaintColor(0, 0, 0, .054f) : audio ? new PaintColor(0, 0, 0, .036f) : new PaintColor(0, 0, 16 / 255f, .23f);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + l.VolumePill.X), (float)(oy + l.VolumePill.Y), (float)l.VolumePill.W, (float)l.VolumePill.H), CornerRadii.Uniform((float)(l.VolumePill.H / 2)), pillShade);
                 double len = l.VolTrackX1 - l.VolTrackX0;
                 float ty = (float)(oy + l.Cy - MediaLayout.TrackHeight / 2);
                 float tx = (float)(ox + l.VolTrackX0);
-                PaintColor rest = audio ? new PaintColor(0, 0, 0, .655f * inkAlpha) : new PaintColor(1, 1, 1, .69f * inkAlpha);
+                PaintColor rest = inkDark ? new PaintColor(0, 0, 0, .655f * inkAlpha) : new PaintColor(1, 1, 1, (audio ? .628f : .69f) * inkAlpha);
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, (float)len, 4), CornerRadii.Uniform(2), rest);
                 if (hover == (int)MediaPart.Volume || press == (int)MediaPart.Volume || focus == (int)MediaPart.Volume)
                 {
                     float cx = (float)(tx + 6 + (volume * (len - 12)));
-                    _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(cx - 6, (float)(oy + l.Cy - 6), 12, 12), CornerRadii.Uniform(6), audio ? new PaintColor(0, 0, 0, inkAlpha) : new PaintColor(1, 1, 1, inkAlpha));
+                    _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(cx - 6, (float)(oy + l.Cy - 6), 12, 12), CornerRadii.Uniform(6), inkDark ? new PaintColor(0, 0, 0, inkAlpha) : new PaintColor(1, 1, 1, inkAlpha));
                 }
 
                 if (focus == (int)MediaPart.Volume)
@@ -233,11 +242,11 @@ public sealed partial class Painter
                 double thumbX = l.TrackX0 + inset + (frac * (len - (2 * inset)));
                 float ty = (float)(oy + l.TrackCy - MediaLayout.TrackHeight / 2);
                 float tx = (float)(ox + l.TrackX0);
-                PaintColor rest = audio ? new PaintColor(0, 0, 0, .635f) : new PaintColor(1, 1, 1, .69f * inkAlpha);
-                PaintColor played = audio ? new PaintColor(0, 0, 0, .95f) : new PaintColor(1, 1, 1, inkAlpha);
+                PaintColor rest = inkDark ? new PaintColor(0, 0, 0, .635f) : new PaintColor(1, 1, 1, (audio ? .628f : .69f) * inkAlpha);
+                PaintColor played = inkDark ? new PaintColor(0, 0, 0, .95f) : new PaintColor(1, 1, 1, (audio ? .95f : 1f) * inkAlpha);
                 if (audio && !enabled)
                 {
-                    rest = new PaintColor(0, 0, 0, .25f);
+                    rest = inkDark ? new PaintColor(0, 0, 0, .25f) : new PaintColor(1, 1, 1, .25f);
                 }
 
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, (float)len, 4), CornerRadii.Uniform(2), rest);
@@ -250,7 +259,7 @@ public sealed partial class Painter
                 bool thumb = enabled && (hover == (int)MediaPart.Timeline || press == (int)MediaPart.Timeline || focus == (int)MediaPart.Timeline || (m?.ScrubbingDrag ?? false));
                 if (thumb)
                 {
-                    PaintColor tcol = audio ? new PaintColor(0, 0, 0, 1) : new PaintColor(1, 1, 1, 1);
+                    PaintColor tcol = inkDark ? new PaintColor(0, 0, 0, 1) : new PaintColor(1, 1, 1, 1);
                     _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + thumbX - 6), (float)(oy + l.TrackCy - 6), 12, 12), CornerRadii.Uniform(6), tcol);
                 }
 
@@ -266,6 +275,80 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+
+        if (m is { Menu: not MediaMenuKind.None })
+        {
+            PaintMediaMenu(f, in v, cr, audio, m, dark);
+        }
+    }
+
+    // The overflow menu over the controls (not clipped to the element: the audio menu rises above its pill). Colors and sizes as measured on Chrome.
+    private void PaintMediaMenu(int f, in ComputedValues v, RectF cr, bool audio, Interaction.HtmlMediaElement m, bool dark)
+    {
+        bool speed = m.Menu == MediaMenuKind.Speed;
+        int rows = speed ? MediaMenuLayout.Rates.Length : m.MenuItems.Length;
+        double rowH = speed ? MediaMenuLayout.SpeedRow : MediaMenuLayout.MainRow;
+        MediaRect pr = MediaMenuLayout.Panel(audio, cr.Width, cr.Height, rows, rowH);
+        var panel = new RectF((float)(cr.X + pr.X), (float)(cr.Y + pr.Y), (float)pr.W, (float)pr.H);
+        PaintColor bg = dark ? Rgb(59, 59, 59) : Rgb(255, 255, 255);
+        PaintColor hoverBg = dark ? Rgb(84, 84, 84) : Rgb(224, 224, 224);
+        PaintColor ink = dark ? Rgb(232, 234, 237) : Rgb(32, 33, 36);
+        PaintColor iconInk = dark ? Rgb(255, 255, 255) : Rgb(0, 0, 0);
+        var radii = CornerRadii.Uniform(4);
+        int id = 100;
+        _list.DrawBoxShadow(Id2(f, MediaItemKind, id++), panel, radii, new PaintColor(0, 0, 0, .3f), 0, 2, 8, 0, false);
+        _list.FillRoundedRect(Id2(f, MediaItemKind, id++), panel, radii, bg);
+        _list.PushClipRoundedRect(Id2(f, MediaItemKind, id++), panel, radii);
+        for (int i = 0; i < rows; i++)
+        {
+            float top = (float)(panel.Y + (i * rowH) - (speed ? m.MenuScroll : 0));
+            if (top + rowH <= panel.Y || top >= panel.Y + panel.Height)
+            {
+                continue;
+            }
+
+            if (i == m.MenuHover)
+            {
+                _list.FillRect(Id2(f, MediaItemKind, id++), new RectF(panel.X, top, panel.Width, (float)rowH), hoverBg);
+            }
+
+            float cy = top + ((float)rowH / 2);
+            if (speed)
+            {
+                double rate = MediaMenuLayout.Rates[i];
+                PaintMediaText(f, in v, MediaMenuLayout.RateLabel(rate), panel.X + 58, cy + 3.6f, ink, 12);
+                if (rate == m.PlaybackRate)
+                {
+                    FillMediaIconAt(f, ref id, IconCheck, panel.X + 151, cy - 9, 18, new PaintColor(66 / 255f, 133 / 255f, 244 / 255f, 1));
+                }
+            }
+            else
+            {
+                bool isSpeed = m.MenuItems[i] == MediaMenuItem.PlaybackSpeed;
+                // The audio menu is set tighter than the video's: a 20 px icon 12 px in, the text at 44.
+                float isz = audio ? 20 : 24;
+                FillMediaIconAt(f, ref id, isSpeed ? IconSpeed : IconPip, panel.X + (audio ? 12 : 16), cy - (isz / 2), isz, iconInk);
+                PaintMediaText(f, in v, isSpeed ? "Playback speed" : "Picture in picture", panel.X + (audio ? 44 : 56), cy + 3.6f, ink, 12);
+            }
+        }
+
+        _list.PopClip();
+    }
+
+    // An icon of the 24 by 24 set drawn with its box at (x, y) and the given size.
+    private void FillMediaIconAt(int f, ref int id, int which, float x, float y, float size, PaintColor color)
+    {
+        PathBuffer src = MediaIcons()[which];
+        ReadOnlySpan<float> c = src.Coords;
+        float s = size / 24f;
+        var scaled = new float[c.Length];
+        for (int i = 0; i + 1 < c.Length; i += 2)
+        {
+            scaled[i] = x + (c[i] * s);
+            scaled[i + 1] = y + (c[i + 1] * s);
+        }
+
+        _list.FillPath(Id2(f, MediaItemKind, id++), src.Verbs, scaled, color, FillRule.NonZero);
     }
 
     // A 24 by 24 icon scaled to Chrome's 20 px, centred on (cx, cy).
@@ -300,17 +383,17 @@ public sealed partial class Painter
         _list.DrawBorder(Id2(f, MediaItemKind, id++), rim, CornerRadii.Uniform(r + 3), oside, oside, oside, oside);
     }
 
-    private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color)
+    private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color, double size = MediaLayout.TimeFontSize)
     {
         ComputedValues t = host;
         // Chrome sets the controls in the system's sans face whatever the page's font is.
         t.FontFamily = s_controlFamily;
-        t.FontSize = MediaLayout.TimeFontSize;
+        t.FontSize = size;
         t.FontWeight = 400;
         t.FontStyle = FontStyleKind.Normal;
         t.LetterSpacing = Length.FromPx(0);
         t.WordSpacing = Length.FromPx(0);
         t.ListStylePosition = ListStylePositionKind.Inside;
-        DrawMarkerText(f, in t, string.Empty, new RectF(x, baseline - 14, 400, 14), baseline, color, text);
+        DrawMarkerText(f, in t, string.Empty, new RectF(x, baseline - (float)size, 400, (float)size), baseline, color, text);
     }
 }

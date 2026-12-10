@@ -87,6 +87,29 @@ internal sealed partial class StyleComputer
             case PropertyId.MarginTrim:
                 return ParseMarginTrim(v);
 
+            case PropertyId.ForcedColorAdjust:
+            {
+                // CSS Color Adjust 1 section 3.1: auto | none | preserve-parent-color.
+                if (!Word(v, TextExt.ForcedColorAdjustWords, out int fca))
+                {
+                    return false;
+                }
+
+                _r.Ext.ForcedColorAdjust = (byte)fca;
+                return true;
+            }
+
+            case PropertyId.AppRegion:
+            {
+                if (!Word(v, TextExt.AppRegionWords, out int region))
+                {
+                    return false;
+                }
+
+                _r.Ext.AppRegion = (byte)region;
+                return true;
+            }
+
             case PropertyId.UserSelect:
             {
                 // CSS UI 4 section 6.1: auto | text | none | contain | all. The computed value is the specified keyword.

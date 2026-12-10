@@ -448,6 +448,28 @@ public sealed partial class Painter
         _list.FillRect(ControlId(f, 3), new RectF(x + w - (w * 0.25f) - (1.5f * u), y, 1.5f * u, 3f * u), c);
     }
 
+    // An arrow of the picker's header: 14 px wide and 16 px tall, centred in its cell. Measured on Chrome's date picker.
+    // The month arrows of the date picker have no text: they are drawn (Chrome's are thin and wide, a 2 px grey stem under a darker open head).
+    private void PaintPickerArrow(int f, in ComputedValues v, in RectF box, bool up)
+    {
+        float cx = box.X + (box.Width / 2), cy = box.Y + (box.Height / 2);
+        PaintColor stem = v.DarkScheme ? Rgb(190, 190, 190) : Rgb(136, 136, 136);
+        PaintColor head = v.DarkScheme ? Rgb(235, 235, 235) : Rgb(52, 52, 52);
+        float tip = up ? cy - 8 : cy + 8, dir = up ? 1 : -1;
+        _list.FillRect(ControlId(f, 0), new RectF(cx - 1, up ? tip : cy - 8, 2, 16), stem);
+        // Each arm of the head is a 1.4 px stroke at 45 degrees, 7 px long.
+        for (int side = 0; side < 2; side++)
+        {
+            float sx = side == 0 ? -1 : 1;
+            float x1 = cx, y1 = tip, x2 = cx + (sx * 7), y2 = tip + (dir * 7);
+            float nx = 0.7f * sx * 0.7071f, ny = 0.7f * dir * 0.7071f;
+            string d = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"M{x1 - nx:0.##} {y1 + ny:0.##}L{x1 + nx:0.##} {y1 - ny:0.##}L{x2 + nx:0.##} {y2 - ny:0.##}L{x2 - nx:0.##} {y2 + ny:0.##}Z");
+            var path = new PathBuffer();
+            _ = PathDataParser.Parse(d, path, 0, 0, out _);
+            _list.FillPath(ControlId(f, 1 + side), path.Verbs, path.Coords, head, FillRule.NonZero);
+        }
+    }
+
     // The picker indicator of a time input: a clock face with an hour and a minute hand.
     private void PaintClockIcon(int f, in ComputedValues v, in RectF box, bool disabled)
     {

@@ -51,4 +51,4 @@ Other control colors keep Chrome's measured values (`docs/forms.md`). Inline SVG
 
 Checked against Chrome 149 (headless, `Emulation.setEmulatedMedia` with `forced-colors: active`; computed styles of a paragraph, gradient, translucent background, link, system-colored element and controls, under both schemes): the values above agree.
 
-Known differences: a link takes `LinkText` in Chrome, `CanvasText` here, because the style computation does not see `:link`; `forced-color-adjust: none` is not computed by OneHtml, so there is no opt-out; `fill`, `stroke`, `text-emphasis-color`, gap-rule color lists and `-webkit-tap-highlight-color` are not adjusted; no text backplate is drawn.
+Known differences: a link takes `LinkText` in Chrome, `CanvasText` here, because the style computation does not see `:link`; `forced-color-adjust: none` and `preserve-parent-color` are honoured (the element and its descendants keep their author colors; `preserve-parent-color` keeps the parent's forced text color); `fill`, `stroke`, `text-emphasis-color`, gap-rule color lists and `-webkit-tap-highlight-color` are not adjusted; no text backplate is drawn.

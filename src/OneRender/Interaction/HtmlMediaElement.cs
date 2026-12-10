@@ -72,6 +72,18 @@ public sealed class MediaSink
         }
     }
 
+    /// <summary>
+    /// The host is trying to fetch data and none is coming (HTML <c>stalled</c>): the element fires <c>stalled</c> and matches <c>:stalled</c> until the
+    /// next <see cref="Buffered"/>, <see cref="Ready"/> that raises the ready state, or <see cref="Seeked"/>.
+    /// </summary>
+    public void Stalled()
+    {
+        if (Live)
+        {
+            _element.OnStalled();
+        }
+    }
+
     /// <summary>The current video frame. The same handle with new pixels is fine; only the video's box is damaged.</summary>
     /// <param name="frame">The image handle the page's image source understands.</param>
     public void Frame(ImageHandle frame)
@@ -128,6 +140,8 @@ public sealed class HtmlMediaElement
     private bool _paused = true;
     private bool _ended;
     private bool _seeking;
+    private bool _stalled;
+    private bool _volumeLocked;
     private double _duration = double.NaN;
     private double _position;
     private double _lastTimeUpdate = double.NaN;
@@ -178,6 +192,15 @@ public sealed class HtmlMediaElement
 
     internal bool BarHidden { get; set; }
 
+    // The overflow menu: which one shows, its entries, the row the pointer or the arrow keys are on (-1 none) and the speed list's scroll offset.
+    internal MediaMenuKind Menu { get; set; }
+
+    internal MediaMenuItem[] MenuItems { get; set; } = [];
+
+    internal int MenuHover { get; set; } = -1;
+
+    internal double MenuScroll { get; set; }
+
     internal double LastMoveTime { get; set; }
 
     internal bool ScrubbingDrag { get; set; }
@@ -205,6 +228,32 @@ public sealed class HtmlMediaElement
 
     /// <summary>Whether playback reached the end and does not loop (<c>ended</c>).</summary>
     public bool Ended => _ended;
+
+    /// <summary>Whether the host reported that data is not forthcoming (<c>:stalled</c>); cleared when data arrives.</summary>
+    public bool IsStalled => _stalled;
+
+    /// <summary>
+    /// Whether the user agent prevents the page from changing the volume (<c>:volume-locked</c>, Selectors 4), as on a device whose volume is
+    /// fixed. The host sets it; the engine only reports it to style.
+    /// </summary>
+    public bool VolumeLocked
+    {
+        get => _volumeLocked;
+        set
+        {
+            if (_volumeLocked != value)
+            {
+                _volumeLocked = value;
+                Touch();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the element is waiting for data it needs to keep playing (<c>:buffering</c>, Selectors 4): it has a resource, is not paused or
+    /// ended and has no error, but has no data past the current frame.
+    /// </summary>
+    public bool IsBuffering => !_paused && !_ended && _error == MediaErrorCode.None && _player is not null && _ready <= MediaReadyState.CurrentData;
 
     /// <summary>Whether a seek is in progress (<c>seeking</c>).</summary>
     public bool Seeking => _seeking;
@@ -351,6 +400,27 @@ public sealed class HtmlMediaElement
     {
         PaintDirty = true;
         _page.MediaPaintChanged();
+        _page.MediaStateTouched(this);
+    }
+
+    // The states the page's style rules can ask for, as bits of FormStateKind.Playing..VolumeLocked (bit 0 is Playing).
+    internal int HostStateBits() =>
+        (IsPlaying ? 1 : 0) | (_paused ? 2 : 0) | (_seeking ? 4 : 0) | (IsBuffering ? 8 : 0) | (_stalled ? 16 : 0) | (_muted ? 32 : 0) | (_volumeLocked ? 64 : 0);
+
+    // What the page last gave the style engine.
+    internal int AppliedHostStates { get; set; }
+
+    internal void OnStalled()
+    {
+        if (_stalled)
+        {
+            return;
+        }
+
+        _stalled = true;
+        Queue("stalled");
+        Touch();
+        Drain();
     }
 
     // ------------------------------------------------------------------ the API
@@ -700,6 +770,7 @@ public sealed class HtmlMediaElement
         MediaReadyState old = _ready;
         if (state > old)
         {
+            _stalled = false;
             for (MediaReadyState s = old + 1; s <= state; s++)
             {
                 StepUp(s);
@@ -800,6 +871,7 @@ public sealed class HtmlMediaElement
         }
 
         _seeking = false;
+        _stalled = false;
         _lastTimeUpdate = _position;
         Queue("timeupdate");
         Queue("seeked");
@@ -809,6 +881,7 @@ public sealed class HtmlMediaElement
 
     internal void OnBuffered(ReadOnlySpan<MediaTimeRange> ranges)
     {
+        _stalled = false;
         _buffered = ranges.ToArray();
         Touch();
         Queue("progress");
