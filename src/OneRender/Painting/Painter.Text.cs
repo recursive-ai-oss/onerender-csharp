@@ -451,6 +451,19 @@ public sealed partial class Painter
             int from = _gc[j];
             int to = j + 1 < count ? _gc[j + 1] : text.Length;
             ReadOnlySpan<char> own = from >= 0 && to >= from && to <= text.Length ? text.Slice(from, to - from) : default;
+            if (layers.HasPaints && TryDrawPaintGraph(id, in run, layers, ids[j], _gx[j], _gy[j], ox, oy, color, palette, rule, j))
+            {
+                // The graph draws no glyph, so a clear run keeps the text for extraction (PDF /ToUnicode, /ActualText, search).
+                if (own.Length > 0)
+                {
+                    _layerGlyph[0] = ids[j];
+                    var carrier = new ItemId(unchecked((id.Value ^ 0x5F00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL)));
+                    _list.DrawGlyphRun(carrier, run.Face, (float)run.FontSize, ox, oy, new PaintColor(0f, 0f, 0f, 0f), _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), own, run.RightToLeft, 0f, run.SyntheticBold);
+                }
+
+                continue;
+            }
+
             bool baseLayers = layers.TryGetLayers(ids[j], out int first, out int n);
             for (int k = 0; k < (baseLayers ? n : 1); k++)
             {

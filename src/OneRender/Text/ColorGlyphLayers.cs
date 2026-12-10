@@ -5,10 +5,10 @@ using OneFont;
 namespace OneRender.Text;
 
 /// <summary>
-/// The version 0 colour layers of a face (OpenType <c>COLR</c> with <c>CPAL</c>): a base glyph made of coloured layer glyphs, each taking its
-/// colour from the selected palette or from the text colour. Tables are read once per face and answer by binary search.
+/// The colour glyphs of a face (OpenType <c>COLR</c> with <c>CPAL</c>): version 0 base glyphs made of coloured layer glyphs, each taking its
+/// colour from the selected palette or from the text colour, and version 1 paint graphs (see the other part of this class). Tables are read once per face and answer by binary search.
 /// </summary>
-internal sealed class ColorGlyphLayers
+internal sealed partial class ColorGlyphLayers
 {
     private static readonly ConditionalWeakTable<FontFace, ColorGlyphLayers?> Cache = new();
 
@@ -32,6 +32,7 @@ internal sealed class ColorGlyphLayers
         _baseOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(c[4..]);
         _layerOffset = (int)BinaryPrimitives.ReadUInt32BigEndian(c[8..]);
         _layerCount = BinaryPrimitives.ReadUInt16BigEndian(c[12..]);
+        ReadV1Header(c);
         ReadOnlySpan<byte> p = cpal.Span;
         int version = BinaryPrimitives.ReadUInt16BigEndian(p);
         _entryCount = BinaryPrimitives.ReadUInt16BigEndian(p[2..]);
@@ -51,7 +52,7 @@ internal sealed class ColorGlyphLayers
         ColorGlyphLayers? made = null;
         ReadOnlyMemory<byte> colr = face.GetTable("COLR");
         ReadOnlyMemory<byte> cpal = face.GetTable("CPAL");
-        if (colr.Length >= 14 && cpal.Length >= 12 && BinaryPrimitives.ReadUInt16BigEndian(colr.Span) == 0)
+        if (colr.Length >= 14 && cpal.Length >= 12 && BinaryPrimitives.ReadUInt16BigEndian(colr.Span) <= 1)
         {
             var candidate = new ColorGlyphLayers(colr, cpal);
             if (candidate.Fits())
