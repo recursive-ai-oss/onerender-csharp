@@ -410,7 +410,12 @@ public sealed partial class InteractivePage
 
     // An event target for a node that may come from a snapshot a listener's flush has replaced since the node was taken (a change after an
     // input, a second event on the same control).
-    private EventTarget TargetOf(Node node) => EventTarget.Of(Renode(node));
+    private EventTarget TargetOf(Node node)
+    {
+        // A node a listener removed has no place in the new snapshot: the event still goes to it, as it did before the flush.
+        Node now = Renode(node);
+        return EventTarget.Of(now.IsNull ? node : now);
+    }
 
     // The mutable node of a node of a snapshot a flush replaced during a dispatch (see Renode), for the event bridge.
     internal bool TryMutableOfOlder(Node node, out MutableNode result)
