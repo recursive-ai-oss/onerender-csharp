@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Css;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
@@ -325,6 +326,8 @@ internal sealed class NestedFrames
             PrintMedia = parent.PrintMedia,
             PrefersReducedMotion = parent.PrefersReducedMotion,
             PrefersDarkColorScheme = dark,
+            Media = parent.Media is null ? null : parent.Media with { ColorScheme = dark ? PrefersColorScheme.Dark : PrefersColorScheme.Light },
+            SystemColors = parent.SystemColors,
             AnimationTime = parent.AnimationTime,
             SvgGeometry = parent.SvgGeometry,
             FrameDepth = _depth + 1,

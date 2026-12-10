@@ -140,6 +140,11 @@ public sealed partial class Painter
     private int _n;
 
     private FragmentTree _tree = null!;
+
+    // The host's system colors, and the form-control colors for a scheme derived from them (the defaults when the host set none).
+    private SystemColorPalette? HostColors => _boxes.Styled.Styles.SystemColors;
+
+    private FormPalette Pal(bool dark) => HostColors is { IsDefault: false } host ? host.Forms(dark) : FormPalette.For(dark);
     private DisplayList _list = null!;
     private BoxTree _boxes = null!;
 
@@ -1135,9 +1140,11 @@ public sealed partial class Painter
             // follows the root's used color scheme. The light canvas is the surface the host draws on, so nothing is painted for it.
             // CSS Color Adjust 1 section 2.2: a document shown in an element of the same used color scheme has a transparent canvas; with
             // another scheme its canvas is opaque in its own scheme.
-            if (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme)
+            // A host that gave the Canvas color (forced colors, an OS theme) has its own canvas, so that one is always drawn.
+            bool hostCanvas = _embedderDark is null && HostColors?.TryGetValue("Canvas", rv.DarkScheme, out _) == true;
+            if (hostCanvas || (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme))
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme), rv.Color));
+                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme, HostColors), rv.Color));
             }
 
             return;

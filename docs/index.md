@@ -17,6 +17,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
+| [media-environment.md](media-environment.md) | The host's media features at creation and at runtime (`SetMedia`, `MatchMedia`), system colors, forced colors mode. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
 | [anchor-positioning.md](anchor-positioning.md) | CSS Anchor Positioning 1: how anchors are found, how the area, alignment and fallbacks are applied, hiding, known gaps. |
 | [corner-shape.md](corner-shape.md) | `corner-shape` and `border-shape`: how the contour is built, what draws with it, outside-of-spec choices, known gaps. |

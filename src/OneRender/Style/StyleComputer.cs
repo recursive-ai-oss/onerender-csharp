@@ -36,7 +36,7 @@ internal abstract class DeclarationSource
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0, SystemColorPalette? Palette = null, bool ForcedColors = false);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -193,11 +193,17 @@ internal sealed partial class StyleComputer
         _ctx = _parentCtx;
         // color-scheme is resolved first because every color keyword and light-dark() below reads the used scheme (CSS Color Adjust 1 §2.2).
         Step(PropertyId.ColorScheme, hasParent);
+        if (env.ForcedColors)
+        {
+            // CSS Color Adjust 1 §3.1: color-scheme computes to `light dark`, so the host's preferred scheme decides.
+            _r.ColorScheme = ColorSchemes.Light | ColorSchemes.Dark;
+        }
+
         _r.DarkScheme = UsedDark(_r.ColorScheme, env.PrefersDark);
         // CSS Color Adjust 1 §2.2: the initial `color` is CanvasText of the root's scheme; every other element inherits the computed value.
         if (!hasParent)
         {
-            _r.Color = SystemColors.CanvasText(_r.DarkScheme);
+            _r.Color = SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
         }
 
         // The writing mode comes before the font: vi and vb (CSS Values 4 section 6.1.2) follow the element's own writing mode, font-size
@@ -251,6 +257,11 @@ internal sealed partial class StyleComputer
         }
 
         Finalize(isRoot);
+        if (env.ForcedColors)
+        {
+            ApplyForcedColors();
+        }
+
         return _r;
     }
 
@@ -514,7 +525,7 @@ internal sealed partial class StyleComputer
         if (id == PropertyId.Color)
         {
             // `color: initial` is CanvasText under the element's own used scheme (CSS Color Adjust 1 §2.2).
-            _r.Color = SystemColors.CanvasText(_r.DarkScheme);
+            _r.Color = SystemColors.CanvasText(_r.DarkScheme, _env.Palette);
         }
     }
 

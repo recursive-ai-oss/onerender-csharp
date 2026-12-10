@@ -162,6 +162,47 @@ public sealed class StyleTable
     }
 
     /// <summary>
+    /// The host's system colors (null: the engine's own), which the CSS system color keywords and native controls take their values from.
+    /// A change drops every cached style, so set it before building a tree or restyle everything after it.
+    /// </summary>
+    public SystemColorPalette? SystemColors
+    {
+        get => _systemColors;
+        set
+        {
+            if (Equals(_systemColors, value))
+            {
+                return;
+            }
+
+            _systemColors = value;
+            Reset();
+        }
+    }
+
+    /// <summary>
+    /// Whether forced colors mode is active (CSS Color Adjust 1 §3): the color properties of every element compute to system colors. A change drops every
+    /// cached style, so set it before building a tree or restyle everything after it.
+    /// </summary>
+    public bool ForcedColors
+    {
+        get => _forcedColors;
+        set
+        {
+            if (_forcedColors == value)
+            {
+                return;
+            }
+
+            _forcedColors = value;
+            Reset();
+        }
+    }
+
+    private SystemColorPalette? _systemColors;
+    private bool _forcedColors;
+
+    /// <summary>
     /// Device pixels per CSS px, which border widths snap to (computed border widths are whole device pixels). Default 1. A change drops every
     /// cached style, so set it before building a tree or restyle everything after it.
     /// </summary>
@@ -194,7 +235,7 @@ public sealed class StyleTable
         _reclaimAt = MinReclaimGap;
         Array.Clear(_gen);
         _rootFontSize = 16;
-        _rootEnv = new(0, 0, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr);
+        _rootEnv = new(0, 0, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr, Palette: _systemColors, ForcedColors: _forcedColors);
     }
 
     /// <summary>The text service whose metrics resolve <c>ex</c>, <c>ch</c> and <c>ic</c>; set before building, since cached styles keep the numbers they were computed with.</summary>
@@ -315,7 +356,7 @@ public sealed class StyleTable
     internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false)
     {
         ComputeEnvironment env = isRoot
-            ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr)
+            ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr, Palette: _systemColors, ForcedColors: _forcedColors)
             : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
         ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
@@ -626,7 +667,7 @@ public sealed class StyleTable
     /// </summary>
     internal ComputedValues ComputeDetached(DeclarationSource declarations, StyleId parent, bool hasParent)
     {
-        var env = new ComputeEnvironment(_viewportWidth, _viewportHeight, _rootFontSize, PrefersDark: _prefersDark, DevicePixelRatio: _dpr);
+        var env = new ComputeEnvironment(_viewportWidth, _viewportHeight, _rootFontSize, PrefersDark: _prefersDark, DevicePixelRatio: _dpr, Palette: _systemColors, ForcedColors: _forcedColors);
         _computer.KeepWidthsUnresolved = true;
         try
         {

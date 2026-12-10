@@ -20,7 +20,13 @@ internal sealed class FormPalette
     /// <summary>The palette of a scheme.</summary>
     public static FormPalette For(bool dark) => dark ? Dark : Light;
 
-    private FormPalette(bool dark)
+    // The defaults with the keywords the host set laid over them: a field is Field, its border ButtonBorder, accent-color: auto is AccentColor and
+    // the mark on it AccentColorText, a disabled part GrayText, a meter's track ButtonFace.
+    internal static FormPalette Derive(SystemColorPalette host, bool dark) => new(dark, host);
+
+    private static PaintColor Of(Style.ColorValue c) => new(c.R, c.G, c.B, c.A);
+
+    private FormPalette(bool dark, SystemColorPalette? host = null)
     {
         IsDark = dark;
         Face = dark ? Gray(59) : Gray(255);
@@ -44,6 +50,43 @@ internal sealed class FormPalette
         FocusOuter = dark ? Gray(16) : Gray(255);
         MarkOnLight = Gray(59);
         MarkOnDark = Gray(255);
+        if (host is null)
+        {
+            return;
+        }
+
+        if (host.TryGetValue("Field", dark, out Style.ColorValue c))
+        {
+            Face = Of(c);
+            DisabledFace = Face;
+        }
+
+        if (host.TryGetValue("ButtonBorder", dark, out c))
+        {
+            Border = Of(c);
+            DisabledBorder = Border;
+        }
+
+        if (host.TryGetValue("AccentColor", dark, out c))
+        {
+            AutoAccent = Of(c);
+        }
+
+        if (host.TryGetValue("AccentColorText", dark, out c))
+        {
+            MarkOnLight = MarkOnDark = Of(c);
+        }
+
+        if (host.TryGetValue("GrayText", dark, out c))
+        {
+            DisabledAccent = DisabledRangeAccent = Of(c);
+            DisabledBorder = Of(c);
+        }
+
+        if (host.TryGetValue("ButtonFace", dark, out c))
+        {
+            MeterFill = Of(c);
+        }
     }
 
     /// <summary>True for the dark palette.</summary>

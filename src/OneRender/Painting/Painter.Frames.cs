@@ -74,7 +74,7 @@ public sealed partial class Painter
             Tags = _tags,
             BaseUrl = child.Options.BaseUrl,
             Frames = child.NestedFrames,
-            EmbedderDarkScheme = child.Options.PrefersDarkColorScheme,
+            EmbedderDarkScheme = child.Options.DarkScheme,
         };
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);

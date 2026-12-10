@@ -113,6 +113,28 @@ public sealed class HtmlPageOptions
     public bool PrefersDarkColorScheme { get; init; }
 
     /// <summary>
+    /// The host's media environment: the user-preference and interaction features of Media Queries 5 (<c>prefers-color-scheme</c>, <c>prefers-reduced-motion</c>,
+    /// <c>prefers-reduced-transparency</c>, <c>prefers-reduced-data</c>, <c>prefers-contrast</c>, <c>forced-colors</c>, <c>hover</c>, <c>any-hover</c>, <c>pointer</c>,
+    /// <c>any-pointer</c>, <c>color</c>) as OneHtml's <see cref="MediaFeatures"/>. Null (the default) uses <see cref="PrefersReducedMotion"/> and
+    /// <see cref="PrefersDarkColorScheme"/> and the defaults of <see cref="MediaFeatures"/> for the rest: a light scheme, no preferences, a fine pointer that can hover.
+    /// When set, it replaces those two properties. The size, ratio and media type in it are ignored: the viewport options, <see cref="DevicePixelRatio"/> and
+    /// <see cref="PrintMedia"/> decide them. <c>ForcedColors</c> true also forces the page's colors to the system colors (CSS Color Adjust 1 §3.1), so pair it with
+    /// <see cref="SystemColors"/> holding the palette the host enforces.
+    /// </summary>
+    public MediaFeatures? Media { get; init; }
+
+    /// <summary>
+    /// The host's values for the CSS system colors (CSS Color 4 §6.2), including <c>AccentColor</c> and <c>AccentColorText</c> and, under forced colors, the enforced palette.
+    /// Null (the default) uses the engine's own colors. See <see cref="SystemColorPalette"/>.
+    /// </summary>
+    public SystemColorPalette? SystemColors { get; init; }
+
+    // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
+    internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
+
+    internal bool ForcedColors => Media is { } m && m.ForcedColors;
+
+    /// <summary>
     /// For a page rendered once (image or PDF): the time, in milliseconds on the animation clock, at which CSS animations and transitions
     /// are sampled. Animations start at time 0, so this is how far into them the picture is. Null (the default) renders the page without
     /// animations, as the cascade gives it. An <see cref="Interaction.InteractivePage"/> always runs animations and takes its time from the host.
@@ -138,12 +160,15 @@ public sealed class HtmlPageOptions
         Scrollbars = Scrollbars,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
+        Media = Media,
+        SystemColors = SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
-    internal HtmlPageOptions WithViewport(double width, double height, double devicePixelRatio) => new(Fonts)
+    // With `replaceEnvironment`, `media` and `colors` (either may be null) replace the host's environment.
+    internal HtmlPageOptions WithViewport(double width, double height, double devicePixelRatio, MediaFeatures? media = null, SystemColorPalette? colors = null, bool replaceEnvironment = false) => new(Fonts)
     {
         ViewportWidth = width,
         ViewportHeight = height,
@@ -160,6 +185,8 @@ public sealed class HtmlPageOptions
         ScriptingEnabled = ScriptingEnabled,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
+        Media = replaceEnvironment ? media : Media,
+        SystemColors = replaceEnvironment ? colors : SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
         FrameDepth = FrameDepth,
@@ -446,6 +473,19 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // the usual printer resolution, which is also what the browsers' print output answers (`min-resolution: 2dppx` holds, `resolution: 1dppx` does not).
     private const double PrintResolutionDppx = 300.0 / 96.0;
 
+    // The media features the cascade sees: the host's environment (or the two preference options over OneHtml's defaults) with the viewport, ratio and media type of the options.
+    internal static MediaFeatures StyleMedia(HtmlPageOptions options) => (options.Media ?? new MediaFeatures
+    {
+        ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference,
+        ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light,
+    }) with
+    {
+        Width = options.MediaWidth ?? options.ViewportWidth,
+        Height = options.MediaHeight ?? options.ViewportHeight,
+        DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1,
+        Type = options.PrintMedia ? MediaType.Print : MediaType.Screen,
+    };
+
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
@@ -455,7 +495,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
+        var context = new StyleContext { Media = StyleMedia(options) };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {
@@ -619,7 +659,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     {
         var table = new StyleTable();
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
-        table.PrefersDarkScheme = options.PrefersDarkColorScheme;
+        table.PrefersDarkScheme = options.DarkScheme;
+        table.SystemColors = options.SystemColors;
+        table.ForcedColors = options.ForcedColors;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };

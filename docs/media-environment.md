@@ -1,0 +1,54 @@
+# Media environment and system colors
+
+What a host tells a page about the device and the user's preferences, when the page is created and while it runs, and how system colors and forced colors mode follow.
+
+## Creation
+
+`HtmlPageOptions.Media` is OneHtml's `MediaFeatures`. It carries every Media Queries 5 user-preference and interaction feature the cascade evaluates: `prefers-color-scheme`, `prefers-reduced-motion`, `prefers-reduced-transparency`, `prefers-reduced-data`, `prefers-contrast`, `forced-colors`, `hover`, `any-hover`, `pointer`, `any-pointer` and `color`. When it is set it replaces `PrefersDarkColorScheme` and `PrefersReducedMotion`; when null those two options and OneHtml's defaults (light, no preferences, a fine pointer that can hover) apply. The width, height, resolution and media type in it are ignored: the viewport options, `DevicePixelRatio` and `PrintMedia` own them.
+
+`HtmlPageOptions.SystemColors` is a `SystemColorPalette`: the host's values for the CSS system colors (CSS Color 4 §6.2), laid over the engine's defaults. Null uses the defaults.
+
+## Runtime
+
+`InteractivePage.SetMedia(MediaFeatures, SystemColorPalette?, CancellationToken)` swaps the environment in place, the way `SetViewport` swaps the viewport. The object, listeners, focus, hover and active state, form state (values, selection, caret, composition), scroll positions, node identity and running animations stay.
+
+- Equal features and an equal palette: nothing is restyled, nothing is raised, `Generation` does not move.
+- A change that no style sheet condition, color scheme or color depends on (`prefers-reduced-data` when no rule asks) records the new features, evaluates watches and raises `MediaChanged`, and restyles nothing.
+- Otherwise the cascade is rebuilt if a media condition gating a rule or sheet answers differently, every node is restyled and the boxes are patched (as for a resize), and the page is laid out again. A restyle that changes which elements exist builds a new `Page` object, as for a viewport change.
+- The result of `SetMedia` followed by a paint equals a page created with the same environment (tested for three environments by comparing style, box and fragment dumps and display lists).
+
+`InteractivePage.MatchMedia(query)` returns a `MediaQueryWatch` (CSSOM View §4.2, `matchMedia()`): `Matches`, and a `Changed` event raised once when the answer flips, after the page has restyled. Watches are re-evaluated after `SetMedia` and after a viewport or ratio change. A script runtime wraps a watch in its `MediaQueryList` and queues the DOM `change` event from the handler; the engine has no JavaScript `EventTarget` of its own for it. At most `MaxMediaQueryWatches` (4096) are open per page; `Close()` releases one. `MediaChanged(page, previous, current)` reports the features as a whole.
+
+`MediaEnvironment` returns the features the page is evaluated against now (viewport included).
+
+## System colors
+
+`SystemColorPalette` is immutable: `With(name, argb)` (both schemes) or `With(name, lightArgb, darkArgb)` returns a new palette; colors are `0xAARRGGBB` in sRGB. Names are the CSS Color 4 §6.2 keywords, ASCII case-insensitive; an unknown name throws `ArgumentException`. A deprecated keyword (`Window`, `WindowText`, `Menu`, …) follows the current keyword it stands for unless it is set itself.
+
+The palette is read wherever a keyword is computed: author and user agent styles, the initial `color` (`CanvasText`), and the page canvas. A host-set `Canvas` is always painted as the canvas, since the host's surface is then not the engine's white. Native controls take the colors that have a keyword:
+
+| Keyword | Control color |
+|---|---|
+| `Field` | face of fields, checkboxes, radios, drop-downs |
+| `ButtonBorder` | their border |
+| `AccentColor` | `accent-color: auto` (checked fills, range and progress fills) |
+| `AccentColorText` | the mark on an accent fill |
+| `GrayText` | disabled fills and borders |
+| `ButtonFace` | a meter's track |
+
+Other control colors keep Chrome's measured values (`docs/forms.md`). Inline SVG keeps resolving system colors with the engine defaults.
+
+`SystemColorPalette.ForcedLight` and `ForcedDark` are the forced colors mode palettes of CSS Color Adjust 1 §5.2.
+
+## Forced colors mode
+
+`MediaFeatures.ForcedColors` true turns it on (CSS Color Adjust 1 §3). The host chooses the palette (`SystemColors`) and the matching `ColorScheme`; the spec asks a user agent to derive the scheme from the palette's `Canvas`, which here is the host's job. For every element, unless the value is already a system color or `currentcolor`:
+
+- `color` computes to `CanvasText`; `background-color` to the system color opposite the text color (`Canvas`, or `ButtonFace`, `Field`, `Highlight` for `ButtonText`, `FieldText`, `HighlightText`) with the author's alpha, so transparent stays transparent;
+- border, outline, text-decoration, column-rule and (non-auto) caret colors compute to the text color;
+- `box-shadow` and `text-shadow` compute to `none`; `background-image` to `none` for every layer that is not a `url()`; `color-scheme` to `light dark`; `accent-color` and `scrollbar-color` to `auto`;
+- native controls draw with the computed system colors instead of Chrome's light and dark probe colors.
+
+Checked against Chrome 149 (headless, `Emulation.setEmulatedMedia` with `forced-colors: active`; computed styles of a paragraph, gradient, translucent background, link, system-colored element and controls, under both schemes): the values above agree.
+
+Known differences: a link takes `LinkText` in Chrome, `CanvasText` here, because the style computation does not see `:link`; `forced-color-adjust: none` is not computed by OneHtml, so there is no opt-out; `fill`, `stroke`, `text-emphasis-color`, gap-rule color lists and `-webkit-tap-highlight-color` are not adjusted; no text backplate is drawn.

@@ -339,7 +339,7 @@ public sealed partial class Painter
             }
             else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
             {
-                PaintResizer(f, g.Border, FormPalette.For(v.DarkScheme));
+                PaintResizer(f, g.Border, Pal(v.DarkScheme));
             }
         }
 
@@ -2111,7 +2111,7 @@ public sealed partial class Painter
             // box has no border, and exactly at the border box edge when it has one (probes: a plain div and a checkbox, a bordered text field,
             // button and rounded div; docs/forms.md), and a 1 px ring just outside it (white light, #101010 dark).
             bool bordered = v.BorderTopWidth > 0 || v.BorderRightWidth > 0 || v.BorderBottomWidth > 0 || v.BorderLeftWidth > 0;
-            FormPalette pal = FormPalette.For(v.DarkScheme);
+            FormPalette pal = Pal(v.DarkScheme);
             // CSS UI 4 section 4.2: an auto outline color is the accent color when the author set one (accent-color: auto leaves the user agent's ring).
             PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
             // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).

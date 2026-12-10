@@ -134,13 +134,15 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
         PaintColor frameLine = ToColor(v.BorderTopColor, cur);
-        if (v.BorderTopColor.IsButtonBorder)
+        // Under forced colors the computed colors (system colors of the host's palette) are what is drawn, not the probe colors of the default look.
+        bool forced = _boxes.Styled.Styles.ForcedColors;
+        if (v.BorderTopColor.IsButtonBorder && !forced)
         {
             // Chrome computes a button's border color as ButtonBorder but paints its native look with the probe colors (#767676, #6b6b6b dark).
             frameLine = v.DarkScheme ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
         }
 
-        if (v.NativeFrame)
+        if (v.NativeFrame && !forced)
         {
             NativeFrameColors(in v, out fill, out frameLine);
         }
@@ -148,7 +150,7 @@ public sealed partial class Painter
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
         if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
-            fill = FormPalette.For(v.DarkScheme).Face;
+            fill = Pal(v.DarkScheme).Face;
         }
 
         if (!fill.IsTransparent)
@@ -166,15 +168,15 @@ public sealed partial class Painter
         }
         else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
-            PaintResizer(f, r, FormPalette.For(v.DarkScheme));
+            PaintResizer(f, r, Pal(v.DarkScheme));
         }
     }
 
     // The face and line of a builder control's native frame, read from Chrome 156: fields are white (a washed-out grey when disabled), buttons
     // #efefef (#f5f5f5 pressed, a translucent grey when disabled), a drop-down's disabled face is rgba(239,239,239,.3).
-    private static void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
+    private void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         bool disabled = (v.ControlState & ControlStates.Disabled) != 0;
         bool dark = v.DarkScheme;
         switch (v.Control)
@@ -273,7 +275,7 @@ public sealed partial class Painter
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
                 Rect tb = _tree.BorderBoxOf(f);
-                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? FormPalette.For(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, FormPalette.For(v.DarkScheme)));
+                PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? Pal(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, Pal(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
                 {
@@ -382,7 +384,7 @@ public sealed partial class Painter
     // that is white or dark by the accent's contrast (an indeterminate box has a bar instead).
     private void PaintCheckbox(int f, in ComputedValues v, in RectF outer, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         // Probe: a checkbox stretched by a grid or flex container still draws 13 px square, centered in its box.
         float side13 = Math.Min(outer.Width, outer.Height);
         var r = new RectF(outer.X + ((outer.Width - side13) / 2), outer.Y + ((outer.Height - side13) / 2), side13, side13);
@@ -415,7 +417,7 @@ public sealed partial class Painter
     // dot 7 px across.
     private void PaintRadio(int f, in ComputedValues v, in RectF r, bool disabled)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float d = Math.Min(r.Width, r.Height);
         var box = new RectF(r.X + ((r.Width - d) / 2), r.Y + ((r.Height - d) / 2), d, d);
         var radii = CornerRadii.Uniform(d / 2);
@@ -438,7 +440,7 @@ public sealed partial class Painter
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
     private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
         float travel = Math.Max(0, content.Width - 16f);
@@ -507,7 +509,7 @@ public sealed partial class Painter
     // Probe: like the range track; the filled part reaches the border (the accent over the track, with the border's ring over it), with a square end.
     private void PaintProgress(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintColor accent = AccentOf(in v, pal);
@@ -527,7 +529,7 @@ public sealed partial class Painter
     // red in the even-less-good one (#107c10, #ffb900, #d83b01 light; #74b374, #f2c812, #e98f6d dark).
     private void PaintMeter(int f, in ComputedValues v, in RectF r)
     {
-        FormPalette pal = FormPalette.For(v.DarkScheme);
+        FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintTrack(f, track, pal.MeterFill, pal.MeterBorder, 0);
