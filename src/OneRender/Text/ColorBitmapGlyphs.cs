@@ -286,6 +286,16 @@ public static class ColorBitmapGlyphs
 
     // ---- sbix (Apple Color Emoji): strikes of PNG or JPEG images, each placed by an origin offset ------------------------------------
 
+    /// <summary>Finds the bitmap for a glyph in an <c>sbix</c> table, from the raw bytes of the table.</summary>
+    /// <param name="sbix">The <c>sbix</c> table.</param>
+    /// <param name="glyphCount">The number of glyphs in the font (from <c>maxp</c>).</param>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="targetPpem">The size in device pixels per em; 0 or less picks the largest strike.</param>
+    /// <param name="glyph">The bitmap and its metrics when found; a view of <paramref name="sbix"/>.</param>
+    /// <returns>True when the table holds a PNG or JPEG for the glyph. Damaged tables never throw; they just have no glyph.</returns>
+    public static bool TryGetSbix(ReadOnlyMemory<byte> sbix, int glyphCount, int glyphId, double targetPpem, out ColorBitmapGlyph glyph) =>
+        TrySbix(sbix, glyphCount, glyphId, targetPpem, 0, out glyph);
+
     private static bool TrySbix(ReadOnlyMemory<byte> table, int glyphCount, int glyphId, double target, int depth, out ColorBitmapGlyph glyph)
     {
         glyph = default;

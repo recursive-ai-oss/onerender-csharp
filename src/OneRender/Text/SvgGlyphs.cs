@@ -30,9 +30,19 @@ public static class SvgGlyphs
     public static bool TryGetDocument(FontFace face, int glyphId, out ReadOnlyMemory<byte> document, out bool compressed)
     {
         ArgumentNullException.ThrowIfNull(face);
+        return TryGetDocument(face.GetTable("SVG "), glyphId, out document, out compressed);
+    }
+
+    /// <summary>Finds the document that draws a glyph, from the raw bytes of the <c>SVG </c> table.</summary>
+    /// <param name="table">The <c>SVG </c> table.</param>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="document">The document's bytes as stored; a view into <paramref name="table"/>.</param>
+    /// <param name="compressed">Whether the document is gzip-compressed.</param>
+    /// <returns>True when a document covers the glyph. A damaged table never throws; it has no document.</returns>
+    public static bool TryGetDocument(ReadOnlyMemory<byte> table, int glyphId, out ReadOnlyMemory<byte> document, out bool compressed)
+    {
         document = default;
         compressed = false;
-        ReadOnlyMemory<byte> table = face.GetTable("SVG ");
         ReadOnlySpan<byte> t = table.Span;
         if (t.Length < 10 || glyphId < 0 || glyphId > 0xFFFF)
         {
