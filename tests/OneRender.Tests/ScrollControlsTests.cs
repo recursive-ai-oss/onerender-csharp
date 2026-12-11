@@ -306,7 +306,7 @@ public class ScrollControlsTests
         Assert.True(changed > 40, "ring pixels: " + changed);
         Assert.Equal(0, outside);
         p.HandleKey(Ix.Key("Tab")); // the container itself
-        Assert.False(p.GetScrollControls(Ix.Id(p, "s")).Any(x => x.Focused));
+        Assert.DoesNotContain(p.GetScrollControls(Ix.Id(p, "s")), x => x.Focused);
     }
 
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px
