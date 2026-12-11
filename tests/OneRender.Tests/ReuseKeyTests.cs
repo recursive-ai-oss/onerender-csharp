@@ -78,4 +78,71 @@ public class ReuseKeyTests
         fresh.Flush();
         Assert.Equal(EditSession.Snapshot(fresh), EditSession.Snapshot(s.Page));
     }
+
+    // Plain blocks that are not formatting context roots are reused as well; what sits around them (margins that pile up, floats, clearance,
+    // roots beside them) changes where their lines go, so each of those is edited and compared with a page built from scratch.
+    private static (LivePage Page, StyledNode[] Texts, StyledNode Host) BuildParagraphs(string kind, string[] words)
+    {
+        var tree = new StyledTree();
+        StyledNode host = tree.AddRoot("div", GameUiScene.Declaration("display:block;width:300px;"));
+        int count = words.Length;
+        var texts = new StyledNode[count];
+        for (int i = 0; i < count; i++)
+        {
+            string css = "display:block;margin:" + (i % 3 == 0 ? "12px 0 20px" : "8px 0") + ";";
+            switch (kind)
+            {
+                case "collapse" when i % 2 == 1:
+                    tree.AddElement(host, "div", GameUiScene.Declaration("display:block;margin:30px 0 -6px;"));
+                    break;
+                case "float" when i == 4:
+                    tree.AddElement(host, "div", GameUiScene.Declaration("float:left;width:90px;height:70px;margin:4px;"));
+                    break;
+                case "clear" when i == 5:
+                    css += "clear:both;";
+                    break;
+                case "root" when i % 4 == 2:
+                    css += "display:flow-root;";
+                    break;
+            }
+
+            StyledNode p = tree.AddElement(host, "p", GameUiScene.Declaration(css));
+            texts[i] = tree.AddText(p, words[i]);
+        }
+
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        return (page, texts, host);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("collapse")]
+    [InlineData("float")]
+    [InlineData("clear")]
+    [InlineData("root")]
+    public void EditingOneParagraphEqualsAFreshPageAndKeepsTheOthers(string kind)
+    {
+        string[] words = new string[12];
+        for (int i = 0; i < words.Length; i++)
+        {
+            words[i] = "Paragraph " + i + " of some words that wrap around in a narrow column more than once, to make lines.";
+        }
+
+        var s = BuildParagraphs(kind, words);
+        long reused = 0;
+        foreach (int i in new[] { 0, 3, 7, 11, 4, 5, 0 })
+        {
+            words[i] = "Edited " + i + (i % 2 == 0 ? " into something quite a bit longer than before, so that it wraps onto a second and a third line." : " short");
+            s.Page.Styled.SetText(s.Texts[i], words[i]);
+            FlushResult r = s.Page.Flush();
+            reused += r.ReusedSubtrees;
+            var fresh = BuildParagraphs(kind, words);
+            Assert.Equal(EditSession.Snapshot(fresh.Page), EditSession.Snapshot(s.Page));
+        }
+
+        if (kind is "plain" or "collapse" or "root")
+        {
+            Assert.True(reused > 0, "the paragraphs that did not change should have been taken from the earlier layout");
+        }
+    }
 }
