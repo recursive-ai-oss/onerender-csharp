@@ -4,6 +4,7 @@ using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 using H = RecursiveAI.OneHtml.Events;
 
 namespace OneRender.Interaction;
@@ -288,6 +289,12 @@ public sealed partial class InteractivePage
             if (!target.IsNull)
             {
                 return target;
+            }
+
+            // A press on a modal dialog outside its controls leaves focus on the dialog, not on the page behind it.
+            if (FocusRules.IsHtml(e, "dialog") && FocusRules.HasAttribute(e, "open") && _bridge.Doc.GetFormState(_bridge.ToMutable(e), FormStateKind.Modal) == true)
+            {
+                return e;
             }
         }
 

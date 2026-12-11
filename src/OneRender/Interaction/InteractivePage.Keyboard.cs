@@ -158,6 +158,11 @@ public sealed partial class InteractivePage
             return outcome | pickerOutcome | FlushStates(cancellationToken);
         }
 
+        if (TryCloseRequest(in input, cancellationToken, out InputOutcome closeOutcome))
+        {
+            return outcome | closeOutcome | FlushStates(cancellationToken);
+        }
+
         if (TryEditKey(in input, cancellationToken, out InputOutcome editOutcome))
         {
             return outcome | editOutcome | FlushStates(cancellationToken);

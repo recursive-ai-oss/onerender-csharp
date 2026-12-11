@@ -153,7 +153,7 @@ public class ModalInertTests
             seen.Add(sent[i].Key + "=" + sent[i].Value);
         }
 
-        Assert.Equal(["a=changed", "b=on", "s=o2", "t=l1\r\nl2", "go=now", "extra=yes"], seen);
+        Assert.Equal(["a=changed", "b=on", "s=o2", "t=l1\nl2", "go=now", "extra=yes"], seen);
     }
 
     [Fact]

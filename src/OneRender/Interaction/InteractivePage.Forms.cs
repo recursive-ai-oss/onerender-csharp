@@ -520,6 +520,11 @@ public sealed partial class InteractivePage
                 outcome |= MediaActivation(target);
             }
 
+            if (ok && !target.IsNull)
+            {
+                outcome |= RunPopoverInvoker(target, ct);
+            }
+
             return ok;
         }
 
@@ -585,6 +590,11 @@ public sealed partial class InteractivePage
         {
             // A listener canceled the submit event.
             outcome |= InputOutcome.DefaultPrevented;
+        }
+
+        if (!label)
+        {
+            outcome |= RunPopoverInvoker(Renode(target), ct);
         }
 
         return true;

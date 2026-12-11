@@ -50,7 +50,7 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
-        InputOutcome own = AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs));
+        InputOutcome own = AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs)) | DispatchQueuedEvents();
         // The documents in iframe, object and embed elements run their animations on the same clock.
         return own | AdvanceFrames(nowMs, cancellationToken);
     }
