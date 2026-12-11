@@ -115,7 +115,7 @@ public sealed partial class Painter
         }
     }
 
-    private void FillCaret(int f, double x, double y, double h, in ComputedValues v)
+    private void FillCaret(int f, double x, double y, double h, in ComputedValues v, bool on = true)
     {
         PaintColor c = _edit!.CaretColor;
         if (c.IsTransparent)
@@ -129,7 +129,10 @@ public sealed partial class Painter
             r = new RectF(r.X, r.Y, 1f, r.Height);
         }
 
-        _list.FillRect(ControlId(f, EditPart + 3), r, c);
+        ItemId id = ControlId(f, EditPart + 3);
+        int item = _list.Count;
+        _list.FillRect(id, r, on ? c : default(PaintColor));
+        NoteCaret(item, id, in r, c, on);
     }
 
     private void PaintEditedText(int f)
@@ -198,9 +201,11 @@ public sealed partial class Painter
             }
         }
 
-        if (e.CaretVisible && g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h))
+        bool collapsed = e.SelectionStart == e.SelectionEnd && e.CompositionStart < 0;
+        if ((e.CaretVisible || collapsed) && g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h))
         {
-            FillCaret(f, x, y2, h, in v);
+            // A collapsed selection always has a caret item, transparent in the off phase, so a blink rewrites it without painting the page.
+            FillCaret(f, x, y2, h, in v, e.CaretVisible);
         }
 
         if (clipped)
