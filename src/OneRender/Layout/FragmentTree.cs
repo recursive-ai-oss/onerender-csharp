@@ -40,11 +40,6 @@ public sealed partial class FragmentTree
     private double[] _h = new double[64];
     private double[] _baseline = new double[64];
     private (double Over, double Under)[] _lineEdge = new (double, double)[64];
-    private Insets[] _border = new Insets[64];
-    private Insets[] _padding = new Insets[64];
-    private Rect[] _overflow = new Rect[64];
-    // The containing block an out-of-flow box was resolved against, relative to its parent fragment; a negative width means none was recorded.
-    private Rect[] _oofCb = new Rect[64];
     private int[] _boxFirst = [];
     private int[] _boxLast = [];
     private GlyphRun[] _runs = new GlyphRun[16];
@@ -86,6 +81,8 @@ public sealed partial class FragmentTree
     {
         _version++;
         _count = 0;
+        _edCount = 0;
+        _ovCount = 0;
         _copyShifted = false;
         DeferredRootFrame = FlowFrame.HorizontalTb;
         _runCount = 0;
@@ -232,8 +229,8 @@ public sealed partial class FragmentTree
     {
         Check(fragment);
         _srcOf[fragment.Index] = -1;
-        _border[fragment.Index] = border;
-        _padding[fragment.Index] = padding;
+        PutBorder(fragment.Index, border);
+        PutPadding(fragment.Index, padding);
     }
 
     /// <summary>Replaces the border box of a fragment, for layouts that learn a box's size after placing its children.</summary>
@@ -246,8 +243,7 @@ public sealed partial class FragmentTree
         _srcOf[i] = -1;
         _x[i] = borderBox.X;
         _y[i] = borderBox.Y;
-        _w[i] = borderBox.Width;
-        _h[i] = borderBox.Height;
+        PutSize(i, borderBox.Width, borderBox.Height);
     }
 
     /// <summary>Sets the scrollable overflow area of a fragment, in the fragment's own coordinates.</summary>
@@ -257,7 +253,7 @@ public sealed partial class FragmentTree
     {
         Check(fragment);
         _srcOf[fragment.Index] = -1;
-        _overflow[fragment.Index] = overflow;
+        PutOverflow(fragment.Index, overflow);
     }
 
     /// <summary>Sets the baseline of a fragment, measured from its border-box top; NaN means the box has none.</summary>
@@ -867,20 +863,11 @@ public sealed partial class FragmentTree
 
     internal Rect BorderBoxOf(int i) => new(_x[i], _y[i], _w[i], _h[i]);
 
-    internal Insets BorderOf(int i) => _border[i];
-
-    internal Insets PaddingOf(int i) => _padding[i];
-
-    internal Rect OverflowOf(int i) => _overflow[i];
-
-    /// <summary>The containing block of an absolutely positioned box (its grid area, transformed ancestor or padding box), in the coordinates of the box's parent fragment; a negative width when none was recorded.</summary>
-    internal Rect ContainingRectOf(int i) => _oofCb[i];
-
     /// <summary>Records the containing block an out-of-flow box was resolved against, relative to its parent fragment's border box origin.</summary>
     internal void SetContainingRect(Fragment fragment, Rect rect)
     {
         Check(fragment);
-        _oofCb[fragment.Index] = rect;
+        PutContainingRect(fragment.Index, rect);
     }
 
     internal double BaselineOf(int i) => _baseline[i];
@@ -962,10 +949,8 @@ public sealed partial class FragmentTree
         _h[i] = rect.Height;
         _baseline[i] = 0;
         _lineEdge[i] = default;
-        _border[i] = default;
-        _padding[i] = default;
-        _overflow[i] = new Rect(0, 0, rect.Width, rect.Height);
-        _oofCb[i] = new Rect(0, 0, -1, -1);
+        _ex[i] = 0;
+        _ox[i] = 0;
         if (p >= 0)
         {
             if (_last[p] >= 0)
@@ -1054,10 +1039,8 @@ public sealed partial class FragmentTree
         Array.Resize(ref _h, n);
         Array.Resize(ref _baseline, n);
         Array.Resize(ref _lineEdge, n);
-        Array.Resize(ref _border, n);
-        Array.Resize(ref _padding, n);
-        Array.Resize(ref _overflow, n);
-        Array.Resize(ref _oofCb, n);
+        Array.Resize(ref _ex, n);
+        Array.Resize(ref _ox, n);
     }
 }
 
