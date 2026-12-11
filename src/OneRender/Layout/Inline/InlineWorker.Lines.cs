@@ -120,6 +120,13 @@ internal sealed partial class InlineWorker
         _ovT = Math.Min(_ovT, _lineY + y);
         _ovR = Math.Max(_ovR, _lineX + x + w);
         _ovB = Math.Max(_ovB, _lineY + y + h);
+        if (_rec is not null)
+        {
+            _hlOvL = Math.Min(_hlOvL, _lineX + x);
+            _hlOvT = Math.Min(_hlOvT, _lineY + y);
+            _hlOvR = Math.Max(_hlOvR, _lineX + x + w);
+            _hlOvB = Math.Max(_hlOvB, _lineY + y + h);
+        }
     }
 
     private static void Ensure<T>(ref T[] a, int n)
@@ -143,6 +150,16 @@ internal sealed partial class InlineWorker
         if (_rawN == 0)
         {
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
+        }
+
+        if (request.HardLines is { } memo)
+        {
+            if (HardLinesEligible(in request, out int textBox))
+            {
+                return TryHardLineWindow(in request, memo, textBox, out InlineLayoutResult windowed) ? windowed : LayoutHardLinesWhole(in request, memo, textBox);
+            }
+
+            memo.Valid = false;
         }
 
         BeginFirstLine();
@@ -308,10 +325,10 @@ internal sealed partial class InlineWorker
         _ovR = _ovB = double.NegativeInfinity;
         IExclusionSpace ex = request.Exclusions;
         // CSS Inline 3 section 7.3: a raised initial letter pushes the first line down so the letter fits above its cap line.
-        double y = cv.Ext.InitialLetterShift;
+        double y = _winOn ? _winY : cv.Ext.InitialLetterShift;
         int lines = 0;
         int e = 0, c = 0;
-        bool first = true;
+        bool first = !_winOn || _winFirst;
         bool afterForced = true;
         Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
@@ -329,6 +346,11 @@ internal sealed partial class InlineWorker
         while (e < _elN)
         {
             _ct.ThrowIfCancellationRequested();
+            if (_rec is not null && !_recOpen)
+            {
+                RecBegin(y);
+            }
+
             // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
             bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
             _lastBeforeClamp = limitLine;
@@ -484,6 +506,11 @@ internal sealed partial class InlineWorker
                 }
 
                 _lastBaseline = top + offered;
+                if (_rec is not null)
+                {
+                    RecLine(top + offered);
+                }
+
                 lines++;
                 first = false;
             }
@@ -523,6 +550,11 @@ internal sealed partial class InlineWorker
 
             PlaceDeferredFloats(in request, ex, y);
             afterForced = _endForced;
+            if (_rec is not null && (_endForced || ee >= _elN))
+            {
+                RecEnd(y);
+            }
+
             e = ee;
             c = ec;
             _ellW = 0;

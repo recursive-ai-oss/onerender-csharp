@@ -147,6 +147,7 @@ public sealed partial class BlockLayoutEngine
         _memoValid = false;
         _memoBoxes = null;
         _memoOut = null;
+        _hardLines = null;
         (_inline as InlineLayoutEngine)?.ReleaseWorkers();
         _frag.ReleaseTree();
         _lastFragment = default;
@@ -320,6 +321,52 @@ public sealed partial class BlockLayoutEngine
         // Floats beside the block (or deferred until its position is known) would shorten its lines.
         ref BfcState s = ref _bfcs[_bsp - 1];
         return _floatCount == s.FloatBase && _defCount == s.DefBase && ClampFrameOf(ni) < 0;
+    }
+
+    // The records of long preformatted paragraphs (see HardLineMemo), by the index of the container box.
+    private Dictionary<int, HardLineMemo>? _hardLines;
+
+    /// <summary>
+    /// The record of a long paragraph of preserved text in one text box, when this layout can read and write it: the layout is recording, not
+    /// a trial or a clamp probe, and no float is beside the paragraph. The request then carries the record and, when the record describes the
+    /// tree the last layout produced, that tree. A container that cannot use it loses its record, since it is laid out another way.
+    /// </summary>
+    private HardLineMemo? HardLinesFor(int ni, Box c, int clampFrame, ref InlineLayoutRequest req)
+    {
+        Box tb = c.FirstChild;
+        if (tb.Kind != BoxKind.Text || !tb.NextSibling.IsNull || tb.Values.WhiteSpaceCollapse == Style.WhiteSpaceCollapseKind.Collapse || tb.Text.Length < HardLineMemo.MinLines * 2)
+        {
+            return null;
+        }
+
+        HardLineMemo? m = null;
+        _hardLines?.TryGetValue(c.Index, out m);
+        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine;
+        if (usable)
+        {
+            ref BfcState s = ref _bfcs[_bsp - 1];
+            usable = _floatCount == s.FloatBase && _defCount == s.DefBase;
+        }
+
+        if (!usable)
+        {
+            if (m is not null)
+            {
+                m.Valid = false;
+            }
+
+            return null;
+        }
+
+        if (m is null)
+        {
+            _hardLines ??= [];
+            _hardLines[c.Index] = m = new HardLineMemo();
+        }
+
+        bool reads = m.Valid && _prevTree is not null && m.Gen >= _base && m.Gen < _gen;
+        req = req with { HardLines = m, PreviousTree = reads ? _prevTree : null };
+        return m;
     }
 
     // Copies what the earlier layout made for the box's children and restores the frame values they left behind.

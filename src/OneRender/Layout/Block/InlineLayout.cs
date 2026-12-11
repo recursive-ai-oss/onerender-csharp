@@ -80,6 +80,11 @@ public readonly struct InlineLayoutRequest
     /// <summary>True while a line-clamp container's height is being probed: lines are laid out as ordinary breaking gives them, because the clamp point is chosen before any balancing (CSS Overflow 4 section 5.3).</summary>
     public bool NoBalance { get; init; }
 
+    // The record of this paragraph's last layout and the fragment tree that layout is in, or null when the paragraph must be laid out whole.
+    internal HardLineMemo? HardLines { get; init; }
+
+    internal FragmentTree? PreviousTree { get; init; }
+
     /// <summary>While a line-clamp container's height is re-probed with balancing, the number of lines still to be kept: only those are balanced. 0 means all of the content.</summary>
     public int BalanceLines { get; init; }
 }

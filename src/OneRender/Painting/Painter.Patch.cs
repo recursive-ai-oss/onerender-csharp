@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
@@ -79,8 +80,18 @@ public sealed partial class Painter
 
         if (v.Control != Forms.ControlKind.None)
         {
-            // Controls paint from their state and from other boxes (a fieldset's legend, an open list in the top layer).
-            _noPatch = true;
+            if (v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea or Forms.ControlKind.Button or Forms.ControlKind.ButtonInput
+                or Forms.ControlKind.Checkbox or Forms.ControlKind.Radio or Forms.ControlKind.Progress or Forms.ControlKind.Meter)
+            {
+                // These paint from their own state: a change to the box itself paints the page again, while the text inside one (what is typed
+                // into a textarea) is rewritten in place like any other text.
+                f |= JSpecial;
+            }
+            else
+            {
+                // The others paint from other boxes too (a fieldset's legend, an open list in the top layer).
+                _noPatch = true;
+            }
         }
 
         if (v.IsMulticol || b.Context is FormattingContext.Table or FormattingContext.TableCell || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
@@ -118,6 +129,13 @@ public sealed partial class Painter
 
     private bool _journalSpelling;
 
+    // The text control being edited when the list was painted in the fixed shape that lets a caret or selection be rewritten in place (see
+    // Painter.Caret), with the first and last fragment of its text, which hold the selection and caret items. Null when there was none.
+    private TextEditView? _journalEditView;
+    private EditSignature _journalEditSig;
+    private int _journalSelFragment = -1;
+    private int _journalCaretFragment = -1;
+
     private void RecordJournal(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)
     {
         _journalValid = true;
@@ -129,6 +147,14 @@ public sealed partial class Painter
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
+        _journalEditView = _caretValid && !_caretEmpty && options.Editing is { Multiline: true } view ? view : null;
+        if (_journalEditView is not null)
+        {
+            _journalEditSig = EditSignature.Of(_journalEditView);
+            _journalSelFragment = _slotFragment;
+            _journalCaretFragment = _caretFrag;
+        }
+
         retained.Current.ReserveHeadroom();
         SnapshotHostEditing();
     }
@@ -137,7 +163,11 @@ public sealed partial class Painter
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio
-        && !o.Tags && o.Editing is null && _journalOptions.Editing is null && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+        && !o.Tags && SameEditing(o.Editing) && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+
+    // Either nothing is edited, or the same multi-line control is edited with the same view and only its caret and selection moved.
+    private bool SameEditing(TextEditView? now) =>
+        now is null ? _journalOptions.Editing is null : _journalEditView is not null && ReferenceEquals(now, _journalEditView) && EditSignature.Of(now).Equals(_journalEditSig);
 
     /// <summary>
     /// Brings the retained list up to date by painting again only the fragments that can look different, over the items they wrote
@@ -178,6 +208,12 @@ public sealed partial class Painter
             }
 
             _journalVersion = fragments.Version;
+            if (_journalEditView is not null)
+            {
+                // The items are where they were, so the caret's record stands, now for this tree version.
+                _caretVersion = fragments.Version;
+            }
+
             PatchedPaints++;
             if (Diagnostics.Items.Count > 0 || Diagnostics.Dropped > 0)
             {
@@ -247,6 +283,22 @@ public sealed partial class Painter
         }
 
         _rCount = 0;
+        if (_journalEditView is not null)
+        {
+            // The selection items sit in the first fragment of the text and the caret in the last: both are written again from the view.
+            ResolveEditing(in options);
+            if (_edit is null || _journalSelFragment >= _n || _journalCaretFragment >= _n)
+            {
+                return false;
+            }
+
+            Mark(_journalSelFragment);
+            Mark(_journalCaretFragment);
+
+            // Typing keeps the caret in view by scrolling the control, in the same step as the edit.
+            PatchScrollCore(_list, retained.Damage);
+        }
+
         int limit = _n / 2;
         bool canvasMoved = false;
         if (layoutRan)
@@ -330,6 +382,12 @@ public sealed partial class Painter
             int tb = boxes.TouchedAt(t);
             if (boxes.KindOf(tb) == (byte)BoxKind.Text)
             {
+                if (_journalEditView is not null && boxes.TouchedByTextAt(t))
+                {
+                    // What typing into the edited control changed in its text is in the layout delta: the fragments laid out again.
+                    continue;
+                }
+
                 // Text fragments are not chained by box; they are found by one scan below.
                 if (_tbMark.Length < boxes.Count)
                 {

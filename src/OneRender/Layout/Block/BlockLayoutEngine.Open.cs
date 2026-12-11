@@ -917,6 +917,7 @@ public sealed partial class BlockLayoutEngine
                 req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
             }
 
+            HardLineMemo? hardLines = HardLinesFor(ni, c, clampFrame, ref req);
             bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
             if (inProbe)
             {
@@ -948,6 +949,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (hardLines is not null)
+            {
+                hardLines.Gen = _gen;
+                if (_floatCount + _defCount != floatsBefore)
+                {
+                    hardLines.Valid = false;
+                }
+            }
+
             if (t.MemoRec && _floatCount + _defCount != floatsBefore)
             {
                 // Something in the lines floated out into the formatting context: the record would not describe it.
