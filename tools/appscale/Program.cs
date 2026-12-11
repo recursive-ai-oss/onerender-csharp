@@ -278,6 +278,33 @@ else if (mode == "start")
         Console.WriteLine($"start {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
     }
 }
+else if (mode == "paint")
+{
+    // Full repaint into an empty list, repeated: the per-glyph cost of painting.
+    InteractivePage p = Make(Environment.GetEnvironmentVariable("PAGE") == "paras" ? Paras(n) : Textarea(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    p.Repaint(painter, list, in po);
+    for (int i = 0; i < 12; i++)
+    {
+        var fresh = new RetainedDisplayList();
+        sw.Restart();
+        int items = p.Repaint(painter, fresh, in po);
+        double ms = Ms(sw);
+        Console.WriteLine($"paint {i}: {ms:F1} ms, items {items}");
+    }
+}
+else if (mode == "first")
+{
+    // Create and first paint of a page of n paragraphs, repeated: the first frame of a long document.
+    for (int i = 0; i < 4; i++)
+    {
+        sw.Restart();
+        InteractivePage p = Make(Paras(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+        double create = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"first {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
+    }
+}
 else if (mode is "type" or "typein" or "typece")
 {
     // Typing in the middle of a long textarea (type N lines) or contenteditable (typece N paragraphs): the cost of one character and of the paint after it.
