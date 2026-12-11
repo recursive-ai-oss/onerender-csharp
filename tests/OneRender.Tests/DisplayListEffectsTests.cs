@@ -1,6 +1,8 @@
 using System.Numerics;
 using OneRender.Image;
+using OneRender.Interaction;
 using OneRender.Painting;
+using OneRender.TestSupport;
 
 namespace OneRender.Tests;
 
@@ -155,6 +157,33 @@ public class DisplayListEffectsTests
         Assert.Equal(region, r);
         Assert.Equal((5f, 6f, 30f, 40f), (ox, oy, bw, bh));
         Assert.Throws<ArgumentOutOfRangeException>(() => new DisplayList().PushFilter(Id(1), [new FilterOp(FilterOpKind.Url, 3f)], []));
+    }
+
+    [Fact]
+    public void AFilterReferenceFromMarkupNamesTheFilterElementById()
+    {
+        InteractivePage p = Ix.Page(
+            "<svg width='0' height='0'><filter id='blurry'><feGaussianBlur stdDeviation='2'/></filter></svg>"
+            + "<div style='width:40px;height:40px;background:red;filter:url(#blurry) blur(1px)'></div>",
+            100,
+            100);
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        DisplayItem filter = default;
+        bool found = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.PushFilter)
+            {
+                filter = list[i];
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+        Assert.Equal(2, filter.FilterOpCount);
+        Assert.Equal("blurry", filter.GetFilterElementId(0));
+        Assert.Null(filter.GetFilterElementId(1));
     }
 
     [Fact]

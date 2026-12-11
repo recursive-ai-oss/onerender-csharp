@@ -613,6 +613,43 @@ public readonly partial struct DisplayItem
         return _list.StringAt((int)op.A);
     }
 
+    /// <summary>
+    /// The <c>id</c> of the SVG <c>&lt;filter&gt;</c> element the <see cref="FilterOpKind.Url"/> step at <paramref name="index"/> names
+    /// (<c>filter: url(#f)</c> gives <c>f</c>), so a consumer can identify the element without parsing the markup (Filter Effects 1 §4.2).
+    /// </summary>
+    /// <param name="index">0 to <see cref="FilterOpCount"/> - 1.</param>
+    /// <returns>The id, or null when the step is not a url step or the element has none (a filter in a data address).</returns>
+    public string? GetFilterElementId(int index)
+    {
+        string? markup = GetFilterReference(index, out _, out _, out _, out _, out _);
+        if (markup is null)
+        {
+            return null;
+        }
+
+        int end = markup.IndexOf('>');
+        ReadOnlySpan<char> tag = end < 0 ? markup : markup.AsSpan(0, end);
+        for (int i = 7; i < tag.Length - 4; i++)
+        {
+            if (tag[i] != 'i' || tag[i + 1] != 'd' || !char.IsWhiteSpace(tag[i - 1]))
+            {
+                continue;
+            }
+
+            int j = i + 2;
+            while (j < tag.Length && char.IsWhiteSpace(tag[j])) j++;
+            if (j >= tag.Length || tag[j] != '=') continue;
+            j++;
+            while (j < tag.Length && char.IsWhiteSpace(tag[j])) j++;
+            if (j >= tag.Length || (tag[j] != '"' && tag[j] != '\'')) continue;
+            char q = tag[j++];
+            int close = tag[j..].IndexOf(q);
+            return close < 0 ? null : tag.Slice(j, close).ToString();
+        }
+
+        return null;
+    }
+
     /// <summary>How a <see cref="ItemKind.PushMaskLayer"/> turns pixels into coverage.</summary>
     public MaskLayerMode MaskMode => Rec.Kind == ItemKind.PushMaskLayer ? (MaskLayerMode)Rec.A : MaskLayerMode.Alpha;
 
