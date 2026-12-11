@@ -32,6 +32,11 @@ public sealed partial class InteractivePage
     /// </summary>
     private void SyncScrollControls(CancellationToken cancellationToken = default)
     {
+        if (_page.Styled.ScrollParts.Count > 0 && ApplyPartFocusRing(cancellationToken))
+        {
+            _controlsOutcome |= InputOutcome.Relaid;
+        }
+
         if (_page.Scroll.Version == _controlsVersion)
         {
             return;
@@ -65,7 +70,7 @@ public sealed partial class InteractivePage
     /// <param name="cancellationToken">Cancels the restyle that follows a change.</param>
     internal bool UpdateScrollControls(CancellationToken cancellationToken = default)
     {
-        bool changed = false;
+        bool changed = ApplyPartFocusRing(cancellationToken);
         for (int pass = 0; pass < 3; pass++)
         {
             StyledTree st = _page.Styled;
@@ -410,7 +415,81 @@ public sealed partial class InteractivePage
     // The scroll part that has keyboard focus, as (element index * 64 + pseudo kind) of the element the part was made for, or -1. The focused
     // element is then the scroll container the part belongs to. A key names the part and not a styled node, since the tree is built again when
     // the state changes.
-    private long _focusPart = -1;
+    private long _focusPartKey = -1;
+    private long _ringAppliedKey = -1;
+
+    private long _focusPart
+    {
+        get => _focusPartKey;
+        set => _focusPartKey = value;
+    }
+
+    // A page built again starts without the ring; the focused button is restyled to have it.
+    private void CarryPartFocusRing()
+    {
+        StyledTree st = _page.Styled;
+        st.FocusedPartKey = _focusPartKey;
+        _ringAppliedKey = _focusPartKey;
+        if (_focusPartKey < 0 || st.ScrollParts.Count == 0)
+        {
+            return;
+        }
+
+        var nodes = new List<int>();
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup && PartKey(part) == _focusPartKey)
+            {
+                nodes.Add(part);
+            }
+        }
+
+        if (nodes.Count > 0 && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(new StyleSource(EnsureLive()), [.. nodes], _motionNow, CancellationToken.None))
+        {
+            _hits.Rebuild();
+        }
+    }
+
+    // Brings the focus ring of a focused scroll button up to date: the part that lost focus and the one that gained it are restyled in place.
+    private bool ApplyPartFocusRing(CancellationToken cancellationToken)
+    {
+        long want = _focusPartKey;
+        if (want == _ringAppliedKey)
+        {
+            return false;
+        }
+
+        StyledTree st = _page.Styled;
+        long old = _ringAppliedKey;
+        _ringAppliedKey = want;
+        st.FocusedPartKey = want;
+        var nodes = new List<int>();
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup && (PartKey(part) == old || PartKey(part) == want))
+            {
+                nodes.Add(part);
+            }
+        }
+
+        if (nodes.Count == 0)
+        {
+            return false;
+        }
+
+        if (DisableInPlaceRestyle || !_page.CanRestyleInPlace || !_page.TryRestyleScrollParts(new StyleSource(EnsureLive()), [.. nodes], _motionNow, cancellationToken))
+        {
+            ShowStyles(new StyleSource(EnsureLive()), [], false, false, -1, null, cancellationToken, rebuild: true);
+        }
+        else
+        {
+            _hits.Rebuild();
+            _generation++;
+        }
+
+        _viewStale = true;
+        return true;
+    }
 
     /// <summary>Whether a scroll button or marker has keyboard focus (its container is then <see cref="FocusedElement"/>).</summary>
     internal bool ScrollPartFocused => _focusPart >= 0;

@@ -651,6 +651,7 @@ public sealed partial class InteractivePage : IDisposable
 
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
+            CarryPartFocusRing();
         }
 
         SettleContainers(ct);

@@ -246,6 +246,69 @@ public class ScrollControlsTests
         return p.HandlePointer(Ix.Up(x, y));
     }
 
+    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as navigation and the markers as links.
+    [Fact]
+    public void ThePartsAreListedForAnAccessibilityTree()
+    {
+        InteractivePage p = Open();
+        Node s = Ix.Id(p, "s");
+        Draw(p);
+        IReadOnlyList<ScrollControlInfo> parts = p.GetScrollControls(s);
+        Assert.Equal(["button:u:True", "button:d:False", "navigation::False", "link::False", "link::False", "link::False", "link::False"],
+            parts.Select(x => x.Role + ":" + x.Name + ":" + x.Disabled).ToArray());
+        Assert.Equal([true, false, false, false], parts.Where(x => x.Kind == ScrollControlKind.Marker).Select(x => x.Current).ToArray());
+        Assert.All(parts, x => Assert.True(x.Bounds.Width > 0 && x.Bounds.Height > 0));
+        Assert.Equal(s, parts[0].Element);
+
+        Assert.True(p.PerformScrollControl(s, ScrollControlKind.Button, 1)); // d
+        Assert.Equal(87, p.Layout.ScrollTop(s));
+        Assert.False(p.GetScrollControls(s)[0].Disabled);
+        Assert.False(p.PerformScrollControl(s, ScrollControlKind.Button, 5));
+        Assert.True(p.PerformScrollControl(s, ScrollControlKind.Marker, 0));
+        Assert.Equal(0, p.Layout.ScrollTop(s));
+    }
+
+    [Fact]
+    public void AFocusedButtonDrawsTheFocusRingAndAMarkerDoesNot()
+    {
+        InteractivePage p = Open();
+        Draw(p);
+        RgbaImage plain = Draw(p);
+        for (int i = 0; i < 4; i++)
+        {
+            p.HandleKey(Ix.Key("Tab")); // the four markers
+        }
+
+        Assert.Equal(plain.Pixels, Draw(p).Pixels); // Chrome draws no ring on a marker
+        p.HandleKey(Ix.Key("Tab")); // the d button (u is disabled at the start)
+        RgbaImage ring = Draw(p);
+        Dump("sc-focus-button.png", ring);
+        ScrollControlInfo d = p.GetScrollControls(Ix.Id(p, "s")).First(x => x.Kind == ScrollControlKind.Button && x.Focused);
+        int changed = 0, outside = 0;
+        for (int y = 0; y < 160; y++)
+        {
+            for (int x = 0; x < 290; x++)
+            {
+                int o = ((y * 290) + x) * 4;
+                if (plain.Pixels[o] == ring.Pixels[o] && plain.Pixels[o + 1] == ring.Pixels[o + 1] && plain.Pixels[o + 2] == ring.Pixels[o + 2])
+                {
+                    continue;
+                }
+
+                changed++;
+                if (x < d.Bounds.X - 3 || x > d.Bounds.X + d.Bounds.Width + 3 || y < d.Bounds.Y - 3 || y > d.Bounds.Y + d.Bounds.Height + 3)
+                {
+                    outside++;
+                }
+            }
+        }
+
+        Assert.True(changed > 40, "ring pixels: " + changed);
+        Assert.Equal(0, outside);
+        p.HandleKey(Ix.Key("Tab")); // the container itself
+        Assert.False(p.GetScrollControls(Ix.Id(p, "s")).Any(x => x.Focused));
+    }
+
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px
     // in a 100 px scrollport.
     [Theory]

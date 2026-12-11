@@ -905,6 +905,9 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     /// <summary>True when <see cref="HasSplitText"/> holds only because of scroll parts, so a restyle of the parts themselves can still run in place.</summary>
+    /// <summary>The scroll part that has keyboard focus, as (element index * 64 + pseudo kind), or -1; a focused button draws the focus ring.</summary>
+    internal long FocusedPartKey { get; set; } = -1;
+
     internal bool SplitByScrollPartsOnly => _hasSplitText && _splitByScrollPartsOnly;
 
     internal int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
