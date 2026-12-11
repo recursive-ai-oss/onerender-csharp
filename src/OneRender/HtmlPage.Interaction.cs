@@ -143,6 +143,61 @@ public sealed partial class HtmlPage
         return true;
     }
 
+    /// <summary>
+    /// Restyles only the given scroll parts (buttons, groups, markers) in place after their state (<c>:disabled</c>, <c>:target-current</c>) changed:
+    /// their styles are computed again, the boxes patched and the affected subtrees laid out. The cascade already knows the new state.
+    /// </summary>
+    /// <param name="styles">The new view.</param>
+    /// <param name="parts">Styled node indices of the parts whose state changed.</param>
+    /// <param name="now">The animation clock in ms.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns>False when the change reaches which boxes exist (a part that came or went, a display change) or the page has other split text; the caller builds the page again.</returns>
+    internal bool TryRestyleScrollParts(StyleSource styles, ReadOnlySpan<int> parts, double now, CancellationToken cancellationToken)
+    {
+        StyledTree st = Styled;
+        if (_updater is null || _front is null || (st.HasSplitText && !st.SplitByScrollPartsOnly))
+        {
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+        foreach (int part in parts)
+        {
+            st.MarkStyleDirty(part);
+        }
+
+        _updater.Restyle();
+        if (_front.TakeGeneratedStale())
+        {
+            return false;
+        }
+
+        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
+        }
+
+        for (int k = 0; k < st.PendingCount; k++)
+        {
+            if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
+            {
+                continue;
+            }
+
+            int node = st.PendingNode(k);
+            DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
+            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
+            {
+                return false;
+            }
+        }
+
+        // The parts are patched from their new styles; generating their boxes again keeps what the painter caches per box (opacity layers) current.
+        _updater.InvalidateBoxes();
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        return true;
+    }
+
     // The shapes of an inline svg are not styled nodes: a change to one of them (or to a rule that reaches it) restyles the svg element, which
     // writes its markup again.
     internal static void MarkSvgOwnerDirty(StyledTree st, Node element)

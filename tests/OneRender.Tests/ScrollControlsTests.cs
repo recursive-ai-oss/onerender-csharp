@@ -1,3 +1,4 @@
+using System.Linq;
 using System.IO;
 using OneRender.Image;
 using OneRender.Interaction;
@@ -54,6 +55,39 @@ public class ScrollControlsTests
         p.HandlePointer(Ix.Move(x, y));
         p.HandlePointer(Ix.Down(x, y));
         p.HandlePointer(Ix.Up(x, y));
+    }
+
+    private static string PartStyles(InteractivePage p)
+    {
+        var sb = new System.Text.StringBuilder();
+        var st = p.Page.Styled;
+        foreach ((int part, int _) in st.ScrollParts.OrderBy(k => k.Key))
+        {
+            var v = st.Styles[st.StyleOf(part)];
+            sb.Append(part).Append(' ').Append(st.KindOf(part)).Append(" op=").Append(v.Opacity).Append(" col=").Append(v.Color).Append(" cs=").Append(v.ControlState).Append(" ctl=").Append(v.Control).Append(" bg=").Append(v.BackgroundColor).AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void TheInitialPageInPlaceEqualsABuiltPage()
+    {
+        InteractivePage a0 = Open();
+        Draw(a0);
+        InteractivePage b0 = Open();
+        b0.DisableInPlaceRestyle = true;
+        Draw(b0);
+        Assert.Equal(PartStyles(b0), PartStyles(a0));
+
+        InteractivePage a = Open();
+        RgbaImage inPlace = Draw(a);
+        InteractivePage b = Open();
+        b.DisableInPlaceRestyle = true;
+        RgbaImage built = Draw(b);
+        Dump("sc-initial-inplace.png", inPlace);
+        Dump("sc-initial-built.png", built);
+        Assert.Equal(built.Pixels, inPlace.Pixels);
     }
 
     [Fact]
@@ -125,7 +159,7 @@ public class ScrollControlsTests
     }
 
     [Fact]
-    public void TabStepsThroughMarkersTheContainerAndItsEnabledButtonsAndEnterActivates()
+    public void TabStepsThroughMarkersThenEnabledButtonsThenTheContainerAndEnterActivates()
     {
         InteractivePage p = Open();
         Node s = Ix.Id(p, "s");
@@ -141,9 +175,6 @@ public class ScrollControlsTests
         p.HandleKey(Ix.Key("Enter")); // the fourth marker: its element is the last, so the end of the range
         Draw(p);
         Assert.Equal(220, p.Layout.ScrollTop(s));
-        p.HandleKey(Ix.Key("Tab"));
-        Assert.False(p.ScrollPartFocused); // the container itself
-        Assert.Equal(s, p.FocusedElement);
         p.HandleKey(Ix.Key("Tab")); // up is enabled now, down is disabled at the end and is no stop
         Assert.True(p.ScrollPartFocused);
         p.HandleKey(Ix.Key("Enter"));
@@ -154,13 +185,193 @@ public class ScrollControlsTests
         p.HandleKey(Ix.Key(" ", down: false));
         Assert.Equal(46, p.Layout.ScrollTop(s));
         p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
-        Assert.False(p.ScrollPartFocused);
-        p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
         Assert.True(p.ScrollPartFocused); // the last marker
         p.HandleKey(Ix.Key("Tab"));
-        Assert.False(p.ScrollPartFocused); // the container again
-        p.HandleKey(Ix.Key("Tab"));
         Assert.True(p.ScrollPartFocused); // the up button
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.True(p.ScrollPartFocused); // the down button, enabled again at 46
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.False(p.ScrollPartFocused); // the container itself comes after its buttons, as in Chrome
+        Assert.Equal(s, p.FocusedElement);
+    }
+
+    // Every way of scrolling brings :disabled and :target-current up to date in the same call (the host may not paint before the next input).
+    [Theory]
+    [InlineData("key")]
+    [InlineData("click")]
+    [InlineData("wheel")]
+    [InlineData("api")]
+    public void EveryScrollPathUpdatesTheStatesAtOnce(string how)
+    {
+        InteractivePage p = Open();
+        Draw(p);
+        Assert.Equal(1, p.ScrollControlState.DisabledButtons);
+        int first = p.ScrollControlState.CurrentTargets[0];
+        InputOutcome outcome = InputOutcome.None;
+        switch (how)
+        {
+            case "key":
+                p.HandleKey(Ix.Key("Tab"));
+                for (int i = 0; i < 4; i++)
+                {
+                    p.HandleKey(Ix.Key("Tab")); // the rest of the four markers, then the enabled button
+                }
+
+                outcome = p.HandleKey(Ix.Key("Enter"));
+                break;
+            case "click":
+                outcome = ClickOutcome(p, 255, 132);
+                break;
+            case "wheel":
+                outcome = p.HandleWheel(new WheelInput { X = 60, Y = 100, DeltaY = 150 });
+                break;
+            default:
+                Assert.True(p.ScrollElementTo(Ix.Id(p, "s"), 0, 100));
+                break;
+        }
+
+        // No Repaint yet: the state is already current.
+        Assert.Equal(0, p.ScrollControlState.DisabledButtons);
+        Assert.NotEqual(first, p.ScrollControlState.CurrentTargets[0]);
+        if (how != "api")
+        {
+            Assert.True(outcome.HasFlag(InputOutcome.Relaid), how + " reported " + outcome);
+        }
+    }
+
+    private static InputOutcome ClickOutcome(InteractivePage p, double x, double y)
+    {
+        p.HandlePointer(Ix.Move(x, y));
+        p.HandlePointer(Ix.Down(x, y));
+        return p.HandlePointer(Ix.Up(x, y));
+    }
+
+    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as navigation and the markers as links.
+    [Fact]
+    public void ThePartsAreListedForAnAccessibilityTree()
+    {
+        InteractivePage p = Open();
+        Node s = Ix.Id(p, "s");
+        Draw(p);
+        IReadOnlyList<ScrollControlInfo> parts = p.GetScrollControls(s);
+        Assert.Equal(["button:u:True", "button:d:False", "navigation::False", "link::False", "link::False", "link::False", "link::False"],
+            parts.Select(x => x.Role + ":" + x.Name + ":" + x.Disabled).ToArray());
+        Assert.Equal([true, false, false, false], parts.Where(x => x.Kind == ScrollControlKind.Marker).Select(x => x.Current).ToArray());
+        Assert.All(parts, x => Assert.True(x.Bounds.Width > 0 && x.Bounds.Height > 0));
+        Assert.Equal(s, parts[0].Element);
+
+        Assert.True(p.PerformScrollControl(s, ScrollControlKind.Button, 1)); // d
+        Assert.Equal(87, p.Layout.ScrollTop(s));
+        Assert.False(p.GetScrollControls(s)[0].Disabled);
+        Assert.False(p.PerformScrollControl(s, ScrollControlKind.Button, 5));
+        Assert.True(p.PerformScrollControl(s, ScrollControlKind.Marker, 0));
+        Assert.Equal(0, p.Layout.ScrollTop(s));
+    }
+
+    [Fact]
+    public void AFocusedButtonDrawsTheFocusRingAndAMarkerDoesNot()
+    {
+        InteractivePage p = Open();
+        Draw(p);
+        RgbaImage plain = Draw(p);
+        for (int i = 0; i < 4; i++)
+        {
+            p.HandleKey(Ix.Key("Tab")); // the four markers
+        }
+
+        Assert.Equal(plain.Pixels, Draw(p).Pixels); // Chrome draws no ring on a marker
+        p.HandleKey(Ix.Key("Tab")); // the d button (u is disabled at the start)
+        RgbaImage ring = Draw(p);
+        Dump("sc-focus-button.png", ring);
+        ScrollControlInfo d = p.GetScrollControls(Ix.Id(p, "s")).First(x => x.Kind == ScrollControlKind.Button && x.Focused);
+        int changed = 0, outside = 0;
+        for (int y = 0; y < 160; y++)
+        {
+            for (int x = 0; x < 290; x++)
+            {
+                int o = ((y * 290) + x) * 4;
+                if (plain.Pixels[o] == ring.Pixels[o] && plain.Pixels[o + 1] == ring.Pixels[o + 1] && plain.Pixels[o + 2] == ring.Pixels[o + 2])
+                {
+                    continue;
+                }
+
+                changed++;
+                if (x < d.Bounds.X - 3 || x > d.Bounds.X + d.Bounds.Width + 3 || y < d.Bounds.Y - 3 || y > d.Bounds.Y + d.Bounds.Height + 3)
+                {
+                    outside++;
+                }
+            }
+        }
+
+        Assert.True(changed > 40, "ring pixels: " + changed);
+        Assert.Equal(0, outside);
+        p.HandleKey(Ix.Key("Tab")); // the container itself
+        Assert.DoesNotContain(p.GetScrollControls(Ix.Id(p, "s")), x => x.Focused);
+    }
+
+    // scroll-target-group: auto (Chrome 155 probe): the link of the group whose element is the current target of its container matches
+    // :target-current, here at scroll offsets 0, 90 and 170 of three 80 px targets in a 100 px port: the first, second and third link.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(90, 1)]
+    [InlineData(170, 2)]
+    public void ALinkInAScrollTargetGroupMatchesTargetCurrent(int top, int expected)
+    {
+        const string html = "<!DOCTYPE html><html><head><style>body{margin:0;font:14px/20px 'Liberation Sans'}" +
+            "#nav{scroll-target-group:auto}#nav a{display:inline-block;padding:2px 6px;color:#00f}#nav a:target-current{color:#f00}" +
+            "#s{width:240px;height:100px;overflow:auto;border:1px solid #000}#s div{height:80px}" +
+            "</style></head><body><div id=nav><a href='#a'>A</a><a href='#b'>B</a><a href='#c'>C</a></div>" +
+            "<div id=s><div id=a>one</div><div id=b>two</div><div id=c>three</div></div></body></html>";
+        InteractivePage p = Open(html);
+        Draw(p);
+        HtmlPage before = p.Page;
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, top);
+        RgbaImage drawn = Draw(p);
+        Assert.Same(before, p.Page); // the link is restyled in place
+        Node nav = Ix.Id(p, "nav");
+        Node link = nav.FirstChild;
+        for (int i = 0; i < expected; i++)
+        {
+            link = link.NextSibling;
+        }
+
+        Assert.Equal([link.Index], p.ScrollControlState.CurrentTargets);
+        InteractivePage fresh = Open(html);
+        fresh.DisableInPlaceRestyle = true;
+        Draw(fresh);
+        fresh.ScrollElementTo(Ix.Id(fresh, "s"), 0, top);
+        Assert.Equal(Draw(fresh).Pixels, drawn.Pixels);
+    }
+
+    // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
+    [Fact]
+    public void InPlaceUpdatesAreNotSlowerThanRebuilding()
+    {
+        static double Run(bool inPlace)
+        {
+            InteractivePage p = Open();
+            p.DisableInPlaceRestyle = !inPlace;
+            Draw(p);
+            Node s = Ix.Id(p, "s");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 40; i++)
+            {
+                p.ScrollElementTo(s, 0, (i % 2) * 220);
+                p.UpdateScrollControls();
+            }
+
+            return sw.Elapsed.TotalMilliseconds;
+        }
+
+        Run(true);
+        Run(false);
+        double fast = Run(true), slow = Run(false);
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllText(Path.Combine(dump, "sc-timing.txt"), $"40 flips: in place {fast:F2} ms, rebuilt {slow:F2} ms");
+        }
+
+        Assert.True(fast < slow * 2, $"in place {fast} ms, rebuilt {slow} ms");
     }
 
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px

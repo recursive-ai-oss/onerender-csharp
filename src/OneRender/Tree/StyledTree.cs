@@ -879,7 +879,36 @@ public sealed partial class StyledTree : IStyleHolder
     internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
     /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
-    internal bool HasSplitText { get; set; }
+    internal bool HasSplitText
+    {
+        get => _hasSplitText;
+        set
+        {
+            _hasSplitText = value;
+            if (value)
+            {
+                _splitByScrollPartsOnly = false;
+            }
+        }
+    }
+
+    private bool _hasSplitText, _splitByScrollPartsOnly;
+
+    /// <summary>Records that scroll parts (buttons, groups, markers) are what keeps edits from being applied in place. Keeps that distinction only while nothing else split the text.</summary>
+    internal void NoteScrollPartsSplit()
+    {
+        if (!_hasSplitText)
+        {
+            _hasSplitText = true;
+            _splitByScrollPartsOnly = true;
+        }
+    }
+
+    /// <summary>True when <see cref="HasSplitText"/> holds only because of scroll parts, so a restyle of the parts themselves can still run in place.</summary>
+    /// <summary>The scroll part that has keyboard focus, as (element index * 64 + pseudo kind), or -1; a focused button draws the focus ring.</summary>
+    internal long FocusedPartKey { get; set; } = -1;
+
+    internal bool SplitByScrollPartsOnly => _hasSplitText && _splitByScrollPartsOnly;
 
     internal int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
     {

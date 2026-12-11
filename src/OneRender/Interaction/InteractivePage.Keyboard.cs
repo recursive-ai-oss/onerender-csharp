@@ -21,6 +21,8 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome result = HandleKeyCore(in input, cancellationToken);
+        SyncScrollControls(cancellationToken);
+        result |= TakeControlsOutcome();
         if (!_deferredChange.IsNull && !input.Down)
         {
             FireDeferredChange();

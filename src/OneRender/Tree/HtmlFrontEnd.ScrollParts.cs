@@ -72,6 +72,16 @@ public sealed partial class HtmlFrontEnd
         v.AppearanceDisabled = author;
         v.NativeFrame = v.Appearance != AppearanceKind.None && !author;
         v.ControlState = styles.IsScrollButtonDisabled(owner, kind) ? ControlStates.Disabled : ControlStates.None;
+        if (_tree.FocusedPartKey == ((long)owner.Index * 64) + (int)kind && !v.OutlineAuto && !(v.OutlineWidth > 0 && v.OutlineStyle != BorderStyleKind.None))
+        {
+            // :focus-visible on a focused button: the user agent's auto ring, as on a form button (Chrome: auto, 1px, #101010, no offset),
+            // unless the author gave the part an outline of its own.
+            v.OutlineAuto = true;
+            v.OutlineWidth = 1;
+            v.OutlineColor = new ColorValue(16 / 255f, 16 / 255f, 16 / 255f, 1);
+            v.OutlineOffset = 0;
+        }
+
         return table.Derive(style, in v);
     }
 
@@ -122,7 +132,7 @@ public sealed partial class HtmlFrontEnd
                 _tree.SetPartOwner(groupIdx, owner.Index);
                 _tree.NoteScrollPartHost(owner.Index);
                 // The page has parts the in-place edit paths do not follow (a marker is not inside its element), so an edit builds it again.
-                _tree.HasSplitText = true;
+                _tree.NoteScrollPartsSplit();
                 AddScrollMarkers(styles, owner, groupIdx, depth + 1);
             }
         }

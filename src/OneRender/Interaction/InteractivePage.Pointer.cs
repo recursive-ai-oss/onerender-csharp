@@ -89,7 +89,9 @@ public sealed partial class InteractivePage
         _holdReplaced++;
         try
         {
-            return HandlePointerBody(in input, cancellationToken);
+            InputOutcome body = HandlePointerBody(in input, cancellationToken);
+            SyncScrollControls(cancellationToken);
+            return body | TakeControlsOutcome();
         }
         finally
         {

@@ -396,6 +396,9 @@ public sealed partial class InteractivePage : IDisposable
     private Node _appliedActive;
     private Node _appliedFocus;
     private bool _appliedFocusVisible;
+
+    // The container's own ring shows only while no scroll part (a button or marker it generated) has the keyboard focus.
+    private bool FocusRingVisible => _focusVisible && _focusPartKey < 0;
     private bool _statesDirty;
 
     private ElementStateChange[] _changes = new ElementStateChange[16];
@@ -560,7 +563,7 @@ public sealed partial class InteractivePage : IDisposable
         _appliedHover = FreshState(_appliedHover);
         _appliedActive = FreshState(_appliedActive);
         _appliedFocus = FreshState(_appliedFocus);
-        if (_appliedHover.Equals(_hovered) && _appliedActive.Equals(_active) && _appliedFocus.Equals(_focused) && _appliedFocusVisible == _focusVisible)
+        if (_appliedHover.Equals(_hovered) && _appliedActive.Equals(_active) && _appliedFocus.Equals(_focused) && _appliedFocusVisible == FocusRingVisible)
         {
             return InputOutcome.None;
         }
@@ -580,7 +583,7 @@ public sealed partial class InteractivePage : IDisposable
 
         // The cascade belongs to the latest edited snapshot (see SetTextContent), so it names that snapshot's nodes. Only the parts that
         // moved are named; the live cascade restyles from them without allocating.
-        FocusSource source = _focusVisible || _focusReason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
+        FocusSource source = _focusPartKey >= 0 ? FocusSource.PointingDevice : (FocusRingVisible || _focusReason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice);
         HtmlStateChange change = default;
         if (!_appliedHover.Equals(_hovered))
         {
@@ -592,18 +595,18 @@ public sealed partial class InteractivePage : IDisposable
             change = change.WithActive(InSnapshot(_active));
         }
 
-        if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != _focusVisible)
+        if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != FocusRingVisible)
         {
             change = change.WithFocus(InSnapshot(_focused), source);
             // The styled tree records which element has focus and whether it shows the ring, so a reader of the tree's states sees them.
             MirrorFocusState(_appliedFocus, false, false);
-            MirrorFocusState(_focused, true, _focusVisible);
+            MirrorFocusState(_focused, true, FocusRingVisible);
         }
 
         _appliedHover = _hovered;
         _appliedActive = _active;
         _appliedFocus = _focused;
-        _appliedFocusVisible = _focusVisible;
+        _appliedFocusVisible = FocusRingVisible;
         LiveDocumentStyles live = EnsureLive();
         live.ApplyState(change);
         _viewStale = true;
@@ -651,6 +654,7 @@ public sealed partial class InteractivePage : IDisposable
 
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
+            CarryPartFocusRing();
         }
 
         SettleContainers(ct);
@@ -698,7 +702,7 @@ public sealed partial class InteractivePage : IDisposable
 
             _mark[idx] = _markStamp;
             ElementStates before = StatesOf(e, _appliedHover, _appliedActive, _appliedFocus, _appliedFocusVisible);
-            ElementStates after = StatesOf(e, _hovered, _active, _focused, _focusVisible);
+            ElementStates after = StatesOf(e, _hovered, _active, _focused, FocusRingVisible);
             if (before != after)
             {
                 if (_changeCount == _changes.Length)

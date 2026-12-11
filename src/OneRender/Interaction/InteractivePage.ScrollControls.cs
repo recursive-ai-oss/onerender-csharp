@@ -18,22 +18,66 @@ public sealed partial class InteractivePage
 
     private const double ScrollEdgeTolerance = 0.5;
 
+    // The scroll state's version when the buttons and markers were last brought up to date.
+    private int _controlsVersion = -1;
+
     // What the cascade knows now (for tests): the number of disabled buttons and the elements that are current scroll targets.
     internal (int DisabledButtons, int[] CurrentTargets) ScrollControlState => (_appliedDisabled.Length, _appliedCurrent);
+
+    private InputOutcome _controlsOutcome;
+
+    /// <summary>
+    /// After an input or a scroll call: when a scroll position moved and the page has scroll buttons or markers, brings their states up to date
+    /// now, so the host sees them in the same call as the scroll. What it did is kept for <see cref="TakeControlsOutcome"/>.
+    /// </summary>
+    private void SyncScrollControls(CancellationToken cancellationToken = default)
+    {
+        if (_page.Styled.ScrollParts.Count > 0 && ApplyPartFocusRing(cancellationToken))
+        {
+            _controlsOutcome |= InputOutcome.Relaid;
+        }
+
+        if (_page.Scroll.Version == _controlsVersion)
+        {
+            return;
+        }
+
+        if (_page.Styled.ScrollParts.Count > 0 || _appliedDisabled.Length > 0 || _appliedCurrent.Length > 0 || TargetGroupAnchors().Length > 0)
+        {
+            FlushPending();
+            if (UpdateScrollControls(cancellationToken))
+            {
+                _controlsOutcome |= InputOutcome.Relaid;
+            }
+        }
+
+        _controlsVersion = _page.Scroll.Version;
+    }
+
+    // What the parts' update did since the last input call returned: Relaid when they were restyled.
+    private InputOutcome TakeControlsOutcome()
+    {
+        InputOutcome o = _controlsOutcome;
+        _controlsOutcome = InputOutcome.None;
+        return o;
+    }
 
     /// <summary>
     /// Brings <c>:disabled</c> on scroll buttons and <c>:target-current</c> on scroll markers up to date with the scroll positions. A page with
     /// no scroll buttons or markers does nothing. Called before each paint; a hosts that reads styles without painting may call it too.
     /// </summary>
+    /// <returns>True when a state changed and the parts were restyled.</returns>
     /// <param name="cancellationToken">Cancels the restyle that follows a change.</param>
-    internal void UpdateScrollControls(CancellationToken cancellationToken = default)
+    internal bool UpdateScrollControls(CancellationToken cancellationToken = default)
     {
+        bool changed = ApplyPartFocusRing(cancellationToken);
         for (int pass = 0; pass < 3; pass++)
         {
             StyledTree st = _page.Styled;
-            if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0)
+            (Node Anchor, Node Target)[] groupLinks = TargetGroupAnchors();
+            if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0 && groupLinks.Length == 0)
             {
-                return;
+                return changed;
             }
 
             var disabled = new List<(long Key, Node Element, PseudoElementKind Kind)>();
@@ -73,6 +117,7 @@ public sealed partial class InteractivePage
                 }
             }
 
+            current.AddRange(CurrentGroupAnchors());
             disabled.Sort(static (a, b) => a.Key.CompareTo(b.Key));
             current.Sort();
             long[] keys = new long[disabled.Count];
@@ -92,18 +137,122 @@ public sealed partial class InteractivePage
 
             if (keys.AsSpan().SequenceEqual(_appliedDisabled) && targets.AsSpan().SequenceEqual(_appliedCurrent))
             {
-                return;
+                return changed;
             }
 
+            changed = true;
+
+            long[] oldKeys = _appliedDisabled;
+            int[] oldTargets = _appliedCurrent;
             _appliedDisabled = keys;
             _appliedCurrent = targets;
             LiveDocumentStyles live = EnsureLive();
+            var changedParts = new List<int>();
+            bool sameContent = true;
+            CollectChangedParts(st, oldKeys, keys, oldTargets, targets, changedParts);
+            // A link of a scroll-target-group is an ordinary element: its own styled node is restyled when it gains or loses :target-current.
+            var flippedLinks = new HashSet<int>(oldTargets);
+            flippedLinks.SymmetricExceptWith(targets);
+            var linkNodes = new List<int>();
+            foreach ((Node anchor, Node _) in groupLinks)
+            {
+                if (flippedLinks.Contains(anchor.Index) && st.FindBySource(anchor.Index) is { IsNull: false } link)
+                {
+                    linkNodes.Add(link.Index);
+                }
+            }
+            var before = new StyleSource(live);
+            string[] oldContent = new string[changedParts.Count];
+            for (int i = 0; i < oldContent.Length; i++)
+            {
+                oldContent[i] = ContentOf(before, st, changedParts[i]);
+            }
+
             live.SetDisabledScrollButtons(buttons);
             live.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentSet(targetNodes));
             _viewStale = true;
-            // The generated boxes beside their elements are not restyled in place, so the page is built again with the new state.
-            ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
+            var after = new StyleSource(live);
+            for (int i = 0; i < oldContent.Length && sameContent; i++)
+            {
+                sameContent = string.Equals(oldContent[i], ContentOf(after, st, changedParts[i]), StringComparison.Ordinal);
+            }
+
+            // Only the parts whose state changed are restyled, unless a part's generated content or display depends on the state (then the boxes
+            // differ and the page is built again).
+            if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts, .. linkNodes], _motionNow, cancellationToken))
+            {
+                _hits.Rebuild();
+                SettleContainers(cancellationToken);
+                _generation++;
+            }
+            else
+            {
+                ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
+            }
         }
+
+        return changed;
+    }
+
+    // The styled nodes of the parts whose :disabled or :target-current state differs between two readings.
+    private static void CollectChangedParts(StyledTree st, long[] oldKeys, long[] newKeys, int[] oldTargets, int[] newTargets, List<int> parts)
+    {
+        var flipped = new HashSet<long>(oldKeys);
+        flipped.SymmetricExceptWith(newKeys);
+        var flippedTargets = new HashSet<int>(oldTargets);
+        flippedTargets.SymmetricExceptWith(newTargets);
+        foreach ((int part, int owner) in st.ScrollParts)
+        {
+            if (part >= st.Count || st.IsFreeSlot(part))
+            {
+                continue;
+            }
+
+            switch ((StyledNodeKind)st.KindOf(part))
+            {
+                case StyledNodeKind.ScrollButton:
+                case StyledNodeKind.ScrollButtonSibling:
+                    if (flipped.Contains((long)owner * 64 + (int)st.PseudoOf(part)))
+                    {
+                        parts.Add(part);
+                    }
+
+                    break;
+                case StyledNodeKind.ScrollMarker:
+                    if (flippedTargets.Contains(owner))
+                    {
+                        parts.Add(part);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    // A comparable form of what a part's pseudo-element generates, so a state that changes its content or removes it is noticed.
+    private static string ContentOf(StyleSource styles, StyledTree st, int part)
+    {
+        int owner = st.PartOwnerOf(part);
+        ComputedStyle? ps = owner < 0 ? null : styles.GetPseudoStyle(styles.Document.GetNode(owner), st.PseudoOf(part));
+        if (ps is null)
+        {
+            return "\0none";
+        }
+
+        ContentValue? c = ps.Content;
+        if (c is null || c.IsNone || c.IsNormal)
+        {
+            return "\0none";
+        }
+
+        var sb = new System.Text.StringBuilder();
+        foreach (ContentItem item in c.Items)
+        {
+            sb.Append((int)item.Kind).Append(':').Append(item.Text).Append('\u0001').Append(item.Fallback).Append('\u0002');
+        }
+
+        sb.Append(ps.Display);
+        return sb.ToString();
     }
 
     // CSS Overflow 5 section 3.4: a button is disabled when its container cannot scroll the way it points (an element that is not a scroll
@@ -279,7 +428,81 @@ public sealed partial class InteractivePage
     // The scroll part that has keyboard focus, as (element index * 64 + pseudo kind) of the element the part was made for, or -1. The focused
     // element is then the scroll container the part belongs to. A key names the part and not a styled node, since the tree is built again when
     // the state changes.
-    private long _focusPart = -1;
+    private long _focusPartKey = -1;
+    private long _ringAppliedKey = -1;
+
+    private long _focusPart
+    {
+        get => _focusPartKey;
+        set => _focusPartKey = value;
+    }
+
+    // A page built again starts without the ring; the focused button is restyled to have it.
+    private void CarryPartFocusRing()
+    {
+        StyledTree st = _page.Styled;
+        st.FocusedPartKey = _focusPartKey;
+        _ringAppliedKey = _focusPartKey;
+        if (_focusPartKey < 0 || st.ScrollParts.Count == 0)
+        {
+            return;
+        }
+
+        var nodes = new List<int>();
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup && PartKey(part) == _focusPartKey)
+            {
+                nodes.Add(part);
+            }
+        }
+
+        if (nodes.Count > 0 && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(new StyleSource(EnsureLive()), [.. nodes], _motionNow, CancellationToken.None))
+        {
+            _hits.Rebuild();
+        }
+    }
+
+    // Brings the focus ring of a focused scroll button up to date: the part that lost focus and the one that gained it are restyled in place.
+    private bool ApplyPartFocusRing(CancellationToken cancellationToken)
+    {
+        long want = _focusPartKey;
+        if (want == _ringAppliedKey)
+        {
+            return false;
+        }
+
+        StyledTree st = _page.Styled;
+        long old = _ringAppliedKey;
+        _ringAppliedKey = want;
+        st.FocusedPartKey = want;
+        var nodes = new List<int>();
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup && (PartKey(part) == old || PartKey(part) == want))
+            {
+                nodes.Add(part);
+            }
+        }
+
+        if (nodes.Count == 0)
+        {
+            return false;
+        }
+
+        if (DisableInPlaceRestyle || !_page.CanRestyleInPlace || !_page.TryRestyleScrollParts(new StyleSource(EnsureLive()), [.. nodes], _motionNow, cancellationToken))
+        {
+            ShowStyles(new StyleSource(EnsureLive()), [], false, false, -1, null, cancellationToken, rebuild: true);
+        }
+        else
+        {
+            _hits.Rebuild();
+            _generation++;
+        }
+
+        _viewStale = true;
+        return true;
+    }
 
     /// <summary>Whether a scroll button or marker has keyboard focus (its container is then <see cref="FocusedElement"/>).</summary>
     internal bool ScrollPartFocused => _focusPart >= 0;
@@ -288,8 +511,8 @@ public sealed partial class InteractivePage
 
     private long PartKey(int node) => ((long)_page.Styled.PartOwnerOf(node) * 64) + (int)_page.Styled.PseudoOf(node);
 
-    // The stops of one scroll container in order: the markers of a group placed before it, the container itself (SelfStop), its buttons, the
-    // markers of a group placed after it (CSS Overflow 5 sections 3.2 and 3.3: the parts sit where their boxes do in the tree).
+    // The stops of one scroll container in order: its markers, its enabled buttons, then the container itself (SelfStop). Chrome orders them so
+    // whether the group is before or after the container.
     private List<long> ScrollStops(Node scroller)
     {
         StyledTree st = _page.Styled;
@@ -338,14 +561,15 @@ public sealed partial class InteractivePage
         }
 
         buttons.Sort(static (a, b) => a.Node.CompareTo(b.Node));
+        // Chrome's order, wherever the group sits: the markers, then the enabled buttons, then the container itself.
         stops.AddRange(before);
-        stops.Add(SelfStop);
+        stops.AddRange(after);
         foreach ((int _, long key) in buttons)
         {
             stops.Add(key);
         }
 
-        stops.AddRange(after);
+        stops.Add(SelfStop);
         return stops;
     }
 
