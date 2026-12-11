@@ -53,6 +53,12 @@ public sealed partial class InteractivePage
 
         // True for a paragraph that replaced another when the text changed: its answer is the user's edit in progress.
         public bool Edited;
+
+        // Set when a later diff dropped the paragraph, so an answer that arrives for it is ignored without searching the list.
+        public bool Dead;
+
+        // Where the paragraph sits in its container's list.
+        public int Index;
     }
 
     // What one paragraph of an editing host is made of: the text nodes in order and where each starts in the paragraph's text.
@@ -529,8 +535,15 @@ public sealed partial class InteractivePage
             result.Add(old[i]);
         }
 
+        foreach (SpellPara o in old)
+        {
+            o.Dead = true;
+        }
+
         for (int i = 0; i < result.Count; i++)
         {
+            result[i].Dead = false;
+            result[i].Index = i;
             result[i].Offset = fresh[i].Offset;
         }
 
@@ -665,7 +678,7 @@ public sealed partial class InteractivePage
             throw new ArgumentException("The request was not made by this page.", nameof(request));
         }
 
-        if (!_spell.Contains(c) || p.Pending != request.Id || !c.Paras.Contains(p))
+        if (p.Dead || p.Pending != request.Id || !_spell.Contains(c))
         {
             return InputOutcome.None;
         }
@@ -684,7 +697,9 @@ public sealed partial class InteractivePage
 
         list.Sort((x, y) => x.Start.CompareTo(y.Start));
         var marks = new List<SpellRange>(list.Count);
-        int caret = SpellCaretIn(c, p);
+        // Only an answer for text the user is editing can touch the caret; reading the caret of an editing host costs a pass over the host.
+        int caret = p.Edited && list.Count > 0 ? SpellCaretIn(c, p) : -1;
+        int deferredBefore = p.DeferredStart;
         p.DeferredStart = -1;
         foreach (SpellRange r in list)
         {
@@ -708,8 +723,17 @@ public sealed partial class InteractivePage
             marks.Add(r);
         }
 
+        // An answer that leaves the marks as they were changes nothing on screen. A host that repaints on every answer would otherwise paint a
+        // whole long text once per paragraph.
+        if (p.Marks.AsSpan().SequenceEqual(marks.ToArray()) && deferredBefore == p.DeferredStart)
+        {
+            return InputOutcome.None;
+        }
+
         p.Marks = [.. marks];
-        RefreshSpellingView();
+
+        // The view the painter reads is rebuilt once, when the page is painted or read, not once per answer.
+        _spellViewStale = true;
         return InputOutcome.EditChanged;
     }
 
@@ -736,7 +760,7 @@ public sealed partial class InteractivePage
         MutableNode caretNode = _snap.ToMutable(_selFocus);
         var fresh = new List<SpellFresh>();
         EnumerateHostParagraphs(c.Host, fresh);
-        int index = c.Paras.IndexOf(p);
+        int index = p.Dead ? -1 : p.Index;
         if (index < 0 || index >= fresh.Count || fresh[index].Pieces is not { } pieces)
         {
             return -1;
@@ -870,10 +894,16 @@ public sealed partial class InteractivePage
     // ------------------------------------------------------------------ the view the painter draws
 
     private int _spellViewGeneration = -1;
+    private bool _spellViewStale;
+
+    /// <summary>How many times the view of misspelled ranges was built (for tests: an answer must not build it).</summary>
+    internal int SpellViewBuilds { get; private set; }
 
     private void RefreshSpellingView()
     {
+        SpellViewBuilds++;
         _spellViewGeneration = _generation;
+        _spellViewStale = false;
         _spellMarkCount = 0;
         foreach (SpellContainer c in _spell)
         {

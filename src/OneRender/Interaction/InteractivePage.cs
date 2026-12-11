@@ -93,6 +93,11 @@ public sealed partial class InteractivePage : IDisposable
         get
         {
             FlushPending();
+            if (_spellViewStale)
+            {
+                RefreshSpellingView();
+            }
+
             return _page;
         }
     }

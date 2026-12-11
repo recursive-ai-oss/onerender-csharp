@@ -377,8 +377,11 @@ public sealed partial class Painter
         ArgumentNullException.ThrowIfNull(retained);
         _journalValid = false;
         _journalPending = false;
+        _caretValid = false;
+        _paintedCaretItem = -1;
         PaintCore(fragments, retained.Begin(), options, cancellationToken);
         retained.Commit();
+        RecordCaret(fragments, retained, in options);
         if (_journalPending)
         {
             RecordJournal(fragments, retained, in options);

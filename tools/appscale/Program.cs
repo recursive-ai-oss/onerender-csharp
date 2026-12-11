@@ -1,0 +1,225 @@
+using OneRender.Image;
+using System.Diagnostics;
+using System.Text;
+using OneRender;
+using OneRender.Interaction;
+using OneRender.Painting;
+
+// Usage: appscale click <lines> | idle <rows> | mem <rows> | para <paragraphs>
+string mode = args.Length > 0 ? args[0] : "click";
+int n = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1000;
+
+string Textarea(int lines)
+{
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0'><textarea id=ta style='width:780px;height:560px;font:13px monospace'>");
+    for (int i = 0; i < lines; i++)
+    {
+        sb.Append("Line ").Append(i).Append(": the quick brown fox jumps over the lazy dog\n");
+    }
+
+    return sb.Append("</textarea></body></html>").ToString();
+}
+
+string Rows(int rows)
+{
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0'><input id=in style='width:300px'><div id=l style='height:560px;overflow:auto'>");
+    for (int i = 0; i < rows; i++)
+    {
+        sb.Append("<div class=r style='display:flex;gap:6px;height:24px;padding:2px 4px;border-bottom:1px solid #ddd'><span style='flex:1'>Item number ").Append(i)
+            .Append("</span><span>").Append(i % 97).Append("</span><button>Open</button></div>");
+    }
+
+    return sb.Append("</div></body></html>").ToString();
+}
+
+string Paras(int count)
+{
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0;width:800px'>");
+    for (int i = 0; i < count; i++)
+    {
+        sb.Append("<p>Paragraph ").Append(i).Append(" of some text that runs a little longer than a line, so it wraps in a narrow column and shapes a few runs.</p>");
+    }
+
+    return sb.Append("</body></html>").ToString();
+}
+
+static long Rss() => Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024);
+static double Ms(Stopwatch s) => s.Elapsed.TotalMilliseconds;
+
+InteractivePage Make(string html, out Painter painter, out RetainedDisplayList list, out PaintOptions po)
+{
+    var fonts = FontProviders.CreateDefault();
+    var opts = new HtmlPageOptions(fonts) { ViewportWidth = 800, ViewportHeight = 600 };
+    InteractivePage p = Environment.GetEnvironmentVariable("MUTABLE") == "1"
+        ? InteractivePage.Create(RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html), opts)
+        : InteractivePage.Create(html, opts);
+    painter = new Painter();
+    list = new RetainedDisplayList();
+    po = new PaintOptions(800, 600) { Fonts = fonts, Scroll = p.Page.Scroll };
+    return p;
+}
+
+PointerInput Ptr(PointerAction a, double x, double y, double t) => new()
+{
+    Action = a, X = x, Y = y, Button = 0, Buttons = a == PointerAction.Up ? MouseButtons.None : MouseButtons.Primary, PointerId = 1, Time = t,
+};
+
+var sw = new Stopwatch();
+// A host that answers every paragraph with one misspelled word, a batch at a time, as a background checker would.
+var spellHost = new QueueSpeller();
+bool spell = Environment.GetEnvironmentVariable("SPELL") == "1";
+if (mode == "click")
+{
+    sw.Restart();
+    InteractivePage p = Make(Textarea(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    Console.WriteLine($"create {Ms(sw):F0} ms");
+    sw.Restart();
+    p.Repaint(painter, list, in po);
+    Console.WriteLine($"paint {Ms(sw):F0} ms");
+    if (spell)
+    {
+        sw.Restart();
+        p.SpellingHost = spellHost;
+        Console.WriteLine($"set spelling host {Ms(sw):F0} ms");
+    }
+
+    var ta = p.Page.Document.Root.QuerySelectorAll("textarea")[0];
+    if (Environment.GetEnvironmentVariable("FOCUS") == "1")
+    {
+        sw.Restart();
+        p.Focus(ta);
+        Console.WriteLine($"focus {Ms(sw):F0} ms");
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"repaint after focus {Ms(sw):F0} ms");
+    }
+
+    double t = 100;
+    for (int i = 0; i < 4; i++)
+    {
+        double y = 100;
+        sw.Restart();
+        p.HandlePointer(Ptr(PointerAction.Move, 200, y, t));
+        double mv = Ms(sw);
+        sw.Restart();
+        p.HandlePointer(Ptr(PointerAction.Down, 200, y, t += (i % 2 == 0 ? 700 : 100)));
+        double dn = Ms(sw);
+        sw.Restart();
+        p.HandlePointer(Ptr(PointerAction.Up, 200, y, t += 50));
+        double up = Ms(sw);
+        sw.Restart();
+        double dr = spell ? spellHost.Drain(p) : 0;
+        double drms = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        double rp = Ms(sw);
+        sw.Restart();
+        p.ElementFromPoint(200, y);
+        double efp = Ms(sw);
+        sw.Restart();
+        p.GetCursor(200, y);
+        double cur = Ms(sw);
+        sw.Restart();
+        p.RemoveSelection();
+        double rs = Ms(sw);
+        sw.Restart();
+        p.CaretPositionFromPoint(200, y, out _, out _);
+        double cpp = Ms(sw);
+        sw.Restart();
+        p.TryGetCaretRect(out _);
+        double cr = Ms(sw);
+        sw.Restart();
+        string v = p.GetValue(ta);
+        double gv = Ms(sw);
+        sw.Restart();
+        p.ScrollIntoView(ta);
+        double si = Ms(sw);
+        sw.Restart();
+        p.Layout.GetBoundingClientRect(ta);
+        p.Layout.ScrollHeight(ta);
+        double bb = Ms(sw);
+        sw.Restart();
+        string? tc = ta.TextContent;
+        double tx = Ms(sw);
+        Console.WriteLine($"   getValue {gv:F1} scrollIntoView {si:F1} bounds {bb:F1} textContent {tx:F1} ({tc?.Length})");
+        sw.Restart();
+        Console.WriteLine($"click {i}: move {mv:F1} down {dn:F1} up {up:F1} repaint {rp:F1} elementFromPoint {efp:F1} cursor {cur:F1} removeSel {rs:F1} caretFromPoint {cpp:F1} caretRect {cr:F1} ms; spell drain {drms:F0} ms for {dr} requests");
+    }
+}
+else if (mode == "idle")
+{
+    sw.Restart();
+    InteractivePage p = Make(Rows(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    Console.WriteLine($"create {Ms(sw):F0} ms rss {Rss()} MB");
+    p.Repaint(painter, list, in po);
+    p.HandlePointer(Ptr(PointerAction.Down, 50, 10, 10));
+    p.HandlePointer(Ptr(PointerAction.Up, 50, 10, 60));
+    p.Repaint(painter, list, in po);
+    double now = 1000;
+    var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
+    int frames = 40;
+    double adv = 0, rep = 0;
+    int items = 0;
+    for (int i = 0; i < frames; i++)
+    {
+        now = p.NextCaretBlinkTime(now);
+        sw.Restart();
+        InputOutcome o = p.Advance(now);
+        adv += Ms(sw);
+        sw.Restart();
+        items = p.Repaint(painter, list, in po);
+        rep += Ms(sw);
+        if (i == 0)
+        {
+            Console.WriteLine($"outcome {o} items {items}");
+        }
+    }
+
+    var cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu0;
+    Console.WriteLine($"per blink: advance {adv / frames:F2} ms repaint {rep / frames:F2} ms; cpu per second at 2 blinks/s = {cpu.TotalMilliseconds / frames * 2 / 10:F2}%");
+}
+else if (mode == "mem" || mode == "para")
+{
+    long r0 = Rss();
+    GC.Collect();
+    long g0 = GC.GetTotalMemory(true);
+    sw.Restart();
+    InteractivePage p = Make(mode == "mem" ? Rows(n) : Paras(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    Console.WriteLine($"create {Ms(sw):F0} ms");
+    sw.Restart();
+    p.Repaint(painter, list, in po);
+    Console.WriteLine($"paint {Ms(sw):F0} ms items {list.Current.Count}");
+    GC.Collect();
+    long g1 = GC.GetTotalMemory(true);
+    Console.WriteLine($"managed {(g1 - g0) / 1048576} MB ({(g1 - g0) / (double)n:F0} B per unit), rss {Rss()} MB (was {r0})");
+    GC.KeepAlive(p);
+}
+
+sealed class QueueSpeller : ISpellingHost
+{
+    private readonly List<SpellCheckRequest> _queue = [];
+
+    public bool RequestCheck(SpellCheckRequest request)
+    {
+        _queue.Add(request);
+        return true;
+    }
+
+    public int Drain(InteractivePage page)
+    {
+        int n = 0;
+        while (_queue.Count > 0)
+        {
+            SpellCheckRequest[] batch = [.. _queue];
+            _queue.Clear();
+            foreach (SpellCheckRequest r in batch)
+            {
+                int at = r.Text.IndexOf("fox", StringComparison.Ordinal);
+                page.CompleteSpellCheck(r, at < 0 ? [] : [new SpellRange(at, 3)]);
+                n++;
+            }
+        }
+
+        return n;
+    }
+}

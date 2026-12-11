@@ -205,7 +205,7 @@ public sealed partial class InteractivePage
         // The paint half of the update: edits that are still pending are laid out first, so the list matches the tree.
         FlushPending();
         UpdateScrollControls();
-        if (_spellViewGeneration != _generation && (_spellHost is not null || _find is not null))
+        if ((_spellViewGeneration != _generation || _spellViewStale) && (_spellHost is not null || _find is not null))
         {
             RefreshSpellingView();
         }
@@ -217,6 +217,14 @@ public sealed partial class InteractivePage
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
         if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint)
         {
+            // A caret blink alone: one item changes color. The rest of the list stands as painted.
+            if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
+            {
+                MediaAfterPaint(list);
+                ReportImageVisibility(painter, list);
+                return list.Current.Count;
+            }
+
             bool layoutRan = fragments.Version != painter.JournalVersion;
             if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
