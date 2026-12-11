@@ -354,6 +354,13 @@ public sealed partial class InteractivePage
         MutableNode oldM = old.IsNull ? default : _bridge.ToMutable(old);
         MutableNode newM = target.IsNull ? default : _bridge.ToMutable(target);
         MutableDocument doc = _bridge.Doc;
+        // The document fires blur and focusout itself when the focused element is removed from it, and then has no focused element: those
+        // events are not fired a second time for the focus fixup.
+        if (!oldM.IsNull && H.Focus.FocusedElement(doc).IsNull)
+        {
+            oldM = default;
+        }
+
 
         // Script reads :focus-visible from the document (the host decides it, HTML §6.6.4 "focus-visible" heuristics), so it is written before
         // any event of this move runs.
