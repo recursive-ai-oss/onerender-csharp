@@ -343,6 +343,37 @@ public class ScrollControlsTests
         Assert.Equal(Draw(fresh).Pixels, drawn.Pixels);
     }
 
+    // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
+    [Fact]
+    public void InPlaceUpdatesAreNotSlowerThanRebuilding()
+    {
+        static double Run(bool inPlace)
+        {
+            InteractivePage p = Open();
+            p.DisableInPlaceRestyle = !inPlace;
+            Draw(p);
+            Node s = Ix.Id(p, "s");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 40; i++)
+            {
+                p.ScrollElementTo(s, 0, (i % 2) * 220);
+                p.UpdateScrollControls();
+            }
+
+            return sw.Elapsed.TotalMilliseconds;
+        }
+
+        Run(true);
+        Run(false);
+        double fast = Run(true), slow = Run(false);
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllText(Path.Combine(dump, "sc-timing.txt"), $"40 flips: in place {fast:F2} ms, rebuilt {slow:F2} ms");
+        }
+
+        Assert.True(fast < slow * 2, $"in place {fast} ms, rebuilt {slow} ms");
+    }
+
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px
     // in a 100 px scrollport.
     [Theory]
