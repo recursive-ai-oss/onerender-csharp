@@ -84,6 +84,9 @@ public readonly struct PaintOptions
 
     // Whether resize handles are drawn small, as phone browsers do: when the host has no fine pointer (Media Queries 4, any-pointer).
     internal bool SmallResizeHandle { get; init; }
+
+    // Whether no resize handle is drawn at all (a host whose platform has none, see HtmlPageOptions.ResizeHandles).
+    internal bool NoResizeHandle { get; init; }
 }
 
 /// <summary>
@@ -419,6 +422,7 @@ public sealed partial class Painter
         _frames = options.Frames;
         _embedderDark = options.EmbedderDarkScheme;
         _smallResizeHandle = options.SmallResizeHandle;
+        _noResizeHandle = options.NoResizeHandle;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;

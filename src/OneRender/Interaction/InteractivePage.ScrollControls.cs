@@ -1,0 +1,440 @@
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender.Interaction;
+
+// Scroll buttons and scroll markers (CSS Overflow 5 section 3): which buttons are disabled and which marker is current depend on where the
+// scroll containers are scrolled to, so the page reads them after layout and scrolling, tells the cascade (:disabled, :target-current), and
+// builds the page again when something changed. Activation (a click or Enter/Space) scrolls a page in the button's direction, or brings a
+// marker's element into view.
+public sealed partial class InteractivePage
+{
+    // What the cascade was last told: the disabled buttons as (element index * 64 + kind) and the current targets as element indices, sorted.
+    private long[] _appliedDisabled = [];
+    private int[] _appliedCurrent = [];
+
+    private const double ScrollEdgeTolerance = 0.5;
+
+    // What the cascade knows now (for tests): the number of disabled buttons and the elements that are current scroll targets.
+    internal (int DisabledButtons, int[] CurrentTargets) ScrollControlState => (_appliedDisabled.Length, _appliedCurrent);
+
+    /// <summary>
+    /// Brings <c>:disabled</c> on scroll buttons and <c>:target-current</c> on scroll markers up to date with the scroll positions. A page with
+    /// no scroll buttons or markers does nothing. Called before each paint; a hosts that reads styles without painting may call it too.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the restyle that follows a change.</param>
+    internal void UpdateScrollControls(CancellationToken cancellationToken = default)
+    {
+        for (int pass = 0; pass < 3; pass++)
+        {
+            StyledTree st = _page.Styled;
+            if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0)
+            {
+                return;
+            }
+
+            var disabled = new List<(long Key, Node Element, PseudoElementKind Kind)>();
+            var current = new List<int>();
+            foreach ((int part, int ownerSource) in st.ScrollParts)
+            {
+                if (part >= st.Count || st.IsFreeSlot(part) || ownerSource < 0)
+                {
+                    continue;
+                }
+
+                Node owner = _page.Document.GetNode(ownerSource);
+                switch ((StyledNodeKind)st.KindOf(part))
+                {
+                    case StyledNodeKind.ScrollButton:
+                    case StyledNodeKind.ScrollButtonSibling:
+                    {
+                        PseudoElementKind kind = st.PseudoOf(part);
+                        if (ButtonIsDisabled(owner, kind))
+                        {
+                            disabled.Add(((long)ownerSource * 64 + (int)kind, owner, kind));
+                        }
+
+                        break;
+                    }
+
+                    case StyledNodeKind.ScrollMarkerGroup:
+                    {
+                        int target = CurrentTarget(st, part, owner);
+                        if (target >= 0)
+                        {
+                            current.Add(target);
+                        }
+
+                        break;
+                    }
+                }
+            }
+
+            disabled.Sort(static (a, b) => a.Key.CompareTo(b.Key));
+            current.Sort();
+            long[] keys = new long[disabled.Count];
+            var buttons = new (Node, PseudoElementKind)[disabled.Count];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                keys[i] = disabled[i].Key;
+                buttons[i] = (InSnapshot(disabled[i].Element), disabled[i].Kind);
+            }
+
+            int[] targets = [.. current];
+            var targetNodes = new Node[targets.Length];
+            for (int i = 0; i < targets.Length; i++)
+            {
+                targetNodes[i] = InSnapshot(_page.Document.GetNode(targets[i]));
+            }
+
+            if (keys.AsSpan().SequenceEqual(_appliedDisabled) && targets.AsSpan().SequenceEqual(_appliedCurrent))
+            {
+                return;
+            }
+
+            _appliedDisabled = keys;
+            _appliedCurrent = targets;
+            LiveDocumentStyles live = EnsureLive();
+            live.SetDisabledScrollButtons(buttons);
+            live.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentSet(targetNodes));
+            _viewStale = true;
+            // The generated boxes beside their elements are not restyled in place, so the page is built again with the new state.
+            ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
+        }
+    }
+
+    // CSS Overflow 5 section 3.4: a button is disabled when its container cannot scroll the way it points (an element that is not a scroll
+    // container cannot scroll at all).
+    private bool ButtonIsDisabled(Node owner, PseudoElementKind kind)
+    {
+        if (!ScrollTarget(owner, out bool viewport, out int fragment))
+        {
+            return true;
+        }
+
+        BoxScrollState(viewport, fragment, out double x, out double y, out ScrollRange r);
+        PseudoElementKind dir = PhysicalDirection(owner, kind);
+        return dir switch
+        {
+            PseudoElementKind.ScrollButtonUp => !(y > r.MinY + ScrollEdgeTolerance),
+            PseudoElementKind.ScrollButtonDown => !(y < r.MaxY - ScrollEdgeTolerance),
+            PseudoElementKind.ScrollButtonLeft => !(x > r.MinX + ScrollEdgeTolerance),
+            PseudoElementKind.ScrollButtonRight => !(x < r.MaxX - ScrollEdgeTolerance),
+            _ => true,
+        };
+    }
+
+    // The direction on the screen a button points: a logical name follows the container's writing mode and direction.
+    private PseudoElementKind PhysicalDirection(Node owner, PseudoElementKind kind)
+    {
+        int slot = kind switch
+        {
+            PseudoElementKind.ScrollButtonBlockStart => 0,
+            PseudoElementKind.ScrollButtonInlineStart => 1,
+            PseudoElementKind.ScrollButtonInlineEnd => 2,
+            PseudoElementKind.ScrollButtonBlockEnd => 3,
+            _ => -1,
+        };
+        if (slot < 0)
+        {
+            return kind;
+        }
+
+        StyledNode s = _page.Styled.FindBySource(owner.Index);
+        if (s.IsNull)
+        {
+            return kind;
+        }
+
+        ComputedValues v = s.Values;
+        return HtmlFrontEnd.PhysicalButton(in v, slot);
+    }
+
+    // CSS Overflow 5 section 3.3.1: the group's current marker is the one of the first scroll target (in tree order) that is at least half visible
+    // along the axis the container scrolls on, half of the smaller of the target and the scrollport; failing that the most visible one. This is
+    // what Chrome 156 does: with 80 px targets in a 100 px port the current one changes at offsets 40, 120 and 200, and with targets of 30, 200,
+    // 50, 120 and 60 px at 15, 185, 255, 355 and 435 (measured at steps of 10 px).
+    private int CurrentTarget(StyledTree st, int group, Node scroller)
+    {
+        if (!ScrollTarget(scroller, out bool viewport, out int fragment))
+        {
+            return -1;
+        }
+
+        BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
+        bool horizontal = r.MaxX > r.MinX && !(r.MaxY > r.MinY);
+        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
+        double p0 = horizontal ? port.X : port.Y, p1 = p0 + (horizontal ? port.Width : port.Height);
+        int best = -1;
+        double bestShare = 0;
+        for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
+        {
+            int src = st.PartOwnerOf(m);
+            if (src < 0 || (StyledNodeKind)st.KindOf(m) != StyledNodeKind.ScrollMarker)
+            {
+                continue;
+            }
+
+            Rect t = _queries.GetBoundingClientRect(_page.Document.GetNode(src));
+            double t0 = horizontal ? t.X : t.Y, t1 = t0 + (horizontal ? t.Width : t.Height);
+            double shown = Math.Min(t1, p1) - Math.Max(t0, p0);
+            double basis = Math.Min(t1 - t0, p1 - p0);
+            if (!(shown > 0) || !(basis > 0))
+            {
+                continue;
+            }
+
+            double share = shown / basis;
+            if (share >= 0.5)
+            {
+                return src;
+            }
+
+            if (share > bestShare)
+            {
+                bestShare = share;
+                best = src;
+            }
+        }
+
+        return best;
+    }
+
+    // The scroll part at a point (the index of its styled node), or -1.
+    internal int ScrollPartAt(double x, double y)
+    {
+        if (_page.Styled.ScrollParts.Count == 0 || !_hits.HitTest(x, y, out HitResult hit))
+        {
+            return -1;
+        }
+
+        for (StyledNode n = hit.Fragment.Box.Node; !n.IsNull; n = n.Parent)
+        {
+            if (_page.Styled.PartOwnerOf(n.Index) >= 0)
+            {
+                return n.Index;
+            }
+
+            if (n.Kind == StyledNodeKind.Element)
+            {
+                break;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The default action of a scroll button or marker: a button scrolls its container one page toward where it points, a marker brings its
+    /// element to the start of the container.
+    /// </summary>
+    private bool ActivateScrollPart(int part)
+    {
+        StyledTree st = _page.Styled;
+        int ownerSource = st.PartOwnerOf(part);
+        if (ownerSource < 0)
+        {
+            return false;
+        }
+
+        Node owner = _page.Document.GetNode(ownerSource);
+        switch ((StyledNodeKind)st.KindOf(part))
+        {
+            case StyledNodeKind.ScrollMarker:
+                // The marker's element is a scroll target of the container whose group holds the marker; only that container moves.
+                return ScrollIntoView(owner, new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Start, Container = ScrollIntoViewContainer.Nearest });
+
+            case StyledNodeKind.ScrollButton:
+            case StyledNodeKind.ScrollButtonSibling:
+            {
+                PseudoElementKind kind = st.PseudoOf(part);
+                if (ButtonIsDisabled(owner, kind) || !ScrollTarget(owner, out bool viewport, out int fragment))
+                {
+                    return false;
+                }
+
+                // One page is the scrollport less an overlap, the same step as a page key; whole pixels, as the scrollport is.
+                Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
+                double dx = Math.Floor(port.Width * _io.PageScrollFraction), dy = Math.Floor(port.Height * _io.PageScrollFraction);
+                ScrollToOptions o = PhysicalDirection(owner, kind) switch
+                {
+                    PseudoElementKind.ScrollButtonUp => new ScrollToOptions { Top = -dy },
+                    PseudoElementKind.ScrollButtonDown => new ScrollToOptions { Top = dy },
+                    PseudoElementKind.ScrollButtonLeft => new ScrollToOptions { Left = -dx },
+                    _ => new ScrollToOptions { Left = dx },
+                };
+                return viewport ? ScrollViewportBy(in o) : ScrollBy(owner, in o);
+            }
+
+            default:
+                return false;
+        }
+    }
+
+    // ------------------------------------------------------------------ keyboard focus
+
+    // The scroll part that has keyboard focus, as (element index * 64 + pseudo kind) of the element the part was made for, or -1. The focused
+    // element is then the scroll container the part belongs to. A key names the part and not a styled node, since the tree is built again when
+    // the state changes.
+    private long _focusPart = -1;
+
+    /// <summary>Whether a scroll button or marker has keyboard focus (its container is then <see cref="FocusedElement"/>).</summary>
+    internal bool ScrollPartFocused => _focusPart >= 0;
+
+    private const long SelfStop = -1;
+
+    private long PartKey(int node) => ((long)_page.Styled.PartOwnerOf(node) * 64) + (int)_page.Styled.PseudoOf(node);
+
+    // The stops of one scroll container in order: the markers of a group placed before it, the container itself (SelfStop), its buttons, the
+    // markers of a group placed after it (CSS Overflow 5 sections 3.2 and 3.3: the parts sit where their boxes do in the tree).
+    private List<long> ScrollStops(Node scroller)
+    {
+        StyledTree st = _page.Styled;
+        var stops = new List<long>();
+        if (st.ScrollParts.Count == 0 || !st.HasScrollPartHost(scroller.Index))
+        {
+            return stops;
+        }
+
+        var before = new List<long>();
+        var after = new List<long>();
+        var buttons = new List<(int Node, long Key)>();
+        foreach ((int part, int ownerSource) in st.ScrollParts)
+        {
+            if (ownerSource != scroller.Index || part >= st.Count || st.IsFreeSlot(part))
+            {
+                continue;
+            }
+
+            switch ((StyledNodeKind)st.KindOf(part))
+            {
+                case StyledNodeKind.ScrollButton:
+                case StyledNodeKind.ScrollButtonSibling:
+                    // A disabled button is not a stop (HTML: a disabled control is not focusable).
+                    if (!ButtonIsDisabled(scroller, st.PseudoOf(part)))
+                    {
+                        buttons.Add((part, PartKey(part)));
+                    }
+
+                    break;
+                case StyledNodeKind.ScrollMarkerGroup:
+                {
+                    StyledNode sn = st.FindBySource(scroller.Index);
+                    List<long> into = !sn.IsNull && (sn.Values.Ext.ScrollMarkerGroup & 3) == 1 ? before : after;
+                    for (int m = st.FirstChildOf(part); m >= 0; m = st.NextSiblingOf(m))
+                    {
+                        if ((StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker)
+                        {
+                            into.Add(PartKey(m));
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        buttons.Sort(static (a, b) => a.Node.CompareTo(b.Node));
+        stops.AddRange(before);
+        stops.Add(SelfStop);
+        foreach ((int _, long key) in buttons)
+        {
+            stops.Add(key);
+        }
+
+        stops.AddRange(after);
+        return stops;
+    }
+
+    // Tab and Shift+Tab inside a scroll container that has parts: the next stop of its container, if there is one in that direction.
+    private bool TryScrollPartTab(bool forward, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (_focused.IsNull || _page.Styled.ScrollParts.Count == 0)
+        {
+            return false;
+        }
+
+        List<long> stops = ScrollStops(_focused);
+        if (stops.Count < 2)
+        {
+            return false;
+        }
+
+        int at = stops.IndexOf(_focusPart);
+        int next = at + (forward ? 1 : -1);
+        if (at < 0 || next < 0 || next >= stops.Count)
+        {
+            return false;
+        }
+
+        _focusPart = stops[next];
+        _focusVisible = true;
+        MarkDirty();
+        outcome = InputOutcome.FocusChanged;
+        return true;
+    }
+
+    // Focus has just arrived at a scroll container by Tab: it lands on its first stop going forward, its last going back.
+    private void EnterScrollParts(Node target, bool forward)
+    {
+        if (target.IsNull)
+        {
+            return;
+        }
+
+        List<long> stops = ScrollStops(target);
+        if (stops.Count > 1)
+        {
+            _focusPart = forward ? stops[0] : stops[^1];
+        }
+    }
+
+    // The part with focus as the styled node it is now, or -1.
+    private int FocusedPartNode()
+    {
+        if (_focusPart < 0)
+        {
+            return -1;
+        }
+
+        StyledTree st = _page.Styled;
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && PartKey(part) == _focusPart && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup)
+            {
+                return part;
+            }
+        }
+
+        return -1;
+    }
+
+    // Enter, or Space on release, on a focused scroll part.
+    private bool TryScrollPartKey(in KeyInput input, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (_focusPart < 0 || (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
+        {
+            return false;
+        }
+
+        bool enter = input.Key == "Enter" && input.Down;
+        bool space = input.Key == " ";
+        if (!enter && !space)
+        {
+            return false;
+        }
+
+        if ((enter || (space && !input.Down)) && FocusedPartNode() is var part and >= 0 && ActivateScrollPart(part))
+        {
+            outcome = InputOutcome.Scrolled;
+        }
+
+        return true;
+    }
+}
+

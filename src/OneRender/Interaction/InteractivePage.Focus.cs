@@ -164,6 +164,7 @@ public sealed partial class InteractivePage
                 next = _order[_orderCount - 1];
                 o |= SetFocus(next, FocusReason.Keyboard, scroll: true);
                 _navigationStart = default;
+                EnterScrollParts(next, forward);
             }
 
             return o | FlushStates(cancellationToken);
@@ -179,6 +180,7 @@ public sealed partial class InteractivePage
         if (!next.IsNull)
         {
             _navigationStart = default;
+            EnterScrollParts(next, forward);
         }
 
         return o | FlushStates(cancellationToken);
@@ -320,6 +322,7 @@ public sealed partial class InteractivePage
         };
 
         int token = ++_focusToken;
+        _focusPart = -1;
         if (!old.IsNull)
         {
             EndEditing(old, _lastTime);

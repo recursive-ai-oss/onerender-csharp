@@ -18,6 +18,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [media.md](media.md) | `video` and `audio`: the host seam, events, built-in controls and their measurements, accessibility, limits. |
 | [animated-images.md](animated-images.md) | Animated GIF and WebP: frame handles, timing, loops, visibility. |
 | [find.md](find.md) | Find in page: what is searched, the calls, the highlights. |
+| [scroll-controls.md](scroll-controls.md) | Scroll buttons and markers: boxes, `:disabled` and `:target-current`, activation, focus. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
 | [spelling.md](spelling.md) | Spellchecking of editable text: the host seam, the `spellcheck` attribute, what is asked and when, the squiggle and `::spelling-error`, suggestions and replacement. |

@@ -52,6 +52,26 @@ internal readonly struct StyleSource
     /// <summary>The style the element paints its colors with where the host's visited links match <c>:visited</c>; read only the visited color properties from it.</summary>
     public ComputedStyle GetVisitedStyle(Node element) => ToSnapshot().GetVisitedStyle(element);
 
+    /// <summary>Whether the host has said this scroll button is disabled (CSS Overflow 5 section 3.4).</summary>
+    public bool IsScrollButtonDisabled(Node element, PseudoElementKind kind)
+    {
+        if (IsNull)
+        {
+            return false;
+        }
+
+        StyleContext context = _live is not null ? _live.GetContext() : _snapshot!.Context;
+        foreach ((Node n, PseudoElementKind k) in context.DisabledScrollButtons)
+        {
+            if (k == kind && n.Index == element.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>An immutable view of the current state; allocates when the source is live.</summary>
     public DocumentStyles ToSnapshot() => _live is not null ? _live.ToSnapshot() : _snapshot!;
 }

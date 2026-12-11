@@ -137,6 +137,11 @@ public sealed partial class InteractivePage
                 return outcome | mediaTab | FlushStates(cancellationToken);
             }
 
+            if (TryScrollPartTab(!shift, out InputOutcome partTab))
+            {
+                return outcome | partTab | FlushStates(cancellationToken);
+            }
+
             _focusBackward = shift;
             outcome |= MoveFocus(!shift, cancellationToken);
             _focusBackward = false;
@@ -181,6 +186,11 @@ public sealed partial class InteractivePage
         if (input.Down && plain && TryRangeKey(key, cancellationToken, out InputOutcome rangeOutcome))
         {
             return outcome | rangeOutcome | FlushStates(cancellationToken);
+        }
+
+        if (TryScrollPartKey(in input, out InputOutcome partOutcome))
+        {
+            return outcome | partOutcome | FlushStates(cancellationToken);
         }
 
         if (plain && ActivationKey(key, input.Down, _focused))
