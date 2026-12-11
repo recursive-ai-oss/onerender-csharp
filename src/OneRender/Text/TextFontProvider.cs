@@ -167,7 +167,7 @@ public sealed class TextFontProvider : IFontProvider
     // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
     // of the run, they are drawn as capital letters scaled down; with the all- keywords every character of the run is drawn scaled, spaces
     // and punctuation too, as Chrome does. Uppercase mapping is done one character to one character, so a character whose capital is longer
-    // (the sharp s) stays as it is. With unicase (section 6.5) the capitals are the scaled ones and the lowercase letters stay as they are.
+    // (the sharp s) stays as it is. With unicase (section 6.5) every character that is not a lowercase letter is the scaled one and the lowercase letters stay as they are.
     private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all, bool unicase)
     {
         ComputedValues plainStyle = style;
@@ -235,7 +235,8 @@ public sealed class TextFontProvider : IFontProvider
         return result;
     }
 
-    private static bool IsSmall(char c, bool all, bool unicase) => unicase ? char.IsUpper(c) : all || IsLowerWithCapital(c, out _);
+    // Unicase draws everything that is not a lowercase letter scaled down, digits, spaces and punctuation included (Chrome 156 does).
+    private static bool IsSmall(char c, bool all, bool unicase) => unicase ? !char.IsLower(c) : all || IsLowerWithCapital(c, out _);
 
     private static bool IsLowerWithCapital(char c, out char upper)
     {
