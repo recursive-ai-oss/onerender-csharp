@@ -159,7 +159,7 @@ public class ScrollControlsTests
     }
 
     [Fact]
-    public void TabStepsThroughMarkersTheContainerAndItsEnabledButtonsAndEnterActivates()
+    public void TabStepsThroughMarkersThenEnabledButtonsThenTheContainerAndEnterActivates()
     {
         InteractivePage p = Open();
         Node s = Ix.Id(p, "s");
@@ -175,9 +175,6 @@ public class ScrollControlsTests
         p.HandleKey(Ix.Key("Enter")); // the fourth marker: its element is the last, so the end of the range
         Draw(p);
         Assert.Equal(220, p.Layout.ScrollTop(s));
-        p.HandleKey(Ix.Key("Tab"));
-        Assert.False(p.ScrollPartFocused); // the container itself
-        Assert.Equal(s, p.FocusedElement);
         p.HandleKey(Ix.Key("Tab")); // up is enabled now, down is disabled at the end and is no stop
         Assert.True(p.ScrollPartFocused);
         p.HandleKey(Ix.Key("Enter"));
@@ -188,49 +185,65 @@ public class ScrollControlsTests
         p.HandleKey(Ix.Key(" ", down: false));
         Assert.Equal(46, p.Layout.ScrollTop(s));
         p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
-        Assert.False(p.ScrollPartFocused);
-        p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
         Assert.True(p.ScrollPartFocused); // the last marker
         p.HandleKey(Ix.Key("Tab"));
-        Assert.False(p.ScrollPartFocused); // the container again
-        p.HandleKey(Ix.Key("Tab"));
         Assert.True(p.ScrollPartFocused); // the up button
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.True(p.ScrollPartFocused); // the down button, enabled again at 46
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.False(p.ScrollPartFocused); // the container itself comes after its buttons, as in Chrome
+        Assert.Equal(s, p.FocusedElement);
     }
 
-    // A scroll that changes :disabled or :target-current restyles those parts in place: the page object stays, and what it draws equals a page built
-    // fresh at the same scroll position.
+    // Every way of scrolling brings :disabled and :target-current up to date in the same call (the host may not paint before the next input).
     [Theory]
-    [InlineData(100)]
-    [InlineData(1000)]
-    public void AScrollRestylesThePartsInPlace(int top)
+    [InlineData("key")]
+    [InlineData("click")]
+    [InlineData("wheel")]
+    [InlineData("api")]
+    public void EveryScrollPathUpdatesTheStatesAtOnce(string how)
     {
         InteractivePage p = Open();
         Draw(p);
-        HtmlPage before = p.Page;
-        p.ScrollElementTo(Ix.Id(p, "s"), 0, top);
-        RgbaImage inPlace = Draw(p);
-        Assert.Same(before, p.Page);
+        Assert.Equal(1, p.ScrollControlState.DisabledButtons);
+        int first = p.ScrollControlState.CurrentTargets[0];
+        InputOutcome outcome = InputOutcome.None;
+        switch (how)
+        {
+            case "key":
+                p.HandleKey(Ix.Key("Tab"));
+                for (int i = 0; i < 4; i++)
+                {
+                    p.HandleKey(Ix.Key("Tab")); // the rest of the four markers, then the enabled button
+                }
 
-        InteractivePage fresh = Open();
-        fresh.DisableInPlaceRestyle = true;
-        Draw(fresh);
-        fresh.ScrollElementTo(Ix.Id(fresh, "s"), 0, top);
-        RgbaImage rebuilt = Draw(fresh);
-        Assert.Equal(rebuilt.Pixels, inPlace.Pixels);
-        Assert.NotEqual(Draw(Open()).Pixels, inPlace.Pixels);
+                outcome = p.HandleKey(Ix.Key("Enter"));
+                break;
+            case "click":
+                outcome = ClickOutcome(p, 255, 132);
+                break;
+            case "wheel":
+                outcome = p.HandleWheel(new WheelInput { X = 60, Y = 100, DeltaY = 150 });
+                break;
+            default:
+                Assert.True(p.ScrollElementTo(Ix.Id(p, "s"), 0, 100));
+                break;
+        }
+
+        // No Repaint yet: the state is already current.
+        Assert.Equal(0, p.ScrollControlState.DisabledButtons);
+        Assert.NotEqual(first, p.ScrollControlState.CurrentTargets[0]);
+        if (how != "api")
+        {
+            Assert.True(outcome.HasFlag(InputOutcome.Relaid), how + " reported " + outcome);
+        }
     }
 
-    // A state that changes what a part generates builds the page again.
-    [Fact]
-    public void AStateThatChangesAMarkersContentBuildsThePageAgain()
+    private static InputOutcome ClickOutcome(InteractivePage p, double x, double y)
     {
-        string html = Page().Replace("#s div::scroll-marker:target-current{background:#e00}", "#s div::scroll-marker:target-current{background:#e00;content:'x'}");
-        InteractivePage p = Open(html);
-        Draw(p);
-        HtmlPage before = p.Page;
-        p.ScrollElementTo(Ix.Id(p, "s"), 0, 100);
-        Draw(p);
-        Assert.NotSame(before, p.Page);
+        p.HandlePointer(Ix.Move(x, y));
+        p.HandlePointer(Ix.Down(x, y));
+        return p.HandlePointer(Ix.Up(x, y));
     }
 
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px

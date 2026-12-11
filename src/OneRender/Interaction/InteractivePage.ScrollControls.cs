@@ -18,22 +18,60 @@ public sealed partial class InteractivePage
 
     private const double ScrollEdgeTolerance = 0.5;
 
+    // The scroll state's version when the buttons and markers were last brought up to date.
+    private int _controlsVersion = -1;
+
     // What the cascade knows now (for tests): the number of disabled buttons and the elements that are current scroll targets.
     internal (int DisabledButtons, int[] CurrentTargets) ScrollControlState => (_appliedDisabled.Length, _appliedCurrent);
+
+    private InputOutcome _controlsOutcome;
+
+    /// <summary>
+    /// After an input or a scroll call: when a scroll position moved and the page has scroll buttons or markers, brings their states up to date
+    /// now, so the host sees them in the same call as the scroll. What it did is kept for <see cref="TakeControlsOutcome"/>.
+    /// </summary>
+    private void SyncScrollControls(CancellationToken cancellationToken = default)
+    {
+        if (_page.Scroll.Version == _controlsVersion)
+        {
+            return;
+        }
+
+        if (_page.Styled.ScrollParts.Count > 0 || _appliedDisabled.Length > 0 || _appliedCurrent.Length > 0)
+        {
+            FlushPending();
+            if (UpdateScrollControls(cancellationToken))
+            {
+                _controlsOutcome |= InputOutcome.Relaid;
+            }
+        }
+
+        _controlsVersion = _page.Scroll.Version;
+    }
+
+    // What the parts' update did since the last input call returned: Relaid when they were restyled.
+    private InputOutcome TakeControlsOutcome()
+    {
+        InputOutcome o = _controlsOutcome;
+        _controlsOutcome = InputOutcome.None;
+        return o;
+    }
 
     /// <summary>
     /// Brings <c>:disabled</c> on scroll buttons and <c>:target-current</c> on scroll markers up to date with the scroll positions. A page with
     /// no scroll buttons or markers does nothing. Called before each paint; a hosts that reads styles without painting may call it too.
     /// </summary>
+    /// <returns>True when a state changed and the parts were restyled.</returns>
     /// <param name="cancellationToken">Cancels the restyle that follows a change.</param>
-    internal void UpdateScrollControls(CancellationToken cancellationToken = default)
+    internal bool UpdateScrollControls(CancellationToken cancellationToken = default)
     {
+        bool changed = false;
         for (int pass = 0; pass < 3; pass++)
         {
             StyledTree st = _page.Styled;
             if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0)
             {
-                return;
+                return changed;
             }
 
             var disabled = new List<(long Key, Node Element, PseudoElementKind Kind)>();
@@ -92,8 +130,10 @@ public sealed partial class InteractivePage
 
             if (keys.AsSpan().SequenceEqual(_appliedDisabled) && targets.AsSpan().SequenceEqual(_appliedCurrent))
             {
-                return;
+                return changed;
             }
+
+            changed = true;
 
             long[] oldKeys = _appliedDisabled;
             int[] oldTargets = _appliedCurrent;
@@ -132,6 +172,8 @@ public sealed partial class InteractivePage
                 ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
             }
         }
+
+        return changed;
     }
 
     // The styled nodes of the parts whose :disabled or :target-current state differs between two readings.
@@ -377,8 +419,8 @@ public sealed partial class InteractivePage
 
     private long PartKey(int node) => ((long)_page.Styled.PartOwnerOf(node) * 64) + (int)_page.Styled.PseudoOf(node);
 
-    // The stops of one scroll container in order: the markers of a group placed before it, the container itself (SelfStop), its buttons, the
-    // markers of a group placed after it (CSS Overflow 5 sections 3.2 and 3.3: the parts sit where their boxes do in the tree).
+    // The stops of one scroll container in order: its markers, its enabled buttons, then the container itself (SelfStop). Chrome orders them so
+    // whether the group is before or after the container.
     private List<long> ScrollStops(Node scroller)
     {
         StyledTree st = _page.Styled;
@@ -427,14 +469,15 @@ public sealed partial class InteractivePage
         }
 
         buttons.Sort(static (a, b) => a.Node.CompareTo(b.Node));
+        // Chrome's order, wherever the group sits: the markers, then the enabled buttons, then the container itself.
         stops.AddRange(before);
-        stops.Add(SelfStop);
+        stops.AddRange(after);
         foreach ((int _, long key) in buttons)
         {
             stops.Add(key);
         }
 
-        stops.AddRange(after);
+        stops.Add(SelfStop);
         return stops;
     }
 

@@ -142,6 +142,9 @@ public sealed class ScrollState
     // Generation of the node's slot plus one when the position was set; 0 for never set.
     private int[] _gen = new int[16];
 
+    /// <summary>Counts every position that was set, so a reader can tell whether anything moved since it last looked.</summary>
+    internal int Version { get; private set; }
+
     /// <summary>The requested horizontal viewport offset in px; 0 initially.</summary>
     public double ViewportX { get; private set; }
 
@@ -153,6 +156,7 @@ public sealed class ScrollState
     /// <param name="y">Vertical offset in px.</param>
     public void SetViewportOffset(double x, double y)
     {
+        Version++;
         ViewportX = double.IsNaN(x) ? 0 : x;
         ViewportY = double.IsNaN(y) ? 0 : y;
     }
@@ -169,6 +173,7 @@ public sealed class ScrollState
             throw new ArgumentException("The box is the null handle.", nameof(box));
         }
 
+        Version++;
         int node = box.Tree!.NodeIndexOf(box.Index);
         if (node < 0)
         {

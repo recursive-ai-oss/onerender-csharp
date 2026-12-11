@@ -108,6 +108,13 @@ public sealed partial class InteractivePage
 
     private bool ScrollCore(Node element, bool viewportOnly, in ScrollToOptions options, bool relative)
     {
+        bool moved = ScrollCoreBody(element, viewportOnly, in options, relative);
+        SyncScrollControls();
+        return moved;
+    }
+
+    private bool ScrollCoreBody(Node element, bool viewportOnly, in ScrollToOptions options, bool relative)
+    {
         FlushPending();
         bool viewport = viewportOnly;
         int fragment = -1;
@@ -235,6 +242,13 @@ public sealed partial class InteractivePage
     /// <param name="options">Alignment and behavior.</param>
     /// <returns>True when any position changed or a smooth scroll started.</returns>
     public bool ScrollIntoView(Node element, in ScrollIntoViewOptions options)
+    {
+        bool moved = ScrollIntoViewCore(element, in options);
+        SyncScrollControls();
+        return moved;
+    }
+
+    private bool ScrollIntoViewCore(Node element, in ScrollIntoViewOptions options)
     {
         FlushPending();
         if (element.IsNull || !ReferenceEquals(element.Document, _page.Document))

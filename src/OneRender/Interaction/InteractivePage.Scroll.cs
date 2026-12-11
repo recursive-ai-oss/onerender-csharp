@@ -22,6 +22,13 @@ public sealed partial class InteractivePage
     /// <returns>True when the position changed. The host then patches its display list (<c>Painter.PatchScroll</c>); no relayout is needed.</returns>
     public bool ScrollViewportTo(double x, double y)
     {
+        bool moved = ScrollViewportToCore(x, y);
+        SyncScrollControls();
+        return moved;
+    }
+
+    private bool ScrollViewportToCore(double x, double y)
+    {
         // CSS Scroll Snap 1 §6.4: a scroll a script asks for ends at a snap position when the viewport snaps.
         ScrollRange r = _hits.ViewportRange;
         x = r.ClampX(x);
@@ -69,6 +76,13 @@ public sealed partial class InteractivePage
     /// <param name="y">Vertical offset in CSS px.</param>
     /// <returns>True when the position changed; false when the element is not a scroll container or is already there.</returns>
     public bool ScrollElementTo(Node element, double x, double y)
+    {
+        bool moved = ScrollElementToCore(element, x, y);
+        SyncScrollControls();
+        return moved;
+    }
+
+    private bool ScrollElementToCore(Node element, double x, double y)
     {
         if (element.IsNull || !ReferenceEquals(element.Document, _page.Document))
         {
@@ -330,6 +344,13 @@ public sealed partial class InteractivePage
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
     /// <returns>What happened.</returns>
     public InputOutcome HandleWheel(in WheelInput input, CancellationToken cancellationToken = default)
+    {
+        InputOutcome outcome = HandleWheelOuter(in input, cancellationToken);
+        SyncScrollControls(cancellationToken);
+        return outcome | TakeControlsOutcome();
+    }
+
+    private InputOutcome HandleWheelOuter(in WheelInput input, CancellationToken cancellationToken)
     {
         FlushPending();
         if (TryRouteWheelToFrame(in input, cancellationToken, out InputOutcome framed))
