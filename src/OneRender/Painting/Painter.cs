@@ -378,7 +378,10 @@ public sealed partial class Painter
         _journalValid = false;
         _journalPending = false;
         _caretValid = false;
-        _paintedCaretItem = -1;
+        _edCaretItem = -1;
+        _edSlotFirst = -1;
+        _edSlotsOk = false;
+        _edEmpty = false;
         PaintCore(fragments, retained.Begin(), options, cancellationToken);
         retained.Commit();
         RecordCaret(fragments, retained, in options);

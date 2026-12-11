@@ -95,7 +95,7 @@ public sealed partial class BlockLayoutEngine
 
         if (_m.Length < boxes.Count)
         {
-            _m = new MemoEntry[boxes.Count + (boxes.Count / 2) + 1];
+            _m = new MemoEntry[boxes.Count + (boxes.Count / 8) + 16];
             same = false;
         }
 
@@ -132,6 +132,22 @@ public sealed partial class BlockLayoutEngine
 
     /// <summary>How the last reusing layout differs from the one before it; paint uses it to rewrite only what changed.</summary>
     internal LayoutDelta Delta { get; } = new();
+
+    /// <summary>
+    /// Drops what a later layout would reuse: the records of the layout that ran and the spare tree it writes the next one into. The next layout
+    /// is a full one and builds them again. Between layouts only.
+    /// </summary>
+    internal void ReleaseReuseState()
+    {
+        _m = [];
+        _log = new int[64];
+        _logCount = 0;
+        _scratch = null;
+        _prevTree = null;
+        _memoValid = false;
+        _memoBoxes = null;
+        _memoOut = null;
+    }
 
     private void EndReuse(BoxTree boxes, in LayoutInput input, FragmentTree output)
     {

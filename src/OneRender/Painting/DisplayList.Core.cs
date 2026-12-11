@@ -769,6 +769,19 @@ public sealed class RetainedDisplayList
     /// <summary>Forgets the accumulated damage once the viewer has redrawn it.</summary>
     public void ClearDamage() => Damage.Clear();
 
+    /// <summary>
+    /// Frees the list that the next frame is built into, which holds the frame before the current one. The next <see cref="Begin"/> builds
+    /// into a new list that grows to the frame's size again; the damage it reports is the same. Does nothing between <see cref="Begin"/> and
+    /// <see cref="Commit"/>. Call it on the thread that paints.
+    /// </summary>
+    public void TrimMemory()
+    {
+        if (!_building)
+        {
+            _back = new DisplayList();
+        }
+    }
+
     /// <summary>Patches a transform of the current list in place and records the damage; see <see cref="DisplayList.PatchTransform"/>.</summary>
     /// <param name="id">The id of the transform item.</param>
     /// <param name="matrix">The new matrix.</param>

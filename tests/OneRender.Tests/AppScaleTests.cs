@@ -109,10 +109,96 @@ public class AppScaleTests
         Assert.Equal(patches, s.Painter.CaretPatches);
         Assert.Equal(s.FreshPng(), s.Png());
 
-        // A selection is painted in full, then blinks nothing.
+        // Selecting text now is a rewrite of the highlight and caret items, with the picture a full paint gives.
         s.Page.SetSelection(input, 1, 3);
         s.Paint();
-        Assert.Equal(patches, s.Painter.CaretPatches);
+        Assert.Equal(patches + 1, s.Painter.CaretPatches);
+        Assert.Equal(s.FreshPng(), s.Png());
+    }
+
+    private static string Lines(int n)
+    {
+        var sb = new StringBuilder("<!DOCTYPE html><body style='margin:0'><textarea id=ta style='width:500px;height:300px;font:13px monospace'>");
+        for (int i = 0; i < n; i++)
+        {
+            sb.Append("Line ").Append(i).Append(": the quick brown fox jumps over the lazy dog\n");
+        }
+
+        return sb.Append("</textarea></body>").ToString();
+    }
+
+    [Fact]
+    public void ACaretMoveOrSelectionChangeRewritesTheirItemsOnly()
+    {
+        var s = new Surface(Lines(3000));
+        Node ta = Ix.Id(s.Page, "ta");
+        s.Page.Focus(ta);
+        s.Page.SetSelection(ta, 100, 100);
+        s.Page.Advance(0);
+        s.Paint();
+        int items = s.List.Current.Count;
+        int patches = s.Painter.CaretPatches;
+
+        void Step(Action act, bool patched, string what)
+        {
+            act();
+            s.List.ClearDamage();
+            s.Paint();
+            Assert.Equal(patches + (patched ? 1 : 0), s.Painter.CaretPatches);
+            patches = s.Painter.CaretPatches;
+            Assert.True(s.FreshPng().SequenceEqual(s.Png()), what + ": differs from a full paint");
+            if (patched)
+            {
+                Assert.Equal(items, s.List.Current.Count);
+            }
+        }
+
+        // The caret moves along a line and down a line: only its old and new rectangles are damaged.
+        Step(() => s.Page.SetSelection(ta, 110, 110), true, "caret right");
+        Assert.False(s.List.Damage.IsEmpty);
+        for (int i = 0; i < s.List.Damage.Count; i++)
+        {
+            Assert.True(s.List.Damage[i].Width < 4 && s.List.Damage[i].Height < 30, $"damage {s.List.Damage[i]}");
+        }
+        Step(() => s.Page.SetSelection(ta, 170, 170), true, "caret down");
+        // Several lines are selected, then fewer, then none.
+        Step(() => s.Page.SetSelection(ta, 170, 400), true, "select 6 lines");
+        Step(() => s.Page.SetSelection(ta, 175, 190), true, "select within a line");
+        Step(() => s.Page.SetSelection(ta, 190, 190), true, "collapse");
+        // Selecting a thousand lines needs more items than the block has (256 lines): a full paint, which still matches.
+        Step(() => s.Page.SetSelection(ta, 0, 50_000), false, "select 1000 lines");
+        // Back to a caret: the full paint had a different shape, so this one is full too, and the next ones are in place again.
+        Step(() => s.Page.SetSelection(ta, 200, 200), false, "collapse after a big selection");
+        Step(() => s.Page.SetSelection(ta, 210, 210), true, "caret after a full paint");
+    }
+
+    [Fact]
+    public void AnEmptyFieldBlinksAndASelectionInASingleLineFieldRewritesInPlace()
+    {
+        var s = new Surface("<!DOCTYPE html><body><input id=e style='width:200px'><input id=f value='some text in a field' style='width:200px'>");
+        Node e = Ix.Id(s.Page, "e");
+        s.Page.Focus(e);
+        s.Page.Advance(0);
+        s.Paint();
+        int patches = s.Painter.CaretPatches;
+        s.Page.Advance(s.Page.NextCaretBlinkTime(0));
+        s.Paint();
+        Assert.Equal(patches + 1, s.Painter.CaretPatches);
+        Assert.Equal(s.FreshPng(), s.Png());
+
+        Node f = Ix.Id(s.Page, "f");
+        s.Page.Focus(f);
+        s.Page.SetSelection(f, 2, 2);
+        s.Page.Advance(1000);
+        s.Paint();
+        patches = s.Painter.CaretPatches;
+        s.Page.SetSelection(f, 2, 9);
+        s.Paint();
+        Assert.Equal(patches + 1, s.Painter.CaretPatches);
+        Assert.Equal(s.FreshPng(), s.Png());
+        s.Page.SetSelection(f, 5, 5);
+        s.Paint();
+        Assert.Equal(patches + 2, s.Painter.CaretPatches);
         Assert.Equal(s.FreshPng(), s.Png());
     }
 
@@ -171,6 +257,36 @@ public class AppScaleTests
         Assert.True(s.Page.SpellViewBuilds - builds <= 2, $"{s.Page.SpellViewBuilds - builds} builds");
         Assert.NotNull(s.Page.Page.Form.Spelling);
         Assert.True(s.Page.Page.Form.Spelling!.Count >= 300);
+    }
+
+    [Fact]
+    public void TrimmingFreesWhatTheNextUpdateReusesAndChangesNothingShown()
+    {
+        var s = new Surface(Rows(3000));
+        // Two layouts, so the spare tree and the records of a reusing layout exist, and a second paint, so the second list does too.
+        s.Page.Resize(W - 1, H);
+        s.Paint();
+        s.Page.Resize(W, H);
+        s.Paint();
+        byte[] before = s.Png();
+        long held = GC.GetTotalMemory(true);
+
+        s.Page.TrimMemory();
+        s.List.TrimMemory();
+        long freed = held - GC.GetTotalMemory(true);
+
+        // Several hundred bytes per row: the second fragment tree, the layout records and the second display list.
+        Assert.True(freed > 3000L * 2000, $"freed {freed} bytes");
+        Assert.Equal(before, s.Png());
+
+        // The next layout and paint are full ones and give what a fresh page gives; the one after reuses again.
+        s.Page.Resize(W - 1, H);
+        s.Paint();
+        Assert.Equal(s.FreshPng(), s.Png());
+        s.Page.Resize(W, H);
+        s.Paint();
+        Assert.Equal(before, s.Png());
+        Assert.Equal(s.FreshPng(), s.Png());
     }
 
     private sealed class CollectingHost : ISpellingHost

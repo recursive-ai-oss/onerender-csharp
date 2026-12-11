@@ -184,6 +184,18 @@ public sealed partial class InteractivePage
         return _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount));
     }
 
+    /// <summary>
+    /// Frees memory the page keeps to make its next update quick: the records and the spare tree that let a layout reuse the one before it.
+    /// The next layout that follows a change is a full one, which takes longer on a big page, and builds them again. A host can call it when
+    /// its window is hidden or has been idle, and call <see cref="RetainedDisplayList.TrimMemory"/> on the list it paints into. Nothing
+    /// that is shown changes. Call it on the page's thread.
+    /// </summary>
+    public void TrimMemory()
+    {
+        FlushPending();
+        _page.Updater?.TrimMemory();
+    }
+
     private Painter? _repaintPainter;
     private RetainedDisplayList? _repaintList;
 
