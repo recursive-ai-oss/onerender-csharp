@@ -12,10 +12,20 @@ public sealed class HostFile
     /// <param name="type">The MIME type, or the empty string when unknown.</param>
     /// <param name="lastModified">Milliseconds since the Unix epoch the file was last changed; 0 when unknown.</param>
     /// <param name="handle">Whatever the host needs to read the file later (a path, a stream factory); the engine passes it back untouched.</param>
-    public HostFile(string name, long size, string type = "", long lastModified = 0, object? handle = null)
+    /// <param name="relativePath">For a file picked from a folder (<c>webkitdirectory</c>), its path below the picked folder's parent, starting with the folder's own
+    /// name and separated by <c>/</c> (<c>photos/2024/a.jpg</c>); this is what <c>File.webkitRelativePath</c> reports. Empty for an ordinary pick.</param>
+    /// <exception cref="ArgumentException"><paramref name="relativePath"/> is rooted, uses <c>\</c>, or has an empty, <c>.</c> or <c>..</c> segment, or does not end in <paramref name="name"/>.</exception>
+    public HostFile(string name, long size, string type = "", long lastModified = 0, object? handle = null, string relativePath = "")
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(relativePath);
+        if (relativePath.Length != 0)
+        {
+            ValidateRelativePath(relativePath, name);
+        }
+
+        RelativePath = relativePath;
         Name = name;
         Size = size;
         Type = type;
@@ -25,6 +35,32 @@ public sealed class HostFile
 
     /// <summary>The file name without a directory.</summary>
     public string Name { get; }
+
+    /// <summary>The path of a file picked from a folder, as <c>File.webkitRelativePath</c> reports it; empty for an ordinary pick.</summary>
+    public string RelativePath { get; }
+
+    // File and Directory Entries API: webkitRelativePath is a '/'-separated path whose last segment is the file name. A host that hands over
+    // anything else (an absolute path, a '..' climb) would let a page see where the folder lives, so it is refused here.
+    private static void ValidateRelativePath(string relativePath, string name)
+    {
+        if (relativePath.Contains('\\') || relativePath[0] == '/' || relativePath[^1] == '/')
+        {
+            throw new ArgumentException("A relative path uses '/' between names and does not start or end with one.", nameof(relativePath));
+        }
+
+        foreach (string seg in relativePath.Split('/'))
+        {
+            if (seg.Length == 0 || seg == "." || seg == "..")
+            {
+                throw new ArgumentException("A relative path has no empty, '.' or '..' segment.", nameof(relativePath));
+            }
+        }
+
+        if (!relativePath.EndsWith(name, StringComparison.Ordinal) || (relativePath.Length > name.Length && relativePath[relativePath.Length - name.Length - 1] != '/'))
+        {
+            throw new ArgumentException("A relative path ends in the file name.", nameof(relativePath));
+        }
+    }
 
     /// <summary>The size in bytes.</summary>
     public long Size { get; }
@@ -58,18 +94,25 @@ public enum HostRequestKind : byte
 /// <summary>A request to choose files for a file input (activated by a click, Space or Enter).</summary>
 public sealed class FileChooserRequest
 {
-    internal FileChooserRequest(Node input, bool multiple, string accept)
+    internal FileChooserRequest(Node input, bool multiple, string accept, bool directory = false)
     {
         Input = input;
         Multiple = multiple;
+        Directory = directory;
         Accept = accept;
     }
 
     /// <summary>The <c>input type=file</c> element. Answer with <see cref="InteractivePage.ChooseFiles"/> or <see cref="InteractivePage.CancelFileChooser"/>.</summary>
     public Node Input { get; }
 
-    /// <summary>Whether the input has the <c>multiple</c> attribute; a single input keeps only the first file given.</summary>
+    /// <summary>Whether the input has the <c>multiple</c> attribute; a single input without <c>webkitdirectory</c> keeps only the first file given.</summary>
     public bool Multiple { get; }
+
+    /// <summary>
+    /// Whether the input has the <c>webkitdirectory</c> attribute: the user picks a folder and the answer is every file below it, each with its
+    /// <see cref="HostFile.RelativePath"/>. Such an input keeps all the files whether or not it has <c>multiple</c>.
+    /// </summary>
+    public bool Directory { get; }
 
     /// <summary>The <c>accept</c> attribute, or the empty string. It is a hint for the chooser; the engine keeps what the host returns.</summary>
     public string Accept { get; }

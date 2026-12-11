@@ -385,6 +385,45 @@ public class PickerControlTests
         Assert.True(p.GetValidity(Ix.Id(p, "f")).Valid);
     }
 
+    [Fact]
+    public void AFolderInputTellsTheHostItWantsAFolderAndKeepsEveryFileWithItsRelativePath()
+    {
+        InteractivePage p = Focused("<form id=form><input type=file id=f name=up webkitdirectory style=\"" + Style + "\"><button id=go name=go>go</button></form>", "f");
+        var host = new RecordingHost { TakeFiles = true };
+        p.FormHost = host;
+        Key(p, " ");
+        Assert.Single(host.FileRequests);
+        Assert.True(host.FileRequests[0].Directory);
+        Assert.False(host.FileRequests[0].Multiple);
+        p.ChooseFiles(Ix.Id(p, "f"),
+        [
+            new HostFile("a.txt", 1, "text/plain", relativePath: "docs/a.txt"),
+            new HostFile("b.txt", 2, "text/plain", relativePath: "docs/sub/b.txt"),
+            new HostFile("c.txt", 3, relativePath: "docs/sub/c.txt"),
+        ]);
+        IReadOnlyList<HostFile> files = p.GetFiles(Ix.Id(p, "f"));
+        Assert.Equal(["docs/a.txt", "docs/sub/b.txt", "docs/sub/c.txt"], files.Select(f => f.RelativePath).ToArray());
+        Assert.Equal("C:\\fakepath\\a.txt", Value(p, "f"));
+        FormEntries? sent = null;
+        p.FormSubmitted += (_, entries) => sent = entries;
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "go"));
+        Click(p, r.X + 3, r.Y + 3);
+        Assert.NotNull(sent);
+        Assert.Equal(["up=docs/a.txt", "up=docs/sub/b.txt", "up=docs/sub/c.txt", "go="],
+            Enumerable.Range(0, sent!.Count).Select(i => sent[i].Key + "=" + sent[i].Value).ToArray());
+    }
+
+    [Fact]
+    public void AnOrdinaryPickHasNoRelativePathAndABadOneIsRefused()
+    {
+        Assert.Equal(string.Empty, new HostFile("a.txt", 1).RelativePath);
+        Assert.Throws<ArgumentException>(() => new HostFile("a.txt", 1, relativePath: "/etc/a.txt"));
+        Assert.Throws<ArgumentException>(() => new HostFile("a.txt", 1, relativePath: "../a.txt"));
+        Assert.Throws<ArgumentException>(() => new HostFile("a.txt", 1, relativePath: "d\\a.txt"));
+        Assert.Throws<ArgumentException>(() => new HostFile("a.txt", 1, relativePath: "d/b.txt"));
+        Assert.Equal("a.txt", new HostFile("a.txt", 1, relativePath: "a.txt").RelativePath);
+    }
+
     // ------------------------------------------------------------------ datalist
 
     private const string ListHtml = "<datalist id=l><option value='Apple'><option value='Banana' label='Yellow'><option value='Cherry'><option value='Blueberry' disabled></datalist>";

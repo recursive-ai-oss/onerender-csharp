@@ -149,7 +149,7 @@ public sealed partial class InteractivePage
             case "file":
                 foreach (HostFile f in FilesOf(n))
                 {
-                    entries.Append(name, f.Name);
+                    entries.Append(name, f.RelativePath.Length != 0 ? f.RelativePath : f.Name);
                 }
 
                 break;

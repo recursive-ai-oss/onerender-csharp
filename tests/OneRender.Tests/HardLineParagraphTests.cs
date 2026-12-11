@@ -100,16 +100,16 @@ public class HardLineParagraphTests
     [InlineData("width:300px;height:200px;font:13px monospace", 1)]
     [InlineData("width:140px;height:200px;font:14px sans-serif", 2)]
     [InlineData("width:700px;height:200px;font:13px serif;white-space:pre", 3)]
-    [InlineData("width:220px;height:200px;font:15px sans-serif;white-space:pre-line", -4)]
+    [InlineData("width:220px;height:200px;font:15px sans-serif;white-space:pre-line", 4)]
     [InlineData("width:180px;height:200px;font:13px monospace;white-space:break-spaces;tab-size:2", 5)]
     [InlineData("width:260px;height:200px;font:13px sans-serif;direction:rtl;text-align:justify", 6)]
     [InlineData("width:260px;height:200px;font:13px sans-serif;text-indent:20px;line-height:1.7;letter-spacing:1px;word-spacing:3px", 7)]
     [InlineData("width:200px;height:200px;font:13px sans-serif;overflow-wrap:anywhere;padding:7px;border:3px solid #333;hyphens:auto", 8)]
     public void EditingTheTextGivesTheFragmentsOfAFreshPage(string css, int seed)
     {
-        // pre-line collapses spaces, so its text does not map one to one onto the source and it is laid out whole (and must still equal a fresh page).
-        bool windowed = seed > 0;
-        var rng = new Random(Math.Abs(seed));
+        // pre-line collapses spaces, so its text does not map one to one onto the source: the offsets are compared and shifted, not assumed.
+        bool windowed = true;
+        var rng = new Random(seed);
         string text = RandomText(rng, 140);
         InteractivePage p = Make(Html(text, css));
         var host = p.Page.Document.Root.QuerySelectorAll("textarea")[0];

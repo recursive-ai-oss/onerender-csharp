@@ -11,13 +11,24 @@ int n = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.In
 
 string Textarea(int lines)
 {
-    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0'><textarea id=ta style='width:780px;height:560px;font:13px monospace'>");
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0'><textarea id=ta style='width:780px;height:560px;font:13px monospace" + (Environment.GetEnvironmentVariable("WS") is { Length: > 0 } ws ? ";white-space:" + ws : "") + "'>");
     for (int i = 0; i < lines; i++)
     {
         sb.Append("Line ").Append(i).Append(": the quick brown fox jumps over the lazy dog\n");
     }
 
     return sb.Append("</textarea></body></html>").ToString();
+}
+
+string LongInput(int chars)
+{
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0'><input id=ta style='width:600px;font:13px monospace' value='");
+    for (int i = 0; sb.Length < chars; i++)
+    {
+        sb.Append("word").Append(i).Append(' ');
+    }
+
+    return sb.Append("'></body></html>").ToString();
 }
 
 string Rows(int rows)
@@ -267,14 +278,14 @@ else if (mode == "start")
         Console.WriteLine($"start {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
     }
 }
-else if (mode is "type" or "typece")
+else if (mode is "type" or "typein" or "typece")
 {
     // Typing in the middle of a long textarea (type N lines) or contenteditable (typece N paragraphs): the cost of one character and of the paint after it.
-    string html = mode == "type" ? Textarea(n) : Editable(n);
+    string html = mode == "type" ? Textarea(n) : mode == "typein" ? LongInput(n) : Editable(n);
     InteractivePage p = Make(html, out Painter painter, out RetainedDisplayList list, out PaintOptions po);
     p.Repaint(painter, list, in po);
-    var host = p.Page.Document.Root.QuerySelectorAll(mode == "type" ? "textarea" : "div")[0];
-    if (mode == "type")
+    var host = p.Page.Document.Root.QuerySelectorAll(mode == "type" ? "textarea" : mode == "typein" ? "input" : "div")[0];
+    if (mode is "type" or "typein")
     {
         p.Focus(host);
         int at = (int)(p.GetValue(host).Length * (double.TryParse(Environment.GetEnvironmentVariable("POS"), System.Globalization.CultureInfo.InvariantCulture, out double pos) ? pos : 0)) + 100;
@@ -301,7 +312,7 @@ else if (mode is "type" or "typece")
         double ins = Ms(sw);
         sw.Restart();
         int items = p.Repaint(painter, list, in po);
-        if (mode == "type") Console.WriteLine($"   value length {p.GetValue(host).Length}");
+        if (mode is "type" or "typein") Console.WriteLine($"   value length {p.GetValue(host).Length}");
         if (mode == "typece") Console.WriteLine($"   rebuilds {p.MutationRebuildCount} flushes {p.MutationFlushCount} reason {p.LastMutationRebuildReason}");
         RectF db = list.Damage.Bounds;
         Console.WriteLine($"type {i}: insert {ins:F1} ms, repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}, damage {db.Width:F0}x{db.Height:F0}");
