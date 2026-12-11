@@ -151,6 +151,15 @@ public sealed class InteractionOptions
     /// </summary>
     public bool WrapTabNavigation { get; init; }
 
+    /// <summary>
+    /// How long the page may stay unchanged, in the host's milliseconds, before it frees what only makes its next update quick
+    /// (<see cref="InteractivePage.TrimMemory"/>): the spare layout tree, the records that let a layout reuse the one before, the
+    /// painter's working arrays, the hit-test index and the spare display list. The first change after that is laid out and painted in
+    /// full, which takes noticeable time on a page of tens of thousands of boxes. The trim runs inside <see cref="InteractivePage.Advance"/>;
+    /// <see cref="InteractivePage.NextIdleTrimTime"/> tells a host when to call it. Default 0: never.
+    /// </summary>
+    public double IdleTrimMs { get; init; }
+
     /// <summary>The page's animation clock at creation, in the host's milliseconds. Animations and transitions started by the first style begin at this time. Default 0.</summary>
     public double AnimationStartTime { get; init; }
 

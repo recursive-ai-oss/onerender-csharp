@@ -258,6 +258,15 @@ public sealed class HitTester
         }
     }
 
+    // Frees the index; the next query builds it again.
+    internal void TrimMemory()
+    {
+        AllocateScratch(64);
+        _built = -1;
+        _builtVersion = -1;
+        _sortCount = 0;
+    }
+
     private void EnsureCapacity(int n)
     {
         if (_flags.Length >= n)
@@ -265,7 +274,11 @@ public sealed class HitTester
             return;
         }
 
-        int size = Math.Max(n, _flags.Length * 2);
+        AllocateScratch(Math.Max(n, _flags.Length * 2));
+    }
+
+    private void AllocateScratch(int size)
+    {
         _flags = new ushort[size];
         _owner = new int[size];
         _context = new int[size];

@@ -134,7 +134,7 @@ public sealed partial class BlockLayoutEngine
     internal LayoutDelta Delta { get; } = new();
 
     /// <summary>
-    /// Drops what a later layout would reuse: the records of the layout that ran and the spare tree it writes the next one into. The next layout
+    /// Drops what a later layout would reuse: the records of the layout that ran, the spare tree it writes the next one into and the inline workers' tables. The next layout
     /// is a full one and builds them again. Between layouts only.
     /// </summary>
     internal void ReleaseReuseState()
@@ -147,6 +147,9 @@ public sealed partial class BlockLayoutEngine
         _memoValid = false;
         _memoBoxes = null;
         _memoOut = null;
+        (_inline as InlineLayoutEngine)?.ReleaseWorkers();
+        _frag.ReleaseTree();
+        _lastFragment = default;
     }
 
     private void EndReuse(BoxTree boxes, in LayoutInput input, FragmentTree output)
