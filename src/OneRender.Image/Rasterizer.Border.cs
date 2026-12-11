@@ -93,9 +93,10 @@ internal sealed partial class Rasterizer
         }
     }
 
-    // A side that draws nothing counts as fine; one that draws must be solid and opaque.
+    // A side that draws nothing counts as fine; one that draws must be opaque and one flat color or two flat shades of it (solid, inset, outset,
+    // groove, ridge), so the strips and wedges below meet at a corner without the page showing through.
     private static bool SolidOpaque(in BorderSide s) =>
-        s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || (s.Style == BorderStyle.Solid && s.Color.A >= 1f);
+        s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || (s.Style is BorderStyle.Solid or BorderStyle.Inset or BorderStyle.Outset or BorderStyle.Groove or BorderStyle.Ridge && s.Color.A >= 1f);
 
     private void JoinCorner(in BorderSide a, in BorderSide b, float x, float y, float w, float h)
     {
