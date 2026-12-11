@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using OneRender.Layout;
 using OneRender.Style;
@@ -122,5 +123,62 @@ public sealed partial class HtmlPage
         }
 
         return ContainerSizes.Create(list);
+    }
+
+    /// <summary>The most times the page is built again because a multicol container had a different number of columns than the markers made for it.</summary>
+    internal const int MaxColumnMarkerPasses = 3;
+
+    /// <summary>True when some container has column scroll markers, so counting its columns is worth doing.</summary>
+    internal bool HasColumnMarkerHosts => Styled.ColumnMarkerHosts.Count > 0;
+
+    /// <summary>
+    /// Counts the columns of each multicol container that has column scroll markers and remembers the counts. Returns true when a count differs
+    /// from the number of markers the page was built with, so the page has to be built again.
+    /// </summary>
+    internal bool SyncColumnMarkers()
+    {
+        StyledTree st = Styled;
+        if (st.ColumnMarkerHosts.Count == 0 || Scroll.Columns is not { } state)
+        {
+            return false;
+        }
+
+        bool stale = false;
+        foreach ((int source, int made) in st.ColumnMarkerHosts.ToList())
+        {
+            int columns = ColumnFragmentsOf(source).Count;
+            state.Counts[source] = columns;
+            stale |= columns != made;
+        }
+
+        return stale;
+    }
+
+    /// <summary>The column fragments of the multicol container made for the document node, in order; empty when it has none.</summary>
+    internal List<Fragment> ColumnFragmentsOf(int source)
+    {
+        var list = new List<Fragment>();
+        StyledNode sn = Styled.FindBySource(source);
+        if (sn.IsNull)
+        {
+            return list;
+        }
+
+        Box box = Boxes.PrincipalBox(sn);
+        Fragment f = box.IsNull ? default : Fragments.FragmentOf(box);
+        if (f.IsNull)
+        {
+            return list;
+        }
+
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Column)
+            {
+                list.Add(c);
+            }
+        }
+
+        return list;
     }
 }

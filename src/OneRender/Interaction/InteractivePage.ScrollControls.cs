@@ -135,7 +135,9 @@ public sealed partial class InteractivePage
                 targetNodes[i] = InSnapshot(_page.Document.GetNode(targets[i]));
             }
 
-            if (keys.AsSpan().SequenceEqual(_appliedDisabled) && targets.AsSpan().SequenceEqual(_appliedCurrent))
+            (int Owner, int Column)[] columns = CurrentColumns();
+            (int Owner, int Column)[] oldColumns = ColumnsAsBuilt();
+            if (keys.AsSpan().SequenceEqual(_appliedDisabled) && targets.AsSpan().SequenceEqual(_appliedCurrent) && columns.AsSpan().SequenceEqual(oldColumns))
             {
                 return changed;
             }
@@ -146,10 +148,17 @@ public sealed partial class InteractivePage
             int[] oldTargets = _appliedCurrent;
             _appliedDisabled = keys;
             _appliedCurrent = targets;
+            ColumnMarkerState columnState = _page.Scroll.Columns;
+            columnState.Current.Clear();
+            foreach ((int owner, int column) in columns)
+            {
+                columnState.Current[owner] = column;
+            }
+
             LiveDocumentStyles live = EnsureLive();
             var changedParts = new List<int>();
             bool sameContent = true;
-            CollectChangedParts(st, oldKeys, keys, oldTargets, targets, changedParts);
+            CollectChangedParts(st, oldKeys, keys, oldTargets, targets, oldColumns, columns, changedParts);
             // A link of a scroll-target-group is an ordinary element: its own styled node is restyled when it gains or loses :target-current.
             var flippedLinks = new HashSet<int>(oldTargets);
             flippedLinks.SymmetricExceptWith(targets);
@@ -177,6 +186,16 @@ public sealed partial class InteractivePage
                 sameContent = string.Equals(oldContent[i], ContentOf(after, st, changedParts[i]), StringComparison.Ordinal);
             }
 
+            // A column marker's content may differ between the current column and the others, which the pseudo-class does not show to ContentOf.
+            for (int i = 0; i < changedParts.Count && sameContent; i++)
+            {
+                if (st.ColumnIndexOf(changedParts[i]) >= 0)
+                {
+                    Node host = _page.Document.GetNode(st.PartOwnerOf(changedParts[i]));
+                    sameContent = string.Equals(ContentOfStyle(after.GetColumnMarkerStyle(host, true)), ContentOfStyle(after.GetColumnMarkerStyle(host, false)), StringComparison.Ordinal);
+                }
+            }
+
             // Only the parts whose state changed are restyled, unless a part's generated content or display depends on the state (then the boxes
             // differ and the page is built again).
             if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts, .. linkNodes], _motionNow, cancellationToken))
@@ -195,12 +214,14 @@ public sealed partial class InteractivePage
     }
 
     // The styled nodes of the parts whose :disabled or :target-current state differs between two readings.
-    private static void CollectChangedParts(StyledTree st, long[] oldKeys, long[] newKeys, int[] oldTargets, int[] newTargets, List<int> parts)
+    private static void CollectChangedParts(StyledTree st, long[] oldKeys, long[] newKeys, int[] oldTargets, int[] newTargets, (int Owner, int Column)[] oldColumns, (int Owner, int Column)[] newColumns, List<int> parts)
     {
         var flipped = new HashSet<long>(oldKeys);
         flipped.SymmetricExceptWith(newKeys);
         var flippedTargets = new HashSet<int>(oldTargets);
         flippedTargets.SymmetricExceptWith(newTargets);
+        var flippedColumns = new HashSet<(int, int)>(oldColumns);
+        flippedColumns.SymmetricExceptWith(newColumns);
         foreach ((int part, int owner) in st.ScrollParts)
         {
             if (part >= st.Count || st.IsFreeSlot(part))
@@ -219,7 +240,14 @@ public sealed partial class InteractivePage
 
                     break;
                 case StyledNodeKind.ScrollMarker:
-                    if (flippedTargets.Contains(owner))
+                    if (st.ColumnIndexOf(part) is var column and >= 0)
+                    {
+                        if (flippedColumns.Contains((owner, column)))
+                        {
+                            parts.Add(part);
+                        }
+                    }
+                    else if (flippedTargets.Contains(owner))
                     {
                         parts.Add(part);
                     }
@@ -234,6 +262,11 @@ public sealed partial class InteractivePage
     {
         int owner = st.PartOwnerOf(part);
         ComputedStyle? ps = owner < 0 ? null : styles.GetPseudoStyle(styles.Document.GetNode(owner), st.PseudoOf(part));
+        return ContentOfStyle(ps);
+    }
+
+    private static string ContentOfStyle(ComputedStyle? ps)
+    {
         if (ps is null)
         {
             return "\0none";
@@ -314,6 +347,18 @@ public sealed partial class InteractivePage
         }
 
         BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
+        if (TryCurrentScrollTarget(scroller, viewport, fragment, out int made, out int madeColumn) && madeColumn < 0)
+        {
+            // A marker that was activated or focused stays current until the container is scrolled any other way.
+            for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
+            {
+                if (st.PartOwnerOf(m) == made && st.ColumnIndexOf(m) < 0 && (StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker)
+                {
+                    return made;
+                }
+            }
+        }
+
         bool horizontal = r.MaxX > r.MinX && !(r.MaxY > r.MinY);
         Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
         double p0 = horizontal ? port.X : port.Y, p1 = p0 + (horizontal ? port.Width : port.Height);
@@ -322,7 +367,7 @@ public sealed partial class InteractivePage
         for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
         {
             int src = st.PartOwnerOf(m);
-            if (src < 0 || (StyledNodeKind)st.KindOf(m) != StyledNodeKind.ScrollMarker)
+            if (src < 0 || (StyledNodeKind)st.KindOf(m) != StyledNodeKind.ScrollMarker || st.ColumnIndexOf(m) >= 0)
             {
                 continue;
             }
@@ -393,8 +438,23 @@ public sealed partial class InteractivePage
         switch ((StyledNodeKind)st.KindOf(part))
         {
             case StyledNodeKind.ScrollMarker:
-                // The marker's element is a scroll target of the container whose group holds the marker; only that container moves.
-                return ScrollIntoView(owner, new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Start, Container = ScrollIntoViewContainer.Nearest });
+            {
+                if (st.ColumnIndexOf(part) is var column and >= 0)
+                {
+                    return ActivateColumnMarker(owner, column);
+                }
+
+                // The marker's element is a scroll target of the container whose group holds the marker; only that container moves, and the
+                // marker stays the current one while it stays there (CSS Overflow 5 section 2.1).
+                bool moved = ScrollIntoView(owner, new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Start, Container = ScrollIntoViewContainer.Nearest });
+                int groupOwner = st.PartOwnerOf(st.ParentOf(part));
+                if (groupOwner >= 0)
+                {
+                    SetCurrentScrollTarget(_page.Document.GetNode(groupOwner), ownerSource, -1);
+                }
+
+                return moved;
+            }
 
             case StyledNodeKind.ScrollButton:
             case StyledNodeKind.ScrollButtonSibling:
@@ -509,7 +569,11 @@ public sealed partial class InteractivePage
 
     private const long SelfStop = -1;
 
-    private long PartKey(int node) => ((long)_page.Styled.PartOwnerOf(node) * 64) + (int)_page.Styled.PseudoOf(node);
+    private long PartKey(int node)
+    {
+        StyledTree st = _page.Styled;
+        return ((long)st.PartOwnerOf(node) * 64) + (int)st.PseudoOf(node) + ((long)(st.ColumnIndexOf(node) + 1) << 40);
+    }
 
     // The stops of one scroll container in order: its markers, its enabled buttons, then the container itself (SelfStop). Chrome orders them so
     // whether the group is before or after the container.
@@ -596,6 +660,7 @@ public sealed partial class InteractivePage
         }
 
         _focusPart = stops[next];
+        NoteFocusedMarker();
         _focusVisible = true;
         MarkDirty();
         outcome = InputOutcome.FocusChanged;
@@ -614,6 +679,22 @@ public sealed partial class InteractivePage
         if (stops.Count > 1)
         {
             _focusPart = forward ? stops[0] : stops[^1];
+            NoteFocusedMarker();
+        }
+    }
+
+    // Chrome makes a marker whose element has keyboard focus the current one, until the container is scrolled (probed on Chrome 155 for the markers
+    // of elements; the markers of columns keep following the scroll position).
+    private void NoteFocusedMarker()
+    {
+        if (FocusedPartNode() is var part and >= 0 && (StyledNodeKind)_page.Styled.KindOf(part) == StyledNodeKind.ScrollMarker && _page.Styled.ColumnIndexOf(part) < 0)
+        {
+            StyledTree st = _page.Styled;
+            int container = st.PartOwnerOf(st.ParentOf(part));
+            if (container >= 0)
+            {
+                SetCurrentScrollTarget(_page.Document.GetNode(container), st.PartOwnerOf(part), -1);
+            }
         }
     }
 

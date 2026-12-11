@@ -38,7 +38,19 @@ An element with `scroll-target-group: auto` is a marker group whose links are th
 
 `InteractivePage.GetScrollControls(element)` returns the parts a container generates: buttons as `button` (named by their content, `Disabled` when the container cannot scroll that way), the group as `navigation`, markers as `link` (named by their content, `Current` for the current one), with their viewport bounds and focus. `PerformScrollControl` does what a client's press does.
 
+## Column markers (`::column::scroll-marker`)
+
+A multicol scroll container whose `::column::scroll-marker` has content and that has a marker group gets one marker for each column fragment (overflow columns included) in its group, after the markers of the elements inside it; the group role, the markers' `link` role and the tab stops are the same. Only the layout knows how many columns there are, so the page is laid out with the count it last measured (none the first time) and built again when the count differs; a container that is resized, or whose content changes, follows. The markers inherit from `::column` when a rule styles it, else from the container.
+
+- Each marker scrolls its column to the start of the scrollport (a click, Enter or `PerformScrollControl`), and is then the current column until the container is scrolled any other way.
+- The current column follows the scroll position as Chrome 155 does: the column whose scroll-into-view position is nearest the scroll position, after the positions within an eighth of the scrollport (at most half the scroll range) of either end are spread over that margin (CSS Overflow 5 section 3.1.8, "redistribute unreachable target positions"), so the last column is current at the end. Probed at 1 px steps on 18 columns of 93.3 px with a 10 px gap in a 300 px scrollport: the switch from column n to n+1 comes at half a column step (51.67 px), and the last three columns at 1530, 1545 and the end.
+- `:target-current` per column is made by restyling the marker with the container counted as the current target (the cascade has one `::column::scroll-marker` style per container). A column marker's focus does not make it current (Chrome 155 does not).
+- The markers of elements keep the rule above (first target at least half visible, from Chrome 156's captures), which differs from the nearest-position rule Chrome 155 uses for columns and for elements near the ends of the scroll range.
+
+## Current scroll target
+
+A marker that is activated (click, Enter, `PerformScrollControl`) or, for an element's marker, focused, is the current marker of its group until its container is scrolled any other way (CSS Overflow 5 section 2.1), as Chrome shows after tabbing through the markers.
+
 ## Not done
 
-- `::column` scroll markers for multicolumn containers (Chrome 155 makes one marker per column).
-- Chrome makes a marker the current one while it has keyboard focus, until the container scrolls; here the current marker follows the scroll position only.
+- Chrome 155 gives `::scroll-marker-group` `contain: size` (the recommended user agent rule), so a group with an automatic height collapses to its borders; here it still sizes to its markers.

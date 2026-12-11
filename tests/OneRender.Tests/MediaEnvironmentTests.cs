@@ -296,6 +296,7 @@ public class MediaEnvironmentTests
         p.SetInputDevices(InputDevices.MouseAndTouch);
         Assert.True(p.MatchMedia("(any-pointer:fine)").Matches);
         Assert.True(p.MatchMedia("(any-hover:hover)").Matches);
+        Assert.True(p.MatchMedia("(any-pointer:coarse)").Matches); // a set: both kinds match on a mouse and touch host
         Assert.True(p.MatchMedia("(pointer:coarse)").Matches); // the primary device is unchanged
         Assert.True(p.MatchMedia("(hover:none)").Matches);
 
@@ -311,6 +312,8 @@ public class MediaEnvironmentTests
         var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Media = coarse, InputDevices = InputDevices.MouseAndTouch };
         InteractivePage p = InteractivePage.Create("<html><head><style>@media (any-pointer:fine){#a{background:#0a0a0a}}</style></head><body><div id=a></div></body></html>", options);
         Assert.Equal("rgb(10, 10, 10)", Background(p, "a"));
+        InteractivePage both = InteractivePage.Create("<html><head><style>#a{background:#000}@media (any-pointer:coarse){#a{background:#010101}}@media (any-pointer:fine){#a{background:#020202}}@media (any-pointer:coarse) and (any-pointer:fine){#a{background:#030303}}</style></head><body><div id=a></div></body></html>", options);
+        Assert.Equal("rgb(3, 3, 3)", Background(both, "a"));
         Assert.True(options.InputDevices!.Pointers.HasFlag(PointerKinds.Fine));
         Assert.Equal(InputDevices.Touch, InputDevices.From(coarse));
     }

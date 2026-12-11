@@ -35,7 +35,7 @@ public sealed record InputDevices(PointerKinds Pointers, bool AnyHover)
     public static InputDevices MouseAndTouch { get; } = new(PointerKinds.Fine | PointerKinds.Coarse, true);
 
     /// <summary>
-    /// The set a single-valued <see cref="MediaFeatures"/> describes: its <c>any-pointer</c> and <c>any-hover</c> values.
+    /// The set a <see cref="MediaFeatures"/> describes: its <c>any-pointer</c> set and <c>any-hover</c> value.
     /// </summary>
     /// <param name="media">The features.</param>
     /// <returns>The set.</returns>
@@ -43,19 +43,23 @@ public sealed record InputDevices(PointerKinds Pointers, bool AnyHover)
     public static InputDevices From(MediaFeatures media)
     {
         ArgumentNullException.ThrowIfNull(media);
-        PointerKinds kinds = media.AnyPointer switch
+        PointerKinds kinds = PointerKinds.None;
+        if ((media.AnyPointers & PointerCapabilities.Fine) != 0)
         {
-            PointerCapability.Fine => PointerKinds.Fine,
-            PointerCapability.Coarse => PointerKinds.Coarse,
-            _ => PointerKinds.None,
-        };
+            kinds |= PointerKinds.Fine;
+        }
+
+        if ((media.AnyPointers & PointerCapabilities.Coarse) != 0)
+        {
+            kinds |= PointerKinds.Coarse;
+        }
+
         return new InputDevices(kinds, media.AnyHover == HoverCapability.Hover);
     }
 
     /// <summary>
-    /// The features with <c>any-pointer</c> and <c>any-hover</c> answering for this set. OneHtml's <see cref="MediaFeatures"/> holds one value for each, so a set with
-    /// both kinds is reported as the most accurate one, <c>fine</c>: <c>(any-pointer: fine)</c> and <c>(any-hover: hover)</c> match as they should, and
-    /// <c>(any-pointer: coarse)</c> matches only on a host with no fine device until the features hold sets.
+    /// The features with <c>any-pointer</c> and <c>any-hover</c> answering for this set: a set with both kinds makes both <c>(any-pointer: fine)</c> and
+    /// <c>(any-pointer: coarse)</c> match (Media Queries 4 §5.3), in the cascade and in <c>matchMedia</c>.
     /// </summary>
     /// <param name="media">The features to start from.</param>
     /// <returns>A copy with the two features set.</returns>
@@ -63,10 +67,17 @@ public sealed record InputDevices(PointerKinds Pointers, bool AnyHover)
     public MediaFeatures ApplyTo(MediaFeatures media)
     {
         ArgumentNullException.ThrowIfNull(media);
-        return media with
+        PointerCapabilities set = PointerCapabilities.None;
+        if ((Pointers & PointerKinds.Fine) != 0)
         {
-            AnyPointer = (Pointers & PointerKinds.Fine) != 0 ? PointerCapability.Fine : (Pointers & PointerKinds.Coarse) != 0 ? PointerCapability.Coarse : PointerCapability.None,
-            AnyHover = AnyHover ? HoverCapability.Hover : HoverCapability.None,
-        };
+            set |= PointerCapabilities.Fine;
+        }
+
+        if ((Pointers & PointerKinds.Coarse) != 0)
+        {
+            set |= PointerCapabilities.Coarse;
+        }
+
+        return media with { AnyPointers = set, AnyHover = AnyHover ? HoverCapability.Hover : HoverCapability.None };
     }
 }

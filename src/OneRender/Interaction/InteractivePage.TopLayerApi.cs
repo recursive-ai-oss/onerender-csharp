@@ -118,12 +118,73 @@ public sealed partial class InteractivePage
             return modal ? InputOutcome.None : throw new InvalidOperationException("The dialog is already open and not modal.");
         }
 
+        // HTML "show a modal dialog": a cancelable beforetoggle first; a listener that cancels it, removes the dialog or opens it itself ends the call.
+        if (!_events.Dispatch(new ToggleEvent("beforetoggle", "closed", "open", cancelable: true), TargetOf(dialog)))
+        {
+            return FlushStates(cancellationToken);
+        }
+
+        dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || _page.IsRemoved(dialog) || FocusRules.HasAttribute(dialog, "open"))
+        {
+            return FlushStates(cancellationToken);
+        }
+
         MutableNode previous = _focused.IsNull ? default : _bridge.ToMutable(_focused);
         InputOutcome outcome = SetAttribute(dialog, "open", string.Empty, cancellationToken);
         outcome |= SetModal(_bridge.ToNode(m), true, cancellationToken);
         _closeStack.Add(m);
         _topLayerMoved = true;
         _previousFocus[m] = previous;
+        QueueToggle(m, "closed", "open");
+        outcome |= RunDialogFocusingSteps(m, cancellationToken);
+        return outcome | FlushStates(cancellationToken);
+    }
+
+    /// <summary>
+    /// <c>dialog.show()</c> (HTML §4.11.4): opens the dialog without making it modal, so the page behind it stays usable, and runs the dialog focusing steps.
+    /// A cancelable <c>beforetoggle</c> comes first and <c>toggle</c> follows (see <see cref="DispatchQueuedEvents"/>). An open non-modal dialog is left as it is.
+    /// </summary>
+    /// <param name="dialog">A <c>dialog</c> element of this page.</param>
+    /// <param name="cancellationToken">Cancels a relayout.</param>
+    /// <returns>What changed on the page; nothing when the dialog is already open.</returns>
+    /// <exception cref="ArgumentException"><paramref name="dialog"/> is not a <c>dialog</c> element of this page.</exception>
+    /// <exception cref="InvalidOperationException">The dialog is open as a modal, or is not in the document.</exception>
+    public InputOutcome ShowDialog(Node dialog, CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        if (dialog.IsNull || !FocusRules.IsHtml(dialog, "dialog") || !_bridge.Knows(dialog))
+        {
+            throw new ArgumentException("The element is not a dialog of this page.", nameof(dialog));
+        }
+
+        MutableNode m = _bridge.ToMutable(dialog);
+        if (m.IsNull || _page.IsRemoved(dialog))
+        {
+            throw new InvalidOperationException("The dialog is not in the document.");
+        }
+
+        if (FocusRules.HasAttribute(dialog, "open"))
+        {
+            return _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true ? throw new InvalidOperationException("The dialog is already open as a modal.") : InputOutcome.None;
+        }
+
+        if (!_events.Dispatch(new ToggleEvent("beforetoggle", "closed", "open", cancelable: true), TargetOf(dialog)))
+        {
+            return FlushStates(cancellationToken);
+        }
+
+        dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || _page.IsRemoved(dialog) || FocusRules.HasAttribute(dialog, "open"))
+        {
+            return FlushStates(cancellationToken);
+        }
+
+        MutableNode previous = _focused.IsNull ? default : _bridge.ToMutable(_focused);
+        InputOutcome outcome = SetAttribute(dialog, "open", string.Empty, cancellationToken);
+        _topLayerMoved = true;
+        _previousFocus[m] = previous;
+        QueueToggle(m, "closed", "open");
         outcome |= RunDialogFocusingSteps(m, cancellationToken);
         return outcome | FlushStates(cancellationToken);
     }
@@ -195,12 +256,20 @@ public sealed partial class InteractivePage
     // the opener; close(), Escape and a close request keep the standard order (blur, focusout, focus, focusin).
     private bool _focusInOutAfter;
 
-    private InputOutcome CloseDialogCore(MutableNode m, string? returnValue, CancellationToken ct, bool fromSubmission = false)
+    private InputOutcome CloseDialogCore(MutableNode m, string? returnValue, CancellationToken ct, bool fromSubmission = false, bool fromCloseRequest = false)
     {
         Node dialog = _bridge.ToNode(m);
         if (dialog.IsNull || !FocusRules.HasAttribute(dialog, "open"))
         {
             return InputOutcome.None;
+        }
+
+        // HTML "close the dialog": a beforetoggle that cannot be canceled, then the dialog closes whatever its listeners did, unless one of them already closed it.
+        _events.Dispatch(new ToggleEvent("beforetoggle", "open", "closed"), TargetOf(dialog));
+        dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || !FocusRules.HasAttribute(dialog, "open"))
+        {
+            return FlushStates(ct);
         }
 
         if (returnValue is not null)
@@ -243,7 +312,19 @@ public sealed partial class InteractivePage
         }
 
         _topLayerMoved = true;
-        _queued.Add(new QueuedEvent(m, true, string.Empty, string.Empty));
+        // Chrome queues the toggle before the close event, except when the user's own close request (Escape) closed the dialog: the close event
+        // comes first then. A toggle still waiting from an earlier change is replaced by this one, so it goes after a close already queued.
+        if (fromCloseRequest)
+        {
+            _queued.Add(new QueuedEvent(m, true, string.Empty, string.Empty));
+            QueueToggle(m, "open", "closed");
+        }
+        else
+        {
+            QueueToggle(m, "open", "closed");
+            _queued.Add(new QueuedEvent(m, true, string.Empty, string.Empty));
+        }
+
         return outcome | FlushStates(ct);
     }
 
@@ -480,7 +561,7 @@ public sealed partial class InteractivePage
 
         if (FocusRules.IsHtml(e, "dialog"))
         {
-            return CloseDialogCore(top, null, ct);
+            return CloseDialogCore(top, null, ct, fromCloseRequest: true);
         }
 
         return HidePopoverCore(top, true, ct);

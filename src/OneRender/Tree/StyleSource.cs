@@ -45,6 +45,41 @@ internal readonly struct StyleSource
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind) =>
         _live is not null ? _live.GetPseudoStyle(element, kind) : _snapshot!.GetPseudoStyle(element, kind);
 
+    /// <summary>
+    /// The style of the container's <c>::column::scroll-marker</c> as a marker that is, or is not, the current one: the cascade has one style per
+    /// container, so the variant the other state gives is read from the same cascade with the container added to or taken out of the set that
+    /// matches <c>:target-current</c>.
+    /// </summary>
+    public ComputedStyle? GetColumnMarkerStyle(Node container, bool current)
+    {
+        StyleContext context = _live is not null ? _live.GetContext() : _snapshot!.Context;
+        bool inSet = false;
+        var others = new List<Node>();
+        foreach (Node n in context.TargetCurrentSet)
+        {
+            if (n.Index == container.Index)
+            {
+                inSet = true;
+            }
+            else
+            {
+                others.Add(n);
+            }
+        }
+
+        if (inSet == current)
+        {
+            return GetPseudoStyle(container, PseudoElementKind.ColumnScrollMarker);
+        }
+
+        if (current)
+        {
+            others.Add(container);
+        }
+
+        return ToSnapshot().WithContext(context.WithTargetCurrentSet(others)).GetPseudoStyle(container, PseudoElementKind.ColumnScrollMarker);
+    }
+
     /// <summary>The keyframes of each animation in the style's <c>animation-name</c> list (see OneHtml's <c>GetAnimationKeyframes</c>).</summary>
     public IReadOnlyList<ResolvedKeyframes?> GetAnimationKeyframes(ComputedStyle style) =>
         _live is not null ? _live.GetAnimationKeyframes(style) : _snapshot!.GetAnimationKeyframes(style);

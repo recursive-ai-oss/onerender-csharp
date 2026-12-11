@@ -137,6 +137,9 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
 /// </remarks>
 public sealed class ScrollState
 {
+    /// <summary>The column scroll markers' counts and current columns, kept with the scroll positions so a page built again starts from them.</summary>
+    internal ColumnMarkerState Columns { get; } = new();
+
     private double[] _x = new double[16];
     private double[] _y = new double[16];
     // Generation of the node's slot plus one when the position was set; 0 for never set.
@@ -369,4 +372,19 @@ public sealed class ScrollState
         ScrollRange r = GetRange(fragments, box);
         return (r.ClampX(RequestedX(fragments.Boxes, box.Index)), r.ClampY(RequestedY(fragments.Boxes, box.Index)));
     }
+}
+
+/// <summary>
+/// What the page remembers about the column scroll markers (CSS Multicol 2) of its multicol containers, by the source index of the container:
+/// how many columns the last layout made, and which column is the current one.
+/// </summary>
+internal sealed class ColumnMarkerState
+{
+    /// <summary>The number of column fragments the last layout found.</summary>
+    internal Dictionary<int, int> Counts { get; } = [];
+
+    /// <summary>The current column of each container; absent means the first.</summary>
+    internal Dictionary<int, int> Current { get; } = [];
+
+    internal int CurrentOf(int owner) => Current.TryGetValue(owner, out int c) ? c : 0;
 }

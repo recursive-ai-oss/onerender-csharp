@@ -87,7 +87,7 @@ public sealed partial class InteractivePage
                         }
 
                         string markerName = st.Styles[st.StyleOf(m)].ContentText ?? string.Empty;
-                        list.Add(new ScrollControlInfo(ScrollControlKind.Marker, "link", markerName, _page.Document.GetNode(target), _queries.GetBoundingClientRect(st.Make(m)), false, _focusPart >= 0 && PartKey(m) == _focusPart, Array.IndexOf(_appliedCurrent, target) >= 0, markers++));
+                        list.Add(new ScrollControlInfo(ScrollControlKind.Marker, "link", markerName, _page.Document.GetNode(target), _queries.GetBoundingClientRect(st.Make(m)), false, _focusPart >= 0 && PartKey(m) == _focusPart, st.ColumnIndexOf(m) is var column and >= 0 ? _page.Scroll.Columns.CurrentOf(target) == column : Array.IndexOf(_appliedCurrent, target) >= 0, markers++));
                     }
 
                     break;

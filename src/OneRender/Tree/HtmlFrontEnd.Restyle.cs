@@ -15,7 +15,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
     internal StyleSource CurrentStyles
     {
         get => _current;
-        set => _current = value;
+        set
+        {
+            _current = value;
+            _columnStyles.Clear();
+        }
     }
 
     // Parts a control generates (a colour swatch, a date field's segments) have no element of their own to cascade from; their styles are
@@ -141,7 +145,10 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         Node cn = styles.Document.GetNode(ownerSource);
         StyleId inheritFrom = tree.StyleOf(originating.Index);
         var partKind = (StyledNodeKind)tree.KindOf(node);
-        ComputedStyle? ps = styles.GetPseudoStyle(cn, partKind == StyledNodeKind.ScrollMarkerGroup ? PseudoElementKind.ScrollMarkerGroup : tree.PseudoOf(node));
+        int column = tree.ColumnIndexOf(node);
+        ComputedStyle? ps = column >= 0 && Columns is not null
+            ? ColumnMarkerStyle(styles, cn, column == Columns.CurrentOf(ownerSource))
+            : styles.GetPseudoStyle(cn, partKind == StyledNodeKind.ScrollMarkerGroup ? PseudoElementKind.ScrollMarkerGroup : tree.PseudoOf(node));
         if (ps is not null && partKind != StyledNodeKind.ScrollMarkerGroup)
         {
             tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
