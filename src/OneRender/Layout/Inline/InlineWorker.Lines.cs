@@ -146,6 +146,20 @@ internal sealed partial class InlineWorker
         _out = output;
         _parent = parent;
         _availW = Math.Max(0, request.AvailableWidth);
+        if (request.HardLines is { } memo0)
+        {
+            if (TryHardLineWindow(in request, memo0, out bool touched, out InlineLayoutResult windowed))
+            {
+                return windowed;
+            }
+
+            if (touched)
+            {
+                // The window path collected part of the text before it gave up: start again from the whole.
+                ResetState(request.Container, request.Fonts, host, true, ct);
+            }
+        }
+
         Collect();
         if (_rawN == 0)
         {
@@ -156,7 +170,7 @@ internal sealed partial class InlineWorker
         {
             if (HardLinesEligible(in request, out int textBox))
             {
-                return TryHardLineWindow(in request, memo, textBox, out InlineLayoutResult windowed) ? windowed : LayoutHardLinesWhole(in request, memo, textBox);
+                return LayoutHardLinesWhole(in request, memo, textBox);
             }
 
             memo.Valid = false;

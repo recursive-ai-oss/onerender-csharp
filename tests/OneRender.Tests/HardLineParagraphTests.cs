@@ -157,6 +157,45 @@ public class HardLineParagraphTests
         Assert.True(!windowed || HardLineMemo.Windowed > before, "the edits should have been laid out from the earlier lines");
     }
 
+    // A long single-line input is shaped in pieces cut at places the text decides (after a space), so a keystroke leaves the pieces after it as
+    // they were. Cutting there must not change what is laid out: after each edit the fragments equal a fresh page's.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EditingALongInputGivesTheFragmentsOfAFreshPage(int seed)
+    {
+        var rng = new Random(seed);
+        string Value(int words) => string.Join(" ", Enumerable.Range(0, words).Select(i => Words[rng.Next(Words.Length)].Replace('\t', ' ').Replace('\n', ' ') + i));
+        string Page(string v) => "<!DOCTYPE html><html><head><style>body{margin:0}input{width:500px;font:13px sans-serif}</style></head><body><input id=ta value=\"" + System.Net.WebUtility.HtmlEncode(v) + "\"></body></html>";
+        InteractivePage p = Make(Page(Value(900)));
+        var host = p.Page.Document.Root.QuerySelectorAll("input")[0];
+        p.Focus(host);
+        for (int step = 0; step < 24; step++)
+        {
+            string value = p.GetValue(host);
+            int a = rng.Next(value.Length + 1);
+            p.SetSelection(host, a, rng.Next(5) == 0 ? Math.Min(value.Length, a + rng.Next(30)) : a);
+            switch (rng.Next(4))
+            {
+                case 0:
+                    p.InsertText(Words[rng.Next(Words.Length)].Replace('\t', ' ').Replace('\n', ' '));
+                    break;
+                case 1:
+                    Key(p, "Backspace");
+                    break;
+                case 2:
+                    Key(p, "Delete");
+                    break;
+                default:
+                    p.InsertText(" paste " + rng.Next(1000) + " words ");
+                    break;
+            }
+
+            InteractivePage fresh = Make(Page(p.GetValue(host)));
+            AssertSameFragments(fresh.Page.Fragments, p.Page.Fragments, $"input step {step}");
+        }
+    }
+
     // Typing, moving and selecting in a textarea rewrite its text items in place; whatever happens, the list must equal one painted from scratch.
     [Theory]
     [InlineData("")]
