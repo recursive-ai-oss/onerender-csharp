@@ -15,7 +15,7 @@ namespace OneRender.Layout;
 internal sealed class HardLineRec
 {
     internal int Count;
-    internal int[] Start = new int[16];      // processed-text offset of each hard line; [Count] is the text length
+    internal int[] Start = new int[16];      // offset of each hard line in the text box's own text; [Count] is its length
     internal int[] Frag = new int[16];       // index of the line's first fragment from the first fragment of the paragraph; [Count] is the total
     internal double[] Y = new double[16];    // top of the hard line in the container's content coordinates; [Count] is the end of the last
     internal int[] Lines = new int[16];      // line boxes the hard line made
@@ -65,12 +65,9 @@ internal sealed class HardLineMemo
     internal int TextBox;
     internal ComputedValues ContainerValues;
     internal ComputedValues TextValues;
-    internal char[] Text = [];
-    internal char[] SpareText = [];
 
-    // Where each character of Text came from in the box's own text (collapsed white space makes this differ from the index), and the spare for the next layout.
-    internal int[] Src = [];
-    internal int[] SpareSrc = [];
+    // The text box's own text as it was laid out, and the spare the next layout is copied into: an edit is found by comparing the new text with it.
+    internal char[] Text = [];
     internal int N;
     internal HardLineRec Cur = new();
     internal HardLineRec Next = new();
@@ -140,15 +137,20 @@ internal sealed partial class InlineWorker
         _recOpen = false;
     }
 
-    // Whether this paragraph can be remembered: plain text split by preserved newlines (and tabs) in one text box, under a style whose
+    // Whether the container can hold a remembered paragraph at all: plain lines, no clamp, balance, initial letter or bidi plaintext.
+    private bool HardLineContainerEligible(in InlineLayoutRequest request)
+    {
+        ref readonly ComputedValues cv = ref _container.Values;
+        return !(request.HasLineLimit || request.BalanceLines != 0 || cv.Frame != FlowFrame.HorizontalTb || cv.Ext.InitialLetterOwner || cv.Ext.TextWrapStyle == 1
+            || cv.UnicodeBidi != UnicodeBidiKind.Normal || cv.Ext.BlockEllipsisKind != 0 || _boxes.TwinOf(_container.Index) >= 0);
+    }
+
+    // Whether the paragraph just collected can be remembered: plain text split by preserved newlines (and tabs) in one text box, under a style whose
     // lines depend only on the hard line they are in.
     private bool HardLinesEligible(in InlineLayoutRequest request, out int textBox)
     {
         textBox = -1;
-        ref readonly ComputedValues cv = ref _container.Values;
-        if (request.HasLineLimit || request.BalanceLines != 0 || cv.Frame != FlowFrame.HorizontalTb || cv.Ext.InitialLetterOwner || cv.Ext.TextWrapStyle == 1
-            || cv.UnicodeBidi != UnicodeBidiKind.Normal || cv.Ext.BlockEllipsisKind != 0 || _boxes.TwinOf(_container.Index) >= 0
-            || _hasMarkerEnd || _wstN != 0 || _shyBox.Count != 0 || _n < HardLineMemo.MinLines * 2 || _n >= MaxChars)
+        if (!HardLineContainerEligible(in request) || _hasMarkerEnd || _wstN != 0 || _shyBox.Count != 0 || _n < HardLineMemo.MinLines * 2 || _n >= MaxChars)
         {
             return false;
         }
@@ -186,9 +188,19 @@ internal sealed partial class InlineWorker
             return false;
         }
 
-        // Fragments carry offsets into the box's text, so the characters of the paragraph must come from it in increasing order. They need not
-        // come one to one: a window is reused only after its neighbours' offsets are compared with the earlier layout's (see TryHardLineWindow).
-        ReadOnlySpan<int> src = _src.AsSpan(0, _n);
+        // Fragments carry offsets into the box's text, so the characters of the paragraph must come from it in increasing order. A window is
+        // reused only after the hard lines around it are known to be the same source text, so the mapping need not be one to one.
+        return StrictlyIncreasingSource(0, _n);
+    }
+
+    private bool StrictlyIncreasingSource(int from, int to)
+    {
+        if (to <= from)
+        {
+            return true;
+        }
+
+        ReadOnlySpan<int> src = _src.AsSpan(from, to - from);
         if (src[0] < 0)
         {
             return false;
@@ -207,21 +219,50 @@ internal sealed partial class InlineWorker
 
     private static bool SameLines(in ComputedValues a, in ComputedValues b) => ComputedValues.ValueEquals(in a, in b) || ComputedValues.DiffersOnlyInPaint(in a, in b);
 
-    // The lines of the paragraph after the previous layout's result is known: copies what has not changed, lays out what has.
-    // Returns false, having changed nothing, when the earlier layout cannot be built on.
-    private bool TryHardLineWindow(in InlineLayoutRequest request, HardLineMemo m, int textBox, out InlineLayoutResult result)
+    // The lines of the paragraph after an edit, from the earlier layout: the text of the box is compared with the one laid out, the hard lines
+    // around the change are collected and laid out alone, and the fragments of the others are copied from the earlier tree (moved by the
+    // height and text-length difference). Nothing outside the changed hard lines is collected, shaped or laid out. Returns false when the earlier
+    // layout cannot be built on; `touched` says the worker's paragraph was replaced by the window's, so the caller must collect again.
+    private bool TryHardLineWindow(in InlineLayoutRequest request, HardLineMemo m, out bool touched, out InlineLayoutResult result)
     {
+        touched = false;
         result = default;
         FragmentTree? prev = request.PreviousTree;
         HardLineRec cur = m.Cur;
-        if (!m.Valid || prev is null || m.TextBox != textBox || m.AvailW != request.AvailableWidth || m.ContentLeft != request.ContentLeft
-            || m.ContentTop != request.ContentTop || !SameLines(in m.ContainerValues, in _container.Values) || !SameLines(in m.TextValues, in V(textBox)))
+        Box container = _container;
+        if (!m.Valid || prev is null || !HardLineContainerEligible(in request) || container.FirstChild.IsNull || !container.FirstChild.NextSibling.IsNull)
         {
             return false;
         }
 
-        int pf = prev.FirstFragmentOfBox(_container.Index);
-        if (pf < 0 || prev.BoxColumnOf(pf) != _container.Index || prev.NextOfBoxOf(pf) >= 0)
+        Box tb = container.FirstChild;
+        int textBox = tb.Index;
+        ref readonly ComputedValues tv = ref tb.Values;
+        if (tb.Kind != BoxKind.Text || m.TextBox != textBox || m.AvailW != request.AvailableWidth || m.ContentLeft != request.ContentLeft
+            || m.ContentTop != request.ContentTop || !SameLines(in m.ContainerValues, in container.Values) || !SameLines(in m.TextValues, in tv))
+        {
+            return false;
+        }
+
+        // Only plain preserved-newline text is windowed: no case mapping, no word-space transform (which look at their neighbours), and a
+        // style that keeps newlines, so every hard line starts from the state the paragraph starts in.
+        if (tv.TextTransform != TextTransformKind.None || tv.Ext.TransformFlags != 0 || (tv.Ext.WordSpaceTransform & 3) != 0
+            || tv.WhiteSpaceCollapse is not (WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks or WhiteSpaceCollapseKind.BreakSpaces)
+            || _out.FirstChildOf(_parent.Index) >= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> text = tb.Text;
+        int n = text.Length;
+        int oldN = m.N;
+        if (n == 0 || n >= MaxChars / 2)
+        {
+            return false;
+        }
+
+        int pf = prev.FirstFragmentOfBox(container.Index);
+        if (pf < 0 || prev.BoxColumnOf(pf) != container.Index || prev.NextOfBoxOf(pf) >= 0)
         {
             return false;
         }
@@ -233,19 +274,17 @@ internal sealed partial class InlineWorker
             return false;
         }
 
-        ReadOnlySpan<char> text = _t.AsSpan(0, _n);
-        ReadOnlySpan<char> old = m.Text.AsSpan(0, m.N);
+        ReadOnlySpan<char> old = m.Text.AsSpan(0, oldN);
         int common = text.CommonPrefixLength(old);
 
         // p: the first hard line that differs; the window runs from its start.
         int p = cur.Count;
-        if (common < m.N || common < _n)
+        if (common < oldN || common < n)
         {
             p = UpperBound(cur.Start, cur.Count, common);
         }
 
         int wa = cur.Start[p];
-        int oldN = m.N, n = _n;
         int limit = Math.Min(n, oldN) - common;
         int cs = 0;
         while (cs < limit && text[n - 1 - cs] == old[oldN - 1 - cs])
@@ -292,59 +331,43 @@ internal sealed partial class InlineWorker
             return false;
         }
 
-        // Offsets into the box's text: the copied hard lines before the window must have come from the same source characters, and the ones after
-        // it from characters a constant distance away (collapsing makes the text and its source differ in length).
-        ReadOnlySpan<int> srcNow = _src.AsSpan(0, n);
-        ReadOnlySpan<int> srcOld = m.Src.AsSpan(0, oldN);
-        if (!srcNow.Slice(0, wa).SequenceEqual(srcOld.Slice(0, wa)))
-        {
-            return false;
-        }
+        int dText = q - oldQ;
+        int wn = q - wa;
+        int recCount = 0;
+        HardLineRec win = m.Win;
+        win.Count = 0;
 
-        int dSrc = 0;
-        if (q < n)
+        // Collect, and later lay out, only the window's part of the box's text. It is a paragraph of its own.
+        if (wn > 0)
         {
-            dSrc = srcNow[q] - srcOld[oldQ];
-            for (int k = q; k < n; k++)
+            touched = true;
+            _cFrom = wa;
+            _cTo = q;
+            try
             {
-                if (srcNow[k] - srcOld[k - q + oldQ] != dSrc)
-                {
-                    return false;
-                }
+                Collect();
+            }
+            finally
+            {
+                _cFrom = 0;
+                _cTo = -1;
+            }
+
+            if (_rawN == 0 || _hasMarkerEnd || _wstN != 0 || _shyBox.Count != 0 || _n >= MaxChars || !WindowRawPlain(textBox) || !StrictlyIncreasingSource(0, _n))
+            {
+                return false;
             }
         }
 
-        int dText = q - oldQ;
-        int wn = q - wa;
-        HardLineRec win = m.Win;
-        win.Count = 0;
-        int baseIdx = _out.CountInternal;
+        // From here nothing may give up: the output tree is written.
         double y0 = cur.Y[p];
-
-        // From here the worker's paragraph is rebuilt to hold only the window, so nothing below may give up.
-        EnsureSpare(m, n);
-        Array.Copy(_t, m.SpareText, n);
-        Array.Copy(_src, m.SpareSrc, n);
+        int baseIdx = _out.CountInternal;
         FragmentTree output = _out;
         int parent = _parent.Index;
         output.CopySiblingRun(prev, pFirst, cur.Frag[p], parent, 0, 0);
-        int recCount = 0;
         bool consistent = true;
         if (wn > 0)
         {
-            int ra = RawIndexAt(wa), rb = RawIndexAt(q);
-            Array.Copy(_t, wa, _t, 0, wn);
-            Array.Copy(_src, wa, _src, 0, wn);
-            Array.Copy(_cf, wa, _cf, 0, wn);
-            int rn = rb - ra;
-            Array.Copy(_raw, ra, _raw, 0, rn);
-            for (int i = 0; i < rn; i++)
-            {
-                _raw[i].Start -= wa;
-            }
-
-            _rawN = rn;
-            _n = wn;
             _elN = 0;
             Prepare();
             _winOn = true;
@@ -372,7 +395,7 @@ internal sealed partial class InlineWorker
         int fragAfterWindow = output.CountInternal - baseIdx;
         double dy = endY - cur.Y[qi];
         int suffixFrags = cur.Frag[cur.Count] - cur.Frag[qi];
-        output.CopySiblingRun(prev, pFirst + cur.Frag[qi], suffixFrags, parent, dy, dSrc);
+        output.CopySiblingRun(prev, pFirst + cur.Frag[qi], suffixFrags, parent, dy, dText);
 
         // The new record: the hard lines before the window, the window's, the ones after it moved.
         HardLineRec next = m.Next;
@@ -391,11 +414,10 @@ internal sealed partial class InlineWorker
         Array.Copy(cur.OvB, next.OvB, p);
         int at = p;
         int scan = wa;
-        ReadOnlySpan<char> fresh = m.SpareText.AsSpan(0, n);
         for (int i = 0; i < recCount; i++, at++)
         {
             next.Start[at] = scan;
-            int nl = fresh.Slice(scan, q - scan).IndexOf('\n');
+            int nl = text.Slice(scan, q - scan).IndexOf('\n');
             if (nl < 0)
             {
                 consistent &= i == recCount - 1;
@@ -442,12 +464,32 @@ internal sealed partial class InlineWorker
         }
 
         result = Summarize(next, request);
-        Commit(m, request, textBox, consistent);
+        Commit(m, request, textBox, text, consistent);
         Interlocked.Increment(ref HardLineMemo.Windowed);
         return true;
     }
 
-    private void Commit(HardLineMemo m, in InlineLayoutRequest request, int textBox, bool consistent)
+    // The collected window holds only text, tabs and preserved newlines of the one text box.
+    private bool WindowRawPlain(int textBox)
+    {
+        for (int i = 0; i < _rawN; i++)
+        {
+            ref Elem e = ref _raw[i];
+            if (e.Kind == EK.Newline ? (e.Flags & EF.Br) != 0 : e.Kind is not (EK.Text or EK.Tab) || e.Leader)
+            {
+                return false;
+            }
+
+            if (e.Box != textBox || e.Owner != _container.Index)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void Commit(HardLineMemo m, in InlineLayoutRequest request, int textBox, ReadOnlySpan<char> text, bool consistent)
     {
         if (!consistent)
         {
@@ -456,9 +498,13 @@ internal sealed partial class InlineWorker
         }
 
         (m.Cur, m.Next) = (m.Next, m.Cur);
-        (m.Text, m.SpareText) = (m.SpareText, m.Text);
-        (m.Src, m.SpareSrc) = (m.SpareSrc, m.Src);
-        m.N = m.Cur.Start[m.Cur.Count];
+        if (m.Text.Length < text.Length)
+        {
+            m.Text = new char[Math.Max(text.Length, m.Text.Length * 2)];
+        }
+
+        text.CopyTo(m.Text);
+        m.N = text.Length;
         m.AvailW = request.AvailableWidth;
         m.ContentLeft = request.ContentLeft;
         m.ContentTop = request.ContentTop;
@@ -466,19 +512,6 @@ internal sealed partial class InlineWorker
         m.ContainerValues = _container.Values;
         m.TextValues = V(textBox);
         m.Valid = true;
-    }
-
-    private static void EnsureSpare(HardLineMemo m, int n)
-    {
-        if (m.SpareText.Length < n)
-        {
-            m.SpareText = new char[Math.Max(n, m.SpareText.Length * 2)];
-        }
-
-        if (m.SpareSrc.Length < n)
-        {
-            m.SpareSrc = new int[Math.Max(n, m.SpareSrc.Length * 2)];
-        }
     }
 
     // The first index i in [0, count] with start[i] > value, minus one: the hard line that holds the offset (count for the end of the text).
@@ -499,26 +532,6 @@ internal sealed partial class InlineWorker
         }
 
         return Math.Max(0, lo - 1);
-    }
-
-    // The first raw element that starts at or after the processed offset.
-    private int RawIndexAt(int offset)
-    {
-        int lo = 0, hi = _rawN;
-        while (lo < hi)
-        {
-            int mid = (lo + hi) >> 1;
-            if (_raw[mid].Start < offset)
-            {
-                lo = mid + 1;
-            }
-            else
-            {
-                hi = mid;
-            }
-        }
-
-        return lo;
     }
 
     private InlineLayoutResult Summarize(HardLineRec r, in InlineLayoutRequest request)
@@ -550,10 +563,7 @@ internal sealed partial class InlineWorker
     // The first layout of a paragraph, or one that cannot build on the last: laid out whole, remembering each hard line.
     private InlineLayoutResult LayoutHardLinesWhole(in InlineLayoutRequest request, HardLineMemo m, int textBox)
     {
-        EnsureSpare(m, _n);
-        Array.Copy(_t, m.SpareText, _n);
-        Array.Copy(_src, m.SpareSrc, _n);
-        int n = _n;
+        ReadOnlySpan<char> text = _boxes.Make(textBox).Text;
         BeginFirstLine();
         Prepare();
         HardLineRec win = m.Win;
@@ -576,12 +586,12 @@ internal sealed partial class InlineWorker
         HardLineRec next = m.Next;
         next.Ensure(_recCount);
         next.Count = _recCount;
-        ReadOnlySpan<char> fresh = m.SpareText.AsSpan(0, n);
+        int n = text.Length;
         int scan = 0;
         for (int i = 0; i < _recCount; i++)
         {
             next.Start[i] = scan;
-            int nl = fresh.Slice(scan).IndexOf('\n');
+            int nl = text.Slice(scan).IndexOf('\n');
             if (nl < 0)
             {
                 consistent &= i == _recCount - 1;
@@ -607,7 +617,7 @@ internal sealed partial class InlineWorker
         next.Start[_recCount] = n;
         next.Frag[_recCount] = _out.CountInternal - _recBase;
         next.Y[_recCount] = _recCount > 0 ? win.Y[_recCount] : 0;
-        Commit(m, request, textBox, consistent);
+        Commit(m, request, textBox, text, consistent);
         return r;
     }
 }

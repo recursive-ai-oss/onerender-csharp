@@ -117,6 +117,9 @@ internal sealed partial class InlineWorker
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
+    // When _cTo is not negative, AddText collects only [_cFrom, _cTo) of its box's text: a window of hard lines laid out alone.
+    private int _cFrom;
+    private int _cTo = -1;
     private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
     private readonly Dictionary<int, int> _shyBox = []; // character before a soft hyphen -> the text box the soft hyphen is in
@@ -153,6 +156,8 @@ internal sealed partial class InlineWorker
         _rawN = 0;
         _elN = 0;
         _prevSpace = false;
+        _cFrom = 0;
+        _cTo = -1;
         _tick = 0;
         if (_bdepth.Length < _boxes.Count)
         {
@@ -623,7 +628,8 @@ internal sealed partial class InlineWorker
         CaseMapping.Tailoring? tailoring = null;
         _greekDialytika = false;
         _dutchJ = false;
-        for (int i = 0; i < s.Length && _n < MaxChars; i++)
+        int stop = _cTo >= 0 ? Math.Min(_cTo, s.Length) : s.Length;
+        for (int i = _cFrom; i < stop && _n < MaxChars; i++)
         {
             char c = s[i];
             if (c == ContentList.LeaderStart)

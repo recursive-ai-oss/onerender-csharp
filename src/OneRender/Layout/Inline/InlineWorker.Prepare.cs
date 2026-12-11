@@ -1210,9 +1210,11 @@ internal sealed partial class InlineWorker
             {
                 // Cut a long run at a break opportunity if one is near, otherwise at a grapheme boundary; each piece is shaped alone, so
                 // shaping cost is linear and every piece fits the shaped-run cache.
-                int cut = -1;
+                // The cut is chosen by the text around it, not by the distance from the start of the run: after an edit the cuts beyond it
+                // fall at the same words again, so their shaped runs are found in the cache instead of being shaped over.
+                int cut = AnchoredCut(pos, runEnd);
                 int low = Math.Max(pos + 1, runEnd - 256);
-                for (int q = runEnd; q >= low; q--)
+                for (int q = runEnd; cut < 0 && q >= low; q--)
                 {
                     if (_opp[q] != OppNone && _gs[q] != 0)
                     {
@@ -1251,6 +1253,33 @@ internal sealed partial class InlineWorker
             AddElem(in e, st);
             pos = runEnd;
         }
+    }
+
+    // The first break opportunity (or, where white space is preserved and nothing breaks, the first place after a space) in the second half of
+    // a long run's next chunk whose preceding eight characters hash to a multiple of 16
+    // (about one in sixteen opportunities); -1 when there is none, and the caller falls back to cutting by distance.
+    private int AnchoredCut(int pos, int runEnd)
+    {
+        for (int q = pos + (MaxChunk / 2); q <= runEnd; q++)
+        {
+            if (_gs[q] == 0 || (_opp[q] == OppNone && _t[q - 1] != ' '))
+            {
+                continue;
+            }
+
+            uint h = 0;
+            for (int k = 1; k <= 8; k++)
+            {
+                h = (h * 131) + _t[q - k];
+            }
+
+            if ((h & 15) == 0)
+            {
+                return q;
+            }
+        }
+
+        return -1;
     }
 
     private void PrepareAtomic(ref Elem e)
