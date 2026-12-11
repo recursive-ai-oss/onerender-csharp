@@ -283,4 +283,35 @@ public class MediaEnvironmentTests
         Assert.Equal("rgb(255, 0, 0)", Value("p", "color"));
         Assert.Equal("rgb(0, 255, 0)", Value("p", "background-color"));
     }
+
+    [Fact]
+    public void ADeviceSetAnswersAnyPointerAndAnyHoverForAllItsDevices()
+    {
+        // A phone's primary pointer is coarse and it does not hover; with a mouse attached, any-pointer: fine and any-hover: hover hold too.
+        var phone = new MediaFeatures { PrimaryPointer = PointerCapability.Coarse, Hover = HoverCapability.None, AnyPointer = PointerCapability.Coarse, AnyHover = HoverCapability.None };
+        InteractivePage p = InteractivePage.Create(Html, Options(phone));
+        Assert.False(p.MatchMedia("(any-pointer:fine)").Matches);
+        Assert.False(p.MatchMedia("(any-hover:hover)").Matches);
+
+        p.SetInputDevices(InputDevices.MouseAndTouch);
+        Assert.True(p.MatchMedia("(any-pointer:fine)").Matches);
+        Assert.True(p.MatchMedia("(any-hover:hover)").Matches);
+        Assert.True(p.MatchMedia("(pointer:coarse)").Matches); // the primary device is unchanged
+        Assert.True(p.MatchMedia("(hover:none)").Matches);
+
+        p.SetInputDevices(InputDevices.Touch);
+        Assert.False(p.MatchMedia("(any-pointer:fine)").Matches);
+        Assert.True(p.MatchMedia("(any-pointer:coarse)").Matches);
+    }
+
+    [Fact]
+    public void TheDeviceSetOptionReachesTheCascadeAndThePhoneResizeHandleFollowsTheFineDevice()
+    {
+        var coarse = new MediaFeatures { PrimaryPointer = PointerCapability.Coarse, AnyPointer = PointerCapability.Coarse, AnyHover = HoverCapability.None, Hover = HoverCapability.None };
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Media = coarse, InputDevices = InputDevices.MouseAndTouch };
+        InteractivePage p = InteractivePage.Create("<html><head><style>@media (any-pointer:fine){#a{background:#0a0a0a}}</style></head><body><div id=a></div></body></html>", options);
+        Assert.Equal("rgb(10, 10, 10)", Background(p, "a"));
+        Assert.True(options.InputDevices!.Pointers.HasFlag(PointerKinds.Fine));
+        Assert.Equal(InputDevices.Touch, InputDevices.From(coarse));
+    }
 }

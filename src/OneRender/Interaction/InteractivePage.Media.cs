@@ -235,4 +235,20 @@ public sealed partial class InteractivePage
         MediaChanged?.Invoke(this, previous, next);
         return outcome | FlushStates(cancellationToken);
     }
+
+    /// <summary>
+    /// Gives the page the host's pointing devices as a set, which answers <c>any-pointer</c> and <c>any-hover</c> (Media Queries 4 §5.3 and §5.4) over the single values
+    /// of the rest of the environment, which stays as it is: a host with a mouse and a touchscreen passes <see cref="InputDevices.MouseAndTouch"/>. Otherwise as
+    /// <see cref="SetMedia(MediaFeatures, SystemColorPalette?, CancellationToken)"/>, including the events and the no-op for an unchanged set.
+    /// </summary>
+    /// <param name="devices">The pointing devices.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>As <see cref="SetMedia(MediaFeatures, SystemColorPalette?, CancellationToken)"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="devices"/> is null.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled while restyling; calling again with the same arguments finishes the work.</exception>
+    public InputOutcome SetInputDevices(InputDevices devices, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        return SetMedia(devices.ApplyTo(CurrentMedia), _options.SystemColors, cancellationToken);
+    }
 }

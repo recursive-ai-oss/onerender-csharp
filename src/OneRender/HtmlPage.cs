@@ -124,6 +124,13 @@ public sealed class HtmlPageOptions
     public MediaFeatures? Media { get; init; }
 
     /// <summary>
+    /// The pointing devices the host has, as a set, answering <c>any-pointer</c> and <c>any-hover</c> over what <see cref="Media"/> says about them (Media Queries 4 §5.3
+    /// and §5.4): a mouse and a touchscreen together are <see cref="InputDevices.MouseAndTouch"/>. Null (the default) leaves them to <see cref="Media"/>. A page with no
+    /// <see cref="PointerKinds.Fine"/> device gets the small resize handle.
+    /// </summary>
+    public InputDevices? InputDevices { get; init; }
+
+    /// <summary>
     /// The host's values for the CSS system colors (CSS Color 4 §6.2), including <c>AccentColor</c> and <c>AccentColorText</c> and, under forced colors, the enforced palette.
     /// Null (the default) uses the engine's own colors. See <see cref="SystemColorPalette"/>.
     /// </summary>
@@ -139,7 +146,7 @@ public sealed class HtmlPageOptions
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
-    internal bool HasFinePointer => Media is not { } m || m.AnyPointer == PointerCapability.Fine;
+    internal bool HasFinePointer => InputDevices is { } d ? (d.Pointers & PointerKinds.Fine) != 0 : Media is not { } m || m.AnyPointer == PointerCapability.Fine;
 
     internal bool ForcedColors => Media is { } m && m.ForcedColors;
 
@@ -170,6 +177,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = Media,
+        InputDevices = InputDevices,
         SystemColors = SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
@@ -195,6 +203,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = replaceEnvironment ? media : Media,
+        InputDevices = replaceEnvironment ? null : InputDevices,
         SystemColors = replaceEnvironment ? colors : SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
@@ -497,6 +506,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light,
     }) with
     {
+        AnyPointer = options.InputDevices is { } dev ? dev.ApplyTo(options.Media ?? MediaFeatures.Default).AnyPointer : (options.Media ?? MediaFeatures.Default).AnyPointer,
+        AnyHover = options.InputDevices is { } dev2 ? dev2.ApplyTo(options.Media ?? MediaFeatures.Default).AnyHover : (options.Media ?? MediaFeatures.Default).AnyHover,
         Width = options.MediaWidth ?? options.ViewportWidth,
         Height = options.MediaHeight ?? options.ViewportHeight,
         DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1,
