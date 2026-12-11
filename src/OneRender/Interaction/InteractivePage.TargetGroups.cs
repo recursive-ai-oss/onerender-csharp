@@ -11,18 +11,19 @@ public sealed partial class InteractivePage
 {
     private (Node Anchor, Node Target)[] _groupAnchors = [];
     private HtmlPage? _groupAnchorsPage;
-    private int _groupAnchorsGeneration = -1;
+    private object? _groupAnchorsSnapshot;
 
-    // The links of every scroll-target-group: auto element, with the element each names. Found again when the page or its styles changed.
+    // The links of every scroll-target-group: auto element, with the element each names. Found again when the page or the edited document changed,
+    // not on every animation tick (a restyle in place keeps both, and repainting a page that has none must allocate nothing).
     private (Node Anchor, Node Target)[] TargetGroupAnchors()
     {
-        if (ReferenceEquals(_groupAnchorsPage, _page) && _groupAnchorsGeneration == _generation)
+        if (ReferenceEquals(_groupAnchorsPage, _page) && ReferenceEquals(_groupAnchorsSnapshot, _snapshot))
         {
             return _groupAnchors;
         }
 
         _groupAnchorsPage = _page;
-        _groupAnchorsGeneration = _generation;
+        _groupAnchorsSnapshot = _snapshot;
         var found = new List<(Node, Node)>();
         Document doc = _page.Document;
         var styles = new StyleSource(CurrentView());
