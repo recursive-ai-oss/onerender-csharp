@@ -20,6 +20,8 @@ public sealed partial class Painter
 
     private const int IconPlay = 0, IconPause = 1, IconVolume = 2, IconMuted = 3, IconFullscreen = 4, IconMore = 5;
 
+    // The icon outlines are path data from Google's Material Icons (https://github.com/google/material-design-icons, Apache-2.0); see
+    // THIRD-PARTY-NOTICES.md.
     private static readonly string[] IconPaths =
     [
         "M8 5v14l11-7z",
@@ -121,8 +123,12 @@ public sealed partial class Painter
         double volume = m is null ? 1 : m.Muted ? 0 : m.Volume;
         int hover = m?.PartHover ?? -1, press = m?.PartPress ?? -1, focus = m?.PartFocus ?? -1;
         bool volumeShown = (hover is (int)MediaPart.Mute or (int)MediaPart.Volume || focus is (int)MediaPart.Mute or (int)MediaPart.Volume || press == (int)MediaPart.Volume);
-        string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : string.Empty;
-        MediaLayout l = MediaLayout.Compute(audio, w, h, known, cur, dur, volumeShown);
+        // An audio element with no resource has no duration, and Chrome 156 still labels it "0:00 / 0:00" where the box is wide enough to show a
+        // duration for sure (a box under about 215 px shows or hides it from one load to the next, so it stays hidden there); a video shows none.
+        bool noSource = m is null || string.IsNullOrEmpty(m.CurrentSrc);
+        bool labelKnown = known || (audio && noSource && w >= 215);
+        string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : labelKnown ? "0:00" : string.Empty;
+        MediaLayout l = MediaLayout.Compute(audio, w, h, labelKnown, cur, dur, volumeShown);
         // The audio pill is light with dark ink, or dark with light ink under a dark scheme; a video's bar is always dark under white ink.
         bool dark = v.DarkScheme;
         bool inkDark = audio && !dark;
@@ -162,7 +168,9 @@ public sealed partial class Painter
 
             stops[0] = new GradientStop(0f, new PaintColor(0, 0, 0, 0));
             float gy = (float)(oy + h - gh);
-            var scrim = _list.LinearGradient(ox, gy, ox, (float)(oy + h), stops);
+            // A box shorter than the scrim shows only the bottom of it, with the ramp unchanged (the top of a 80 px video is already dimmed in
+            // Chrome 156); the gradient line keeps the full height and the fill is cut to the box.
+            var scrim = _list.LinearGradient(ox, (float)(oy + h - MediaLayout.GradientHeight), ox, (float)(oy + h), stops);
             _list.FillRect(Id2(f, MediaItemKind, id++), new RectF(ox, gy, (float)w, (float)gh), scrim);
         }
 
@@ -190,7 +198,8 @@ public sealed partial class Painter
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF((float)(ox + cx - circle / 2), (float)(oy + l.Cy - circle / 2), (float)circle, (float)circle), CornerRadii.Uniform((float)(circle / 2)), shade);
             }
 
-            FillMediaIcon(f, ref id, which, ox + cx, oy + l.Cy, icon);
+            // An audio element's overflow button is never dimmed, whatever its state (Chrome 156 draws it at full strength with no resource); a video's is.
+            FillMediaIcon(f, ref id, which, ox + cx, oy + l.Cy, audio && part == (int)MediaPart.Overflow ? new PaintColor(ink.R, ink.G, ink.B, 1f) : icon);
             if (focus == part)
             {
                 // Chrome's audio controls ring a 28 by 30 box around a button that is not the play button (captures of each part).
