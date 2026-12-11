@@ -1713,7 +1713,9 @@ public sealed partial class Painter
         {
             Rect sb = _tree.BorderBoxOf(s);
             Insets si = _tree.BorderOf(s);
-            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            // The insets are measured from the scroll container's content edges, as the hit tester does (CSS Position 3 section 3.4).
+            Insets sPad = _tree.PaddingOf(s);
+            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
         }
 
         double top = InsetOf(v.Top, port.Height), bottom = InsetOf(v.Bottom, port.Height);
@@ -1727,11 +1729,21 @@ public sealed partial class Painter
         Insets pBorder = _tree.BorderOf(p);
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        if (p == s && s >= 0)
+        {
+            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content
+            // box that scrolls away under it: a header at the top of a fixed-height scroller keeps sticking through all of its content.
+            ScrollRange pr = ScrollRange.Of(_tree, s, in _boxes.Make(_tree.BoxOf(s)).Values);
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+        }
+
         var cb = new Rect(
             _absX[p] + pBorder.Left + pPad.Left,
             _absY[p] + pBorder.Top + pPad.Top,
-            cbW,
-            Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+            cbRectW,
+            cbH);
         Rect bb = _tree.BorderBoxOf(f);
 
         id = Id(f, 7);

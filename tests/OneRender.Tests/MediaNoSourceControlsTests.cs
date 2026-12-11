@@ -15,7 +15,7 @@ public class MediaNoSourceControlsTests
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < list.Count; i++)
         {
-            if (list[i].Kind == ItemKind.GlyphRun)
+            if (list[i].Kind == ItemKind.GlyphRun && list[i].GlyphRun.Blur == 0)
             {
                 sb.Append(list[i].GlyphRun.Text).Append('|');
             }
@@ -54,6 +54,31 @@ public class MediaNoSourceControlsTests
         }
 
         Assert.True(darkest < 40, "darkest red value " + darkest);
+    }
+
+    // Chrome 156's own pixels for the same page (a 300 px and a 200 px audio element, 12px Liberation Sans, 8 px margins): the exact-grey count of
+    // each pill, which also catches the glow under the time label and the dimmed track.
+    [Theory]
+    [InlineData(8, 8, 300, 54, 14005, 80)]
+    [InlineData(8, 70, 200, 54, 9325, 60)]
+    public void ThePillOfAnAudioBoxWithNoResourceHasTheGreyPixelCountOfChrome(int x0, int y0, int w, int h, int expected, int tolerance)
+    {
+        RgbaImage img = HtmlRender.ToImage("<!DOCTYPE html><html><body style=\"margin:8px;font:12px 'Liberation Sans'\"><audio controls style='display:block;margin-bottom:8px;width:300px'></audio>"
+            + "<audio controls style='display:block;margin-bottom:8px;width:200px'></audio></body></html>", new HtmlRenderOptions { Width = 340, Height = 300 });
+        int count = 0;
+        for (int y = y0; y < y0 + h; y++)
+        {
+            for (int x = x0; x < x0 + w; x++)
+            {
+                int i = ((y * img.Width) + x) * 4;
+                if (img.Pixels[i] == 0xf1 && img.Pixels[i + 1] == 0xf3 && img.Pixels[i + 2] == 0xf4)
+                {
+                    count++;
+                }
+            }
+        }
+
+        Assert.InRange(count, expected - tolerance, expected + tolerance);
     }
 
     [Fact]
