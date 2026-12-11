@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Image;
 using OneRender.TestSupport;
 using OneRender.Text;
@@ -137,5 +138,79 @@ public class ColorGlyphTests
         // The box is 100 by 80 px, blue; nothing is painted in the text colour.
         Assert.InRange(b, 7000, 8300);
         Assert.Equal(0, r);
+    }
+
+    // A host that draws a colour glyph itself asks for its picture: it must be the pixels page text paints for the same glyph at the same size.
+    // The test font's A is version 0 layers (palette colours and the text colour), B to E version 1 graphs (gradients, a transform, compositing).
+    [Theory]
+    [InlineData('A', 100)]
+    [InlineData('B', 100)]
+    [InlineData('C', 100)]
+    [InlineData('D', 100)]
+    [InlineData('E', 100)]
+    [InlineData('B', 37)]
+    [InlineData('A', 23)]
+    public void ARasterizedColrGlyphMatchesPageText(char glyph, int size)
+    {
+        byte[] font = ColorFontMaker.Colr();
+        OneFont.FontFace face = OneFont.FontFace.Load(font);
+        int id = 5 + (glyph - 'A');
+        var green = new OneRender.Painting.PaintColor(0f, 128 / 255f, 0f, 1f);
+        ColorGlyphPicture? pic = ColorGlyphBitmaps.TryRasterize(face, id, size, green);
+        Assert.NotNull(pic);
+
+        RgbaImage page = Render(font, glyph.ToString(), "font-size:" + size + "px;color:rgb(0,128,0)", 140, 120);
+        // The line box is 100 px tall; find the baseline row the page used by trying each (the picture itself is placed on whole pixels).
+        int px = (int)Math.Round(pic!.LeftEm * size);
+        double best = double.MaxValue;
+        int bestBaseline = -1;
+        for (int baseline = 0; baseline < 120; baseline++)
+        {
+            double d = Difference(page, pic, px, baseline - (int)Math.Round(pic.TopEm * size));
+            if (d < best)
+            {
+                best = d;
+                bestBaseline = baseline;
+            }
+        }
+
+        Assert.True(best < 1.0, $"mean difference {best:F3} at baseline {bestBaseline}");
+        // Something is drawn: the picture is not blank.
+        Assert.Contains(Enumerable.Range(0, pic.Image.Width * pic.Image.Height), i => pic.Image.Pixels[(i * 4) + 3] > 0);
+    }
+
+    private static double Difference(RgbaImage page, ColorGlyphPicture pic, int x0, int y0)
+    {
+        double sum = 0;
+        for (int y = 0; y < page.Height; y++)
+        {
+            for (int x = 0; x < page.Width; x++)
+            {
+                int o = ((y * page.Width) + x) * 4;
+                double r = 255, g = 255, b = 255;
+                int sx = x - x0, sy = y - y0;
+                if (sx >= 0 && sy >= 0 && sx < pic.Image.Width && sy < pic.Image.Height)
+                {
+                    int q = ((sy * pic.Image.Width) + sx) * 4;
+                    double a = pic.Image.Pixels[q + 3] / 255.0;
+                    r = (pic.Image.Pixels[q] * a) + (255 * (1 - a));
+                    g = (pic.Image.Pixels[q + 1] * a) + (255 * (1 - a));
+                    b = (pic.Image.Pixels[q + 2] * a) + (255 * (1 - a));
+                }
+
+                sum += Math.Abs(page.Pixels[o] - r) + Math.Abs(page.Pixels[o + 1] - g) + Math.Abs(page.Pixels[o + 2] - b);
+            }
+        }
+
+        return sum / (page.Width * page.Height * 3);
+    }
+
+    [Fact]
+    public void AFaceWithoutColourDataForTheGlyphGivesNoColrPicture()
+    {
+        OneFont.FontFace face = OneFont.FontFace.Load(ColorFontMaker.Colr());
+        Assert.Null(ColorGlyphBitmaps.TryRasterize(face, 10, 50, OneRender.Painting.PaintColor.Black)); // F: a plain box
+        Assert.Null(ColorGlyphBitmaps.TryRasterize(face, 5, 0, OneRender.Painting.PaintColor.Black));
+        Assert.NotNull(ColorGlyphBitmaps.TryRasterize(face, 5, 50, OneRender.Painting.PaintColor.Black, paletteIndex: 99)); // an unknown palette is the default one
     }
 }

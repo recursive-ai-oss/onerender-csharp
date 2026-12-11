@@ -73,6 +73,31 @@ public sealed partial class InteractivePage
         return MediaMenuLayout.Panel(!m.IsVideo, w, h, MenuRowCount(m), MenuRowHeight(m), space);
     }
 
+    // The wheel over an open speed list moves it within its panel (a list taller than the panel scrolls, as Chrome's does).
+    private bool TryScrollMediaMenu(in WheelInput input)
+    {
+        foreach (HtmlMediaElement m in _page.Form.MediaElements)
+        {
+            if (m.Menu != MediaMenuKind.Speed || !TryMediaBox(m, out MediaLayout l, out double left, out double top))
+            {
+                continue;
+            }
+
+            MediaRect panel = MenuPanelOf(m, l.W, l.H);
+            if (!panel.Contains(input.X - left, input.Y - top))
+            {
+                continue;
+            }
+
+            double max = Math.Max(0, (MediaMenuLayout.Rates.Length * MediaMenuLayout.SpeedRow) - panel.H);
+            m.MenuScroll = Math.Clamp(m.MenuScroll + ToPixels(input.DeltaY, input.Mode, panel.H), 0, max);
+            m.Touch();
+            return true;
+        }
+
+        return false;
+    }
+
     // Pointer input while a menu is open. Returns true when the menu took it (the controls under it do not see it).
     private bool MediaMenuPointer(HtmlMediaElement m, in PointerInput input, double lx, double ly, double cw, double ch, bool overOverflow)
     {
@@ -145,7 +170,7 @@ public sealed partial class InteractivePage
                 int at = Array.IndexOf(MediaMenuLayout.Rates, m.PlaybackRate);
                 m.MenuHover = at;
                 MediaRect panel = MenuPanelOf(m, cw, ch);
-                m.MenuScroll = at < 0 ? 0 : MediaMenuLayout.OpeningScroll(panel, MediaMenuLayout.Rates.Length, MediaMenuLayout.SpeedRow, at);
+                m.MenuScroll = at < 0 ? 0 : MediaMenuLayout.OpeningScroll(panel, MediaMenuLayout.Rates.Length, MediaMenuLayout.SpeedRow, at, !m.IsVideo);
                 m.Touch();
                 break;
             }

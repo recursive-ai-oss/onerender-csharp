@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Text;
 using OneFont;
 using OneImage;
+using OneRender.Painting;
 using OneRender.Text;
 
 namespace OneRender.Image;
@@ -43,7 +44,8 @@ public static class ColorGlyphBitmaps
     /// <summary>
     /// Gives a colour glyph as pixels at a size, whichever way the font stores it: a <c>CBDT</c> or <c>sbix</c> strike (the one that suits
     /// <paramref name="pixelsPerEm"/>, decoded) or an <c>SVG </c> document (rendered). Colour glyphs made of <c>COLR</c> layers or paint graphs are not
-    /// pixels here: a painted run carries them as display list items (clips, fills, gradients, groups) any backend already draws.
+    /// pixels here (a painted run carries them as display list items any backend already draws); a host that draws a glyph on its own surface
+    /// asks <see cref="TryRasterize(FontFace, int, double, PaintColor, int)"/> instead, which covers them too.
     /// An external drawer (a GPU renderer, say) asks for a glyph the display list names as a bitmap-font glyph run, caches the picture per
     /// face, glyph and size, and draws it in the box the picture reports, at the glyph's pen position.
     /// </summary>
@@ -67,6 +69,74 @@ public static class ColorGlyphBitmaps
         }
 
         return RenderSvgGlyph(face, glyphId, pixelsPerEm);
+    }
+
+    /// <summary>
+    /// Gives a colour glyph as pixels at a size, for every way a font stores one: a <c>CBDT</c> or <c>sbix</c> strike, an <c>SVG </c> document, or
+    /// <c>COLR</c> layers (version 0) or a paint graph (version 1). A <c>COLR</c> glyph is lowered through the code that paints page text and
+    /// rasterized, so it matches the same glyph in page text at the same size. Draw the picture as described for
+    /// <see cref="TryRasterize(FontFace, int, double)"/>; it is transparent where the glyph paints nothing.
+    /// </summary>
+    /// <param name="face">The font face.</param>
+    /// <param name="glyphId">The glyph id.</param>
+    /// <param name="pixelsPerEm">Device pixels per em the glyph will be drawn at; a <c>COLR</c> glyph is limited to 1 to 512.</param>
+    /// <param name="foreground">The text colour: the colour of <c>COLR</c> layers and paints that use the foreground (palette entry 0xFFFF). Bitmap and SVG glyphs ignore it.</param>
+    /// <param name="paletteIndex">The <c>CPAL</c> palette for <c>COLR</c> glyphs; 0, the font's default, when it is out of range.</param>
+    /// <returns>The picture and its box, or <see langword="null"/> when the font stores no colour picture for the glyph or it cannot be drawn.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="face"/> is null.</exception>
+    /// <remarks>Any thread; the result is a new picture the caller owns. Cache it per face, glyph, size, colour and palette.</remarks>
+    public static ColorGlyphPicture? TryRasterize(FontFace face, int glyphId, double pixelsPerEm, PaintColor foreground, int paletteIndex = 0)
+    {
+        if (TryRasterize(face, glyphId, pixelsPerEm) is { } picture)
+        {
+            return picture;
+        }
+
+        return RasterizeColr(face, glyphId, pixelsPerEm, foreground, paletteIndex);
+    }
+
+    private static ColorGlyphPicture? RasterizeColr(FontFace face, int glyphId, double pixelsPerEm, PaintColor foreground, int paletteIndex)
+    {
+        if (!(pixelsPerEm > 0) || double.IsNaN(pixelsPerEm))
+        {
+            return null;
+        }
+
+        double ppem = Math.Clamp(pixelsPerEm, 1, 512);
+        // The default box is the one an SVG glyph gets; a paint graph with a clip box in the font uses that, which is tight.
+        int left = (int)Math.Floor(-0.5 * ppem), top = (int)Math.Ceiling(1.25 * ppem), right = (int)Math.Ceiling(1.5 * ppem), bottom = (int)Math.Floor(-0.5 * ppem);
+        PaintColor fg = foreground;
+        DisplayList? list = Painter.LowerColorGlyph(face, glyphId, ppem, fg, paletteIndex, 0, 0, out RectF clip);
+        if (list is null)
+        {
+            return null;
+        }
+
+        if (clip.Width > 0 && clip.Height > 0 && float.IsFinite(clip.X + clip.Y + clip.Width + clip.Height))
+        {
+            left = (int)Math.Floor(clip.X);
+            right = (int)Math.Ceiling(clip.X + clip.Width);
+            bottom = (int)Math.Floor(clip.Y);
+            top = (int)Math.Ceiling(clip.Y + clip.Height);
+        }
+
+        int w = right - left, h = top - bottom;
+        if (w < 1 || h < 1 || w > 4096 || h > 4096)
+        {
+            return null;
+        }
+
+        try
+        {
+            // Drawn again with the pen position inside the box: x moves right by -left, the baseline down by top.
+            list = Painter.LowerColorGlyph(face, glyphId, ppem, fg, paletteIndex, -left, top, out _)!;
+            RgbaImage img = DisplayListRasterizer.Render(list, w, h, new RasterOptions { Background = PaintColor.Transparent });
+            return new ColorGlyphPicture(img, (float)(left / ppem), (float)(top / ppem), (float)(w / ppem), (float)(h / ppem));
+        }
+        catch (Exception ex) when (ex is RasterizationException or ArgumentException or DisplayListException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -238,7 +308,7 @@ public static class ColorGlyphBitmaps
 }
 
 
-/// <summary>A colour glyph as pixels (see <see cref="ColorGlyphBitmaps.TryRasterize"/> and <see cref="ColorGlyphBitmaps.RenderSvgGlyph"/>), with the box it covers relative to the glyph's pen position, in em.</summary>
+/// <summary>A colour glyph as pixels (see <see cref="ColorGlyphBitmaps.TryRasterize(FontFace, int, double)"/> and <see cref="ColorGlyphBitmaps.RenderSvgGlyph"/>), with the box it covers relative to the glyph's pen position, in em.</summary>
 /// <param name="Image">The pixels, straight alpha.</param>
 /// <param name="LeftEm">The picture's left edge relative to the pen position, in em (positive right).</param>
 /// <param name="TopEm">The picture's top edge above the baseline, in em (positive up).</param>

@@ -337,6 +337,12 @@ public sealed partial class InteractivePage
             return framed;
         }
 
+        // A wheel turn over an open playback speed list scrolls the list, not the page behind it.
+        if (TryScrollMediaMenu(in input))
+        {
+            return InputOutcome.StatesChanged;
+        }
+
         // A wheel turn anywhere but over the open drop-down's list closes it, as scrolling the page does in a browser.
         InputOutcome closed = InputOutcome.None;
         if (_page.Form.OpenIndex >= 0 && _hits.HitTest(input.X, input.Y, out HitResult over))
