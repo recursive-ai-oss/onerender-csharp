@@ -42,7 +42,7 @@ public sealed partial class InteractivePage
             return;
         }
 
-        if (_page.Styled.ScrollParts.Count > 0 || _appliedDisabled.Length > 0 || _appliedCurrent.Length > 0)
+        if (_page.Styled.ScrollParts.Count > 0 || _appliedDisabled.Length > 0 || _appliedCurrent.Length > 0 || TargetGroupAnchors().Length > 0)
         {
             FlushPending();
             if (UpdateScrollControls(cancellationToken))
@@ -74,7 +74,8 @@ public sealed partial class InteractivePage
         for (int pass = 0; pass < 3; pass++)
         {
             StyledTree st = _page.Styled;
-            if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0)
+            (Node Anchor, Node Target)[] groupLinks = TargetGroupAnchors();
+            if (st.ScrollParts.Count == 0 && _appliedDisabled.Length == 0 && _appliedCurrent.Length == 0 && groupLinks.Length == 0)
             {
                 return changed;
             }
@@ -116,6 +117,7 @@ public sealed partial class InteractivePage
                 }
             }
 
+            current.AddRange(CurrentGroupAnchors());
             disabled.Sort(static (a, b) => a.Key.CompareTo(b.Key));
             current.Sort();
             long[] keys = new long[disabled.Count];
@@ -148,6 +150,17 @@ public sealed partial class InteractivePage
             var changedParts = new List<int>();
             bool sameContent = true;
             CollectChangedParts(st, oldKeys, keys, oldTargets, targets, changedParts);
+            // A link of a scroll-target-group is an ordinary element: its own styled node is restyled when it gains or loses :target-current.
+            var flippedLinks = new HashSet<int>(oldTargets);
+            flippedLinks.SymmetricExceptWith(targets);
+            var linkNodes = new List<int>();
+            foreach ((Node anchor, Node _) in groupLinks)
+            {
+                if (flippedLinks.Contains(anchor.Index) && st.FindBySource(anchor.Index) is { IsNull: false } link)
+                {
+                    linkNodes.Add(link.Index);
+                }
+            }
             var before = new StyleSource(live);
             string[] oldContent = new string[changedParts.Count];
             for (int i = 0; i < oldContent.Length; i++)
@@ -166,7 +179,7 @@ public sealed partial class InteractivePage
 
             // Only the parts whose state changed are restyled, unless a part's generated content or display depends on the state (then the boxes
             // differ and the page is built again).
-            if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts], _motionNow, cancellationToken))
+            if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts, .. linkNodes], _motionNow, cancellationToken))
             {
                 _hits.Rebuild();
                 SettleContainers(cancellationToken);

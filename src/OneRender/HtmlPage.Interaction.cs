@@ -155,7 +155,7 @@ public sealed partial class HtmlPage
     internal bool TryRestyleScrollParts(StyleSource styles, ReadOnlySpan<int> parts, double now, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
-        if (_updater is null || _front is null || !st.SplitByScrollPartsOnly)
+        if (_updater is null || _front is null || (st.HasSplitText && !st.SplitByScrollPartsOnly))
         {
             return false;
         }

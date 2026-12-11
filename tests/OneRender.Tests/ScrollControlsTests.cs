@@ -309,6 +309,40 @@ public class ScrollControlsTests
         Assert.DoesNotContain(p.GetScrollControls(Ix.Id(p, "s")), x => x.Focused);
     }
 
+    // scroll-target-group: auto (Chrome 155 probe): the link of the group whose element is the current target of its container matches
+    // :target-current, here at scroll offsets 0, 90 and 170 of three 80 px targets in a 100 px port: the first, second and third link.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(90, 1)]
+    [InlineData(170, 2)]
+    public void ALinkInAScrollTargetGroupMatchesTargetCurrent(int top, int expected)
+    {
+        const string html = "<!DOCTYPE html><html><head><style>body{margin:0;font:14px/20px 'Liberation Sans'}" +
+            "#nav{scroll-target-group:auto}#nav a{display:inline-block;padding:2px 6px;color:#00f}#nav a:target-current{color:#f00}" +
+            "#s{width:240px;height:100px;overflow:auto;border:1px solid #000}#s div{height:80px}" +
+            "</style></head><body><div id=nav><a href='#a'>A</a><a href='#b'>B</a><a href='#c'>C</a></div>" +
+            "<div id=s><div id=a>one</div><div id=b>two</div><div id=c>three</div></div></body></html>";
+        InteractivePage p = Open(html);
+        Draw(p);
+        HtmlPage before = p.Page;
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, top);
+        RgbaImage drawn = Draw(p);
+        Assert.Same(before, p.Page); // the link is restyled in place
+        Node nav = Ix.Id(p, "nav");
+        Node link = nav.FirstChild;
+        for (int i = 0; i < expected; i++)
+        {
+            link = link.NextSibling;
+        }
+
+        Assert.Equal([link.Index], p.ScrollControlState.CurrentTargets);
+        InteractivePage fresh = Open(html);
+        fresh.DisableInPlaceRestyle = true;
+        Draw(fresh);
+        fresh.ScrollElementTo(Ix.Id(fresh, "s"), 0, top);
+        Assert.Equal(Draw(fresh).Pixels, drawn.Pixels);
+    }
+
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px
     // in a 100 px scrollport.
     [Theory]
