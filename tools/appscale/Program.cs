@@ -221,6 +221,19 @@ else if (mode == "caret")
         list.ClearDamage();
     }
 }
+else if (mode == "start")
+{
+    // Create and first paint of the rows page, repeated: the cost of starting an app with a long list.
+    for (int i = 0; i < 4; i++)
+    {
+        sw.Restart();
+        InteractivePage p = Make(Rows(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+        double create = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"start {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
+    }
+}
 else if (mode is "type" or "typece")
 {
     // Typing in the middle of a long textarea (type N lines) or contenteditable (typece N paragraphs): the cost of one character and of the paint after it.
@@ -242,7 +255,8 @@ else if (mode is "type" or "typece")
     p.Advance(30);
     p.Repaint(painter, list, in po);
     double t = 100;
-    for (int i = 0; i < 6; i++)
+    int types = int.TryParse(Environment.GetEnvironmentVariable("TYPES"), out int ty) ? ty : 6;
+    for (int i = 0; i < types; i++)
     {
         sw.Restart();
         p.InsertText("x", t += 30);
@@ -251,7 +265,21 @@ else if (mode is "type" or "typece")
         int items = p.Repaint(painter, list, in po);
         if (mode == "type") Console.WriteLine($"   value length {p.GetValue(host).Length}");
         if (mode == "typece") Console.WriteLine($"   rebuilds {p.MutationRebuildCount} flushes {p.MutationFlushCount} reason {p.LastMutationRebuildReason}");
-        Console.WriteLine($"type {i}: insert {ins:F1} ms, repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}");
+        RectF db = list.Damage.Bounds;
+        Console.WriteLine($"type {i}: insert {ins:F1} ms, repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}, damage {db.Width:F0}x{db.Height:F0}");
+        list.ClearDamage();
+    }
+
+    // The caret blinking while nothing else changes: the page should rewrite its caret item and damage only that.
+    int blinks = int.TryParse(Environment.GetEnvironmentVariable("BLINKS"), out int bl) ? bl : 4;
+    for (int i = 0; i < blinks; i++)
+    {
+        t += 600;
+        p.Advance(t);
+        sw.Restart();
+        int items = p.Repaint(painter, list, in po);
+        RectF b = list.Damage.Bounds;
+        Console.WriteLine($"blink {i}: repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}, damage {b.Width:F0}x{b.Height:F0}");
         list.ClearDamage();
     }
 

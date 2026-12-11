@@ -268,13 +268,72 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        return MemoTake(ni, c);
+    }
+
+    /// <summary>
+    /// Called with the leaf block's margin run already settled, just before its lines would be laid out. A leaf block is a block that
+    /// is not a formatting context root and holds only inline content. Once the margins are settled its lines depend on its own frame
+    /// alone (nothing in the formatting context is beside it, and nothing inside it floats or is positioned out of flow), so they are
+    /// copied from the earlier layout like a root's children. Returns true when they were.
+    /// </summary>
+    private bool MemoLeafOpen(int ni, Box c)
+    {
+        ref Frame f = ref _frames[ni];
+        if (!_recording || (f.Flags & FrameFlags.Bfc) != 0)
+        {
+            return false;
+        }
+
+        if (!LeafEligible(c, in f, ni))
+        {
+            _m[c.Index].Valid = false;
+            return false;
+        }
+
+        f.MemoKey = KeyOf(in f);
+        f.MemoRec = _trialNesting == 0;
+        if (_prevTree is null || _boxes.IsDirty(c.Index))
+        {
+            return false;
+        }
+
+        return MemoTake(ni, c);
+    }
+
+    private bool LeafEligible(Box c, in Frame f, int ni)
+    {
+        if (c.Context != FormattingContext.Block
+            || c.IsAnonymous
+            || c.ChildLayout != ChildLayout.Inline
+            || c.FirstChild.IsNull
+            || c.FirstChild.Kind == BoxKind.Marker
+            || (c.Flags & BoxTraits.ListItem) != 0
+            || (f.Flags & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) != 0
+            || _probeBox >= 0
+            || !MemoEligible(c, in f)
+            || _bsp == 0)
+        {
+            return false;
+        }
+
+        // Floats beside the block (or deferred until its position is known) would shorten its lines.
+        ref BfcState s = ref _bfcs[_bsp - 1];
+        return _floatCount == s.FloatBase && _defCount == s.DefBase && ClampFrameOf(ni) < 0;
+    }
+
+    // Copies what the earlier layout made for the box's children and restores the frame values they left behind.
+    private bool MemoTake(int ni, Box c)
+    {
+        ref Frame f = ref _frames[ni];
         ref MemoEntry e = ref _m[c.Index];
+        MemoKey key = f.MemoKey;
         if (!e.Valid || e.Gen < _base || e.Gen == _gen || !e.Key.Equals(key))
         {
             return false;
         }
 
-        FragmentTree prev = _prevTree;
+        FragmentTree prev = _prevTree!;
         int pf = prev.FirstFragmentOfBox(c.Index);
         if (pf < 0 || prev.BoxColumnOf(pf) != c.Index || prev.NextOfBoxOf(pf) >= 0)
         {

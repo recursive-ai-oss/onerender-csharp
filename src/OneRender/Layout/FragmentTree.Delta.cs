@@ -108,7 +108,7 @@ public sealed partial class FragmentTree
         overflowOnly = false;
         if (_w[i] != o._w[i] || _h[i] != o._h[i] || _traits[i] != o._traits[i] || _anchorBox[i] != o._anchorBox[i] || _anchorAxes[i] != o._anchorAxes[i] || _fragmentainer[i] != o._fragmentainer[i]
             || _textStart[i] != o._textStart[i] || _textLength[i] != o._textLength[i]
-            || !_border[i].Equals(o._border[i]) || !_padding[i].Equals(o._padding[i]))
+            || !BorderOf(i).Equals(o.BorderOf(i)) || !PaddingOf(i).Equals(o.PaddingOf(i)))
         {
             return false;
         }
@@ -118,7 +118,7 @@ public sealed partial class FragmentTree
             return false;
         }
 
-        if (!_overflow[i].Equals(o._overflow[i]))
+        if (!OverflowOf(i).Equals(o.OverflowOf(i)))
         {
             overflowOnly = true;
             return false;

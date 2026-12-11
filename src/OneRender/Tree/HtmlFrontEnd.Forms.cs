@@ -644,12 +644,14 @@ public sealed partial class HtmlFrontEnd
         bool attr = (!parentStyle.IsNone && _tree.Styles[parentStyle].InertAttribute) || (element.IsElement && Interaction.FocusRules.HasAttribute(element, "inert"));
         Forms.FormState? form = Form;
         bool blocked = form is { ModalCount: > 0, BlockedByModal: { } blocks } && blocks(element);
-        ComputedValues v = _tree.Styles[style];
-        if (v.InertAttribute == attr && v.Inert == (attr || blocked))
+        // Read in place: most elements need no change, and copying the whole style row for each of them is the larger cost.
+        ref readonly ComputedValues current = ref _tree.Styles[style];
+        if (current.InertAttribute == attr && current.Inert == (attr || blocked))
         {
             return style;
         }
 
+        ComputedValues v = current;
         v.InertAttribute = attr;
         v.Inert = attr || blocked;
         return _tree.Styles.Derive(style, in v);

@@ -130,13 +130,14 @@ public sealed partial class Painter
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
         retained.Current.ReserveHeadroom();
+        SnapshotHostEditing();
     }
 
     private bool SameOptions(in PaintOptions o) =>
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio
-        && !o.Tags && o.Editing is null && _journalOptions.Editing is null && o.HostEditing is null && _journalOptions.HostEditing is null && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+        && !o.Tags && o.Editing is null && _journalOptions.Editing is null && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
 
     /// <summary>
     /// Brings the retained list up to date by painting again only the fragments that can look different, over the items they wrote
@@ -169,7 +170,7 @@ public sealed partial class Painter
         _list = list;
         try
         {
-            bool ok = Patch(retained, delta, layoutRan);
+            bool ok = Patch(retained, delta, layoutRan, in options);
             if (!ok)
             {
                 _journalValid = false;
@@ -193,7 +194,7 @@ public sealed partial class Painter
         }
     }
 
-    private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan)
+    private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options)
     {
         _images = _journalOptions.Images;
         _form = _journalOptions.Form;
@@ -315,6 +316,15 @@ public sealed partial class Painter
 
         BoxTree boxes = _boxes;
         bool textTouched = false;
+        ResolveHostEditing(in options);
+        if (_hostEdit is not null || _jhCaretFragment >= 0 || _jhSegCount > 0 || _jhEmptyBox >= 0 || _jhCompBox >= 0)
+        {
+            if (!MarkHostEditing(ref textTouched))
+            {
+                return false;
+            }
+        }
+
         for (int t = 0; t < boxes.TouchedCount; t++)
         {
             int tb = boxes.TouchedAt(t);
@@ -390,6 +400,8 @@ public sealed partial class Painter
             }
         }
 
+        SnapshotHostEditing();
+        _journalOptions = _journalOptions with { HostEditing = options.HostEditing };
         return true;
     }
 

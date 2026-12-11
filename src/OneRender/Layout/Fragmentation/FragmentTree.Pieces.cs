@@ -147,9 +147,10 @@ public sealed partial class FragmentTree
         _w[i] = rect.Width;
         _h[i] = rect.Height;
         _baseline[i] = _baseline[source];
-        _border[i] = _border[source];
-        _padding[i] = _padding[source];
-        _overflow[i] = new Rect(0, 0, rect.Width, rect.Height);
+        _ex[i] = 0;
+        _ox[i] = 0;
+        PutBorder(i, BorderOf(source));
+        PutPadding(i, PaddingOf(source));
         int b = _box[source];
         _nextOfBox[i] = _nextOfBox[previous];
         _nextOfBox[previous] = i;
@@ -172,8 +173,7 @@ public sealed partial class FragmentTree
         int root = CopyOne(src);
         _x[root] = rect.X;
         _y[root] = rect.Y;
-        _w[root] = rect.Width;
-        _h[root] = rect.Height;
+        PutSize(root, rect.Width, rect.Height);
         AppendChild(parent, root);
         var stack = new Stack<(int Src, int Dst, int Next)>();
         stack.Push((src, root, _first[src]));
@@ -225,9 +225,7 @@ public sealed partial class FragmentTree
         _w[i] = _w[source];
         _h[i] = _h[source];
         _baseline[i] = _baseline[source];
-        _border[i] = _border[source];
-        _padding[i] = _padding[source];
-        _overflow[i] = _overflow[source];
+        CopyEdges(this, source, i);
         int b = _box[source];
         if ((FragmentKind)_kind[source] == FragmentKind.Box && b >= 0 && b < _boxLast.Length && _boxLast[b] >= 0)
         {
@@ -249,16 +247,15 @@ public sealed partial class FragmentTree
         _copyShifted = true;
         _x[i] = rect.X;
         _y[i] = rect.Y;
-        _w[i] = rect.Width;
-        _h[i] = rect.Height;
-        _border[i] = border;
-        _padding[i] = padding;
+        PutSize(i, rect.Width, rect.Height);
+        PutBorder(i, border);
+        PutPadding(i, padding);
     }
 
     internal void SetOverflowRaw(int i, Rect overflow)
     {
         _copyShifted = true;
-        _overflow[i] = overflow;
+        PutOverflow(i, overflow);
     }
 
     internal void SetKindFlag(int i, FragmentTraits traits)

@@ -576,4 +576,68 @@ public class ContentEditableTests
         Assert.True(text.Length >= 8);
         _ = ed;
     }
+
+    // A blink, a typed letter and a caret move inside one line rewrite the retained list in place; whatever the page does, the list must
+    // equal one painted from scratch.
+    [Fact]
+    public void TheCaretBlinksAndTypesInPlaceAndTheListEqualsAFreshPaint()
+    {
+        var sb = new System.Text.StringBuilder("<!DOCTYPE html><html><head><style>html,body{margin:0}body{font:16px Liberation Sans}#ed{width:300px;height:200px;overflow:auto}p{margin:6px 0}</style></head><body><div id=ed contenteditable=true>");
+        for (int i = 0; i < 40; i++)
+        {
+            sb.Append("<p>Paragraph ").Append(i).Append(" with some words in it that wrap in a narrow column.</p>");
+        }
+
+        (MutableDocument md, InteractivePage p, MutableNode ed) = Started(0, sb.Append("</div></body></html>").ToString());
+        MutableNode first = ed.FirstChild.FirstChild;
+        p.CollapseSelection(first, 3);
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Fonts = FontProviders.CreateDefault(), Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, options);
+        double t = 100;
+        int patchedAtStart = painter.PatchedPaints;
+        string[] steps = ["blink", "type", "blink", "left", "type", "right", "blink", "back", "type", "down", "blink", "type", "enter", "type", "blink"];
+        foreach (string step in steps)
+        {
+            switch (step)
+            {
+                case "blink":
+                    t += 600;
+                    p.Advance(t);
+                    break;
+                case "type":
+                    Type(p, "q");
+                    break;
+                case "left":
+                    Press(p, "ArrowLeft");
+                    break;
+                case "right":
+                    Press(p, "ArrowRight");
+                    break;
+                case "back":
+                    Press(p, "Backspace");
+                    break;
+                case "down":
+                    Press(p, "ArrowDown");
+                    break;
+                case "enter":
+                    Press(p, "Enter");
+                    break;
+            }
+
+            p.Repaint(painter, retained, options);
+            var full = new DisplayList();
+            PaintOptions framed = options with { Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Frames = p.Page.NestedFrames };
+            new Painter().Paint(p.Page.Fragments, full, framed);
+            DisplayList mine = retained.Current;
+            Assert.Equal(full.Count, mine.Count);
+            for (int k = 0; k < full.Count; k++)
+            {
+                Assert.True(full[k].Id == mine[k].Id && full[k].ContentHash == mine[k].ContentHash && full[k].RootBounds == mine[k].RootBounds, "step " + step + " item " + k);
+            }
+        }
+
+        Assert.True(painter.PatchedPaints - patchedAtStart >= 5, "patched " + (painter.PatchedPaints - patchedAtStart) + " of " + steps.Length + " steps");
+    }
 }

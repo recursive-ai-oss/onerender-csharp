@@ -49,9 +49,9 @@ public sealed partial class Painter
         }
 
         _hostEdit = v;
-        if (_hostCaretBox >= 0 && v.CaretVisible)
+        if (_hostCaretBox >= 0)
         {
-            // The fragment that holds the caret: the one whose text covers its offset, else the last one that ends there.
+            // The fragment that holds the caret (found in the off phase of the blink too, where it paints a transparent item so that a blink rewrites it in place): the one whose text covers its offset, else the last one that ends there.
             for (int i = 0; i < _tree.Count; i++)
             {
                 if (_tree.BoxOf(i) != _hostCaretBox || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text)
@@ -96,7 +96,7 @@ public sealed partial class Painter
         }
 
         int box = _tree.BoxOf(f);
-        bool caret = f == _hostCaretFragment && e.CaretVisible;
+        bool caret = f == _hostCaretFragment;
         bool comp = box == _hostCompBox;
         bool sel = false;
         for (int i = 0; i < e.SegmentCount && !sel; i++)
@@ -153,7 +153,7 @@ public sealed partial class Painter
     private void PaintHostEmptyCaret(int f)
     {
         HostEditView e = _hostEdit!;
-        if (_hostEmptyBox < 0 || _hostEmptyDone || !e.CaretVisible || _tree.BoxOf(f) != _hostEmptyBox)
+        if (_hostEmptyBox < 0 || _hostEmptyDone || _tree.BoxOf(f) != _hostEmptyBox)
         {
             return;
         }
@@ -186,6 +186,11 @@ public sealed partial class Painter
             c = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         }
 
+        if (!_hostEdit.CaretVisible)
+        {
+            c = default;
+        }
+
         RectF r = SnapRect(x, y, 1, h);
         if (r.Width < 1f)
         {
@@ -193,5 +198,86 @@ public sealed partial class Painter
         }
 
         _list.FillRect(ControlId(f, HostPart + 2), r, c);
+    }
+
+    // What the last paint or patch resolved, so that a patch can repaint what the editing view used to touch as well as what it touches now.
+    private int _jhCaretFragment = -1;
+    private int _jhEmptyBox = -1;
+    private int _jhCompBox = -1;
+    private int _jhSegCount;
+    private readonly int[] _jhSegBox = new int[HostEditView.MaxSegments];
+
+    private void SnapshotHostEditing()
+    {
+        _jhCaretFragment = _hostEdit is null ? -1 : _hostCaretFragment;
+        _jhEmptyBox = _hostEdit is null ? -1 : _hostEmptyBox;
+        _jhCompBox = _hostEdit is null ? -1 : _hostCompBox;
+        _jhSegCount = 0;
+        if (_hostEdit is not null)
+        {
+            for (int i = 0; i < _hostEdit.SegmentCount; i++)
+            {
+                _jhSegBox[_jhSegCount++] = _hostSegBox[i];
+            }
+        }
+    }
+
+    // Marks for repainting the fragments the editing view touched at the last paint and those it touches now. Text fragments are not chained
+    // by box, so the boxes of text are left for the caller's single scan (it reads _tbMark).
+    private bool MarkHostEditing(ref bool textTouched)
+    {
+        if (_jhCaretFragment >= 0)
+        {
+            Mark(_jhCaretFragment);
+        }
+
+        if (_hostEdit is not null && _hostCaretFragment >= 0)
+        {
+            Mark(_hostCaretFragment);
+        }
+
+        MarkHostBox(_jhEmptyBox, ref textTouched);
+        MarkHostBox(_jhCompBox, ref textTouched);
+        for (int i = 0; i < _jhSegCount; i++)
+        {
+            MarkHostBox(_jhSegBox[i], ref textTouched);
+        }
+
+        if (_hostEdit is not null)
+        {
+            MarkHostBox(_hostEmptyBox, ref textTouched);
+            MarkHostBox(_hostCompBox, ref textTouched);
+            for (int i = 0; i < _hostEdit.SegmentCount; i++)
+            {
+                MarkHostBox(_hostSegBox[i], ref textTouched);
+            }
+        }
+
+        return _rCount <= _n / 2;
+    }
+
+    private void MarkHostBox(int box, ref bool textTouched)
+    {
+        if (box < 0)
+        {
+            return;
+        }
+
+        if (_boxes.KindOf(box) == (byte)BoxKind.Text)
+        {
+            if (_tbMark.Length < _boxes.Count)
+            {
+                _tbMark = new int[Math.Max(_boxes.Count, _tbMark.Length * 2)];
+            }
+
+            _tbMark[box] = _rStamp;
+            textTouched = true;
+            return;
+        }
+
+        for (int f = _tree.FirstFragmentOfBox(box); f >= 0; f = _tree.NextOfBoxOf(f))
+        {
+            Mark(f);
+        }
     }
 }

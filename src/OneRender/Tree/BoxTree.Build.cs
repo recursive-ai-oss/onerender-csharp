@@ -445,7 +445,17 @@ public sealed partial class BoxTree
 
     // HTML rendering section 15.5.4: the contents of a closed details element are not rendered, so they have no boxes and every query for
     // them answers with an empty rectangle. (An author's content-visibility: hidden keeps its contents laid out; see ComputedValues.SkipsContents.)
-    private bool ContentsNotRendered(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)] is { DetailsClosed: true, SkipsContents: true };
+    private bool ContentsNotRendered(int s)
+    {
+        if ((StyledNodeKind)Styled.KindOf(s) != StyledNodeKind.Element)
+        {
+            return false;
+        }
+
+        // Read in place: a pattern on the returned row would copy all of it for every element.
+        ref readonly ComputedValues v = ref Styled.Styles[Styled.StyleOf(s)];
+        return v.DetailsClosed && v.SkipsContents;
+    }
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {

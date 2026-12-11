@@ -903,7 +903,13 @@ public sealed partial class BlockLayoutEngine
         {
             // The container has line boxes, so it has content: its margins stop collapsing through it.
             ResolveStrut();
+            if (MemoLeafOpen(ni, c))
+            {
+                return;
+            }
+
             ref Frame t = ref _frames[ni];
+            int floatsBefore = _floatCount + _defCount;
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
@@ -942,6 +948,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (t.MemoRec && _floatCount + _defCount != floatsBefore)
+            {
+                // Something in the lines floated out into the formatting context: the record would not describe it.
+                t.MemoRec = false;
+                _m[c.Index].Valid = false;
+            }
+
             if (inProbe && _probeKeep > 0 && _probeKeep != int.MaxValue)
             {
                 _probeKeep = Math.Max(0, _probeKeep - r.LineCount);

@@ -53,17 +53,20 @@ public sealed partial class FragmentTree
                 }
 
                 Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
+                Insets mappedBorder = MapInsets(BorderOf(c), cf);
+                Insets mappedPadding = MapInsets(PaddingOf(c), cf);
+                Rect mappedOverflow = MapRect(OverflowOf(c), cw, ch, cf);
+                Rect cb = ContainingRectOf(c);
                 _x[c] = m.X;
                 _y[c] = m.Y;
-                _w[c] = m.Width;
-                _h[c] = m.Height;
-                _border[c] = MapInsets(_border[c], cf);
-                _padding[c] = MapInsets(_padding[c], cf);
-                _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
-                if (_oofCb[c].Width >= 0)
+                PutSize(c, m.Width, m.Height);
+                PutBorder(c, mappedBorder);
+                PutPadding(c, mappedPadding);
+                PutOverflow(c, mappedOverflow);
+                if (cb.Width >= 0)
                 {
                     // The containing block of an out-of-flow box lives in the parent's frame, like the box itself.
-                    _oofCb[c] = MapRect(_oofCb[c], pw, ph, cf);
+                    PutContainingRect(c, MapRect(cb, pw, ph, cf));
                 }
 
                 // A subgrid in an orthogonal writing mode is turned with its owner (Grid 2 §9.1): its items sit in the owner's frame.
@@ -98,10 +101,10 @@ public sealed partial class FragmentTree
             _parent[c] = t;
         }
 
-        _border[t] = _border[f];
-        _padding[t] = _padding[f];
-        _overflow[t] = _overflow[f];
-        _oofCb[t] = _oofCb[f];
+        PutBorder(t, BorderOf(f));
+        PutPadding(t, PaddingOf(f));
+        PutOverflow(t, OverflowOf(f));
+        PutContainingRect(t, ContainingRectOf(f));
         _baseline[t] = _baseline[f];
         _lineEdge[t] = _lineEdge[f];
         int b = _box[f];
@@ -189,8 +192,8 @@ public sealed partial class FragmentTree
     internal void ConvertRootEdges(Fragment root, FlowFrame from, FlowFrame to)
     {
         int r = root.Index;
-        _border[r] = ConvertInsets(_border[r], from, to);
-        _padding[r] = ConvertInsets(_padding[r], from, to);
+        PutBorder(r, ConvertInsets(BorderOf(r), from, to));
+        PutPadding(r, ConvertInsets(PaddingOf(r), from, to));
     }
 
     private static Insets ConvertInsets(Insets i, FlowFrame from, FlowFrame to)
