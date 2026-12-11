@@ -162,4 +162,42 @@ public class ScrollControlsTests
         p.HandleKey(Ix.Key("Tab"));
         Assert.True(p.ScrollPartFocused); // the up button
     }
+
+    // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px
+    // in a 100 px scrollport.
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(10, 0)]
+    [InlineData(20, 1)]
+    [InlineData(180, 1)]
+    [InlineData(190, 2)]
+    [InlineData(250, 2)]
+    [InlineData(260, 3)]
+    [InlineData(350, 3)]
+    [InlineData(360, 4)]
+    [InlineData(430, 4)]
+    [InlineData(440, 5)]
+    [InlineData(600, 5)]
+    public void TheCurrentMarkerIsTheFirstTargetThatIsHalfVisible(int top, int expected)
+    {
+        const string html = "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "#s{position:absolute;left:0;top:44px;width:200px;height:100px;overflow:auto;scroll-marker-group:before}" +
+            "#s::scroll-marker-group{display:flex;height:24px}" +
+            "#s div::scroll-marker{content:'';display:block;width:20px;height:20px}" +
+            "#s div:nth-child(1){height:30px}#s div:nth-child(2){height:200px}#s div:nth-child(3){height:50px}#s div:nth-child(4){height:120px}#s div:nth-child(5){height:60px}#s div:nth-child(6){height:300px}" +
+            "</style></head><body><div id=s><div></div><div></div><div></div><div></div><div></div><div></div></div></body></html>";
+        InteractivePage p = Open(html);
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, top);
+        Draw(p);
+        int[] current = p.ScrollControlState.CurrentTargets;
+        Assert.Single(current);
+        Node s = Ix.Id(p, "s");
+        Node target = s.FirstChild;
+        for (int i = 0; i < expected; i++)
+        {
+            target = target.NextSibling;
+        }
+
+        Assert.Equal(target.Index, current[0]);
+    }
 }

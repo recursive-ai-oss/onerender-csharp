@@ -153,25 +153,23 @@ public sealed partial class InteractivePage
         return HtmlFrontEnd.PhysicalButton(in v, slot);
     }
 
-    // CSS Overflow 5 section 3.3.1: the group's current marker is the one of the first scroll target that shows in the scrollport. It follows
-    // the axis the container scrolls on (the block axis when both).
+    // CSS Overflow 5 section 3.3.1: the group's current marker is the one of the first scroll target (in tree order) that is at least half visible
+    // along the axis the container scrolls on, half of the smaller of the target and the scrollport; failing that the most visible one. This is
+    // what Chrome 156 does: with 80 px targets in a 100 px port the current one changes at offsets 40, 120 and 200, and with targets of 30, 200,
+    // 50, 120 and 60 px at 15, 185, 255, 355 and 435 (measured at steps of 10 px).
     private int CurrentTarget(StyledTree st, int group, Node scroller)
     {
-        Rect port;
-        bool vertical = true;
-        bool horizontal = false;
-        if (ScrollTarget(scroller, out bool viewport, out int fragment))
-        {
-            BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
-            vertical = r.MaxY > r.MinY || r.MaxX <= r.MinX;
-            horizontal = r.MaxX > r.MinX && !vertical;
-            port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
-        }
-        else
+        if (!ScrollTarget(scroller, out bool viewport, out int fragment))
         {
             return -1;
         }
 
+        BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
+        bool horizontal = r.MaxX > r.MinX && !(r.MaxY > r.MinY);
+        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
+        double p0 = horizontal ? port.X : port.Y, p1 = p0 + (horizontal ? port.Width : port.Height);
+        int best = -1;
+        double bestShare = 0;
         for (int m = st.FirstChildOf(group); m >= 0; m = st.NextSiblingOf(m))
         {
             int src = st.PartOwnerOf(m);
@@ -181,16 +179,28 @@ public sealed partial class InteractivePage
             }
 
             Rect t = _queries.GetBoundingClientRect(_page.Document.GetNode(src));
-            bool shows = horizontal
-                ? t.X < port.X + port.Width && t.X + t.Width > port.X
-                : vertical && t.Y < port.Y + port.Height && t.Y + t.Height > port.Y;
-            if (shows)
+            double t0 = horizontal ? t.X : t.Y, t1 = t0 + (horizontal ? t.Width : t.Height);
+            double shown = Math.Min(t1, p1) - Math.Max(t0, p0);
+            double basis = Math.Min(t1 - t0, p1 - p0);
+            if (!(shown > 0) || !(basis > 0))
+            {
+                continue;
+            }
+
+            double share = shown / basis;
+            if (share >= 0.5)
             {
                 return src;
             }
+
+            if (share > bestShare)
+            {
+                bestShare = share;
+                best = src;
+            }
         }
 
-        return -1;
+        return best;
     }
 
     // The scroll part at a point (the index of its styled node), or -1.
