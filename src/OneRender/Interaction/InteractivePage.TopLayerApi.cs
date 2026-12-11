@@ -191,7 +191,11 @@ public sealed partial class InteractivePage
         return CloseDialogCore(_bridge.ToMutable(dialog), returnValue, cancellationToken);
     }
 
-    private InputOutcome CloseDialogCore(MutableNode m, string? returnValue, CancellationToken ct)
+    // Chrome orders the focus events blur, focus, focusout, focusin only when a method=dialog submission closes the dialog and focus returns to
+    // the opener; close(), Escape and a close request keep the standard order (blur, focusout, focus, focusin).
+    private bool _focusInOutAfter;
+
+    private InputOutcome CloseDialogCore(MutableNode m, string? returnValue, CancellationToken ct, bool fromSubmission = false)
     {
         Node dialog = _bridge.ToNode(m);
         if (dialog.IsNull || !FocusRules.HasAttribute(dialog, "open"))
@@ -220,7 +224,15 @@ public sealed partial class InteractivePage
             Node back = _bridge.ToNode(previous);
             if (!back.IsNull && IsFocusableNode(back))
             {
-                outcome |= SetFocus(back, FocusReason.Script, scroll: false);
+                _focusInOutAfter = fromSubmission;
+                try
+                {
+                    outcome |= SetFocus(back, FocusReason.Script, scroll: false);
+                }
+                finally
+                {
+                    _focusInOutAfter = false;
+                }
             }
         }
 
@@ -259,7 +271,7 @@ public sealed partial class InteractivePage
             if (FocusRules.IsHtml(a, "dialog"))
             {
                 string result = submitter.IsNull ? string.Empty : submitter.GetAttribute("value") ?? string.Empty;
-                _dcOutcome |= CloseDialogCore(_bridge.ToMutable(a), result, _dcToken);
+                _dcOutcome |= CloseDialogCore(_bridge.ToMutable(a), result, _dcToken, fromSubmission: true);
                 break;
             }
         }

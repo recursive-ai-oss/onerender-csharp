@@ -163,7 +163,15 @@ public class NicheRenderingTests
         double normal = WidthOf("", "Unicase Hello");
         double unicase = WidthOf("font-variant-caps:unicase", "Unicase Hello");
         Assert.True(unicase < normal, "the capital letters U and H are drawn smaller");
-        Assert.Equal(WidthOf("", "unicase hello"), WidthOf("font-variant-caps:unicase", "unicase hello"), 3);
+        Assert.Equal(WidthOf("", "unicasehello"), WidthOf("font-variant-caps:unicase", "unicasehello"), 3);
+    }
+
+    [Fact]
+    public void UnicaseScalesDigitsAndSpacesToo()
+    {
+        // Chrome 156 draws everything that is not a lowercase letter at the small size: its capture of "abc 123" has the digits and the gap
+        // narrower than plain text by the same 0.7.
+        Assert.Equal(WidthOf("", "123 ") * 0.7, WidthOf("font-variant-caps:unicase", "123 "), 1);
     }
 
     [Fact]

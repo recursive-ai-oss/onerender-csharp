@@ -15,7 +15,7 @@ public sealed partial class Painter
     private NestedFrames? _frames;
     private Painter? _childPainter;
     private bool? _embedderDark;
-    private bool _resizeHandles = true;
+    private bool _smallResizeHandle;
 
     // The content of a block-level replaced box, painted in the foreground phase; the same visibility and size rules as its decoration.
     private void PaintDeferredContent(int f)
@@ -76,6 +76,7 @@ public sealed partial class Painter
             BaseUrl = child.Options.BaseUrl,
             Frames = child.NestedFrames,
             EmbedderDarkScheme = child.Options.DarkScheme,
+            SmallResizeHandle = !child.Options.HasFinePointer,
         };
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);

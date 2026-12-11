@@ -153,6 +153,40 @@ public class TopLayerApiTests
     private const string PopoverPage =
         "<button id=b popovertarget=p>toggle</button><button id=x style='margin-left:40px'>x</button><div id=p popover>hello</div><div id=q popover>other</div>";
 
+    // Chrome 156: a method=dialog submission that closes the dialog returns focus as blur, focus, focusout, focusin; close() keeps the standard order.
+    [Theory]
+    [InlineData(true, "blur@yes focus@other focusout@yes focusin@other")]
+    [InlineData(false, "blur@yes focusout@yes focus@other focusin@other")]
+    public void FocusReturnsInChromesOrderOnlyAfterASubmission(bool submit, string expected)
+    {
+        InteractivePage p = Make(DialogPage, false);
+        p.Focus(Ix.Id(p, "other"));
+        p.ShowModal(Ix.Id(p, "d"));
+        p.Focus(Ix.Id(p, "yes"));
+        var log = new List<string>();
+        foreach (string id in new[] { "yes", "other" })
+        {
+            Log(p, log, id, "blur", "focus", "focusout", "focusin");
+        }
+
+        if (submit)
+        {
+            Node n = Ix.Id(p, "yes");
+            double x = p.Layout.GetBoundingClientRect(n).X + 2, y = p.Layout.GetBoundingClientRect(n).Y + 2;
+            p.HandlePointer(Ix.Move(x, y, 1));
+            p.HandlePointer(Ix.Down(x, y, 2));
+            log.Clear();
+            p.HandlePointer(Ix.Up(x, y, 3));
+        }
+        else
+        {
+            p.CloseDialog(Ix.Id(p, "d"));
+        }
+
+        Assert.Equal("other", Focused(p));
+        Assert.Equal(expected, Clean(log));
+    }
+
     private static string Clean(List<string> l) => string.Join(' ', l.ConvertAll(s => s.Replace("*", string.Empty, StringComparison.Ordinal)));
 
     [Fact]

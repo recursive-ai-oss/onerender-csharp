@@ -236,13 +236,14 @@ public sealed partial class Painter
     // In a right-to-left box the handle is the mirror image in the bottom left corner, one pixel lower (Chrome's capture): `right` then is the padding box's left edge.
     private void PaintResizer(int f, float right, float bottom, FormPalette pal, bool dark, bool rtl = false)
     {
-        if (!_resizeHandles)
+        PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
+        PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
+        if (_smallResizeHandle)
         {
+            PaintSmallResizer(f, right, bottom, ink, rim, rtl);
             return;
         }
 
-        PaintColor ink = dark ? pal.ResizerDark : new PaintColor(0f, 0f, 0f, 0.6f);
-        PaintColor rim = dark ? pal.ResizerLight : new PaintColor(1f, 1f, 1f, 0.6f);
         Span<byte> vb = stackalloc byte[5 * 10];
         Span<float> cd = stackalloc float[8 * 10];
         for (int pass = 0; pass < 2; pass++)
@@ -270,6 +271,41 @@ public sealed partial class Painter
             }
 
             _list.FillPath(ControlId(f, 2 + pass), vb, cd, pass == 0 ? ink : rim);
+        }
+    }
+
+    // Offsets in device pixels from the padding box's bottom-right corner (x to the right, y down) of the cells of the handle Chrome for Android
+    // draws on a touch-only host: a small cross-like mark of eight dark cells and two lighter ones, read off a device-pixel capture.
+    private static readonly sbyte[] SmallHandleInk = [-5, -6, -6, -5, -5, -5, -4, -5, -6, -4, -5, -4, -3, -4, -5, -3];
+    private static readonly sbyte[] SmallHandleRim = [-4, -4, -4, -3];
+
+    // CSS UI 4 §5.1 leaves the glyph to the user agent. A host with no fine pointer gets the phone-sized mark, one device pixel per cell, so it is
+    // as large on screen at any device pixel ratio.
+    private void PaintSmallResizer(int f, float right, float bottom, PaintColor ink, PaintColor rim, bool rtl)
+    {
+        Span<byte> vb = stackalloc byte[5 * 8];
+        Span<float> cd = stackalloc float[8 * 8];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            sbyte[] cells = pass == 0 ? SmallHandleInk : SmallHandleRim;
+            int n = cells.Length / 2;
+            double cell = 1 / _dpr;
+            double ox = Math.Floor((right * _dpr) + 0.5) / _dpr, oy = Math.Floor((bottom * _dpr) + 0.5) / _dpr;
+            for (int k = 0; k < n; k++)
+            {
+                int dx = cells[k * 2], dy = cells[(k * 2) + 1];
+                // Mirrored in a right-to-left box, where the handle sits in the bottom-left corner.
+                float cx = (float)(ox + ((rtl ? -dx - 1 : dx) * cell)), cy = (float)(oy + (dy * cell));
+                float c1 = cx + (float)cell, c2 = cy + (float)cell;
+                int v0 = k * 5, c0 = k * 8;
+                vb[v0] = (byte)PathVerb.Move;
+                vb[v0 + 1] = vb[v0 + 2] = vb[v0 + 3] = (byte)PathVerb.Line;
+                vb[v0 + 4] = (byte)PathVerb.Close;
+                cd[c0] = cx; cd[c0 + 1] = cy; cd[c0 + 2] = c1; cd[c0 + 3] = cy;
+                cd[c0 + 4] = c1; cd[c0 + 5] = c2; cd[c0 + 6] = cx; cd[c0 + 7] = c2;
+            }
+
+            _list.FillPath(ControlId(f, 2 + pass), vb[..(n * 5)], cd[..(n * 8)], pass == 0 ? ink : rim);
         }
     }
 

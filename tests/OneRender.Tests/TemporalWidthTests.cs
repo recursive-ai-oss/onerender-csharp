@@ -63,6 +63,24 @@ public class TemporalWidthTests
         Assert.True(Math.Abs(width - chrome) <= 1.0, $"{family} {px}px {type}: {width:0.00} against Chrome's {chrome}");
     }
 
+    // The row of a time input, from the same Chrome 156 captures as the widths: the clock sets it, so it does not depend on the font.
+    [Theory]
+    [InlineData("Carlito", 12, 22.5938)]
+    [InlineData("Carlito", 13.3333, 23.9844)]
+    [InlineData("Carlito", 16, 26.7969)]
+    [InlineData("Carlito", 20, 31)]
+    [InlineData("Liberation Sans", 12, 22.5938)]
+    [InlineData("Liberation Sans", 13.3333, 23.9844)]
+    [InlineData("Liberation Sans", 16, 26.7969)]
+    [InlineData("Liberation Sans", 20, 31)]
+    public void ATimeInputIsAsTallAsChromes(string family, double px, double chrome)
+    {
+        string html = $"<!doctype html><body style='margin:0'><input id=i type=time value='09:30' style='font:{px.ToString(System.Globalization.CultureInfo.InvariantCulture)}px {family}'>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        double height = p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Height;
+        Assert.True(Math.Abs(height - chrome) <= 0.05, $"{family} {px}px: {height:0.000} against Chrome's {chrome}");
+    }
+
     // Chrome 156 with a valid min and max on each type, Liberation Sans 16 px: the year needs no reserve.
     [Theory]
     [InlineData("date", 120)]

@@ -10,8 +10,10 @@ public static class BorderShades
     // The shift of the brightest channel (HSV value) from the color to its light or dark shade.
     private const float Shift = 0.33f;
 
-    // A color at least as dark as #202020 cannot be darkened visibly: both of its shades are made lighter instead.
-    private const float DarkLimitSquared = 3f * 32f * 32f / (255f * 255f);
+    // A color this dark cannot be darkened visibly: both of its shades are made lighter instead. "Dark" is measured as in Chrome 156, read off a
+    // capture of 1040 swatches: the squares of the channels weighted by Rec. 709 luminance (a pure blue of 120 is dark, a pure green of 40 is
+    // not) at most 33 squared, in 0 to 255 units.
+    private const float DarkLimitSquared = 33f * 33f / (255f * 255f);
 
     /// <summary>The light and dark shade of <paramref name="color"/>. Alpha is kept.</summary>
     /// <param name="color">The border's own color.</param>
@@ -19,9 +21,9 @@ public static class BorderShades
     /// <param name="dark">The shade of the edges in shadow (bottom and right of an <c>outset</c> border).</param>
     public static void Of(PaintColor color, out PaintColor light, out PaintColor dark)
     {
-        float sq = (color.R * color.R) + (color.G * color.G) + (color.B * color.B);
+        float sq = (0.2126f * color.R * color.R) + (0.7152f * color.G * color.G) + (0.0722f * color.B * color.B);
         PaintColor lit = Lighter(color);
-        if (sq <= DarkLimitSquared + 0.0001f)
+        if (sq <= DarkLimitSquared)
         {
             light = Lighter(lit);
             dark = lit;

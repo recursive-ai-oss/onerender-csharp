@@ -62,8 +62,10 @@ public sealed partial class HtmlFrontEnd
         return fonts is null ? text.Length * v.FontSize * 0.55 : fonts.Shape(text, in v).Width;
     }
 
-    // The height of the clock icon: the line of a time input is taller than the text's by what the icon needs (Chrome 156: 20.797 px at 16 px).
-    private static double ClockHeight(in ComputedValues v) => Math.Floor(1.3 * v.FontSize * 64) / 64;
+    // The height of the clock icon: the line of a time input is taller than the text's by what the icon needs. The clock box is 1.05 times the font
+    // size plus 6 px on a side and carries 2 px of the field's padding, so the icon is that less 2 px (Chrome 156: 4 sizes of two families, the
+    // row is the same 22.59, 23.98, 26.80 and 31 px at 12, 13.33, 16 and 20 px whatever the font).
+    private static double ClockHeight(in ComputedValues v) => Math.Floor(((1.05 * v.FontSize) + (6 * v.Zoom)) * 64) / 64 - (2 * v.Zoom);
 
     // Sizes the input: padding 0 (the fields carry their own), the width of the widest content plus the indicator, the height of one line.
     private void AdjustTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
