@@ -221,6 +221,19 @@ else if (mode == "caret")
         list.ClearDamage();
     }
 }
+else if (mode == "start")
+{
+    // Create and first paint of the rows page, repeated: the cost of starting an app with a long list.
+    for (int i = 0; i < 4; i++)
+    {
+        sw.Restart();
+        InteractivePage p = Make(Rows(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+        double create = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"start {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
+    }
+}
 else if (mode is "type" or "typece")
 {
     // Typing in the middle of a long textarea (type N lines) or contenteditable (typece N paragraphs): the cost of one character and of the paint after it.
@@ -242,7 +255,8 @@ else if (mode is "type" or "typece")
     p.Advance(30);
     p.Repaint(painter, list, in po);
     double t = 100;
-    for (int i = 0; i < 6; i++)
+    int types = int.TryParse(Environment.GetEnvironmentVariable("TYPES"), out int ty) ? ty : 6;
+    for (int i = 0; i < types; i++)
     {
         sw.Restart();
         p.InsertText("x", t += 30);
