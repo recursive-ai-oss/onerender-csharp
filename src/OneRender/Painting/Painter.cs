@@ -476,7 +476,12 @@ public sealed partial class Painter
             return;
         }
 
-        int size = Math.Max(n, _flags.Length * 2);
+        AllocateScratch(Math.Max(n, _flags.Length * 2));
+    }
+
+    // The per-fragment working arrays, all sized together.
+    private void AllocateScratch(int size)
+    {
         _flags = new byte[size];
         _hid = new byte[size];
         _contentLater = new bool[size];
@@ -509,6 +514,19 @@ public sealed partial class Painter
         _rDone = new int[size];
         _rList = new int[size];
         _chain = new int[size];
+    }
+
+    /// <summary>
+    /// Frees the per-fragment working arrays and what the in-place update path remembers about the last paint. The next paint
+    /// is a full one and allocates them again. Between paints only, on the thread that paints.
+    /// </summary>
+    internal void TrimMemory()
+    {
+        _journalValid = false;
+        _journalPending = false;
+        _journalTree = null;
+        _journalRetained = null;
+        AllocateScratch(64);
     }
 
     // ------------------------------------------------------------------ classification

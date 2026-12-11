@@ -24,10 +24,10 @@ public class AppScaleTests
         public readonly RetainedDisplayList List = new();
         public readonly PaintOptions Options;
 
-        public Surface(string html)
+        public Surface(string html, InteractionOptions? interaction = null)
         {
             var fonts = FontProviders.CreateDefault();
-            Page = InteractivePage.Create(html, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
+            Page = InteractivePage.Create(html, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H }, interaction);
             Options = new PaintOptions(W, H) { Fonts = fonts, Scroll = Page.Page.Scroll };
             Paint();
         }
@@ -287,6 +287,45 @@ public class AppScaleTests
         s.Paint();
         Assert.Equal(before, s.Png());
         Assert.Equal(s.FreshPng(), s.Png());
+    }
+
+    [Fact]
+    public void APageThatStaysUnchangedFreesItsSpareMemoryOnItsOwnWhenAsked()
+    {
+        var s = new Surface(Rows(3000), new InteractionOptions { IdleTrimMs = 2000 });
+        s.Page.Resize(W - 1, H);
+        s.Paint();
+        s.Page.Resize(W, H);
+        s.Paint();
+        byte[] before = s.Png();
+
+        // The first look notes the layout; the trim is due IdleTrimMs later, and nothing is freed before then.
+        s.Page.Advance(1000);
+        Assert.Equal(3000, s.Page.NextIdleTrimTime(1000));
+        long held = GC.GetTotalMemory(true);
+        s.Page.Advance(2900);
+        Assert.True(held - GC.GetTotalMemory(true) < 3000L * 200, "freed early");
+        s.Page.Advance(3000);
+        long freed = held - GC.GetTotalMemory(true);
+        Assert.True(freed > 3000L * 2000, $"freed {freed} bytes");
+        Assert.Equal(double.PositiveInfinity, s.Page.NextIdleTrimTime(3000));
+        Assert.Equal(before, s.Png());
+
+        // Queries rebuild the hit-test index by themselves and the next paint is a full one that matches a fresh page.
+        Assert.Equal("in", s.Page.ElementFromPoint(10, 10).GetAttribute("id"));
+        s.Page.Resize(W - 1, H);
+        s.Page.Advance(3100);
+        s.Paint();
+        Assert.Equal(s.FreshPng(), s.Png());
+        Assert.Equal(5100, s.Page.NextIdleTrimTime(3100));
+    }
+
+    [Fact]
+    public void AnIdleTrimIsOffUnlessAsked()
+    {
+        var s = new Surface(Rows(100));
+        s.Page.Advance(0);
+        Assert.Equal(double.PositiveInfinity, s.Page.NextIdleTrimTime(0));
     }
 
     private sealed class CollectingHost : ISpellingHost

@@ -28,6 +28,9 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     {
     }
 
+    // Frees the workers' per-box tables; the next inline layout makes them again. Between layouts only.
+    internal void ReleaseWorkers() => Array.Clear(_workers);
+
     /// <inheritdoc />
     public void SetHost(IAtomicInlineHost host)
     {

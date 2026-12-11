@@ -51,6 +51,7 @@ public sealed partial class InteractivePage
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
         InputOutcome own = AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs)) | DispatchQueuedEvents();
+        TrimWhenIdle(double.IsNaN(nowMs) ? _motionNow : nowMs);
         // The documents in iframe, object and embed elements run their animations on the same clock.
         return own | AdvanceFrames(nowMs, cancellationToken);
     }
@@ -187,13 +188,70 @@ public sealed partial class InteractivePage
     /// <summary>
     /// Frees memory the page keeps to make its next update quick: the records and the spare tree that let a layout reuse the one before it.
     /// The next layout that follows a change is a full one, which takes longer on a big page, and builds them again. A host can call it when
-    /// its window is hidden or has been idle, and call <see cref="RetainedDisplayList.TrimMemory"/> on the list it paints into. Nothing
-    /// that is shown changes. Call it on the page's thread.
+    /// its window is hidden or has been idle, or set <see cref="InteractionOptions.IdleTrimMs"/> to have the page do it. It also frees the working
+    /// arrays of the painter and the hit-test index, and the spare list of the <see cref="RetainedDisplayList"/> last painted through
+    /// <see cref="Repaint"/>; those are built again by the next paint or query. Nothing that is shown changes. Call it on the page's thread.
     /// </summary>
     public void TrimMemory()
     {
         FlushPending();
         _page.Updater?.TrimMemory();
+        _hits.TrimMemory();
+        _repaintPainter?.TrimMemory();
+        _repaintList?.TrimMemory();
+        _trimmed = true;
+    }
+
+    private bool _trimmed;
+    private int _trimGeneration = -1;
+    private int _trimFragmentVersion = -1;
+    private double _trimSince;
+
+    // A change since the last look (a layout, or a first look) restarts the idle time.
+    private void NoteActivityForTrim(double nowMs)
+    {
+        int version = _page.Fragments.Version;
+        if (_trimGeneration != _generation || _trimFragmentVersion != version)
+        {
+            _trimGeneration = _generation;
+            _trimFragmentVersion = version;
+            _trimSince = nowMs;
+            _trimmed = false;
+        }
+    }
+
+    /// <summary>
+    /// When <see cref="Advance"/> will free the memory the page keeps for quick updates, in the host's milliseconds: <see cref="InteractionOptions.IdleTrimMs"/>
+    /// after the last change. Infinity when the option is off or the memory is already freed.
+    /// </summary>
+    /// <param name="nowMs">The host's current time in milliseconds.</param>
+    /// <returns>The time to call <see cref="Advance"/> at, or <see cref="double.PositiveInfinity"/>.</returns>
+    public double NextIdleTrimTime(double nowMs)
+    {
+        if (_io.IdleTrimMs <= 0)
+        {
+            return double.PositiveInfinity;
+        }
+
+        NoteActivityForTrim(nowMs);
+        return _trimmed ? double.PositiveInfinity : _trimSince + _io.IdleTrimMs;
+    }
+
+    private void TrimWhenIdle(double nowMs)
+    {
+        if (_io.IdleTrimMs <= 0)
+        {
+            return;
+        }
+
+        NoteActivityForTrim(nowMs);
+        if (!_trimmed && nowMs - _trimSince >= _io.IdleTrimMs)
+        {
+            TrimMemory();
+            // The page is the same as before; the trim changes no fragment version a later look would take for a change.
+            _trimGeneration = _generation;
+            _trimFragmentVersion = _page.Fragments.Version;
+        }
     }
 
     private Painter? _repaintPainter;

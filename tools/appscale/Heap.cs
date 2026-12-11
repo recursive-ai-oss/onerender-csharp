@@ -34,6 +34,11 @@ sealed class Heap
                 }
 
                 Type t = o.GetType();
+                if (t.Name == "FragmentTree")
+                {
+                    Console.WriteLine($"  [tree] a fragment tree is reached through {key}");
+                }
+
                 long size;
                 if (t.Name.StartsWith("ConcurrentDictionary", StringComparison.Ordinal) || t.Name.StartsWith("HashSet", StringComparison.Ordinal) || t.Name.StartsWith("Dictionary", StringComparison.Ordinal))
                 {

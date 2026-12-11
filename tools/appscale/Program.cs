@@ -32,6 +32,17 @@ string Rows(int rows)
     return sb.Append("</div></body></html>").ToString();
 }
 
+string Editable(int count)
+{
+    var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0;width:780px'><div id=ed contenteditable style='height:560px;overflow:auto;font:14px sans-serif'>");
+    for (int i = 0; i < count; i++)
+    {
+        sb.Append("<p>Paragraph ").Append(i).Append(" of the document, long enough that it might wrap in a column this narrow when it is typed into.</p>");
+    }
+
+    return sb.Append("</div></body></html>").ToString();
+}
+
 string Paras(int count)
 {
     var sb = new StringBuilder("<!DOCTYPE html><html><body style='margin:0;width:800px'>");
@@ -50,9 +61,10 @@ InteractivePage Make(string html, out Painter painter, out RetainedDisplayList l
 {
     var fonts = FontProviders.CreateDefault();
     var opts = new HtmlPageOptions(fonts) { ViewportWidth = 800, ViewportHeight = 600 };
-    InteractivePage p = Environment.GetEnvironmentVariable("MUTABLE") == "1"
-        ? InteractivePage.Create(RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html), opts)
-        : InteractivePage.Create(html, opts);
+    var io = Environment.GetEnvironmentVariable("AFTER") == "idle" ? new InteractionOptions { IdleTrimMs = 1000 } : null;
+    InteractivePage p = (Environment.GetEnvironmentVariable("MUTABLE") == "1" || mode == "typece")
+        ? InteractivePage.Create(RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html), opts, io)
+        : InteractivePage.Create(html, opts, io);
     painter = new Painter();
     list = new RetainedDisplayList();
     po = new PaintOptions(800, 600) { Fonts = fonts, Scroll = p.Page.Scroll };
@@ -209,11 +221,57 @@ else if (mode == "caret")
         list.ClearDamage();
     }
 }
+else if (mode is "type" or "typece")
+{
+    // Typing in the middle of a long textarea (type N lines) or contenteditable (typece N paragraphs): the cost of one character and of the paint after it.
+    string html = mode == "type" ? Textarea(n) : Editable(n);
+    InteractivePage p = Make(html, out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    p.Repaint(painter, list, in po);
+    var host = p.Page.Document.Root.QuerySelectorAll(mode == "type" ? "textarea" : "div")[0];
+    if (mode == "type")
+    {
+        p.Focus(host);
+        p.SetSelection(host, 100, 100);
+    }
+    else
+    {
+        p.HandlePointer(Ptr(PointerAction.Down, 30, 20, 10));
+        p.HandlePointer(Ptr(PointerAction.Up, 30, 20, 20));
+    }
+
+    p.Advance(30);
+    p.Repaint(painter, list, in po);
+    double t = 100;
+    for (int i = 0; i < 6; i++)
+    {
+        sw.Restart();
+        p.InsertText("x", t += 30);
+        double ins = Ms(sw);
+        sw.Restart();
+        int items = p.Repaint(painter, list, in po);
+        if (mode == "type") Console.WriteLine($"   value length {p.GetValue(host).Length}");
+        if (mode == "typece") Console.WriteLine($"   rebuilds {p.MutationRebuildCount} flushes {p.MutationFlushCount} reason {p.LastMutationRebuildReason}");
+        Console.WriteLine($"type {i}: insert {ins:F1} ms, repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}");
+        list.ClearDamage();
+    }
+
+    for (int i = 0; i < 3; i++)
+    {
+        sw.Restart();
+        p.HandleKey(new KeyInput { Down = true, Key = "Enter", Code = "Enter" });
+        p.HandleKey(new KeyInput { Down = false, Key = "Enter", Code = "Enter" });
+        double ins = Ms(sw);
+        sw.Restart();
+        int items = p.Repaint(painter, list, in po);
+        Console.WriteLine($"enter {i}: key {ins:F1} ms, repaint {Ms(sw):F1} ms, items {items}, damage rects {list.Damage.Count}");
+        list.ClearDamage();
+    }
+}
 else if (mode is "heap" or "heappara")
 {
     InteractivePage p = Make(mode == "heap" ? Rows(n) : Paras(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
     p.Repaint(painter, list, in po);
-    if (Environment.GetEnvironmentVariable("AFTER") is "relayout" or "trim")
+    if (Environment.GetEnvironmentVariable("AFTER") is "relayout" or "trim" or "idle")
     {
         // One change that lays the page out again, as a window resize does, then a paint.
         sw.Restart();
@@ -222,6 +280,13 @@ else if (mode is "heap" or "heappara")
         p.Resize(800, 600);
         p.Repaint(painter, list, in po);
         Console.WriteLine($"two relayouts and repaints {Ms(sw):F0} ms");
+        if (Environment.GetEnvironmentVariable("AFTER") == "idle")
+        {
+            // The host's frames after the last change: the page notes it, waits IdleTrimMs, and frees what only quickens the next update.
+            p.Advance(100);
+            p.Advance(2000);
+        }
+
         if (Environment.GetEnvironmentVariable("AFTER") == "trim")
         {
             p.TrimMemory();
@@ -264,6 +329,14 @@ else if (mode is "heap" or "heappara")
 }
 else if (mode == "mem" || mode == "para")
 {
+    if (Environment.GetEnvironmentVariable("WARM") == "1")
+    {
+        // A small page of the same kind first, so the time below is the work and not the JIT (an app host is ahead-of-time compiled).
+        var w = Make(mode == "mem" ? Rows(300) : Paras(300), out Painter wp, out RetainedDisplayList wl, out PaintOptions wo);
+        w.Repaint(wp, wl, in wo);
+        GC.KeepAlive(w);
+    }
+
     long r0 = Rss();
     GC.Collect();
     long g0 = GC.GetTotalMemory(true);
