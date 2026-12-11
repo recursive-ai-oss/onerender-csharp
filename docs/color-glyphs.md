@@ -36,6 +36,8 @@ ColorGlyphPicture? p = ColorGlyphBitmaps.TryRasterize(face, glyphId, fontSize * 
 // measured from the glyph's pen position (x right, TopEm above the baseline).
 ```
 
+For a host that draws every colour glyph the same way, `TryRasterize(face, glyphId, pixelsPerEm, foreground, paletteIndex)` also returns `COLR` glyphs (version 0 layers and version 1 paint graphs), lowered through the painter and rasterized, so they match page text at the same size; `foreground` is the text colour for layers and paints that use it, `paletteIndex` the `CPAL` palette (0 when out of range). The picture is transparent where nothing is painted.
+
 Cache the picture per face, glyph and size (the pixel size rounded up). `ColorBitmapGlyphs.TryGet` gives the raw encoded strike and its metrics instead, `SvgGlyphs.TryGetDocument` the raw SVG document.
 
 ## Emoji sequences and variation selectors

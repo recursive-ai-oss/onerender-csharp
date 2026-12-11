@@ -66,4 +66,4 @@ The element's state reaches style rules through OneHtml's host form state: `:pla
 - `:playing`, `:paused` and `:muted` do not match yet: OneHtml parses them as never matching.
 - The controls are painted, not DOM: they cannot be styled or reached by selectors.
 - The element's own focus outline is still drawn when a part has focus.
-- The overflow menu has no download entry (the engine does not save files), and the speed list is cut at the top of the element and scrolls, where Chrome lets it run past the element.
+- The overflow menu has no download entry (the engine does not save files), and a video's speed list is cut at the top of the element and scrolls, where Chrome lets it run past the element. An audio element's panel ends 15 px above its pill and is at most 250 px tall; the speed list opens with the current rate in the middle, and the wheel and the arrow keys scroll it.

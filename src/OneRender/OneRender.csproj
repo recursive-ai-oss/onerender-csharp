@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OneRender.Tests" />
+    <InternalsVisibleTo Include="OneRender.Image" />
     <InternalsVisibleTo Include="OneRender.TestSupport" />
     <InternalsVisibleTo Include="OneRender.Fuzz.Values" />
   </ItemGroup>

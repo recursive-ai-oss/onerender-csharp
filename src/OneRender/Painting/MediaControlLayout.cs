@@ -233,6 +233,9 @@ internal static class MediaMenuLayout
     public const double MainRow = 46;
     public const double SpeedRow = 48;
 
+    /// <summary>The tallest an audio element's menu panel gets; Chrome's playback speed list is 250 px with its eight rates scrolling inside.</summary>
+    public const double AudioMaxHeight = 250;
+
     /// <summary>The playback rates of the speed list, top to bottom.</summary>
     public static readonly double[] Rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
@@ -240,19 +243,23 @@ internal static class MediaMenuLayout
 
     /// <summary>
     /// The panel for <paramref name="rows"/> rows. A video's list rises above the element as far as it needs (Chrome draws it over the page, not
-    /// inside the video) but never past the top of the page, where it is cut and scrolls; an audio list is cut a little above its pill and scrolls.
+    /// inside the video) but never past the top of the page, where it is cut and scrolls. An audio panel ends 15 px above the bottom of its pill and
+    /// is at most <see cref="AudioMaxHeight"/> tall, whatever the room above (measured on Chrome's, which lets it rise past the page top); a longer list scrolls.
     /// </summary>
     public static MediaRect Panel(bool audio, double w, double h, int rows, double rowHeight, double spaceAbove = double.PositiveInfinity)
     {
         double right = audio ? w - 14 : w - 4;
         double bottom = audio ? h - 15 : h - 28;
-        double top = audio ? Math.Max(-7, bottom - (rows * rowHeight)) : Math.Max(-Math.Max(0, spaceAbove), bottom - (rows * rowHeight));
+        double top = audio ? bottom - Math.Min(rows * rowHeight, AudioMaxHeight) : Math.Max(-Math.Max(0, spaceAbove), bottom - (rows * rowHeight));
         return new MediaRect(right - Width, top, Width, bottom - top);
     }
 
-    /// <summary>The scroll offset a list opens with: the chosen row at the top of the panel, or as near as the list allows (measured on Chrome's speed list).</summary>
-    public static double OpeningScroll(MediaRect panel, int rows, double rowHeight, int row) =>
-        Math.Clamp(row * rowHeight, 0, Math.Max(0, (rows * rowHeight) - panel.H));
+    /// <summary>
+    /// The scroll offset a list opens with, as near as the list allows (measured on Chrome's speed lists): a video's has the chosen row at the top of the
+    /// panel, an audio element's has it centred.
+    /// </summary>
+    public static double OpeningScroll(MediaRect panel, int rows, double rowHeight, int row, bool centred = false) =>
+        Math.Clamp((row * rowHeight) - (centred ? (panel.H - rowHeight) / 2 : 0), 0, Math.Max(0, (rows * rowHeight) - panel.H));
 
     /// <summary>The scroll offset that keeps row <paramref name="row"/> in view, given the current one.</summary>
     public static double ScrollTo(MediaRect panel, int rows, double rowHeight, int row, double current)

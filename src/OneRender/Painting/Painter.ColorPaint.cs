@@ -30,6 +30,64 @@ public sealed partial class Painter
 
     private ItemId PaintId() => new(unchecked(_paintSeed + ((ulong)++_paintSeq * 0x9E3779B97F4A7C15UL)));
 
+    // One COLR glyph (version 0 layers or a version 1 paint graph) as a small display list, for hosts that draw a glyph on their own surface.
+    // The list is in pixels with the glyph's pen position at (originX, baseline), through the same code that paints page text, so the pixels
+    // match. Null when the face has no colour data for the glyph.
+    internal static DisplayList? LowerColorGlyph(OneFont.FontFace face, int glyph, double fontSize, PaintColor foreground, int palette, float originX, float baseline, out RectF clipBox)
+    {
+        clipBox = default;
+        ColorGlyphLayers? layers = ColorGlyphLayers.For(face);
+        if (layers is null || !(fontSize > 0))
+        {
+            return null;
+        }
+
+        if (palette < 0 || palette >= layers.PaletteCount)
+        {
+            palette = 0;
+        }
+
+        bool paint = layers.HasPaints && layers.TryGetPaint(glyph, out _);
+        bool v0 = !paint && layers.TryGetLayers(glyph, out _, out _);
+        if (!paint && !v0)
+        {
+            return null;
+        }
+
+        var painter = new Painter { _list = new DisplayList() };
+        var run = new GlyphRun(face, fontSize, 0, 1, 0, 0, false);
+        if (paint)
+        {
+            if (layers.TryGetClip(glyph, out float x0, out float y0, out float x1, out float y1))
+            {
+                float s = (float)fontSize / Math.Max(1, face.UnitsPerEm);
+                clipBox = new RectF(x0 * s, y0 * s, (x1 - x0) * s, (y1 - y0) * s);
+            }
+
+            painter.TryDrawPaintGraph(ItemId.Of(1, 7, 0), in run, layers, glyph, 0, 0, originX, baseline, foreground, palette, null, 0);
+            return painter._list;
+        }
+
+        layers.TryGetLayers(glyph, out int first, out int n);
+        var ids = new int[1];
+        float[] zero = [0f];
+        int[] cluster = [0];
+        for (int k = 0; k < n; k++)
+        {
+            layers.GetLayer(first + k, out int layerGlyph, out int entry);
+            PaintColor c = entry == 0xFFFF ? foreground : PaletteColor(layers, palette, null, entry, foreground);
+            if (c.IsTransparent)
+            {
+                continue;
+            }
+
+            ids[0] = layerGlyph;
+            painter._list.DrawGlyphRun(ItemId.Of(1, 8, (ushort)k), face, (float)fontSize, originX, baseline, c, ids, zero, zero, cluster, default, false, 0f, false);
+        }
+
+        return painter._list;
+    }
+
     // Draws the paint graph of one base glyph; false when the glyph has none (the caller draws its version 0 layers or its outline).
     private bool TryDrawPaintGraph(ItemId id, in GlyphRun run, ColorGlyphLayers layers, int glyph, float x, float y, float ox, float oy, PaintColor color, int palette, PaletteRule? rule, int gi)
     {
