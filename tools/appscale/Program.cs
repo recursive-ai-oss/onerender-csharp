@@ -67,7 +67,10 @@ InteractivePage Make(string html, out Painter painter, out RetainedDisplayList l
         : InteractivePage.Create(html, opts, io);
     painter = new Painter();
     list = new RetainedDisplayList();
-    po = new PaintOptions(800, 600) { Fonts = fonts, Scroll = p.Page.Scroll };
+    // IMAGES=1: an image source is attached, as a hosting app has; DPR scales the device-pixel ratio.
+    var store = Environment.GetEnvironmentVariable("IMAGES") == "1" ? new ImageStore(_ => null) : null;
+    double dpr = double.TryParse(Environment.GetEnvironmentVariable("DPR"), System.Globalization.CultureInfo.InvariantCulture, out double d) ? d : 1;
+    po = new PaintOptions(800, 600) { Fonts = fonts, Scroll = p.Page.Scroll, Images = store, DevicePixelRatio = dpr };
     return p;
 }
 
@@ -166,29 +169,59 @@ else if (mode == "idle")
     p.Repaint(painter, list, in po);
     p.HandlePointer(Ptr(PointerAction.Down, 50, 10, 10));
     p.HandlePointer(Ptr(PointerAction.Up, 50, 10, 60));
+    p.Focus(p.Page.Document.Root.QuerySelectorAll("input")[0]);
     p.Repaint(painter, list, in po);
     double now = 1000;
+    Console.WriteLine($"next blink {p.NextCaretBlinkTime(now):F0}");
     var cpu0 = Process.GetCurrentProcess().TotalProcessorTime;
     int frames = 40;
-    double adv = 0, rep = 0;
+    double adv = 0, rep = 0, ras = 0;
     int items = 0;
+    // RASTER=1 also draws what each blink damaged, the way a CPU-presenting host does.
+    bool raster = Environment.GetEnvironmentVariable("RASTER") == "1";
+    RgbaImage? surface = raster ? DisplayListRasterizer.Render(list.Current, 800, 600) : null;
+    list.ClearDamage();
     for (int i = 0; i < frames; i++)
     {
-        now = p.NextCaretBlinkTime(now);
+        now += 600; // one phase change per step
         sw.Restart();
         InputOutcome o = p.Advance(now);
+        o |= p.DispatchQueuedEvents();
+        o |= p.Flush(); // what a hosting app runs around each step
         adv += Ms(sw);
         sw.Restart();
         items = p.Repaint(painter, list, in po);
         rep += Ms(sw);
         if (i == 0)
         {
-            Console.WriteLine($"outcome {o} items {items}");
+            Console.WriteLine($"outcome {o} items {items} damage rects {list.Damage.Count}");
         }
+
+        if (raster)
+        {
+            sw.Restart();
+            RectF d = list.Damage.Bounds;
+            DisplayListRasterizer.RenderRegion(list.Current, surface!, new RectI((int)d.X, (int)d.Y, (int)Math.Ceiling(d.Width) + 1, (int)Math.Ceiling(d.Height) + 1));
+            ras += Ms(sw);
+        }
+
+        list.ClearDamage();
+    }
+
+    if (raster)
+    {
+        // For comparison: drawing the whole frame, as a host that does not use the damage region would for each blink.
+        sw.Restart();
+        for (int i = 0; i < 5; i++)
+        {
+            DisplayListRasterizer.Render(list.Current, 800, 600);
+        }
+
+        Console.WriteLine($"whole-frame raster {Ms(sw) / 5:F1} ms");
     }
 
     var cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu0;
-    Console.WriteLine($"per blink: advance {adv / frames:F2} ms repaint {rep / frames:F2} ms; cpu per second at 2 blinks/s = {cpu.TotalMilliseconds / frames * 2 / 10:F2}%");
+    Console.WriteLine($"per blink: advance {adv / frames:F2} ms repaint {rep / frames:F2} ms raster {ras / frames:F2} ms; cpu per second at 2 blinks/s = {cpu.TotalMilliseconds / frames * 2 / 10:F2}%");
 }
 else if (mode == "caret")
 {

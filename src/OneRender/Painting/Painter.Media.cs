@@ -233,7 +233,9 @@ public sealed partial class Painter
         {
             string text = l.HasDuration ? cur + (volumeShown && !audio ? " " : " / ") + dur : cur;
             PaintColor tc = inkDark ? new PaintColor(0, 0, 0, .87f) : new PaintColor(1, 1, 1, 1);
-            PaintMediaText(f, in v, text, ox + (float)l.TimeX, oy + (float)l.TimeBaseline, tc);
+            // Chrome 156 lays a faint white glow under the light pill's time label (about 3 px wide, +1 to +2 levels over the pill's grey,
+            // fitted to its pixels), which is why the pill's exact-grey pixel count falls short of a plain label's.
+            PaintMediaText(f, in v, text, ox + (float)l.TimeX, oy + (float)l.TimeBaseline, tc, MediaLayout.TimeFontSize, inkDark ? new PaintColor(1, 1, 1, .4f) : default, 8f);
         }
 
         if (l.HasMute)
@@ -288,7 +290,7 @@ public sealed partial class Painter
                 PaintColor played = inkDark ? new PaintColor(0, 0, 0, .95f) : new PaintColor(1, 1, 1, (audio ? .95f : 1f) * inkAlpha);
                 if (audio && !enabled)
                 {
-                    rest = inkDark ? new PaintColor(0, 0, 0, .25f) : new PaintColor(1, 1, 1, .25f);
+                    rest = inkDark ? new PaintColor(0, 0, 0, .2f) : new PaintColor(1, 1, 1, .25f);
                 }
 
                 _list.FillRoundedRect(Id2(f, MediaItemKind, id++), new RectF(tx, ty, (float)len, 4), CornerRadii.Uniform(2), rest);
@@ -425,7 +427,7 @@ public sealed partial class Painter
         _list.DrawBorder(Id2(f, MediaItemKind, id++), rim, CornerRadii.Uniform(Math.Max(0, r + 3)), oside, oside, oside, oside);
     }
 
-    private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color, double size = MediaLayout.TimeFontSize)
+    private void PaintMediaText(int f, in ComputedValues host, string text, float x, float baseline, PaintColor color, double size = MediaLayout.TimeFontSize, PaintColor shadow = default, float shadowBlur = 0f)
     {
         ComputedValues t = host;
         // Chrome sets the controls in the system's sans face whatever the page's font is.
@@ -436,6 +438,11 @@ public sealed partial class Painter
         t.LetterSpacing = Length.FromPx(0);
         t.WordSpacing = Length.FromPx(0);
         t.ListStylePosition = ListStylePositionKind.Inside;
+        if (shadow.A > 0f)
+        {
+            DrawMarkerText(f, in t, string.Empty, new RectF(x, baseline - (float)size, 400, (float)size), baseline, shadow, text, shadowBlur);
+        }
+
         DrawMarkerText(f, in t, string.Empty, new RectF(x, baseline - (float)size, 400, (float)size), baseline, color, text);
     }
 }

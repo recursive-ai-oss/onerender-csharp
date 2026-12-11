@@ -1348,7 +1348,7 @@ public sealed partial class Painter
 
     private readonly System.Text.StringBuilder _markerText = new();
 
-    private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default)
+    private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default, float blur = 0f)
     {
         if (_fonts is null)
         {
@@ -1403,7 +1403,8 @@ public sealed partial class Painter
                 _gy.AsSpan(0, count),
                 _gc.AsSpan(0, count),
                 st.Text.Slice(seg.TextStart, seg.TextLength),
-                st.RightToLeft);
+                st.RightToLeft,
+                blur);
         }
     }
 
