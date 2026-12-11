@@ -1,8 +1,10 @@
 # OneRender
 
-OneRender is a pure .NET HTML and CSS rendering engine. It turns HTML into images, tagged PDFs and interactive native UI with no browser, no Chromium and no native dependencies, and its layout is checked against Chrome's.
+OneRender is a pure .NET HTML and CSS rendering engine, written from the web specifications. It turns HTML into PNG images and tagged PDFs inside your process, with no browser, no Chromium and no native dependencies, and its layout is checked against Chrome's.
 
-Use it where you would otherwise launch headless Chrome (Puppeteer, PuppeteerSharp, Playwright) or shell out to wkhtmltopdf to make a PDF or a screenshot from HTML, or where you would buy a commercial HTML-to-PDF library. It runs inside your process, needs no browser installed, and gives byte-identical output on every machine.
+Use it where you would otherwise launch headless Chrome (Puppeteer, PuppeteerSharp, Playwright) or shell out to wkhtmltopdf to make a PDF or a screenshot from HTML, or where you would buy a commercial HTML-to-PDF library. Output is byte-identical on every machine.
+
+It is an engine, not a UI toolkit: it lays out and paints HTML and CSS and handles pointer, keyboard and focus events, and a host draws the result. [OneApp](https://github.com/recursive-ai-oss/oneapp-csharp), a .NET desktop app framework, and [OneGame](https://github.com/recursive-ai-oss/onegame), a game engine, use it to draw their UI.
 
 The same page, rendered by OneRender (left) and Chrome 156 (right), both with the same font files at 640×460 ([the page](docs/img/page/hero.html)). Flexbox, grid, a table, gradients, shadows, web-style typography and inline SVG:
 
@@ -41,7 +43,7 @@ The engine never fetches anything: stylesheets, images and fonts the page refere
 ## What it does
 
 - **HTML and CSS to pixels or PDF.** Block, inline, float, positioned, flex, grid, table, multi-column and paged layout; transforms, filters, gradients, SVG, colour emoji; fonts shaped for complex scripts.
-- **Interactive pages.** Hit testing, DOM-standard events, focus, scrolling, form controls with text editing and IME, `contenteditable`, CSS transitions and animations on a clock the host drives, and `video`/`audio` elements the host feeds. A change to the page restyles and repaints only what it touched, and a frame with no change allocates nothing. This is what draws the UI of OneApp and OneGame.
+- **Interactive pages.** The engine produces a display list (a retained list of draw commands: rectangles, text runs, images) that a host draws with any graphics API. Hit testing, DOM-standard events, focus, scrolling, form controls with text editing and IME, `contenteditable`, CSS transitions and animations on a clock the host drives, and `video`/`audio` elements the host feeds. A change to the page restyles and repaints only what it touched, and a frame with no change allocates nothing.
 - **Razor.** `RecursiveAI.OneRender.Razor` renders a Razor component to PDF or an image in one call, for invoices and reports in ASP.NET Core.
 - **Accessibility facts.** `RecursiveAI.OneRender.Accessibility` reports rendered boxes, paint order and the colours behind text, for contrast checks.
 - **Deterministic and safe.** The same input, fonts and time give the same pixels and PDF bytes on every platform. Safe C#, no reflection, NativeAOT, trimming and WebAssembly clean.
@@ -58,9 +60,9 @@ The engine never fetches anything: stylesheets, images and fonts the page refere
 
 Chrome is the right choice when the page needs JavaScript or every modern feature. OneRender is the right choice when you generate the HTML yourself (reports, invoices, emails, receipts, thumbnails, UI) and want a library that does not bring a browser.
 
-**Speed.** On one Linux machine, a warm in-process `HtmlPdf.ToPdf` of the 180-row statement template ([`testdata/templates/statement`](testdata/templates/statement)) took 117 ms (median of 7), and rendering the page above to PNG 31 ms (median of 30). Chrome 156's `--print-to-pdf` of the same statement took about 410 ms and its screenshot of the page above about 380 ms (wall time of five launches each, including starting the browser). The two are not the same kind of number: OneRender has no process to start, which is the point for a server making many documents. Method and caveats in [docs/comparison.md](docs/comparison.md).
+**Speed.** On an AMD Ryzen 9 7950X3D (four cores used), Linux, .NET 10, OneRender 1.7.1 and Chrome for Testing 156 (the pinned Chrome build used for comparisons), a warm in-process `HtmlPdf.ToPdf` of the 180-row statement template ([`testdata/templates/statement`](testdata/templates/statement)) took 117 ms (median of 7), and rendering the page above to PNG 31 ms (median of 30). Chrome 156's `--print-to-pdf` of the same statement took about 410 ms and its screenshot of the page above about 380 ms (wall time of five launches each, including starting the browser). The two are not the same kind of number: OneRender has no process to start, which is the point for a server making many documents. Method and caveats in [docs/comparison.md](docs/comparison.md).
 
-**Fidelity.** Element by element, layout is compared with Chrome for Testing 156 on the same font files: the six document templates are 99.967% within tolerance at both 1280×800 and 390×844 ([method](docs/geometry-differential.md)). On the Web Platform Tests CSS reftests, the engine passes 91.35% of the runnable tests of the whole `css/` tree against Chrome 156's 86.69%, judged by the same runner against references the engine itself draws, which favours it ([how, and the per-module table](docs/wpt-results.md)). Chrome passes 1,356 tests the engine fails, mostly in fragmentation, flexbox, text and transforms.
+**Fidelity.** Compared element by element with Chrome 156 on the same fonts, the six document templates (invoice, statement, receipt, certificate, email, report) match to within tolerance at 99.967% ([method and the Web Platform Tests results](docs/geometry-differential.md)).
 
 ## Packages
 
@@ -76,7 +78,7 @@ Chrome is the right choice when the page needs JavaScript or every modern featur
 ## Known limitations
 
 - No JavaScript, networking or clock: the host supplies resources and time.
-- Tagged PDF/UA-1 output with complex-script text (full Arabic, Devanagari or Thai sentences) can fail veraPDF rule 7.21.7, because glyphs inside multi-glyph clusters have no `ToUnicode` mapping. Extracted text is correct.
+- Tagged PDF/UA-1 output (the PDF accessibility standard, checked with the veraPDF validator) with complex-script text (full Arabic, Devanagari or Thai sentences) can fail veraPDF rule 7.21.7, because glyphs inside multi-glyph clusters have no `ToUnicode` mapping. Extracted text is correct.
 - CSS footnotes, scroll-driven animations and view transitions are not implemented. Date, time, colour and file controls work in the en-US locale; native pickers are the host's. The lists are in [docs/index.md](docs/index.md).
 
 ## Documentation

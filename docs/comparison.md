@@ -24,3 +24,7 @@ wkhtmltopdf wraps an old WebKit that has no CSS grid, and it is no longer mainta
 ## Known gap seen while comparing
 
 An `<svg width="100%" height="56" viewBox="0 0 400 56" preserveAspectRatio="none">` is laid out at a different height than in Chrome. The README page uses fixed `width` and `height` instead.
+
+## Web Platform Tests
+
+The Web Platform Tests (WPT) are the suite browser vendors use to check CSS and HTML behaviour; its reftests render a page and a reference and compare the pixels. On the CSS tests, judged by one runner, OneRender passes 91.35% of the runnable tests against Chrome 156's 86.69%. The references are drawn by the engine under test, which favours it, and Chrome passes 1,356 tests the engine fails, mostly in fragmentation, flexbox, text and transforms. Per-module table: [wpt-results.md](wpt-results.md).
