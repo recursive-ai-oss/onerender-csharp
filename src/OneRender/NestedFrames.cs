@@ -186,6 +186,38 @@ internal sealed class NestedFrames
         return page is not null;
     }
 
+    /// <summary>
+    /// Gives the frames that exist the embedding page's new <c>env()</c> values: an interactive frame follows in place (its state carries over), any other is dropped
+    /// and made again when asked for. True when a frame's content may look different.
+    /// </summary>
+    internal bool ApplyEnvironment(RecursiveAI.OneHtml.Css.EnvironmentValues environment, CancellationToken cancellationToken)
+    {
+        bool changed = false;
+        List<int>? drop = null;
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            if (pair.Value.Live is { } live)
+            {
+                changed |= live.SetEnvironment(environment, cancellationToken) != Interaction.InputOutcome.None;
+            }
+            else if (pair.Value.Page is not null)
+            {
+                (drop ??= []).Add(pair.Key);
+                changed = true;
+            }
+        }
+
+        if (drop is not null)
+        {
+            foreach (int key in drop)
+            {
+                _entries.Remove(key);
+            }
+        }
+
+        return changed;
+    }
+
     /// <summary>The page shown in the element and a hit tester over it, for a content box of the given size.</summary>
     internal bool TryGetHits(StyledNode node, double width, double height, out HtmlPage? page, out Interaction.HitTester? hits)
     {
@@ -389,6 +421,7 @@ internal sealed class NestedFrames
             PrefersReducedMotion = parent.PrefersReducedMotion,
             PrefersDarkColorScheme = dark,
             Media = parent.Media is null ? null : parent.Media with { ColorScheme = dark ? PrefersColorScheme.Dark : PrefersColorScheme.Light },
+            Environment = parent.Environment,
             SystemColors = parent.SystemColors,
             AnimationTime = parent.AnimationTime,
             SvgGeometry = parent.SvgGeometry,

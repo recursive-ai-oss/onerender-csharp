@@ -520,6 +520,7 @@ public sealed partial class PagedDocument
         DevicePixelRatio = 1,
         Layout = _options.Layout,
         ScriptingEnabled = _options.ScriptingEnabled,
+        Environment = _options.Environment,
         PrintMedia = true,
     };
 

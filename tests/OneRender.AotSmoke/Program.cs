@@ -232,6 +232,11 @@ ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.O
 ix.SetMedia(new RecursiveAI.OneHtml.Css.MediaFeatures { Contrast = RecursiveAI.OneHtml.Css.PrefersContrast.More, ForcedColors = true }, SystemColorPalette.ForcedDark);
 ixOk = ixOk && mediaFlips == 1 && mediaWatch.Matches && ix.FocusedElement.Equals(ixButton);
 
+// Host-set env() values: the change is kept and an equal one is a no-op.
+var safeArea = RecursiveAI.OneHtml.Css.EnvironmentValues.Default.With("safe-area-inset-top", "24px");
+ix.SetEnvironment(safeArea);
+ixOk = ixOk && ix.Environment.Equals(safeArea) && ix.SetEnvironment(safeArea) == InputOutcome.None;
+
 // Visited links: the host's set restyles in place, then clears.
 ix.SetVisitedLinks(_ => true);
 ix.SetVisitedLinks(null);

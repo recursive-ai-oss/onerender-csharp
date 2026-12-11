@@ -64,3 +64,22 @@ Known differences: `forced-color-adjust: none` and `preserve-parent-color` are h
 `pointer` and `hover` describe the primary device; `any-pointer` and `any-hover` describe every device the host has (Media Queries 4 §5.3 and §5.4), so a laptop with a mouse and a touchscreen matches `(any-pointer: fine)` and `(any-pointer: coarse)`. `InputDevices` is that set (`Pointers` as `PointerKinds` flags, `AnyHover`; `Mouse`, `Touch` and `MouseAndTouch` are ready-made). Give it with `HtmlPageOptions.InputDevices` or, at runtime, `InteractivePage.SetInputDevices`; the other features stay as `Media` has them. With no fine device the page draws the small resize handle.
 
 `MediaFeatures` holds `any-pointer` as a set (`AnyPointers`, OneHtml 1.10), so a set with both kinds matches `(any-pointer: fine)` and `(any-pointer: coarse)` both, in the cascade and in `matchMedia`; `(any-pointer: none)` matches only a host with no pointing device.
+
+## Environment variables: `env()`
+
+The host gives `env()` its values (CSS Environment Variables 1): the safe-area insets of a notch or rounded corners (`safe-area-inset-top|right|bottom|left` and the `safe-area-max-inset-*` forms), the inset of an on-screen keyboard (`keyboard-inset-*`) and the title bar area of a window whose controls overlay the page (`titlebar-area-x|y|width|height`, undefined until the host sets them, as in Chrome). A value is CSS text, so a host may pass any length or function.
+
+```csharp
+EnvironmentValues insets = EnvironmentValues.Default
+    .With("safe-area-inset-top", "24px").With("safe-area-inset-bottom", "13px");
+
+var page = InteractivePage.Create(html, new HtmlPageOptions(fonts) { Environment = insets });   // first style, layout and paint
+page.SetEnvironment(insets.With("keyboard-inset-bottom", "280px"));                              // later, in place
+```
+
+- `HtmlPageOptions.Environment` (also `HtmlRenderOptions.Environment` and `PagedOptions.Environment`) sets the values for the first style, layout and paint, and for the frames of the page.
+- `InteractivePage.SetEnvironment` restyles only the elements whose style read an `env()` and what inherits from them (a custom property holding `env()` reaches its `var()` users), then lays out, repaints and updates hit testing and the accessibility facts. Focus, hover, form state, scroll positions and node identity carry over. It returns `InputOutcome.Relaid` when something may look different, and `None`, with no relayout, for equal values or a page that wrote no `env()`; the values are kept either way, and `InteractivePage.Environment` and `StyleContext.Environment` read them back.
+- Frames: an interactive frame takes the new values in place; the same call reports `Relaid` when a frame's content may have changed even if the embedding page has no `env()`.
+- Not read, as in Chrome: media queries and container queries (`@media (min-width: env(...))` never matches differently), and `@keyframes` values.
+
+Checked against Chrome 155 (headless, `Emulation.setSafeAreaInsetsOverride` with 24, 11, 13 and 5 px, and none): the boxes of `testdata/env/safe-area.html`, which uses `env()` in padding, `position: fixed` and absolute offsets, `calc()`, `max()`, fallbacks, an unknown name and a custom property, agree to half a pixel (`tools/env/probe.mjs` records them; the tests compare). Keyboard and title bar values cannot be emulated in headless Chrome; they take the path of the safe-area ones and are tested with our own values.

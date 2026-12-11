@@ -56,6 +56,9 @@ public sealed class PagedOptions
     /// </summary>
     public double SafePrintableInset { get; init; }
 
+    /// <summary>The values the host gives <c>env()</c> in the document (CSS Environment Variables 1), such as the safe-area insets. The default is the engine's own.</summary>
+    public EnvironmentValues Environment { get; init; } = EnvironmentValues.Default;
+
     /// <summary>The most pages produced, 1 to 100,000. Past it the rest of the content stays on the last page and <see cref="PagedDocument.Truncated"/> is set. Default 100,000.</summary>
     public int MaxPages { get; init; } = 100_000;
 }
@@ -280,6 +283,7 @@ public sealed partial class PagedDocument
             DevicePixelRatio = 1,
             Layout = options.Layout,
             ScriptingEnabled = options.ScriptingEnabled,
+            Environment = options.Environment,
             PrintMedia = true,
             DeferRootFlowMap = true,
             // Media queries see the default page area, not the size an @page rule picks, so a rule that sets the size cannot change
