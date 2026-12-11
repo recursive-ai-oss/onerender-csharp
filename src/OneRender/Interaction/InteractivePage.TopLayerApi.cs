@@ -549,6 +549,13 @@ public sealed partial class InteractivePage
     // The element a button's popovertarget names, when it is an auto popover (the id is looked up in the button's tree).
     private static Node InvokerTarget(Node button)
     {
+        // A button whose command acts on a popover is its invoker too: a press on it is not outside the popover it toggles.
+        if (FocusRules.IsHtml(button, "button") && TryParseCommand(button, out string command, out Node commandTarget)
+            && command.EndsWith("-popover", StringComparison.Ordinal))
+        {
+            return KindOf(commandTarget) == PopoverKind.None ? default : commandTarget;
+        }
+
         if (!IsInvokerButton(button) || !FocusRules.TryGetAttribute(button, "popovertarget", out ReadOnlySpan<char> id) || id.IsEmpty)
         {
             return default;
@@ -592,7 +599,18 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (button.IsNull || SubmitsOrResets(button) || IsDisabledControl(button) || InvokerTarget(button) is not { IsNull: false } target)
+        if (button.IsNull || SubmitsOrResets(button) || IsDisabledControl(button))
+        {
+            return InputOutcome.None;
+        }
+
+        // A button that names an element with commandfor and carries a command runs that command; popovertarget is not consulted then (as Chrome does).
+        if (FocusRules.IsHtml(button, "button") && TryParseCommand(button, out string command, out Node commandTarget))
+        {
+            return RunCommand(button, command, commandTarget, ct);
+        }
+
+        if (InvokerTarget(button) is not { IsNull: false } target)
         {
             return InputOutcome.None;
         }
@@ -607,6 +625,136 @@ public sealed partial class InteractivePage
             "hide" => open ? HidePopoverCore(m, true, ct) : InputOutcome.None,
             _ => open ? HidePopoverCore(m, true, ct) : ShowPopoverCore(m, invoker, ct),
         };
+    }
+
+    // HTML §4.10.6: the button's commandfor names an element by id (the first in tree order), and its command is a built-in keyword (ASCII
+    // case-insensitive, reported in lower case) or a custom one starting with "--" (kept as written). Anything else runs nothing and fires nothing.
+    private static bool TryParseCommand(Node button, out string command, out Node target)
+    {
+        command = string.Empty;
+        target = default;
+        if (!FocusRules.TryGetAttribute(button, "commandfor", out ReadOnlySpan<char> id) || id.IsEmpty
+            || !FocusRules.TryGetAttribute(button, "command", out ReadOnlySpan<char> raw))
+        {
+            return false;
+        }
+
+        if (raw.StartsWith("--", StringComparison.Ordinal))
+        {
+            command = raw.ToString();
+        }
+        else
+        {
+            string lower = raw.ToString().ToLowerInvariant();
+            if (lower is not ("show-modal" or "close" or "request-close" or "show-popover" or "hide-popover" or "toggle-popover"))
+            {
+                return false;
+            }
+
+            command = lower;
+        }
+
+        string want = id.ToString();
+        foreach (Node n in button.Document!.Root.DescendantElements)
+        {
+            if (string.Equals(n.GetAttribute("id"), want, StringComparison.Ordinal))
+            {
+                target = n;
+                break;
+            }
+        }
+
+        if (target.IsNull)
+        {
+            return false;
+        }
+
+        // The dialog commands need a dialog; for any other element Chrome fires no event at all.
+        return !(command is "show-modal" or "close" or "request-close") || FocusRules.IsHtml(target, "dialog");
+    }
+
+    // The command steps: the command event goes to the target first, and a listener that cancels it ends the matter.
+    private InputOutcome RunCommand(Node button, string command, Node target, CancellationToken ct)
+    {
+        var e = new CommandEvent(command, button);
+        if (!_events.Dispatch(e, TargetOf(target)))
+        {
+            return InputOutcome.DefaultPrevented;
+        }
+
+        target = Renode(target);
+        if (target.IsNull || command.StartsWith("--", StringComparison.Ordinal) || !_bridge.Knows(target))
+        {
+            return InputOutcome.None;
+        }
+
+        MutableNode m = _bridge.ToMutable(target);
+        if (m.IsNull || _page.IsRemoved(target))
+        {
+            return InputOutcome.None;
+        }
+
+        MutableNode invoker = _bridge.ToMutable(Renode(button));
+        string? value = button.GetAttribute("value");
+        switch (command)
+        {
+            case "show-modal":
+                // An open dialog, or one shown as a popover, stays as it is.
+                return FocusRules.HasAttribute(target, "open") || IsPopoverOpen(m) ? InputOutcome.None : ShowModal(target, ct);
+            case "close":
+                return CloseDialogCore(m, value, ct);
+            case "request-close":
+                return RequestCloseCore(m, value, ct);
+        }
+
+        if (KindOf(target) == PopoverKind.None)
+        {
+            return InputOutcome.None;
+        }
+
+        bool open = IsPopoverOpen(m);
+        return command switch
+        {
+            "show-popover" => open ? InputOutcome.None : ShowPopoverCore(m, invoker, ct),
+            "hide-popover" => open ? HidePopoverCore(m, true, ct) : InputOutcome.None,
+            _ => open ? HidePopoverCore(m, true, ct) : ShowPopoverCore(m, invoker, ct),
+        };
+    }
+
+    /// <summary>
+    /// <c>dialog.requestClose(returnValue)</c> (HTML §4.11.4): asks an open dialog to close as Escape does. It gets a cancelable <c>cancel</c> event, and unless
+    /// a listener cancels it the dialog closes as <see cref="CloseDialog"/> does; <c>closedby</c> is not consulted.
+    /// </summary>
+    /// <param name="dialog">A <c>dialog</c> element of this page.</param>
+    /// <param name="returnValue">The new return value, or null to keep the one it has.</param>
+    /// <param name="cancellationToken">Cancels a relayout.</param>
+    /// <returns>What changed on the page; nothing when the dialog is not open, <see cref="InputOutcome.DefaultPrevented"/> when a listener canceled the request.</returns>
+    /// <exception cref="ArgumentException"><paramref name="dialog"/> is not a <c>dialog</c> element of this page.</exception>
+    public InputOutcome RequestCloseDialog(Node dialog, string? returnValue = null, CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        if (dialog.IsNull || !FocusRules.IsHtml(dialog, "dialog") || !_bridge.Knows(dialog))
+        {
+            throw new ArgumentException("The element is not a dialog of this page.", nameof(dialog));
+        }
+
+        return RequestCloseCore(_bridge.ToMutable(dialog), returnValue, cancellationToken);
+    }
+
+    private InputOutcome RequestCloseCore(MutableNode m, string? returnValue, CancellationToken ct)
+    {
+        Node dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || !FocusRules.HasAttribute(dialog, "open"))
+        {
+            return InputOutcome.None;
+        }
+
+        if (!_events.Dispatch(new DomEvent("cancel", false, true), TargetOf(dialog)))
+        {
+            return InputOutcome.DefaultPrevented | FlushStates(ct);
+        }
+
+        return CloseDialogCore(m, returnValue, ct);
     }
 
     // The button's form owner decides whether the click was a submission or reset, which comes first.
