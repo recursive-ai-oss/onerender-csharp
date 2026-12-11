@@ -1,24 +1,41 @@
 using OneRender.Forms;
 using OneRender.Layout;
+using OneRender.Tree;
 
 namespace OneRender.Painting;
 
-// The blinking caret of a focused text field. A blink changes one rectangle's color and nothing else, so a page that is otherwise
-// unchanged does not need painting again: the caret is always an item of the list while the selection is collapsed (transparent during the
-// off half of the blink), and a blink rewrites that one item in place. Anything else that differs since the last paint (layout, styles,
-// the selection, the scroll of the field, other paint options) is left to a full paint.
+// The caret and selection of a focused text field. While nothing but them changes (a blink, a caret move, a selection change), the page
+// does not need painting again. The painter writes the items they touch in a fixed shape: a block of highlight slots before the text
+// (empty ones are transparent) and one caret item after it (transparent in the off phase of the blink or while text is selected). A later
+// change rewrites those items in place, and only their old and new rectangles are damaged. Anything else that differs since the last
+// paint (text, layout, styles, the scroll of a single-line field, an IME composition, other paint options) is left to a full paint, as
+// is a selection of more lines than there are slots.
 public sealed partial class Painter
 {
-    /// <summary>How many repaints were only a caret blink rewritten in place (a diagnostic for tests and benchmarks).</summary>
+    private const int SelectionSlots = 256;
+
+    /// <summary>How many repaints were only a caret or selection change rewritten in place (a diagnostic for tests and benchmarks).</summary>
     internal int CaretPatches { get; private set; }
 
-    // What the last full paint recorded; valid only until the next paint through this painter.
+    // What the last paint noted while painting the edited control (see PaintEditedText and EmitCaret).
+    private int _edCaretItem = -1;
+    private ItemId _edCaretId;
+    private int _edCaretFrag = -1;
+    private bool _edEmpty;
+    private int _edSlotFirst = -1;
+    private int _edFirst = -1;
+    private bool _edSlotsOk;
+    private readonly ItemId[] _edSlotIds = new ItemId[SelectionSlots];
+
+    // What the last paint through this painter recorded; valid until the next one.
     private bool _caretValid;
     private int _caretItem = -1;
     private ItemId _caretId;
-    private RectF _caretRect;
-    private PaintColor _caretColor;
-    private bool _caretOn;
+    private int _caretFrag;
+    private bool _caretEmpty;
+    private int _slotFirst = -1;
+    private int _slotFragment = -1;
+    private readonly ItemId[] _slotIds = new ItemId[SelectionSlots];
     private FragmentTree? _caretTree;
     private RetainedDisplayList? _caretRetained;
     private int _caretVersion;
@@ -27,51 +44,33 @@ public sealed partial class Painter
     private TextEditView? _caretView;
     private EditSignature _caretSignature;
 
-    // Everything about a text field's view that decides what is painted, except whether the caret is in its on phase.
+    // Everything about a text field's view that decides what is painted, except the caret and selection.
     private readonly record struct EditSignature(
-        int Source, int SelStart, int SelEnd, int Caret, int CompStart, int CompEnd, int TargetStart, int TargetEnd, double ScrollX, double LineHeight,
+        int Source, int CompStart, int CompEnd, int TargetStart, int TargetEnd, double ScrollX, double LineHeight,
         PaintColor CaretColor, PaintColor SelBackground, PaintColor SelForeground, bool Multiline)
     {
         internal static EditSignature Of(TextEditView e) => new(
-            e.SourceElement, e.SelectionStart, e.SelectionEnd, e.CaretOffset, e.CompositionStart, e.CompositionEnd, e.TargetStart, e.TargetEnd, e.ScrollX,
+            e.SourceElement, e.CompositionStart, e.CompositionEnd, e.TargetStart, e.TargetEnd, e.ScrollX,
             e.LineHeight, e.CaretColor, e.SelectionBackground, e.SelectionForeground, e.Multiline);
-    }
-
-    // Set while painting a field's caret: where the item went, so the end of the paint can keep it.
-    private int _paintedCaretItem = -1;
-    private ItemId _paintedCaretId;
-    private RectF _paintedCaretRect;
-    private PaintColor _paintedCaretColor;
-    private bool _paintedCaretOn;
-
-    private void NoteCaret(int item, ItemId id, in RectF rect, PaintColor color, bool on)
-    {
-        if (_list.Rewriting || _list.IdSalt != 0)
-        {
-            return;
-        }
-
-        _paintedCaretItem = item;
-        _paintedCaretId = id;
-        _paintedCaretRect = rect;
-        _paintedCaretColor = color;
-        _paintedCaretOn = on;
     }
 
     private void RecordCaret(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)
     {
-        _caretValid = _paintedCaretItem >= 0 && options.Editing is not null && !(options.Frames is not null && fragments.Boxes.Styled.HasEmbedded) && options.HostEditing is null && !options.Tags
-            && Observer is null && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        _caretValid = _edCaretItem >= 0 && options.Editing is { CompositionStart: < 0 } && !(options.Frames is not null && fragments.Boxes.Styled.HasEmbedded)
+            && options.HostEditing is null && !options.Tags && Observer is null && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0
+            && (_edEmpty ? _edSlotFirst < 0 : _edSlotFirst >= 0 && _edSlotsOk);
         if (!_caretValid)
         {
             return;
         }
 
-        _caretItem = _paintedCaretItem;
-        _caretId = _paintedCaretId;
-        _caretRect = _paintedCaretRect;
-        _caretColor = _paintedCaretColor;
-        _caretOn = _paintedCaretOn;
+        _caretItem = _edCaretItem;
+        _caretId = _edCaretId;
+        _caretFrag = _edCaretFrag;
+        _caretEmpty = _edEmpty;
+        _slotFirst = _edSlotFirst;
+        _slotFragment = _edFirst;
+        Array.Copy(_edSlotIds, _slotIds, SelectionSlots);
         _caretTree = fragments;
         _caretRetained = retained;
         _caretVersion = fragments.Version;
@@ -82,13 +81,14 @@ public sealed partial class Painter
     }
 
     /// <summary>
-    /// Brings the retained list up to date when the only thing that changed since the last paint through this painter is the blink phase of
-    /// a text field's caret: that one item is rewritten in place and its damage is added to <see cref="RetainedDisplayList.Damage"/>.
+    /// Brings the retained list up to date when the only thing that changed since the last paint through this painter is the caret or the
+    /// selection of a text field (a blink included): the items they are made of are rewritten in place and only their old and new
+    /// rectangles are added to <see cref="RetainedDisplayList.Damage"/>.
     /// </summary>
     /// <param name="fragments">The laid-out tree.</param>
     /// <param name="retained">The list the last paint through this painter produced.</param>
-    /// <param name="options">The options of this paint; they must equal the last paint's apart from the caret's phase.</param>
-    /// <returns>False when anything else may differ; nothing was changed and the caller paints in the usual way.</returns>
+    /// <param name="options">The options of this paint; they must equal the last paint's apart from the field's caret and selection.</param>
+    /// <returns>False when anything else may differ; the caller paints in the usual way.</returns>
     internal bool TryPatchCaret(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)
     {
         if (!_caretValid || !ReferenceEquals(_caretTree, fragments) || !ReferenceEquals(_caretRetained, retained) || Observer is not null
@@ -98,22 +98,83 @@ public sealed partial class Painter
             return false;
         }
 
-        bool on = e.CaretVisible;
-        if (on == _caretOn)
+        _tree = fragments;
+        _boxes = fragments.Boxes;
+        _list = retained.Current;
+        _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
+        try
         {
-            return true;
+            return PatchCaret(retained, e, in options);
+        }
+        finally
+        {
+            _tree = null!;
+            _boxes = null!;
+            _list = null!;
+        }
+    }
+
+    private bool PatchCaret(RetainedDisplayList retained, TextEditView e, in PaintOptions options)
+    {
+        ResolveEditing(in options);
+        if (_edit is null || _tree.Count <= _caretFrag)
+        {
+            _caretValid = false;
+            return false;
         }
 
-        DisplayList list = retained.Current;
+        Box box = _boxes.Make(_tree.BoxOf(_caretFrag));
+        TextGeometry g = EditGeometry(e.LineHeight > 0 ? e.LineHeight : box.Values.FontSize * 1.15);
+        if (!_caretEmpty && !e.Multiline)
+        {
+            // The window onto a single-line field follows the caret; when it would move, the clip and shift items change.
+            e.FollowCaret(g, _editTextNode.Text.Length);
+            if (e.ScrollX != _caretSignature.ScrollX)
+            {
+                return false;
+            }
+        }
+
+        List<RectF> rects = _editRects;
+        rects.Clear();
+        if (!_caretEmpty)
+        {
+            CollectSelection(in g, e, _slotFragment, rects);
+            if (rects.Count > SelectionSlots)
+            {
+                return false;
+            }
+        }
+
+        if (!g.TryCaret(_caretEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h))
+        {
+            return false;
+        }
+
+        DisplayList list = _list;
+        if (!_caretEmpty)
+        {
+            list.BeginRewrite(_slotFirst, SelectionSlots, retained.Damage);
+            for (int k = 0; k < SelectionSlots; k++)
+            {
+                list.FillRect(_slotIds[k], k < rects.Count ? rects[k] : default, k < rects.Count ? e.SelectionBackground : default(PaintColor));
+            }
+
+            if (!list.EndRewrite())
+            {
+                _caretValid = false;
+                return false;
+            }
+        }
+
         list.BeginRewrite(_caretItem, 1, retained.Damage);
-        list.FillRect(_caretId, _caretRect, on ? _caretColor : default(PaintColor));
+        list.FillRect(_caretId, CaretRectOf(x, y, h), e.CaretVisible ? CaretColorOf(in box.Values) : default(PaintColor));
         if (!list.EndRewrite())
         {
             _caretValid = false;
             return false;
         }
 
-        _caretOn = on;
         CaretPatches++;
         return true;
     }

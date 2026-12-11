@@ -5,7 +5,7 @@ using OneRender;
 using OneRender.Interaction;
 using OneRender.Painting;
 
-// Usage: appscale click <lines> | idle <rows> | mem <rows> | para <paragraphs>
+// Usage: appscale click <lines> | idle <rows> | mem <rows> | para <paragraphs> | heap <rows> | heappara <paragraphs>
 string mode = args.Length > 0 ? args[0] : "click";
 int n = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1000;
 
@@ -177,6 +177,90 @@ else if (mode == "idle")
 
     var cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu0;
     Console.WriteLine($"per blink: advance {adv / frames:F2} ms repaint {rep / frames:F2} ms; cpu per second at 2 blinks/s = {cpu.TotalMilliseconds / frames * 2 / 10:F2}%");
+}
+else if (mode == "caret")
+{
+    InteractivePage p = Make(Textarea(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    var ta = p.Page.Document.Root.QuerySelectorAll("textarea")[0];
+    p.Focus(ta);
+    p.SetSelection(ta, 100, 100);
+    p.Repaint(painter, list, in po);
+    int[] at = [150, 3000, 90000, 20, 500, 1_000_000];
+    foreach (int off in at.Where(o => o < n * 55))
+    {
+        sw.Restart();
+        p.SetSelection(ta, off, off);
+        double a = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        double b = Ms(sw);
+        Console.WriteLine($"caret to {off}: SetSelection {a:F1} ms, Repaint {b:F1} ms, items {list.Current.Count}, damage rects {list.Damage.Count}");
+        list.ClearDamage();
+    }
+
+    foreach (int len in new[] { 60, 600, 6000 })
+    {
+        sw.Restart();
+        p.SetSelection(ta, 1000, 1000 + len);
+        double a = Ms(sw);
+        sw.Restart();
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"select {len} chars: SetSelection {a:F1} ms, Repaint {Ms(sw):F1} ms, damage rects {list.Damage.Count}");
+        list.ClearDamage();
+    }
+}
+else if (mode is "heap" or "heappara")
+{
+    InteractivePage p = Make(mode == "heap" ? Rows(n) : Paras(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    p.Repaint(painter, list, in po);
+    if (Environment.GetEnvironmentVariable("AFTER") is "relayout" or "trim")
+    {
+        // One change that lays the page out again, as a window resize does, then a paint.
+        sw.Restart();
+        p.Resize(799, 600);
+        p.Repaint(painter, list, in po);
+        p.Resize(800, 600);
+        p.Repaint(painter, list, in po);
+        Console.WriteLine($"two relayouts and repaints {Ms(sw):F0} ms");
+        if (Environment.GetEnvironmentVariable("AFTER") == "trim")
+        {
+            p.TrimMemory();
+            list.TrimMemory();
+            sw.Restart();
+            p.Resize(799, 600);
+            p.Repaint(painter, list, in po);
+            Console.WriteLine($"first relayout and repaint after trim {Ms(sw):F0} ms");
+            p.TrimMemory();
+            list.TrimMemory();
+        }
+    }
+
+    GC.Collect();
+    HtmlPage page = p.Page;
+    long Reach(object o) { var x = new Heap(); x.Walk(o, "root"); return x.Total; }
+    long doc = Reach(page.Document), styled = Reach(page.Styled), boxes = Reach(page.Boxes), frags = Reach(page.Fragments), dl = Reach(list), pa = Reach(painter);
+    var h = new Heap();
+    h.Walk(page.Fragments, "Fragments");
+    h.Walk(list, "DisplayList");
+    h.Walk(painter, "Painter");
+    h.Walk(p, "Interactive");
+    long rest = h.Total;
+    double units = n;
+    Console.WriteLine($"per unit ({n}), bytes reachable from each (they overlap): document {doc / units:F0}, styled {styled / units:F0}, boxes {boxes / units:F0}, fragments {frags / units:F0}, display list {dl / units:F0}, painter {pa / units:F0}; whole page and painter {rest / units:F0}; total {h.Total / units:F0} B ({h.Total / 1048576} MB)");
+    foreach (var kv in h.ByKey.Where(k => k.Key.StartsWith("owner ", StringComparison.Ordinal)).OrderByDescending(k => k.Value.Bytes).Take(14))
+    {
+        Console.WriteLine($"  {kv.Value.Bytes / units,8:F0} B/unit {kv.Value.Count,9} objs  {kv.Key}");
+    }
+
+    foreach (var kv in h.ByKey.Where(k => k.Key.StartsWith("type ", StringComparison.Ordinal)).OrderByDescending(k => k.Value.Bytes).Take(14))
+    {
+        Console.WriteLine($"  {kv.Value.Bytes / units,8:F0} B/unit {kv.Value.Count,9} objs  {kv.Key}");
+    }
+
+    foreach (var kv in h.ByKey.Where(k => !k.Key.StartsWith("type ", StringComparison.Ordinal) && !k.Key.StartsWith("owner ", StringComparison.Ordinal)).OrderByDescending(k => k.Value.Bytes).Take(60))
+    {
+        Console.WriteLine($"  {kv.Value.Bytes / units,8:F0} B/unit {kv.Value.Count,9} objs {h.Elems.GetValueOrDefault(kv.Key) / units,7:F1} elems/unit  {kv.Key}");
+    }
 }
 else if (mode == "mem" || mode == "para")
 {

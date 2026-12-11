@@ -74,6 +74,9 @@ internal readonly struct TextGeometry
         return f < 0 ? _fallbackHeight : LineAdvance(f);
     }
 
+    /// <summary>The first text fragment of the control's text, or -1.</summary>
+    public int FirstTextFragment() => FirstFragment();
+
     // Text fragments are not linked to their box, so they are found under the control's own fragment, in tree order.
     private int FirstFragment()
     {

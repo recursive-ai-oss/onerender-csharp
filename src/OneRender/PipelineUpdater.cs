@@ -40,6 +40,9 @@ internal sealed class PipelineUpdater
 
     public int ReusedSubtrees => _engine.ReusedSubtrees;
 
+    /// <summary>Frees what the next layout would reuse; that layout then runs in full.</summary>
+    internal void TrimMemory() => _engine.ReleaseReuseState();
+
     /// <summary>How the last layout differs from the one before it; valid right after <see cref="UpdateBoxesAndLayout"/> reported <see cref="FlushWork.Relaid"/>.</summary>
     internal LayoutDelta LayoutDelta => _engine.Delta;
 
