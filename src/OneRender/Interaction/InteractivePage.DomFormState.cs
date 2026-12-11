@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     private int TopLayerOrderOf(Node node)
     {
         WorkingSnapshot snap = _bridge.Snap;
-        if (_topLayer.Count == 0 || !ReferenceEquals(node.Document, snap.Document))
+        if (_topLayer.Count == 0 || (node = TwinNode(node, snap)).IsNull)
         {
             return 0;
         }
@@ -40,6 +40,18 @@ public sealed partial class InteractivePage
         return 0;
     }
 
+    // The node in the document the top layer is kept for. A page made from markup is edited through snapshots of its own, which number the
+    // nodes as the twin does (a parsed page never changes structure); a live page's styled tree is built from the snapshot itself.
+    private Node TwinNode(Node node, WorkingSnapshot snap)
+    {
+        if (ReferenceEquals(node.Document, snap.Document))
+        {
+            return node;
+        }
+
+        return _mutable is null && !node.IsNull && node.Index < snap.Document.NodeCount ? snap.Document.GetNode(node.Index) : default;
+    }
+
     // The modal dialogs, the one added first first. The topmost makes the rest of the document inert (HTML "blocked by a modal dialog").
     private readonly List<MutableNode> _modals = [];
 
@@ -48,7 +60,7 @@ public sealed partial class InteractivePage
     private bool BlockedByModal(Node node)
     {
         WorkingSnapshot snap = _bridge.Snap;
-        if (_modals.Count == 0 || !ReferenceEquals(node.Document, snap.Document))
+        if (_modals.Count == 0 || (node = TwinNode(node, snap)).IsNull)
         {
             return false;
         }

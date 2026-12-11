@@ -56,11 +56,6 @@ public sealed partial class InteractivePage
     private bool FindResizeHandle(double px, double py, int hitFragment, double size, out int fragment)
     {
         fragment = -1;
-        if (!_page.Options.HasFinePointer)
-        {
-            return false; // a touch-only host draws no handle and offers no resize (Media Queries 4, any-pointer)
-        }
-
         for (int f = hitFragment; f >= 0; f = _hits.ContainingOf(f))
         {
             Box box = _page.Boxes.Make(_page.Fragments.Make(f).Box.Index);

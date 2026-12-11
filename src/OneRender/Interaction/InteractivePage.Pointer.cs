@@ -670,6 +670,8 @@ public sealed partial class InteractivePage
             outcome |= InputOutcome.DefaultPrevented;
         }
 
+        NotePopoverPress(Renode(target));
+
         // A listener may have committed edits, which renumbers the page's nodes. Edits it left pending are applied now, so that nothing below
         // holds a node of the old numbering across a flush of its own.
         if (_mutable is not null && HasPendingChanges)
@@ -729,7 +731,7 @@ public sealed partial class InteractivePage
             FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
         }
 
-        InputOutcome outcome = InputOutcome.None;
+        InputOutcome outcome = button == 0 ? LightDismiss(Renode(target), default) : InputOutcome.None;
         Node down = _downTarget[button];
         _downTarget[button] = default;
 

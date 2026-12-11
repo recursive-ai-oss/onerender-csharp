@@ -23,6 +23,11 @@ public sealed partial class InteractivePage
         }
 
         Node submitter = _bridge.ToNode(submitterNode);
+        if (TrySubmitToDialog(form, submitter))
+        {
+            return;
+        }
+
         var entries = new FormEntries();
         foreach (Node n in FormControls(form))
         {
@@ -164,9 +169,10 @@ public sealed partial class InteractivePage
 
     private static string CollapseSpaces(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    // HTML §4.10.21.4: line breaks in entry values are CRLF.
+    // Entry values keep line breaks as LF, as the entry list a formdata listener sees does; the CRLF form is the encoding's business (HTML
+    // §4.10.21.7, the form submission encodings), so the host applies it when it builds the request body.
     private static string NormalizeNewlines(string s) =>
-        s.IndexOf('\n') < 0 && s.IndexOf('\r') < 0 ? s : s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Replace("\n", "\r\n", StringComparison.Ordinal);
+        s.IndexOf('\r') < 0 ? s : s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
     private static bool HasAncestor(Node n, string tag)
     {
