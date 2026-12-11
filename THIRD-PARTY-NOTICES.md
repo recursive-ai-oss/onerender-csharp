@@ -103,6 +103,13 @@ The terms of the Bulgarian file:
 
 The BSD 3-clause licence of the Portuguese file: redistribution and use in source and binary forms, with or without modification, are permitted provided that the copyright notice, this list of conditions and the disclaimer are retained in source and reproduced in binary form, and that the names of the University of Campinas, the University of Minho and the contributors are not used to endorse or promote derived products without prior written permission. THE SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
 
+## Media control icons in `RecursiveAI.OneRender`
+
+The play, pause, volume, mute, fullscreen, more, playback speed, picture-in-picture and check icons of the built-in `video` and `audio` controls are drawn from the outline path data of Google's Material Icons, in `src/OneRender/Painting/Painter.Media.cs` (`IconPaths`).
+
+- Source: https://github.com/google/material-design-icons (Material Icons, outlined set)
+- Licence: Apache License 2.0, copyright Google LLC. The licence text is at https://www.apache.org/licenses/LICENSE-2.0; the path data is scaled to the control's size.
+
 ## web-platform-tests (test use only)
 
 The reftest runner reads the web-platform-tests suite at the commit pinned in `tools/wpt/WPT_COMMIT`. It is fetched by `tools/wpt/fetch-wpt.sh` into a local cache and is not committed. Result files under `testdata/wpt-results/` contain test file names only.

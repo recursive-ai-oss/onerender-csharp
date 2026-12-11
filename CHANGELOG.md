@@ -95,6 +95,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Media controls of an element with no resource as Chrome 156 draws them: a wide audio box (215 px and up) is labelled "0:00 / 0:00", an audio element's overflow button is not dimmed, and a video box shorter than the 111 px scrim shows the bottom of the ramp instead of a squeezed one.
+- Disc, circle and square list markers sit where Chrome 156 puts them at large sizes: an outside marker took its baseline from the placeholder line (1.2 em) rather than the font's line, which put it up to three pixels low at 120 px, and the symbol's top now follows the rounded ascent and its size, which also fixes an inside disc beside monospace text.
+- Taking the focused element, or an element that holds it, out of a `MutableDocument` an `InteractivePage` follows fires `blur` and `focusout` with the page already showing no focused element (`FocusedElement` is null in the listeners), as Chrome does. The page now installs its event hooks on the document when it is made, not only when the event document is first asked for.
 - A `method=dialog` submission that closes its dialog returns focus as blur, focus, focusout, focusin, as Chrome does; `CloseDialog`, Escape and close requests keep blur, focusout, focus, focusin. Uses OneHtml 1.10.0-preview.5 (`Focus.UpdateInOrder`).
 - A host with no fine pointer draws the small resize handle phone browsers draw (ten device pixels, eight dark and two light, whatever the device pixel ratio, read off Chrome for Android's capture) instead of the desktop glyph. Layout does not depend on the pointer or hover features of the host (a test now covers it).
 - A time input's row is as tall as Chrome's at 12, 13.33, 16 and 20 px in both families (22.59, 23.98, 26.80 and 31 px; it was one pixel short at 12 and too tall at 20): the clock box is 1.05 times the font size plus 6 px.

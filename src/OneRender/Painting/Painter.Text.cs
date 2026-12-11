@@ -1280,9 +1280,24 @@ public sealed partial class Painter
         // circle as a 1 px ring centred on the same box and one pixel larger. CSS Lists 3 §5 leaves the shapes to the user agent.
         double third = asc / 3;
         double d = Math.Max(1.0, Math.Round(third, MidpointRounding.AwayFromZero));
-        double cy = baseline - (fs * 0.3);
+        bool outside = v.ListStylePosition == ListStylePositionKind.Outside;
         double gap = Math.Floor(third + 7);
-        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
+        double cx = outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
+        double sp = _boxes.Styled.Styles.DevicePixelRatio;
+        double symAsc = Math.Round(asc * sp, MidpointRounding.AwayFromZero) / sp;
+        double lineBaseline = Math.Round(baseline * sp, MidpointRounding.AwayFromZero) / sp;
+        if (outside && _fonts is not null && !(v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc))
+        {
+            // An outside marker's box is as tall as the placeholder line (1.2 em), not the line the item really has. With line-height: normal
+            // that line is the font's rounded ascent, descent and line gap, with half the gap above the text, rounded down.
+            double rg = Math.Round(_fonts.GetMetrics(in v).LineGap * sp, MidpointRounding.AwayFromZero) / sp;
+            lineBaseline = r.Y + (Math.Floor((rg / 2) * sp) / sp) + symAsc;
+        }
+
+        // Chrome 156 sets the symbol's top a quarter of the rounded ascent and three quarters of its size above the baseline, rounded up to a
+        // whole pixel (measured at 16, 48 and 120 px in Liberation Sans and at 120 px in Liberation Mono, inside and outside).
+        double top = Math.Ceiling((lineBaseline - (symAsc / 4) - (d * 3 / 4)) * sp) / sp;
+        double cy = top + (d / 2);
         if (type.Equals("disc", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRoundedRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), color);
