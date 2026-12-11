@@ -294,43 +294,24 @@ public class ResizeTests
         return n;
     }
 
+    // Chrome for Android (API 35 emulator, Chrome from its Play image) paints a handle on a textarea and a box with resize and a finger
+    // drags it, so a host with no fine pointer keeps both; its glyph is smaller than this one (see docs/forms.md).
     [Theory]
     [InlineData(PointerCapability.Coarse)]
     [InlineData(PointerCapability.None)]
-    public void WithoutAFinePointerNoHandleIsDrawnAndNoneDrags(PointerCapability any)
+    public void ATouchOnlyHostKeepsTheHandleAndAFingerResizesWithIt(PointerCapability any)
     {
         InteractivePage touch = Phone(TouchOnlyPage, any);
         InteractivePage mouse = Phone(TouchOnlyPage, PointerCapability.Fine);
         RgbaImage coarse = Draw(touch), fine = Draw(mouse);
-        Dump("resize-" + any + ".png", coarse);
-        Dump("resize-fine.png", fine);
         foreach (string id in new[] { "t", "d" })
         {
             Layout.Rect r = mouse.Layout.GetBoundingClientRect(Ix.Id(mouse, id));
-            Assert.True(Differing(coarse, fine, r) > 8, id + ": the fine-pointer page draws a handle, the coarse one does not");
-            Assert.Equal("both", touch.GetResolvedValue(Ix.Id(touch, id), "resize"));
-            Assert.False(touch.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
-            Assert.True(mouse.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
-            Drag(touch, r.X + r.Width - 5, r.Y + r.Height - 5, r.X + r.Width + 40, r.Y + r.Height + 20);
+            Assert.Equal(0, Differing(coarse, fine, r));
+            Assert.True(touch.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
             FingerDrag(touch, r.X + r.Width - 5, r.Y + r.Height - 5, r.X + r.Width + 40, r.Y + r.Height + 20);
             Layout.Rect after = touch.Layout.GetBoundingClientRect(Ix.Id(touch, id));
-            Assert.Equal(r.Width, after.Width);
-            Assert.Equal(r.Height, after.Height);
+            Assert.True(after.Width > r.Width + 30 && after.Height > r.Height + 10, id + " grew with the finger");
         }
-    }
-
-    [Fact]
-    public void TheHandleFollowsTheHostsPointerAtRunTime()
-    {
-        InteractivePage p = Phone(TouchOnlyPage, PointerCapability.Fine);
-        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
-        RgbaImage withHandle = Draw(p);
-        p.SetMedia(new MediaFeatures { PrimaryPointer = PointerCapability.Coarse, AnyPointer = PointerCapability.Coarse });
-        RgbaImage without = Draw(p);
-        Assert.True(Differing(withHandle, without, r) > 8);
-        Assert.False(p.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
-        p.SetMedia(new MediaFeatures());
-        Assert.True(p.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
-        Assert.Equal(0, Differing(withHandle, Draw(p), r));
     }
 }
