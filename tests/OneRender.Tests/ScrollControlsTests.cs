@@ -57,6 +57,19 @@ public class ScrollControlsTests
     }
 
     [Fact]
+    public void TheInitialPageInPlaceEqualsABuiltPage()
+    {
+        InteractivePage a = Open();
+        RgbaImage inPlace = Draw(a);
+        InteractivePage b = Open();
+        b.DisableInPlaceRestyle = true;
+        RgbaImage built = Draw(b);
+        Dump("sc-initial-inplace.png", inPlace);
+        Dump("sc-initial-built.png", built);
+        Assert.Equal(built.Pixels, inPlace.Pixels);
+    }
+
+    [Fact]
     public void TheInitialPageLooksLikeChromes()
     {
         InteractivePage p = Open();
@@ -161,6 +174,42 @@ public class ScrollControlsTests
         Assert.False(p.ScrollPartFocused); // the container again
         p.HandleKey(Ix.Key("Tab"));
         Assert.True(p.ScrollPartFocused); // the up button
+    }
+
+    // A scroll that changes :disabled or :target-current restyles those parts in place: the page object stays, and what it draws equals a page built
+    // fresh at the same scroll position.
+    [Theory]
+    [InlineData(100)]
+    [InlineData(1000)]
+    public void AScrollRestylesThePartsInPlace(int top)
+    {
+        InteractivePage p = Open();
+        Draw(p);
+        HtmlPage before = p.Page;
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, top);
+        RgbaImage inPlace = Draw(p);
+        Assert.Same(before, p.Page);
+
+        InteractivePage fresh = Open();
+        fresh.DisableInPlaceRestyle = true;
+        Draw(fresh);
+        fresh.ScrollElementTo(Ix.Id(fresh, "s"), 0, top);
+        RgbaImage rebuilt = Draw(fresh);
+        Assert.Equal(rebuilt.Pixels, inPlace.Pixels);
+        Assert.NotEqual(Draw(Open()).Pixels, inPlace.Pixels);
+    }
+
+    // A state that changes what a part generates builds the page again.
+    [Fact]
+    public void AStateThatChangesAMarkersContentBuildsThePageAgain()
+    {
+        string html = Page().Replace("#s div::scroll-marker:target-current{background:#e00}", "#s div::scroll-marker:target-current{background:#e00;content:'x'}");
+        InteractivePage p = Open(html);
+        Draw(p);
+        HtmlPage before = p.Page;
+        p.ScrollElementTo(Ix.Id(p, "s"), 0, 100);
+        Draw(p);
+        Assert.NotSame(before, p.Page);
     }
 
     // Chrome 156, recorded at steps of 10 px: the offsets at which the current marker changes for targets of 30, 200, 50, 120, 60 and 300 px

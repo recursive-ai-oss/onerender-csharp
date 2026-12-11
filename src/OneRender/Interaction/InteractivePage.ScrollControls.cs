@@ -95,15 +95,104 @@ public sealed partial class InteractivePage
                 return;
             }
 
+            long[] oldKeys = _appliedDisabled;
+            int[] oldTargets = _appliedCurrent;
             _appliedDisabled = keys;
             _appliedCurrent = targets;
             LiveDocumentStyles live = EnsureLive();
+            var changedParts = new List<int>();
+            bool sameContent = true;
+            CollectChangedParts(st, oldKeys, keys, oldTargets, targets, changedParts);
+            var before = new StyleSource(live);
+            string[] oldContent = new string[changedParts.Count];
+            for (int i = 0; i < oldContent.Length; i++)
+            {
+                oldContent[i] = ContentOf(before, st, changedParts[i]);
+            }
+
             live.SetDisabledScrollButtons(buttons);
             live.ApplyState(RecursiveAI.OneHtml.Css.ElementStateChange.TargetCurrentSet(targetNodes));
             _viewStale = true;
-            // The generated boxes beside their elements are not restyled in place, so the page is built again with the new state.
-            ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
+            var after = new StyleSource(live);
+            for (int i = 0; i < oldContent.Length && sameContent; i++)
+            {
+                sameContent = string.Equals(oldContent[i], ContentOf(after, st, changedParts[i]), StringComparison.Ordinal);
+            }
+
+            // Only the parts whose state changed are restyled, unless a part's generated content or display depends on the state (then the boxes
+            // differ and the page is built again).
+            if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts], _motionNow, cancellationToken))
+            {
+                _hits.Rebuild();
+                SettleContainers(cancellationToken);
+                _generation++;
+            }
+            else
+            {
+                ShowStyles(new StyleSource(live), [], false, false, -1, null, cancellationToken, rebuild: true);
+            }
         }
+    }
+
+    // The styled nodes of the parts whose :disabled or :target-current state differs between two readings.
+    private static void CollectChangedParts(StyledTree st, long[] oldKeys, long[] newKeys, int[] oldTargets, int[] newTargets, List<int> parts)
+    {
+        var flipped = new HashSet<long>(oldKeys);
+        flipped.SymmetricExceptWith(newKeys);
+        var flippedTargets = new HashSet<int>(oldTargets);
+        flippedTargets.SymmetricExceptWith(newTargets);
+        foreach ((int part, int owner) in st.ScrollParts)
+        {
+            if (part >= st.Count || st.IsFreeSlot(part))
+            {
+                continue;
+            }
+
+            switch ((StyledNodeKind)st.KindOf(part))
+            {
+                case StyledNodeKind.ScrollButton:
+                case StyledNodeKind.ScrollButtonSibling:
+                    if (flipped.Contains((long)owner * 64 + (int)st.PseudoOf(part)))
+                    {
+                        parts.Add(part);
+                    }
+
+                    break;
+                case StyledNodeKind.ScrollMarker:
+                    if (flippedTargets.Contains(owner))
+                    {
+                        parts.Add(part);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    // A comparable form of what a part's pseudo-element generates, so a state that changes its content or removes it is noticed.
+    private static string ContentOf(StyleSource styles, StyledTree st, int part)
+    {
+        int owner = st.PartOwnerOf(part);
+        ComputedStyle? ps = owner < 0 ? null : styles.GetPseudoStyle(styles.Document.GetNode(owner), st.PseudoOf(part));
+        if (ps is null)
+        {
+            return "\0none";
+        }
+
+        ContentValue? c = ps.Content;
+        if (c is null || c.IsNone || c.IsNormal)
+        {
+            return "\0none";
+        }
+
+        var sb = new System.Text.StringBuilder();
+        foreach (ContentItem item in c.Items)
+        {
+            sb.Append((int)item.Kind).Append(':').Append(item.Text).Append('\u0001').Append(item.Fallback).Append('\u0002');
+        }
+
+        sb.Append(ps.Display);
+        return sb.ToString();
     }
 
     // CSS Overflow 5 section 3.4: a button is disabled when its container cannot scroll the way it points (an element that is not a scroll
