@@ -75,6 +75,13 @@ public sealed partial class InteractivePage
             _nonCancelableUp = false;
         }
 
+        bool textFollows = input.Down && input.TextFollows && !input.IsComposing && IsTypedCharacter(key)
+            && ((input.Modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 || (input.Modifiers & KeyModifiers.Alt) != 0 && (input.Modifiers & KeyModifiers.Meta) == 0);
+        if (input.Down)
+        {
+            _suppressText = false;
+        }
+
         e.Reset(input.Down ? "keydown" : "keyup", true, cancelable, input.Time);
         e.Detail = 0;
         e.Key = key;
@@ -89,6 +96,7 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         if (!notCanceled)
         {
+            _suppressText = textFollows;
             return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
         }
 
@@ -104,8 +112,15 @@ public sealed partial class InteractivePage
             int charCode = key.Length == 1 ? key[0] : key == "Enter" ? 13 : 0;
             if (charCode != 0 && !FireKeyPress(target, in input, key, charCode))
             {
+                _suppressText = textFollows;
                 return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
             }
+        }
+
+        if (textFollows)
+        {
+            // The character arrives through InsertText; the key itself edits and activates nothing.
+            return outcome | FlushStates(cancellationToken);
         }
 
         bool plain = (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
@@ -174,6 +189,9 @@ public sealed partial class InteractivePage
 
         return outcome | FlushStates(cancellationToken);
     }
+
+    // Set when a key whose text follows was cancelled: the next InsertText is that key's character and is dropped.
+    private bool _suppressText;
 
     private bool FireKeyPress(Node target, in KeyInput input, string key, int charCode)
     {
