@@ -317,4 +317,60 @@ public class ResizeTests
         Layout.Rect tr = touch.Layout.GetBoundingClientRect(Ix.Id(touch, "t"));
         Assert.True(Differing(Draw(touch), Draw(none), tr) > 8);
     }
+
+    // Chrome for Android draws a mark of ten device pixels (eight dark, two light) at any device pixel ratio, where the desktop glyph spans 7 by 9
+    // CSS px; the capture it follows is in docs/forms.md.
+    [Fact]
+    public void ATouchOnlyHostDrawsAHandleOfAboutTenDevicePixelsAtAnyRatio()
+    {
+        const double dpr = 2.625;
+        int coarse = HandlePixels(PointerCapability.Coarse, dpr, out int farCoarse);
+        int fine = HandlePixels(PointerCapability.Fine, dpr, out _);
+        Assert.True(coarse is >= 8 and <= 10, coarse + " pixels differ");
+        Assert.Equal(0, farCoarse);
+        Assert.True(fine > 2 * coarse, "the desktop glyph is larger: " + fine + " against " + coarse);
+    }
+
+    // Pixels that differ between a textarea with its handle and one with resize: none, and how many lie more than 9 device px from the corner.
+    private static int HandlePixels(PointerCapability any, double dpr, out int far)
+    {
+        RgbaImage[] imgs = new RgbaImage[2];
+        Layout.Rect r = default;
+        for (int k = 0; k < 2; k++)
+        {
+            string html = "<style>body{margin:8px}</style><textarea id=t style='width:160px;height:80px" + (k == 0 ? "" : ";resize:none") + "'>hello</textarea>";
+            var media = new MediaFeatures { PrimaryPointer = any, AnyPointer = any };
+            InteractivePage p = InteractivePage.Create(Ix.Head + html + "</body></html>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200, DevicePixelRatio = dpr, Media = media });
+            var list = new RetainedDisplayList();
+            p.Repaint(new Painter(), list, new PaintOptions(300, 200) { Fonts = FontProviders.CreateDefault(), DevicePixelRatio = dpr });
+            imgs[k] = DisplayListRasterizer.Render(list.Current, (int)(300 * dpr), (int)(200 * dpr), new RasterOptions { DevicePixelRatio = (float)dpr });
+            r = p.Layout.GetBoundingClientRect(Ix.Id(p, "t"));
+        }
+
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is { Length: > 0 } dump)
+        {
+            File.WriteAllBytes(Path.Combine(dump, "grip-" + any + ".png"), imgs[0].ToPng());
+        }
+
+        int cx = (int)Math.Round((r.X + r.Width) * dpr), cy = (int)Math.Round((r.Y + r.Height) * dpr);
+        int differing = 0;
+        far = 0;
+        for (int y = 0; y < imgs[0].Height; y++)
+        {
+            for (int x = 0; x < imgs[0].Width; x++)
+            {
+                int o = ((y * imgs[0].Width) + x) * 4;
+                if (!imgs[0].Pixels.AsSpan(o, 4).SequenceEqual(imgs[1].Pixels.AsSpan(o, 4)))
+                {
+                    differing++;
+                    if (cx - x > 9 || cy - y > 9)
+                    {
+                        far++;
+                    }
+                }
+            }
+        }
+
+        return differing;
+    }
 }
