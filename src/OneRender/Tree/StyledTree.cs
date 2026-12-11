@@ -163,6 +163,7 @@ public sealed partial class StyledTree : IStyleHolder
         _firstLine.Clear();
         _firstLineBackground.Clear();
         _lang.Clear();
+        _partOwner.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -550,6 +551,19 @@ public sealed partial class StyledTree : IStyleHolder
 
     private readonly Dictionary<int, string> _lang = [];
 
+    // The generated scroll parts (buttons, marker groups, markers) and the element each one belongs to: a part is not always inside its element
+    // (a button follows its container, a marker sits in the group of the scroller above its element), so the element is kept by source index.
+    private readonly Dictionary<int, int> _partOwner = [];
+
+    internal void SetPartOwner(int node, int sourceIndex) => _partOwner[node] = sourceIndex;
+
+    /// <summary>The source index of the element a scroll button, marker group or marker was generated for, or -1 for any other node.</summary>
+    internal int PartOwnerOf(int node) => _partOwner.TryGetValue(node, out int s) ? s : -1;
+
+    /// <summary>The nodes that are scroll parts, with the source index of their element, in no particular order.</summary>
+    internal Dictionary<int, int> ScrollParts => _partOwner;
+
+
     internal void SetLanguage(int idx, string language) => _lang[idx] = language;
 
     /// <summary>The language (a BCP 47 tag) of a node: its own <c>lang</c>, else its nearest ancestor's; empty when none is known.</summary>
@@ -682,6 +696,11 @@ public sealed partial class StyledTree : IStyleHolder
         if (_lang.Count > 0)
         {
             _lang.Remove(i);
+        }
+
+        if (_partOwner.Count > 0)
+        {
+            _partOwner.Remove(i);
         }
 
         _textStart[i] = 0;
@@ -853,7 +872,7 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText { get; set; }
 
-    private int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
+    internal int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
     {
         int i = NewNode(kind, parent, style, -1);
         if (i < 0)

@@ -957,7 +957,13 @@ public sealed partial class InteractivePage
         e.Ctx ??= _bridge;
         e.Reset("click", true, true, p.Time);
         FillPointer(e, in p, detail, default);
-        return DispatchClick(target, e, ref outcome, default);
+        bool notCanceled = DispatchClick(target, e, ref outcome, default);
+        if (notCanceled && p.Button == 0 && ScrollPartAt(p.X, p.Y) is var part and >= 0 && ActivateScrollPart(part))
+        {
+            outcome |= InputOutcome.Scrolled;
+        }
+
+        return notCanceled;
     }
 
     private bool FireMouseOnly(string type, bool bubbles, bool cancelable, Node target, in PointerInput p, int detail, Node related)

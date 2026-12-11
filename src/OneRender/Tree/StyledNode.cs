@@ -40,6 +40,9 @@ public enum StyledNodeKind : byte
 
     /// <summary>A <c>::scroll-button()</c> of a scroll container that has a parent: a sibling that follows the container (and precedes its <c>::scroll-marker-group</c>), so it takes part in the parent's layout, a flex container's included. The root element's buttons are <see cref="ScrollButton"/> children.</summary>
     ScrollButtonSibling,
+
+    /// <summary>The <c>::scroll-marker</c> of an element (CSS Overflow 5 section 3.3): a child of the <see cref="ScrollMarkerGroup"/> of the nearest scroll container above the element that has one, generated when its <c>content</c> is not none.</summary>
+    ScrollMarker,
 }
 
 /// <summary>Size limits for building a tree from untrusted input. Checked before anything is stored.</summary>

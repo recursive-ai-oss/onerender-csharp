@@ -979,20 +979,30 @@ public sealed partial class HtmlFrontEnd
 
     // Returns whether a box was made (a pseudo-element whose content is none makes none). styleParentIdx is the node the style inherits from, the
     // originating element when the box is added somewhere other than inside it; -1 means ownerIdx.
-    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1)
+    // beforeIdx, when not -1, is the child of ownerIdx the box goes in front of; _madePseudo is the new node's index after a true return.
+    private int _madePseudo = -1;
+
+    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1, int beforeIdx = -1)
     {
+        _madePseudo = -1;
         StyleId sid = Resolve(cs, _tree.StyleOf(styleParentIdx >= 0 ? styleParentIdx : ownerIdx), true, false);
+        if (kind is StyledNodeKind.ScrollButton or StyledNodeKind.ScrollButtonSibling && styles is not null)
+        {
+            sid = ScrollButtonLook(sid, cs, owner, pseudo, new StyleSource(styles));
+        }
+
         ref readonly ComputedValues v = ref _tree.Styles[sid];
         if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
             return false; // CSS Generated Content 3 §2: no content, no box.
         }
 
-        int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
+        int idx = beforeIdx >= 0 ? _tree.NewNodeBefore(kind, ownerIdx, sid, beforeIdx) : _tree.NewNode(kind, ownerIdx, sid, -1);
         if (idx >= 0)
         {
             _tree.SetComputedSource(idx, cs);
             _tree.SetPseudo(idx, pseudo);
+            _madePseudo = idx;
         }
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)
@@ -1060,6 +1070,7 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
+        _madePseudo = idx;
         return idx >= 0;
     }
 

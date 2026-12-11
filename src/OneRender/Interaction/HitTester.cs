@@ -955,6 +955,14 @@ public sealed class HitTester
         StyledNode n = box.Node;
         while (!n.IsNull && n.Kind != StyledNodeKind.Element)
         {
+            // CSS Overflow 5 section 3: a scroll button, marker group or marker is not an element; it is hit as the element it was made for,
+            // which is not always the element around it in the tree.
+            int owner = n.Tree?.PartOwnerOf(n.Index) ?? -1;
+            if (owner >= 0 && n.Tree!.FindBySource(owner) is { IsNull: false } originating)
+            {
+                return originating;
+            }
+
             n = n.Parent;
         }
 

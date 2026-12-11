@@ -127,6 +127,35 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         return resolved;
     }
 
+    // A button or group beside its container, or a marker in a group: none is inside its element. The element was recorded when the box was made,
+    // and the style inherits from it.
+    private StyleId ScrollPartStyle(StyledTree tree, int node, StyleSource styles)
+    {
+        int ownerSource = tree.PartOwnerOf(node);
+        StyledNode originating = ownerSource < 0 ? default : tree.FindBySource(ownerSource);
+        if (originating.IsNull)
+        {
+            return tree.StyleOf(node);
+        }
+
+        Node cn = styles.Document.GetNode(ownerSource);
+        StyleId inheritFrom = tree.StyleOf(originating.Index);
+        var partKind = (StyledNodeKind)tree.KindOf(node);
+        ComputedStyle? ps = styles.GetPseudoStyle(cn, partKind == StyledNodeKind.ScrollMarkerGroup ? PseudoElementKind.ScrollMarkerGroup : tree.PseudoOf(node));
+        if (ps is not null && partKind != StyledNodeKind.ScrollMarkerGroup)
+        {
+            tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+        }
+
+        if (ps is null)
+        {
+            return tree.StyleOf(node);
+        }
+
+        StyleId resolved = Resolve(ps, inheritFrom, true, false);
+        return partKind == StyledNodeKind.ScrollButtonSibling ? ScrollButtonLook(resolved, ps, cn, tree.PseudoOf(node), styles) : resolved;
+    }
+
     StyleId INodeStyler.ComputeOther(StyledTree tree, int node, StyleId parentStyle)
     {
         var partKind = (StyledNodeKind)tree.KindOf(node);
@@ -137,6 +166,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
 
         StyleSource styles = _current;
         Document? doc = tree.SourceDocument;
+        if (partKind is StyledNodeKind.ScrollButtonSibling or StyledNodeKind.ScrollMarkerGroup or StyledNodeKind.ScrollMarker)
+        {
+            return styles.IsNull || doc is null ? tree.StyleOf(node) : ScrollPartStyle(tree, node, styles);
+        }
+
         int owner = tree.ParentOf(node);
         if (styles.IsNull || doc is null || owner < 0 || tree.SourceIndexOf(owner) < 0)
         {
@@ -174,41 +208,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                     tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
                 }
 
-                return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
-            }
-
-            case StyledNodeKind.ScrollButtonSibling:
-            case StyledNodeKind.ScrollMarkerGroup:
-            {
-                // These follow their container as siblings, so the container is the last sibling before them that is not one of the buttons.
-                int container = -1;
-                for (int c = tree.FirstChildOf(owner); c >= 0 && c != node; c = tree.NextSiblingOf(c))
-                {
-                    if ((StyledNodeKind)tree.KindOf(c) != StyledNodeKind.ScrollButtonSibling)
-                    {
-                        container = c;
-                    }
-                }
-
-                if (container < 0 || tree.SourceIndexOf(container) < 0)
-                {
-                    return tree.StyleOf(node);
-                }
-
-                Node cn = styles.Document.GetNode(tree.SourceIndexOf(container));
-                if ((StyledNodeKind)tree.KindOf(node) == StyledNodeKind.ScrollButtonSibling)
-                {
-                    ComputedStyle? bs = styles.GetPseudoStyle(cn, tree.PseudoOf(node));
-                    if (bs is not null)
-                    {
-                        tree.RestyleCustom(node, bs.CustomProperties as Dictionary<string, string>);
-                    }
-
-                    return bs is null ? tree.StyleOf(node) : Resolve(bs, tree.StyleOf(container), true, false);
-                }
-
-                ComputedStyle? gs = styles.GetPseudoStyle(cn, PseudoElementKind.ScrollMarkerGroup);
-                return gs is null ? tree.StyleOf(node) : Resolve(gs, parentStyle, true, false);
+                return ps is null ? tree.StyleOf(node) : ScrollButtonLook(Resolve(ps, parentStyle, true, false), ps, element, tree.PseudoOf(node), styles);
             }
 
             case StyledNodeKind.Text:

@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
@@ -20,7 +21,7 @@ public sealed partial class HtmlFrontEnd
     ];
 
     // The physical direction a slot (block-start, inline-start, inline-end, block-end) points in for a writing mode and direction.
-    private static PseudoElementKind PhysicalButton(in ComputedValues v, int slot)
+    internal static PseudoElementKind PhysicalButton(in ComputedValues v, int slot)
     {
         bool rtl = v.Direction == DirectionKind.Rtl;
         bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
@@ -60,6 +61,20 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
+    // CSS Overflow 5 section 3.4: a scroll button is a button, so with the user agent's border and background it has the native button look
+    // (the same as an input type=color), disabled or not; an author border, background or other appearance-disabling property gives the plain box.
+    private StyleId ScrollButtonLook(StyleId style, ComputedStyle cs, Node owner, PseudoElementKind kind, StyleSource styles)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        bool author = AppearanceDisabling.IsDeclaredByAuthor(cs);
+        v.Control = ControlKind.ButtonInput;
+        v.AppearanceDisabled = author;
+        v.NativeFrame = v.Appearance != AppearanceKind.None && !author;
+        v.ControlState = styles.IsScrollButtonDisabled(owner, kind) ? ControlStates.Disabled : ControlStates.None;
+        return table.Derive(style, in v);
+    }
+
     private void AddScrollParts(DocumentStyles styles, Node owner, int ownerIdx, int depth)
     {
         // The buttons are made for any element whose rule gives them content, scroll container or not (css-overflow scroll-buttons-001 expects them
@@ -88,15 +103,67 @@ public sealed partial class HtmlFrontEnd
                     : CreatePseudoNode(StyledNodeKind.ScrollButton, ps, ownerIdx, owner, depth, styles, used);
                 if (made)
                 {
+                    _tree.SetPartOwner(_madePseudo, owner.Index);
                     break;
                 }
             }
         }
 
-        if (parent >= 0 && ov.IsScrollContainer && (ov.Ext.ScrollMarkerGroup & 3) == 2 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
+        int groupPlace = ov.Ext.ScrollMarkerGroup & 3;
+        if (parent >= 0 && ov.IsScrollContainer && groupPlace != 0 && styles.GetPseudoStyle(owner, PseudoElementKind.ScrollMarkerGroup) is { } group)
         {
-            // The group is the container's following sibling, so it is added to the container's parent once the container is complete.
-            CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup);
+            // CSS Overflow 5 section 3.1: the group is a sibling of the container, in front of it for before and after it for after. It is added
+            // once the container is complete, since the markers it holds are the scroll targets inside.
+            // It inherits from the container, which is not its parent.
+            if (CreatePseudoNode(StyledNodeKind.ScrollMarkerGroup, group, parent, owner, depth, styles, PseudoElementKind.ScrollMarkerGroup, ownerIdx, groupPlace == 1 ? ownerIdx : -1))
+            {
+                int groupIdx = _madePseudo;
+                _tree.SetPartOwner(groupIdx, owner.Index);
+                // The page has parts the in-place edit paths do not follow (a marker is not inside its element), so an edit builds it again.
+                _tree.HasSplitText = true;
+                AddScrollMarkers(styles, owner, groupIdx, depth + 1);
+            }
+        }
+    }
+
+    // CSS Overflow 5 section 3.3: every element under the scroll container (down to, but not into, another container that has a group of its own)
+    // whose ::scroll-marker has content gets a marker in the container's group, in tree order.
+    private void AddScrollMarkers(DocumentStyles styles, Node scroller, int groupIdx, int depth)
+    {
+        Node cur = scroller.FlatFirstChild;
+        while (!cur.IsNull)
+        {
+            bool descend = false;
+            if (cur.IsElement && _tree.FindBySource(cur.Index) is { IsNull: false } sn && !sn.Values.Display.IsNone)
+            {
+                descend = true;
+                if (styles.GetPseudoStyle(cur, PseudoElementKind.ScrollMarker) is { } ms
+                    && CreatePseudoNode(StyledNodeKind.ScrollMarker, ms, groupIdx, cur, depth, styles, PseudoElementKind.ScrollMarker, sn.Index))
+                {
+                    _tree.SetPartOwner(_madePseudo, cur.Index);
+                }
+
+                if (sn.Values.IsScrollContainer && (sn.Values.Ext.ScrollMarkerGroup & 3) != 0)
+                {
+                    descend = false;
+                }
+            }
+
+            Node next = descend ? cur.FlatFirstChild : default;
+            while (next.IsNull && !cur.IsNull)
+            {
+                next = cur.FlatNextSibling;
+                if (next.IsNull)
+                {
+                    cur = cur.FlatParent;
+                    if (cur.Equals(scroller))
+                    {
+                        return;
+                    }
+                }
+            }
+
+            cur = next;
         }
     }
 }

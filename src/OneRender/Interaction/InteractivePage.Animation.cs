@@ -204,6 +204,7 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(list);
         // The paint half of the update: edits that are still pending are laid out first, so the list matches the tree.
         FlushPending();
+        UpdateScrollControls();
         if (_spellViewGeneration != _generation && (_spellHost is not null || _find is not null))
         {
             RefreshSpellingView();
