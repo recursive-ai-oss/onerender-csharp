@@ -45,7 +45,7 @@
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/recursive-ai-oss/onerender-csharp</RepositoryUrl>
     <PackageProjectUrl>https://github.com/recursive-ai-oss/onerender-csharp</PackageProjectUrl>
-    <PackageTags>html;css;layout;rendering;pdf;onerender</PackageTags>
+    <PackageTags>html;css;html-to-pdf;html-to-image;pdf;png;rendering;layout;headless-chrome;puppeteer;wkhtmltopdf;onerender</PackageTags>
   </PropertyGroup>
 
 </Project>

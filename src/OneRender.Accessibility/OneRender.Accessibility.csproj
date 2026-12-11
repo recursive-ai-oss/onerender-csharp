@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Rendered page facts for accessibility checks, produced from OneRender's own layout and paint in the shape OneHtml.Accessibility reads.</Description>
+    <Description>Rendered page facts for accessibility checks (boxes, paint order, colours behind text) from OneRender's own layout, with no browser capture. Part of OneRender, a pure .NET HTML and CSS rendering engine.</Description>
   </PropertyGroup>
 
   <PropertyGroup>

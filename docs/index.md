@@ -4,6 +4,9 @@ Normative descriptions of how the engine behaves where the specifications leave 
 
 | Page | What it covers |
 |---|---|
+| [guide.md](guide.md) | Using the engine below `ToImage` and `ToPdf`: pages, display lists, interactive pages and game UIs, fonts, design rules. |
+| [comparison.md](comparison.md) | OneRender against headless Chrome and wkhtmltopdf, with timings and the method. |
+| [building.md](building.md) | Platforms, building from source, tests, smoke apps. |
 | [architecture.md](architecture.md) | The pipeline: styled-node tree, computed values, box tree, layout algorithms (block, inline, float, positioned, flex, grid, table, multi-column, paged), paint, incremental updates, interaction, animations. Each section lists what checks it. |
 | [layout-conventions.md](layout-conventions.md) | Choices made where the specifications allow several results, each with the browser evidence and the spec text, and the user agent style sheet. |
 | [text.md](text.md) | The text service: font resolution and fallback, shaping, `@font-face`, limits on hostile font data. |

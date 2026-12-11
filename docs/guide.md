@@ -1,0 +1,72 @@
+# Using OneRender
+
+The layers under `HtmlRender.ToImage` and `HtmlPdf.ToPdf`, and the interactive APIs for hosts that draw their own UI.
+
+## The low level
+
+`HtmlRender.ToImage` and `HtmlPdf.ToPdf` are built on public types you can use directly:
+
+```csharp
+using OneRender;
+using OneRender.Image;
+using OneRender.Painting;
+
+var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 };
+HtmlPage page = HtmlPage.Create(html, options);   // OneHtml parse + cascade -> styled tree -> boxes -> fragments
+// page.Styled, page.Boxes, page.Fragments are struct-of-arrays trees with readonly struct handles.
+
+var list = new DisplayList();
+page.Paint(list);                                 // stacking contexts and paint order -> display list
+RgbaImage pixels = DisplayListRasterizer.Render(list, 800, 600);
+```
+
+Without HTML, build a `StyledTree` (`AddRoot`, `AddElement`, `AddText`, `StyleDeclaration`) and give it to a `LivePage`. The display list is a documented, versioned format ([docs/display-list.md](display-list.md)): items have stable ids, glyph runs carry the face, glyph ids, positions and source text, and semantic tags are bracketed begin/end items. Backends read only the list.
+
+Layout queries (`LayoutQueries`: offsets, bounding rects, `elementFromPoint`) answer synchronously after flushing pending changes. Layout explanation and box-to-source mapping are off by default and cost nothing when off.
+
+## Interactive pages and game UIs
+
+`InteractivePage` wraps a page with hit testing, DOM-standard events (capture, target, bubble, `preventDefault`, one listener model), focus and `:focus-visible`, `:hover`/`:active`, scrolling with scroll snap, form controls with text editing and IME composition, and the animation clock. The host owns time:
+
+```csharp
+InteractivePage ui = InteractivePage.Create(html, options, new InteractionOptions { AnimationStartTime = 0 });
+var painter = new Painter();
+var retained = new RetainedDisplayList();
+var paint = new PaintOptions(800, 600) { Scroll = ui.Page.Scroll };
+painter.Paint(ui.Page.Fragments, retained, paint);
+
+// every frame, with the host's clock in milliseconds:
+InputOutcome outcome = ui.Advance(nowMs);                       // transitions and animations
+outcome |= ui.HandlePointer(new PointerInput { Action = PointerAction.Move, X = x, Y = y, Time = nowMs });
+if ((outcome & InputOutcome.Relaid) != 0)
+{
+    painter.Paint(ui.Page.Fragments, retained, paint);          // new layout: paint again
+}
+else
+{
+    ui.PatchAnimations(painter, retained);                      // transform and opacity patched in place, no relayout
+}
+
+for (int i = 0; i < retained.Damage.Count; i++)
+{
+    RectF area = retained.Damage[i];                            // redraw only this area from retained.Current
+}
+retained.ClearDamage();
+```
+
+`LivePage` is the same machinery over a `StyledTree` you edit: edits are logged as change sets, `Flush()` restyles and relays out only what changed and repaints into a `RetainedDisplayList`, and the result equals a full rebuild (checked by randomized edit-sequence tests and a fuzz target). Steady-state frames and the common incremental changes (hover restyle, text change, transform/opacity animation) allocate nothing; the allocation tests are in `tests/OneRender.Tests`. See [docs/animations.md](animations.md), [docs/forms.md](forms.md) and [docs/benchmarks.md](benchmarks.md).
+
+For an HTML page that changes, create the `InteractivePage` from OneHtml's `MutableDocument`. Edits committed to the document (inserts, removals, attributes, text, style sheets) are restyled and laid out from the change set at the next `Flush`, and listeners, focus, hover, scroll positions and form state stay with their nodes. `GetBoundingClientRect`, `OffsetWidth` and `OffsetHeight` take a `MutableNode` and answer mid-transaction, as a script's layout query would (the pending edits are committed first). A listener may commit edits; the rest of the dispatch and its default action follow the committed document. `Resize`, `SetDevicePixelRatio` and `SetViewport` lay the page out again in place. Scroll containers get classic scrollbars (`HtmlPageOptions.Scrollbars`; `scrollbar-width`, `scrollbar-color`, `scrollbar-gutter`), and `GetCursor(x, y)` reports the used `cursor` for the host to show.
+
+## Fonts
+
+`RecursiveAI.OneRender.Fonts` embeds Liberation Sans, Serif and Mono (also answering to Arial, Helvetica, Times New Roman and Courier New), Carlito (Calibri) and Caladea (Cambria), plus Noto Sans Symbols 2 as a fallback-only face for stars, arrows, dingbats and similar symbols (no family name selects it), all unmodified, so output is the same on every machine. `.Image` references it, so the happy paths need no setup. Script coverage is opt-in: reference `RecursiveAI.OneRender.Fonts.Noto.<Script>` (Arabic, Hebrew, Devanagari, Thai and 25 more), `.Fonts.Cjk` (Noto Sans CJK, about 32 MB) or `.Fonts.Emoji` (Noto Color Emoji) and the package registers itself at start-up. When a glyph is missing, the engine records a diagnostic that names the package that covers it. System fonts are used only through a provider you pass in. WOFF and WOFF2 `@font-face` fonts work; on browser WebAssembly WOFF2 needs decoded bytes from the host because the platform has no Brotli. Details: [docs/text.md](text.md).
+
+## Design
+
+- **Deterministic.** The same input, fonts and host time give the same fragments, display list, pixels and PDF bytes on every platform. No culture-sensitive APIs, ordinal comparisons, defined iteration orders.
+- **No network, no clock, no processes.** Resources come from the host's resolver; time comes from the host (`Advance(nowMs)`; renders default to time 0).
+- **Safe code.** No `unsafe`, no reflection, no runtime codegen. Hostile input is bounded: depth, node, page, counter, grid-track and iteration limits are checked before the work they guard, and recursion never follows tree depth. Fuzz targets for the parsers, layout, paint, incremental edits, PDF output and font data are in `fuzz/`.
+- **Two layers.** Every package exposes the low level; the happy-path APIs use only it.
+- **Other producers.** OneDocument paints into onerender's display list and writes tagged PDF through `.Pdf`.
+

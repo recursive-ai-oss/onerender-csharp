@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>Renders a Razor component to PDF or an image in one call.</Description>
+    <Description>Renders a Razor component to PDF or an image in one call, with no browser. Part of OneRender, a pure .NET HTML and CSS rendering engine.</Description>
   </PropertyGroup>
 
   <ItemGroup>
