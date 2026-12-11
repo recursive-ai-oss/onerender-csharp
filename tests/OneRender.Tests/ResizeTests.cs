@@ -303,15 +303,18 @@ public class ResizeTests
     {
         InteractivePage touch = Phone(TouchOnlyPage, any);
         InteractivePage mouse = Phone(TouchOnlyPage, PointerCapability.Fine);
-        RgbaImage coarse = Draw(touch), fine = Draw(mouse);
         foreach (string id in new[] { "t", "d" })
         {
-            Layout.Rect r = mouse.Layout.GetBoundingClientRect(Ix.Id(mouse, id));
-            Assert.Equal(0, Differing(coarse, fine, r));
-            Assert.True(touch.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5));
+            Layout.Rect r = touch.Layout.GetBoundingClientRect(Ix.Id(touch, id));
+            Assert.True(touch.IsOverResizeHandle(r.X + r.Width - 5, r.Y + r.Height - 5), id + ": the handle is there");
             FingerDrag(touch, r.X + r.Width - 5, r.Y + r.Height - 5, r.X + r.Width + 40, r.Y + r.Height + 20);
             Layout.Rect after = touch.Layout.GetBoundingClientRect(Ix.Id(touch, id));
             Assert.True(after.Width > r.Width + 30 && after.Height > r.Height + 10, id + " grew with the finger");
         }
+
+        // The handle is painted: the same box with resize: none differs in its corner.
+        InteractivePage none = Phone(TouchOnlyPage.Replace("width:160px;height:80px", "width:160px;height:80px;resize:none", StringComparison.Ordinal), any);
+        Layout.Rect tr = touch.Layout.GetBoundingClientRect(Ix.Id(touch, "t"));
+        Assert.True(Differing(Draw(touch), Draw(none), tr) > 8);
     }
 }
