@@ -25,11 +25,11 @@ public sealed partial class InteractivePage
         _groupAnchorsGeneration = _generation;
         var found = new List<(Node, Node)>();
         Document doc = _page.Document;
-        var styles = new StyleSource(EnsureLive());
+        var styles = new StyleSource(CurrentView());
         for (int i = 0; i < doc.NodeCount; i++)
         {
             Node a = doc.GetNode(i);
-            if (!a.IsElement || (!a.TagName.Equals("a", StringComparison.Ordinal) && !a.TagName.Equals("area", StringComparison.Ordinal)))
+            if (!a.IsElement || (!a.TagName.Equals("a", StringComparison.OrdinalIgnoreCase) && !a.TagName.Equals("area", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -40,7 +40,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            Node target = doc.GetElementById(Uri.UnescapeDataString(href.Substring(1)));
+            Node target = doc.GetElementById(Uri.UnescapeDataString(href[1..]));
             if (!target.IsNull)
             {
                 found.Add((a, target));
@@ -55,7 +55,7 @@ public sealed partial class InteractivePage
     {
         for (Node e = anchor.FlatParent; e.IsElement; e = e.FlatParent)
         {
-            if (styles.GetStyle(e).GetPropertyValue("scroll-target-group").Equals("auto", StringComparison.Ordinal))
+            if (styles.GetStyle(styles.Document.GetNode(e.Index)).GetPropertyValue("scroll-target-group").Equals("auto", StringComparison.Ordinal))
             {
                 return true;
             }
