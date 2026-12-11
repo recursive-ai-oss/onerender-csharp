@@ -54,6 +54,9 @@ public sealed class HtmlRenderOptions
     /// </summary>
     public bool PrefersDarkColorScheme { get; init; }
 
+    /// <summary>The values the host gives <c>env()</c> (CSS Environment Variables 1), such as the safe-area insets. The default is the engine's own.</summary>
+    public RecursiveAI.OneHtml.Css.EnvironmentValues Environment { get; init; } = RecursiveAI.OneHtml.Css.EnvironmentValues.Default;
+
     /// <summary>
     /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
     /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
@@ -107,6 +110,7 @@ public static class HtmlRender
             Layout = options.Layout,
             AnimationTime = options.AnimationTime,
             PrefersDarkColorScheme = options.PrefersDarkColorScheme,
+            Environment = options.Environment,
             Scrollbars = options.Scrollbars,
             ScriptingEnabled = options.ScriptingEnabled,
         };

@@ -131,6 +131,14 @@ public sealed class HtmlPageOptions
     public InputDevices? InputDevices { get; init; }
 
     /// <summary>
+    /// The values the host gives <c>env()</c> (CSS Environment Variables 1): the safe-area insets of a notch or rounded corners, the inset of an on-screen keyboard
+    /// and the title bar area of a window with its controls overlaid. Values are CSS text such as <c>24px</c>, set with <see cref="EnvironmentValues.With(string, string)"/>.
+    /// The default is the engine's own (insets of 0). The first style, layout and paint use them; <see cref="Interaction.InteractivePage.SetEnvironment"/> changes them later.
+    /// A frame inside the page gets the same values.
+    /// </summary>
+    public EnvironmentValues Environment { get; init; } = EnvironmentValues.Default;
+
+    /// <summary>
     /// The host's values for the CSS system colors (CSS Color 4 §6.2), including <c>AccentColor</c> and <c>AccentColorText</c> and, under forced colors, the enforced palette.
     /// Null (the default) uses the engine's own colors. See <see cref="SystemColorPalette"/>.
     /// </summary>
@@ -178,9 +186,37 @@ public sealed class HtmlPageOptions
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = Media,
         InputDevices = InputDevices,
+        Environment = Environment,
         SystemColors = SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
+    };
+
+    // The same options with other env() values.
+    internal HtmlPageOptions WithEnvironmentValues(EnvironmentValues environment) => new(Fonts)
+    {
+        ViewportWidth = ViewportWidth,
+        ViewportHeight = ViewportHeight,
+        BaseUrl = BaseUrl,
+        StylesheetBytes = StylesheetBytes,
+        StylesheetEncodingLabel = StylesheetEncodingLabel,
+        Replaced = Replaced,
+        Images = Images,
+        DevicePixelRatio = DevicePixelRatio,
+        Layout = Layout,
+        UserAgentStyles = UserAgentStyles,
+        PrintMedia = PrintMedia,
+        Scrollbars = Scrollbars,
+        ScriptingEnabled = ScriptingEnabled,
+        PrefersReducedMotion = PrefersReducedMotion,
+        PrefersDarkColorScheme = PrefersDarkColorScheme,
+        Media = Media,
+        InputDevices = InputDevices,
+        Environment = environment,
+        SystemColors = SystemColors,
+        AnimationTime = AnimationTime,
+        SvgGeometry = SvgGeometry,
+        FrameDepth = FrameDepth,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -204,6 +240,7 @@ public sealed class HtmlPageOptions
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = replaceEnvironment ? media : Media,
         InputDevices = replaceEnvironment ? null : InputDevices,
+        Environment = Environment,
         SystemColors = replaceEnvironment ? colors : SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
@@ -523,7 +560,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = StyleMedia(options) };
+        var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {
