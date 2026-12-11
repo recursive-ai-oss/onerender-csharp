@@ -28,6 +28,7 @@ public sealed partial class BoxTree
 
     private const int MaxTouched = 4096;
     private int[] _touched = new int[64];
+    private bool[] _touchedByText = new bool[64];
     private int _touchedCount;
     private bool _touchedOverflow = true;
 
@@ -42,6 +43,9 @@ public sealed partial class BoxTree
 
     internal int TouchedAt(int i) => _touched[i];
 
+    /// <summary>True when the box at this position of the touched list was touched only because its text changed, not its style: the fragments that look different are the ones layout changed.</summary>
+    internal bool TouchedByTextAt(int i) => _touchedByText[i];
+
     /// <summary>Forgets the touched boxes once paint has used them; the list is trusted again from here.</summary>
     internal void ClearTouched()
     {
@@ -49,7 +53,7 @@ public sealed partial class BoxTree
         _touchedOverflow = false;
     }
 
-    private void Touch(int box)
+    private void Touch(int box, bool byText = false)
     {
         if (_touchedCount == MaxTouched)
         {
@@ -60,8 +64,10 @@ public sealed partial class BoxTree
         if (_touchedCount == _touched.Length)
         {
             Array.Resize(ref _touched, _touchedCount * 2);
+            Array.Resize(ref _touchedByText, _touchedCount * 2);
         }
 
+        _touchedByText[_touchedCount] = byText;
         _touched[_touchedCount++] = box;
     }
 
@@ -297,7 +303,7 @@ public sealed partial class BoxTree
             {
                 for (int b = principal; b >= 0; b = _nextPiece[b])
                 {
-                    Touch(b);
+                    Touch(b, (kinds & NodeChanges.Text) != 0 && (kinds & NodeChanges.Replaced) == 0);
                     MarkDirty(b);
                 }
 

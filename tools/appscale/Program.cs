@@ -277,7 +277,8 @@ else if (mode is "type" or "typece")
     if (mode == "type")
     {
         p.Focus(host);
-        p.SetSelection(host, 100, 100);
+        int at = (int)(p.GetValue(host).Length * (double.TryParse(Environment.GetEnvironmentVariable("POS"), System.Globalization.CultureInfo.InvariantCulture, out double pos) ? pos : 0)) + 100;
+        p.SetSelection(host, at, at);
     }
     else
     {
@@ -292,7 +293,11 @@ else if (mode is "type" or "typece")
     for (int i = 0; i < types; i++)
     {
         sw.Restart();
-        p.InsertText("x", t += 30);
+        string kind = Environment.GetEnvironmentVariable("KIND") ?? "insert";
+        if (kind == "insert") p.InsertText("x", t += 30);
+        else if (kind == "delete") { p.HandleKey(new KeyInput { Down = true, Key = "Backspace", Code = "Backspace" }); p.HandleKey(new KeyInput { Down = false, Key = "Backspace", Code = "Backspace" }); t += 30; }
+        else if (kind == "enter") { p.HandleKey(new KeyInput { Down = true, Key = "Enter", Code = "Enter" }); p.HandleKey(new KeyInput { Down = false, Key = "Enter", Code = "Enter" }); t += 30; }
+        else p.InsertText("pasted line of text\n", t += 30);
         double ins = Ms(sw);
         sw.Restart();
         int items = p.Repaint(painter, list, in po);

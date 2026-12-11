@@ -336,7 +336,7 @@ public sealed partial class FragmentTree
                 for (int r = 0; r < runs; r++)
                 {
                     GlyphRun g = source._runs[first + r];
-                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft);
+                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright };
                 }
 
                 _runCount += runs;
