@@ -165,6 +165,8 @@ public sealed partial class StyledTree : IStyleHolder
         _lang.Clear();
         _partOwner.Clear();
         _partHosts.Clear();
+        _columnIndex.Clear();
+        _columnHosts.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -563,6 +565,21 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void NoteScrollPartHost(int sourceIndex) => _partHosts.Add(sourceIndex);
 
+    // CSS Multicol 2: the column scroll markers of a multicol container, one per column, so a marker is told apart from its siblings (all made
+    // for the same container) by the column it stands for. The hosts are the containers that asked for them, with how many were made.
+    private readonly Dictionary<int, int> _columnIndex = [];
+    private readonly Dictionary<int, int> _columnHosts = [];
+
+    internal void SetColumnIndex(int node, int column) => _columnIndex[node] = column;
+
+    /// <summary>The column a column scroll marker stands for, or -1 for any other node.</summary>
+    internal int ColumnIndexOf(int node) => _columnIndex.Count > 0 && _columnIndex.TryGetValue(node, out int c) ? c : -1;
+
+    internal void NoteColumnMarkerHost(int sourceIndex, int made) => _columnHosts[sourceIndex] = made;
+
+    /// <summary>The multicol containers with column scroll markers (source index) and the number of markers made for each.</summary>
+    internal Dictionary<int, int> ColumnMarkerHosts => _columnHosts;
+
     /// <summary>Whether the element has scroll buttons or a scroll marker group.</summary>
     internal bool HasScrollPartHost(int sourceIndex) => _partHosts.Count > 0 && _partHosts.Contains(sourceIndex);
 
@@ -710,6 +727,7 @@ public sealed partial class StyledTree : IStyleHolder
         if (_partOwner.Count > 0)
         {
             _partOwner.Remove(i);
+            _columnIndex.Remove(i);
         }
 
         _textStart[i] = 0;

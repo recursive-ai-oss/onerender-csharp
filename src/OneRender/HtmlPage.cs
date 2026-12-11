@@ -146,7 +146,7 @@ public sealed class HtmlPageOptions
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
-    internal bool HasFinePointer => InputDevices is { } d ? (d.Pointers & PointerKinds.Fine) != 0 : Media is not { } m || m.AnyPointer == PointerCapability.Fine;
+    internal bool HasFinePointer => InputDevices is { } d ? (d.Pointers & PointerKinds.Fine) != 0 : Media is not { } m || (m.AnyPointers & PointerCapabilities.Fine) != 0;
 
     internal bool ForcedColors => Media is { } m && m.ForcedColors;
 
@@ -506,7 +506,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light,
     }) with
     {
-        AnyPointer = options.InputDevices is { } dev ? dev.ApplyTo(options.Media ?? MediaFeatures.Default).AnyPointer : (options.Media ?? MediaFeatures.Default).AnyPointer,
+        AnyPointers = options.InputDevices is { } dev ? dev.ApplyTo(options.Media ?? MediaFeatures.Default).AnyPointers : (options.Media ?? MediaFeatures.Default).AnyPointers,
         AnyHover = options.InputDevices is { } dev2 ? dev2.ApplyTo(options.Media ?? MediaFeatures.Default).AnyHover : (options.Media ?? MediaFeatures.Default).AnyHover,
         Width = options.MediaWidth ?? options.ViewportWidth,
         Height = options.MediaHeight ?? options.ViewportHeight,
@@ -662,6 +662,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
+        scroll ??= new ScrollState();
         HtmlPage page = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
         for (int pass = 0; pass < MaxContainerPasses && page.MayHaveContainers && page.MeasureContainers(); pass++)
         {
@@ -674,6 +675,19 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             next._cqCount = page._cqCount;
             page = next;
             page.ContainerStyles = styles;
+        }
+
+        // CSS Multicol 2: the column scroll markers of a multicol container are as many as the columns the layout made, which only the layout knows.
+        for (int pass = 0; pass < MaxColumnMarkerPasses && page.SyncColumnMarkers(); pass++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
+            next._cqNode = page._cqNode;
+            next._cqW = page._cqW;
+            next._cqH = page._cqH;
+            next._cqCount = page._cqCount;
+            next.ContainerStyles = page.ContainerStyles;
+            page = next;
         }
 
         return page;
@@ -693,7 +707,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
-        var front = new HtmlFrontEnd(styled) { ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks };
+        var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks };
         front.BuildFor(styles, document, cancellationToken);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see

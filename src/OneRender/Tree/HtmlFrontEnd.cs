@@ -104,6 +104,7 @@ public sealed partial class HtmlFrontEnd
         _tree.AuthorCounterStyles = _gcConfigured ? _gc!.User : null;
         _tree.SetDocument(identity, doc.NodeCount);
         _current = styles;
+        _columnStyles.Clear();
         _tree.Styler = this;
         Node rootElement = doc.DocumentElement;
         if (rootElement.IsNull)
@@ -291,6 +292,7 @@ public sealed partial class HtmlFrontEnd
     {
         _styles = styles;
         _current = styles;
+        _columnStyles.Clear();
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
         int idx = AddElement(styles, element, parentIdx, depth);
         if (idx >= 0 && ShouldDescend(idx))

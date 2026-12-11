@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Forms;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -134,6 +135,7 @@ public sealed partial class HtmlFrontEnd
                 // The page has parts the in-place edit paths do not follow (a marker is not inside its element), so an edit builds it again.
                 _tree.NoteScrollPartsSplit();
                 AddScrollMarkers(styles, owner, groupIdx, depth + 1);
+                AddColumnMarkers(styles, owner, ownerIdx, groupIdx, depth + 1);
             }
         }
     }
@@ -177,5 +179,53 @@ public sealed partial class HtmlFrontEnd
 
             cur = next;
         }
+    }
+
+    // The page's memory of the columns the last layout made (see ColumnMarkerState); null for a front end that builds without a page.
+    internal ColumnMarkerState? Columns { get; set; }
+
+    private readonly Dictionary<(int Owner, bool Current), ComputedStyle?> _columnStyles = [];
+
+    // The style of a column marker of the container: the one for the current column differs by what :target-current rules give it. Kept until the
+    // cascade the front end reads from changes.
+    internal ComputedStyle? ColumnMarkerStyle(StyleSource styles, Node owner, bool current)
+    {
+        if (!_columnStyles.TryGetValue((owner.Index, current), out ComputedStyle? cs))
+        {
+            cs = styles.GetColumnMarkerStyle(owner, current);
+            _columnStyles[(owner.Index, current)] = cs;
+        }
+
+        return cs;
+    }
+
+    // CSS Multicol 2: a multicol scroll container whose ::column::scroll-marker has content gets one marker per column in the container's group,
+    // after the markers of the elements inside it. How many columns there are is known only after layout, so the page lays out first with the
+    // count it last measured (none the first time) and builds again when the count differs (see HtmlPage.SyncColumnMarkers).
+    private void AddColumnMarkers(DocumentStyles styles, Node owner, int ownerIdx, int groupIdx, int depth)
+    {
+        ComputedValues ov = _tree.Styles[_tree.StyleOf(ownerIdx)];
+        if (Columns is null || !ov.IsMulticol || styles.GetPseudoStyle(owner, PseudoElementKind.ColumnScrollMarker) is null)
+        {
+            return;
+        }
+
+        _columnStyles.Clear();
+        var source = new StyleSource(styles);
+        int count = Columns.Counts.TryGetValue(owner.Index, out int n) ? n : 0;
+        int current = Columns.CurrentOf(owner.Index);
+        int made = 0;
+        for (int c = 0; c < count; c++)
+        {
+            if (ColumnMarkerStyle(source, owner, c == current) is { } cs
+                && CreatePseudoNode(StyledNodeKind.ScrollMarker, cs, groupIdx, owner, depth, styles, PseudoElementKind.ColumnScrollMarker, ownerIdx))
+            {
+                _tree.SetPartOwner(_madePseudo, owner.Index);
+                _tree.SetColumnIndex(_madePseudo, c);
+                made++;
+            }
+        }
+
+        _tree.NoteColumnMarkerHost(owner.Index, made);
     }
 }

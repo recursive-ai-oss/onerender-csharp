@@ -1,5 +1,6 @@
 using System.Linq;
 using System.IO;
+using OneRender.Layout;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
@@ -279,7 +280,26 @@ public class ScrollControlsTests
             p.HandleKey(Ix.Key("Tab")); // the four markers
         }
 
-        Assert.Equal(plain.Pixels, Draw(p).Pixels); // Chrome draws no ring on a marker
+        // Chrome draws no ring on a marker, but the focused marker becomes the current one (red here) until the container scrolls: the only
+        // pixels that change are those of the markers.
+        RgbaImage tabbed = Draw(p);
+        Rect group = p.GetScrollControls(Ix.Id(p, "s")).First(x => x.Kind == ScrollControlKind.MarkerGroup).Bounds;
+        int changedMarkerPixels = 0;
+        for (int y = 0; y < 160; y++)
+        {
+            for (int x = 0; x < 290; x++)
+            {
+                int o = ((y * 290) + x) * 4;
+                if (!plain.Pixels.AsSpan(o, 4).SequenceEqual(tabbed.Pixels.AsSpan(o, 4)))
+                {
+                    Assert.True(x >= group.X && x < group.X + group.Width && y >= group.Y && y < group.Y + group.Height, $"pixel {x},{y} changed outside the marker group");
+                    changedMarkerPixels++;
+                }
+            }
+        }
+
+        Assert.True(changedMarkerPixels > 0);
+        Assert.Equal(3, p.GetScrollControls(Ix.Id(p, "s")).Where(x => x.Kind == ScrollControlKind.Marker).ToList().FindIndex(x => x.Current));
         p.HandleKey(Ix.Key("Tab")); // the d button (u is disabled at the start)
         RgbaImage ring = Draw(p);
         Dump("sc-focus-button.png", ring);
@@ -290,7 +310,7 @@ public class ScrollControlsTests
             for (int x = 0; x < 290; x++)
             {
                 int o = ((y * 290) + x) * 4;
-                if (plain.Pixels[o] == ring.Pixels[o] && plain.Pixels[o + 1] == ring.Pixels[o + 1] && plain.Pixels[o + 2] == ring.Pixels[o + 2])
+                if (tabbed.Pixels[o] == ring.Pixels[o] && tabbed.Pixels[o + 1] == ring.Pixels[o + 1] && tabbed.Pixels[o + 2] == ring.Pixels[o + 2])
                 {
                     continue;
                 }
