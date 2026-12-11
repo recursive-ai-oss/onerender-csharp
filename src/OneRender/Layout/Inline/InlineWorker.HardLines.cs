@@ -67,6 +67,10 @@ internal sealed class HardLineMemo
     internal ComputedValues TextValues;
     internal char[] Text = [];
     internal char[] SpareText = [];
+
+    // Where each character of Text came from in the box's own text (collapsed white space makes this differ from the index), and the spare for the next layout.
+    internal int[] Src = [];
+    internal int[] SpareSrc = [];
     internal int N;
     internal HardLineRec Cur = new();
     internal HardLineRec Next = new();
@@ -182,16 +186,17 @@ internal sealed partial class InlineWorker
             return false;
         }
 
-        // Fragments carry offsets into the box's text. They are only moved by a constant when the paragraph's text maps onto it one to one.
-        if (_src[0] != 0)
+        // Fragments carry offsets into the box's text, so the characters of the paragraph must come from it in increasing order. They need not
+        // come one to one: a window is reused only after its neighbours' offsets are compared with the earlier layout's (see TryHardLineWindow).
+        ReadOnlySpan<int> src = _src.AsSpan(0, _n);
+        if (src[0] < 0)
         {
             return false;
         }
 
-        ReadOnlySpan<int> src = _src.AsSpan(0, _n);
         for (int i = 1; i < src.Length; i++)
         {
-            if (src[i] != i)
+            if (src[i] <= src[i - 1])
             {
                 return false;
             }
@@ -287,6 +292,28 @@ internal sealed partial class InlineWorker
             return false;
         }
 
+        // Offsets into the box's text: the copied hard lines before the window must have come from the same source characters, and the ones after
+        // it from characters a constant distance away (collapsing makes the text and its source differ in length).
+        ReadOnlySpan<int> srcNow = _src.AsSpan(0, n);
+        ReadOnlySpan<int> srcOld = m.Src.AsSpan(0, oldN);
+        if (!srcNow.Slice(0, wa).SequenceEqual(srcOld.Slice(0, wa)))
+        {
+            return false;
+        }
+
+        int dSrc = 0;
+        if (q < n)
+        {
+            dSrc = srcNow[q] - srcOld[oldQ];
+            for (int k = q; k < n; k++)
+            {
+                if (srcNow[k] - srcOld[k - q + oldQ] != dSrc)
+                {
+                    return false;
+                }
+            }
+        }
+
         int dText = q - oldQ;
         int wn = q - wa;
         HardLineRec win = m.Win;
@@ -297,6 +324,7 @@ internal sealed partial class InlineWorker
         // From here the worker's paragraph is rebuilt to hold only the window, so nothing below may give up.
         EnsureSpare(m, n);
         Array.Copy(_t, m.SpareText, n);
+        Array.Copy(_src, m.SpareSrc, n);
         FragmentTree output = _out;
         int parent = _parent.Index;
         output.CopySiblingRun(prev, pFirst, cur.Frag[p], parent, 0, 0);
@@ -344,7 +372,7 @@ internal sealed partial class InlineWorker
         int fragAfterWindow = output.CountInternal - baseIdx;
         double dy = endY - cur.Y[qi];
         int suffixFrags = cur.Frag[cur.Count] - cur.Frag[qi];
-        output.CopySiblingRun(prev, pFirst + cur.Frag[qi], suffixFrags, parent, dy, dText);
+        output.CopySiblingRun(prev, pFirst + cur.Frag[qi], suffixFrags, parent, dy, dSrc);
 
         // The new record: the hard lines before the window, the window's, the ones after it moved.
         HardLineRec next = m.Next;
@@ -429,6 +457,7 @@ internal sealed partial class InlineWorker
 
         (m.Cur, m.Next) = (m.Next, m.Cur);
         (m.Text, m.SpareText) = (m.SpareText, m.Text);
+        (m.Src, m.SpareSrc) = (m.SpareSrc, m.Src);
         m.N = m.Cur.Start[m.Cur.Count];
         m.AvailW = request.AvailableWidth;
         m.ContentLeft = request.ContentLeft;
@@ -444,6 +473,11 @@ internal sealed partial class InlineWorker
         if (m.SpareText.Length < n)
         {
             m.SpareText = new char[Math.Max(n, m.SpareText.Length * 2)];
+        }
+
+        if (m.SpareSrc.Length < n)
+        {
+            m.SpareSrc = new int[Math.Max(n, m.SpareSrc.Length * 2)];
         }
     }
 
@@ -518,6 +552,7 @@ internal sealed partial class InlineWorker
     {
         EnsureSpare(m, _n);
         Array.Copy(_t, m.SpareText, _n);
+        Array.Copy(_src, m.SpareSrc, _n);
         int n = _n;
         BeginFirstLine();
         Prepare();

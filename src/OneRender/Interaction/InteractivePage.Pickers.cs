@@ -151,7 +151,7 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// Gives a file input the files the user chose (the answer to <see cref="IFormHost.RequestFiles"/>, or a host's drop): the list is replaced (an input
-    /// without <c>multiple</c> keeps only the first file), the label shows the name, and <c>input</c> then <c>change</c> fire. Choosing exactly the files the
+    /// without <c>multiple</c> and <c>webkitdirectory</c> keeps only the first file), the label shows the name, and <c>input</c> then <c>change</c> fire. Choosing exactly the files the
     /// input already holds changes nothing and fires nothing; an empty list is a cancel (see <see cref="CancelFileChooser"/>).
     /// </summary>
     /// <param name="input">An <c>input type=file</c>.</param>
@@ -171,7 +171,7 @@ public sealed partial class InteractivePage
             return CancelFileChooser(input, cancellationToken);
         }
 
-        bool multiple = FocusRules.HasAttribute(input, "multiple");
+        bool multiple = FocusRules.HasAttribute(input, "multiple") || FocusRules.HasAttribute(input, "webkitdirectory");
         int n = multiple ? files.Count : 1;
         var list = new HostFile[n];
         for (int i = 0; i < n; i++)
@@ -183,7 +183,7 @@ public sealed partial class InteractivePage
         bool same = old.Length == list.Length;
         for (int i = 0; same && i < list.Length; i++)
         {
-            same = old[i].Name == list[i].Name && old[i].Size == list[i].Size && old[i].Type == list[i].Type && old[i].LastModified == list[i].LastModified;
+            same = old[i].Name == list[i].Name && old[i].Size == list[i].Size && old[i].Type == list[i].Type && old[i].LastModified == list[i].LastModified && old[i].RelativePath == list[i].RelativePath;
         }
 
         _page.Form.SetFiles(input, list);
@@ -220,7 +220,8 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        var request = new FileChooserRequest(input, FocusRules.HasAttribute(input, "multiple"), DocumentSnapshots.Attr(input, "accept") ?? string.Empty);
+        var request = new FileChooserRequest(input, FocusRules.HasAttribute(input, "multiple"), DocumentSnapshots.Attr(input, "accept") ?? string.Empty,
+            FocusRules.HasAttribute(input, "webkitdirectory"));
         if (FormHost is { } host && host.RequestFiles(request))
         {
             return InputOutcome.None;
