@@ -87,6 +87,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `method=dialog` submission that closes its dialog returns focus as blur, focus, focusout, focusin, as Chrome does; `CloseDialog`, Escape and close requests keep blur, focusout, focus, focusin. Uses OneHtml 1.10.0-preview.5 (`Focus.UpdateInOrder`).
 - A host with no fine pointer draws the small resize handle phone browsers draw (ten device pixels, eight dark and two light, whatever the device pixel ratio, read off Chrome for Android's capture) instead of the desktop glyph. Layout does not depend on the pointer or hover features of the host (a test now covers it).
 - A time input's row is as tall as Chrome's at 12, 13.33, 16 and 20 px in both families (22.59, 23.98, 26.80 and 31 px; it was one pixel short at 12 and too tall at 20): the clock box is 1.05 times the font size plus 6 px.
 - `font-variant-caps: unicase` draws every character that is not a lowercase letter at the small size, digits, spaces and punctuation included, as Chrome does.

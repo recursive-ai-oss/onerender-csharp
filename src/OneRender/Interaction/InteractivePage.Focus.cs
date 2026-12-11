@@ -363,7 +363,7 @@ public sealed partial class InteractivePage
         // document.activeElement or :focus sees the new state.
         try
         {
-            H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+            H.Focus.UpdateInOrder(doc, oldM, newM, _focusInOutAfter ? H.FocusEventOrder.FocusInOutAfter : H.FocusEventOrder.Standard, null, _lastTime, _bridge);
         }
         finally
         {
