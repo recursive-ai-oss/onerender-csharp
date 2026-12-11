@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>HTML and CSS layout and rendering engine: styled nodes in, box tree, incremental layout and a retained display list out.</Description>
+    <Description>Pure .NET HTML and CSS rendering engine: style, layout, paint, hit testing, DOM events, form controls and media, with no browser and no native dependencies. HTML in; a retained display list out.</Description>
   </PropertyGroup>
 
   <PropertyGroup>

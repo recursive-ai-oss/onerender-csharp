@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #f1f5f9; font: 15px/1.45 Arial, sans-serif; color: #0f172a; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 22px; box-shadow: 0 6px 18px rgba(15, 23, 42, .08); }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  h1 { margin: 0; font: 700 22px/1.2 Georgia, serif; }
+  .tag { background: linear-gradient(90deg, #6366f1, #06b6d4); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 12px; border-radius: 999px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }
+  .stat { background: #f8fafc; border-radius: 10px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 24px; }
+  .stat span { color: #64748b; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #64748b; }
+  td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  svg { display: block; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <header><h1>Quarterly report</h1><span class="tag">Q4 2026</span></header>
+  <div class="stats">
+    <div class="stat"><b>$48.2k</b><span>Revenue</span></div>
+    <div class="stat"><b>1,284</b><span>Orders</span></div>
+    <div class="stat"><b>96.4%</b><span>On time</span></div>
+  </div>
+  <table>
+    <tr><th>Plan</th><th>Seats</th><th>Amount</th></tr>
+    <tr><td>Team</td><td>24</td><td>$2,400.00</td></tr>
+    <tr><td>Business</td><td>120</td><td>$18,000.00</td></tr>
+    <tr><td>Enterprise</td><td>400</td><td>$27,800.00</td></tr>
+  </table>
+  <svg width="546" height="56" viewBox="0 0 546 56">
+    <polyline points="0,44 68,36 136,40 205,22 273,28 341,14 409,18 477,6 546,10" fill="none" stroke="#6366f1" stroke-width="3" stroke-linejoin="round"/>
+  </svg>
+</div>
+</body>
+</html>
