@@ -192,6 +192,8 @@ public sealed partial class HtmlPage
             }
         }
 
+        // The parts are patched from their new styles; generating their boxes again keeps what the painter caches per box (opacity layers) current.
+        _updater.InvalidateBoxes();
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
     }

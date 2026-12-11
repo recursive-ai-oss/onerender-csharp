@@ -1,3 +1,4 @@
+using System.Linq;
 using System.IO;
 using OneRender.Image;
 using OneRender.Interaction;
@@ -56,9 +57,29 @@ public class ScrollControlsTests
         p.HandlePointer(Ix.Up(x, y));
     }
 
+    private static string PartStyles(InteractivePage p)
+    {
+        var sb = new System.Text.StringBuilder();
+        var st = p.Page.Styled;
+        foreach ((int part, int _) in st.ScrollParts.OrderBy(k => k.Key))
+        {
+            var v = st.Styles[st.StyleOf(part)];
+            sb.Append(part).Append(' ').Append(st.KindOf(part)).Append(" op=").Append(v.Opacity).Append(" col=").Append(v.Color).Append(" cs=").Append(v.ControlState).Append(" ctl=").Append(v.Control).Append(" bg=").Append(v.BackgroundColor).AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
     [Fact]
     public void TheInitialPageInPlaceEqualsABuiltPage()
     {
+        InteractivePage a0 = Open();
+        Draw(a0);
+        InteractivePage b0 = Open();
+        b0.DisableInPlaceRestyle = true;
+        Draw(b0);
+        Assert.Equal(PartStyles(b0), PartStyles(a0));
+
         InteractivePage a = Open();
         RgbaImage inPlace = Draw(a);
         InteractivePage b = Open();
