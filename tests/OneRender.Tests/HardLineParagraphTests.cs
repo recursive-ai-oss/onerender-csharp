@@ -158,11 +158,14 @@ public class HardLineParagraphTests
     }
 
     // Typing, moving and selecting in a textarea rewrite its text items in place; whatever happens, the list must equal one painted from scratch.
-    [Fact]
-    public void TypingInATextareaRewritesTheListInPlaceAndItEqualsAFreshPaint()
+    [Theory]
+    [InlineData("")]
+    [InlineData(";white-space:pre-line")]
+    [InlineData(";white-space:pre")]
+    public void TypingInATextareaRewritesTheListInPlaceAndItEqualsAFreshPaint(string extra)
     {
         string text = string.Join("\n", Enumerable.Range(0, 120).Select(i => "Line " + i + ": the quick brown fox jumps over the lazy dog"));
-        InteractivePage p = Make(Html(text, "width:300px;height:200px;font:13px monospace") );
+        InteractivePage p = Make(Html(text, "width:300px;height:200px;font:13px monospace" + extra));
         var host = p.Page.Document.Root.QuerySelectorAll("textarea")[0];
         p.Focus(host);
         p.SetSelection(host, 1500, 1500);
@@ -172,7 +175,7 @@ public class HardLineParagraphTests
         p.Repaint(painter, retained, options);
         double t = 100;
         int patchedAtStart = painter.PatchedPaints;
-        string[] steps = ["blink", "type", "type", "blink", "left", "shift-right", "shift-right", "shift-down", "type", "back", "type", "enter", "type", "blink", "delete", "up", "type", "home", "type", "end", "back"];
+        string[] steps = ["blink", "type", "type", "blink", "left", "shift-right", "shift-right", "shift-down", "type", "back", "type", "enter", "type", "blink", "delete", "up", "type", "home", "type", "end", "back", "paste", "type", "enter", "enter", "paste", "type"];
         foreach (string step in steps)
         {
             switch (step)
@@ -201,6 +204,9 @@ public class HardLineParagraphTests
                     break;
                 case "enter":
                     p.HandleKey(Ix.Key("Enter"));
+                    break;
+                case "paste":
+                    p.InsertText("pasted  line\n  another one\n", t += 30);
                     break;
                 case "up":
                     p.HandleKey(Ix.Key("ArrowUp"));
