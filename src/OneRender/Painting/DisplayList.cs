@@ -149,7 +149,12 @@ public sealed partial class DisplayList
     }
 
     // Whether an id the painter is about to use (before the frame's salt is applied) is already taken.
-    internal bool IsTaken(ItemId candidate) => Find(candidate.Value ^ IdSalt) >= 0;
+    // While items are rewritten in place, one in the range being rewritten is the item this id is about to be written over, not a clash.
+    internal bool IsTaken(ItemId candidate)
+    {
+        int at = Find(candidate.Value ^ IdSalt);
+        return at >= 0 && !(Rewriting && at >= _ow && at < _owEnd);
+    }
 
     /// <summary>The font face a glyph run refers to.</summary>
     /// <param name="faceIndex">The index a run reports.</param>
