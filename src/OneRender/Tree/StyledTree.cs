@@ -164,6 +164,7 @@ public sealed partial class StyledTree : IStyleHolder
         _firstLineBackground.Clear();
         _lang.Clear();
         _partOwner.Clear();
+        _partHosts.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -555,7 +556,15 @@ public sealed partial class StyledTree : IStyleHolder
     // (a button follows its container, a marker sits in the group of the scroller above its element), so the element is kept by source index.
     private readonly Dictionary<int, int> _partOwner = [];
 
+    // The elements that have buttons or a marker group of their own: the ones a keyboard user steps through.
+    private readonly HashSet<int> _partHosts = [];
+
     internal void SetPartOwner(int node, int sourceIndex) => _partOwner[node] = sourceIndex;
+
+    internal void NoteScrollPartHost(int sourceIndex) => _partHosts.Add(sourceIndex);
+
+    /// <summary>Whether the element has scroll buttons or a scroll marker group.</summary>
+    internal bool HasScrollPartHost(int sourceIndex) => _partHosts.Count > 0 && _partHosts.Contains(sourceIndex);
 
     /// <summary>The source index of the element a scroll button, marker group or marker was generated for, or -1 for any other node.</summary>
     internal int PartOwnerOf(int node) => _partOwner.TryGetValue(node, out int s) ? s : -1;

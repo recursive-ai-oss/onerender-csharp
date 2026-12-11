@@ -104,6 +104,7 @@ public sealed partial class HtmlFrontEnd
                 if (made)
                 {
                     _tree.SetPartOwner(_madePseudo, owner.Index);
+                    _tree.NoteScrollPartHost(owner.Index);
                     break;
                 }
             }
@@ -119,6 +120,7 @@ public sealed partial class HtmlFrontEnd
             {
                 int groupIdx = _madePseudo;
                 _tree.SetPartOwner(groupIdx, owner.Index);
+                _tree.NoteScrollPartHost(owner.Index);
                 // The page has parts the in-place edit paths do not follow (a marker is not inside its element), so an edit builds it again.
                 _tree.HasSplitText = true;
                 AddScrollMarkers(styles, owner, groupIdx, depth + 1);

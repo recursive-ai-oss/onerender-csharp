@@ -263,4 +263,168 @@ public sealed partial class InteractivePage
                 return false;
         }
     }
+
+    // ------------------------------------------------------------------ keyboard focus
+
+    // The scroll part that has keyboard focus, as (element index * 64 + pseudo kind) of the element the part was made for, or -1. The focused
+    // element is then the scroll container the part belongs to. A key names the part and not a styled node, since the tree is built again when
+    // the state changes.
+    private long _focusPart = -1;
+
+    /// <summary>Whether a scroll button or marker has keyboard focus (its container is then <see cref="FocusedElement"/>).</summary>
+    internal bool ScrollPartFocused => _focusPart >= 0;
+
+    private const long SelfStop = -1;
+
+    private long PartKey(int node) => ((long)_page.Styled.PartOwnerOf(node) * 64) + (int)_page.Styled.PseudoOf(node);
+
+    // The stops of one scroll container in order: the markers of a group placed before it, the container itself (SelfStop), its buttons, the
+    // markers of a group placed after it (CSS Overflow 5 sections 3.2 and 3.3: the parts sit where their boxes do in the tree).
+    private List<long> ScrollStops(Node scroller)
+    {
+        StyledTree st = _page.Styled;
+        var stops = new List<long>();
+        if (st.ScrollParts.Count == 0 || !st.HasScrollPartHost(scroller.Index))
+        {
+            return stops;
+        }
+
+        var before = new List<long>();
+        var after = new List<long>();
+        var buttons = new List<(int Node, long Key)>();
+        foreach ((int part, int ownerSource) in st.ScrollParts)
+        {
+            if (ownerSource != scroller.Index || part >= st.Count || st.IsFreeSlot(part))
+            {
+                continue;
+            }
+
+            switch ((StyledNodeKind)st.KindOf(part))
+            {
+                case StyledNodeKind.ScrollButton:
+                case StyledNodeKind.ScrollButtonSibling:
+                    // A disabled button is not a stop (HTML: a disabled control is not focusable).
+                    if (!ButtonIsDisabled(scroller, st.PseudoOf(part)))
+                    {
+                        buttons.Add((part, PartKey(part)));
+                    }
+
+                    break;
+                case StyledNodeKind.ScrollMarkerGroup:
+                {
+                    StyledNode sn = st.FindBySource(scroller.Index);
+                    List<long> into = !sn.IsNull && (sn.Values.Ext.ScrollMarkerGroup & 3) == 1 ? before : after;
+                    for (int m = st.FirstChildOf(part); m >= 0; m = st.NextSiblingOf(m))
+                    {
+                        if ((StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker)
+                        {
+                            into.Add(PartKey(m));
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        buttons.Sort(static (a, b) => a.Node.CompareTo(b.Node));
+        stops.AddRange(before);
+        stops.Add(SelfStop);
+        foreach ((int _, long key) in buttons)
+        {
+            stops.Add(key);
+        }
+
+        stops.AddRange(after);
+        return stops;
+    }
+
+    // Tab and Shift+Tab inside a scroll container that has parts: the next stop of its container, if there is one in that direction.
+    private bool TryScrollPartTab(bool forward, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (_focused.IsNull || _page.Styled.ScrollParts.Count == 0)
+        {
+            return false;
+        }
+
+        List<long> stops = ScrollStops(_focused);
+        if (stops.Count < 2)
+        {
+            return false;
+        }
+
+        int at = stops.IndexOf(_focusPart);
+        int next = at + (forward ? 1 : -1);
+        if (at < 0 || next < 0 || next >= stops.Count)
+        {
+            return false;
+        }
+
+        _focusPart = stops[next];
+        _focusVisible = true;
+        MarkDirty();
+        outcome = InputOutcome.FocusChanged;
+        return true;
+    }
+
+    // Focus has just arrived at a scroll container by Tab: it lands on its first stop going forward, its last going back.
+    private void EnterScrollParts(Node target, bool forward)
+    {
+        if (target.IsNull)
+        {
+            return;
+        }
+
+        List<long> stops = ScrollStops(target);
+        if (stops.Count > 1)
+        {
+            _focusPart = forward ? stops[0] : stops[^1];
+        }
+    }
+
+    // The part with focus as the styled node it is now, or -1.
+    private int FocusedPartNode()
+    {
+        if (_focusPart < 0)
+        {
+            return -1;
+        }
+
+        StyledTree st = _page.Styled;
+        foreach ((int part, int _) in st.ScrollParts)
+        {
+            if (part < st.Count && !st.IsFreeSlot(part) && PartKey(part) == _focusPart && st.KindOf(part) != (byte)StyledNodeKind.ScrollMarkerGroup)
+            {
+                return part;
+            }
+        }
+
+        return -1;
+    }
+
+    // Enter, or Space on release, on a focused scroll part.
+    private bool TryScrollPartKey(in KeyInput input, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (_focusPart < 0 || (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
+        {
+            return false;
+        }
+
+        bool enter = input.Key == "Enter" && input.Down;
+        bool space = input.Key == " ";
+        if (!enter && !space)
+        {
+            return false;
+        }
+
+        if ((enter || (space && !input.Down)) && FocusedPartNode() is var part and >= 0 && ActivateScrollPart(part))
+        {
+            outcome = InputOutcome.Scrolled;
+        }
+
+        return true;
+    }
 }
+

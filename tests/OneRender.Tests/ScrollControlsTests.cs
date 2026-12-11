@@ -123,4 +123,43 @@ public class ScrollControlsTests
         Click(p, 255, 56); // up, disabled at the start
         Assert.Equal(0, p.Layout.ScrollTop(s));
     }
+
+    [Fact]
+    public void TabStepsThroughMarkersTheContainerAndItsEnabledButtonsAndEnterActivates()
+    {
+        InteractivePage p = Open();
+        Node s = Ix.Id(p, "s");
+        Draw(p);
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.True(p.ScrollPartFocused); // the first marker
+        Assert.Equal(s, p.FocusedElement);
+        for (int i = 0; i < 3; i++)
+        {
+            p.HandleKey(Ix.Key("Tab"));
+        }
+
+        p.HandleKey(Ix.Key("Enter")); // the fourth marker: its element is the last, so the end of the range
+        Draw(p);
+        Assert.Equal(220, p.Layout.ScrollTop(s));
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.False(p.ScrollPartFocused); // the container itself
+        Assert.Equal(s, p.FocusedElement);
+        p.HandleKey(Ix.Key("Tab")); // up is enabled now, down is disabled at the end and is no stop
+        Assert.True(p.ScrollPartFocused);
+        p.HandleKey(Ix.Key("Enter"));
+        Draw(p);
+        Assert.Equal(133, p.Layout.ScrollTop(s));
+        p.HandleKey(Ix.Key(" ", down: true));
+        Assert.Equal(133, p.Layout.ScrollTop(s)); // Space acts on release
+        p.HandleKey(Ix.Key(" ", down: false));
+        Assert.Equal(46, p.Layout.ScrollTop(s));
+        p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
+        Assert.False(p.ScrollPartFocused);
+        p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
+        Assert.True(p.ScrollPartFocused); // the last marker
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.False(p.ScrollPartFocused); // the container again
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.True(p.ScrollPartFocused); // the up button
+    }
 }
