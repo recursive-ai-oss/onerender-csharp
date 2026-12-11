@@ -318,6 +318,16 @@ public readonly struct KeyInput
     /// <summary>True during IME composition.</summary>
     public bool IsComposing { get; init; }
 
+    /// <summary>
+    /// True when this key produces text that the host delivers separately, right after it, through <see cref="InteractivePage.InsertText"/>
+    /// (a key event followed by its own text event, as Win32, Wayland and X11 report a typed letter). The key still fires <c>keydown</c> and
+    /// <c>keypress</c> with <c>isComposing</c> false and a page may cancel them, but it does not edit a field itself; the text does. A
+    /// cancelled <c>keydown</c> or <c>keypress</c> makes the next <see cref="InteractivePage.InsertText"/> do nothing (UI Events: a canceled
+    /// keydown cancels the character input that follows). Ignored for keys that type no character (Enter, Tab, arrows, Backspace) and for
+    /// Ctrl or Meta shortcuts. Default false: the key types its own character.
+    /// </summary>
+    public bool TextFollows { get; init; }
+
     /// <summary>The host's time in milliseconds.</summary>
     public double Time { get; init; }
 }

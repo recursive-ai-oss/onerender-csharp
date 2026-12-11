@@ -543,6 +543,12 @@ public sealed partial class InteractivePage
     public InputOutcome InsertText(string text, double time = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (_suppressText)
+        {
+            _suppressText = false;
+            return InputOutcome.DefaultPrevented;
+        }
+
         if (Active() is null && TryHostContext(out _))
         {
             return HostInsertText(text, "insertText", time, cancellationToken);
