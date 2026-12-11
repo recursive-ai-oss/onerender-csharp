@@ -34,6 +34,9 @@ internal sealed partial class Fragmenter
     private int _balIvN;
     private double _balRowStart;
 
+    // Lets go of the tree the last fragmentation worked on; every use sets it again first.
+    internal void ReleaseTree() => _t = null!;
+
     internal void ResetHints()
     {
         _ivUseN = 0;
