@@ -129,6 +129,13 @@ public sealed class HtmlPageOptions
     /// </summary>
     public SystemColorPalette? SystemColors { get; init; }
 
+    /// <summary>
+    /// Whether text areas and boxes with <c>resize</c> draw a resize handle and can be resized by dragging it. Default true. Set false for a host
+    /// whose platform shows none and offers no way to resize: iOS Safari draws no handle on a text area or on a box with <c>resize: both</c>
+    /// (captured in the iOS simulator), where Chrome for Android draws a small one. A page with no fine pointer otherwise gets the small handle.
+    /// </summary>
+    public bool ResizeHandles { get; init; } = true;
+
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
@@ -1046,7 +1053,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer, NoResizeHandle = !Options.ResizeHandles }, cancellationToken);
     }
 
     /// <summary>

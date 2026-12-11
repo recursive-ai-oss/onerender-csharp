@@ -56,6 +56,11 @@ public sealed partial class InteractivePage
     private bool FindResizeHandle(double px, double py, int hitFragment, double size, out int fragment)
     {
         fragment = -1;
+        if (!_options.ResizeHandles)
+        {
+            return false;
+        }
+
         for (int f = hitFragment; f >= 0; f = _hits.ContainingOf(f))
         {
             Box box = _page.Boxes.Make(_page.Fragments.Make(f).Box.Index);
