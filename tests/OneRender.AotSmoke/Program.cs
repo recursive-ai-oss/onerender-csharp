@@ -368,7 +368,8 @@ var selList = new RetainedDisplayList();
 bool selOk = selPage.SetBaseAndExtent(selText, 0, selText, 6);
 selPage.Repaint(selPainter, selList, new PaintOptions(200, 40) { Fonts = FontProviders.CreateDefault(), Scroll = selPage.Page.Scroll });
 RgbaImage selImg = DisplayListRasterizer.Render(selList.Current, 200, 40);
-selOk = selOk && selImg.Pixels[(2 * 4) + (2 * 200 * 4)] == 253 && selImg.Pixels[(2 * 4) + (2 * 200 * 4) + 1] == 230;
+selOk = selOk && selImg.Pixels[(10 * 4) + (12 * 200 * 4)] == 253 && selImg.Pixels[(10 * 4) + (12 * 200 * 4) + 1] == 230;
+Console.WriteLine("selection drawn=" + selOk);
 
 return colorOk && findOk && selOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
