@@ -231,9 +231,9 @@ public class EditLayoutTests
     }
 
     [Fact]
-    public void AFieldThatChangesTheSizeOfItsBoxIsLaidOutWithThePage()
+    public void AFieldThatChangesTheSizeOfItsBoxIsLaidOutLikeThePage()
     {
-        // The field's width is its content, so typing moves what follows it on the line.
+        // The field's width is its content, so typing moves what follows it on the line: the paragraph is laid out alone, and the page comes out as a full layout makes it.
         InteractivePage p = Make("<p><input id=f value='ab' style='width:min-content'> after</p>" + Rows(500));
         Node f = Ix.Id(p, "f");
         p.Focus(f);
@@ -241,7 +241,7 @@ public class EditLayoutTests
         double t = 1000;
         foreach (char c in "cdefghij")
         {
-            Assert.False(Edit(p, () => p.InsertText(c.ToString(), t += 16), "grow " + c));
+            Assert.True(Edit(p, () => p.InsertText(c.ToString(), t += 16), "grow " + c), "grow " + c + ": " + LastRefusal);
         }
     }
 

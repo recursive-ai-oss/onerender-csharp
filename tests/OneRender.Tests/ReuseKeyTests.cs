@@ -1,4 +1,5 @@
 using OneRender.Image;
+using OneRender.Layout;
 using OneRender.TestSupport;
 using OneRender.Tree;
 using Xunit;
@@ -9,8 +10,20 @@ namespace OneRender.Tests;
 /// A subtree is taken from the earlier layout only when everything it was laid out against is the same. These cases change one
 /// input of a clean subtree (the height its percentages resolve against, the width, the viewport) and require the fresh result.
 /// </summary>
-public class ReuseKeyTests
+[Collection("ContainedLayoutSwitch")]
+public class ReuseKeyTests : IDisposable
 {
+    // These cases look at what a layout of the whole page takes from the one before it; a block that is laid out alone and the boxes around it moved never gets there.
+    private readonly bool _shifted = BlockLayoutEngine.ShiftedLayoutEnabled;
+
+    public ReuseKeyTests() => BlockLayoutEngine.ShiftedLayoutEnabled = false;
+
+    public void Dispose()
+    {
+        BlockLayoutEngine.ShiftedLayoutEnabled = _shifted;
+        GC.SuppressFinalize(this);
+    }
+
     private static (LivePage Page, StyledNode Root, StyledNode Mid, StyledNode Leaf, StyledNode Sibling) Build(string rootCss, string midCss, string siblingCss = "height:20px;")
     {
         var tree = new StyledTree();

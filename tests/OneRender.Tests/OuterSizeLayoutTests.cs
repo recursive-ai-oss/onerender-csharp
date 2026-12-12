@@ -110,6 +110,11 @@ public class OuterSizeLayoutTests
             AssertSameAsFullLayout(p, $"step {n} ({name})");
         }
 
+        if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is not null)
+        {
+            System.IO.File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", $"outer-size run: {shifted} of {n} steps without the page; {RefusalSummary()}\n");
+        }
+
         return shifted;
     }
 

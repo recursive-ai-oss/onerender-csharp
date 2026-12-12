@@ -35,7 +35,8 @@ public sealed partial class BlockLayoutEngine
 
     private bool ShiftRefuse(string why)
     {
-        ContainedRefusal = "outer size: " + why;
+        // The text is a constant: a refusal costs no allocation. The numbers that tell which condition it was are kept apart (ContainedRefusalDetail).
+        ContainedRefusal = why;
         return false;
     }
 
@@ -63,13 +64,17 @@ public sealed partial class BlockLayoutEngine
     }
 
     // A block in a plain block flow whose own layout does not depend on anything outside it but the width of its containing block.
-    private string _flowWhy = "";
+    private int _flowWhy;
+    private int _chainWhyBox, _chainWhyCondition;
+
+    /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up (a diagnostic for tests and tooling).</summary>
+    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition;
 
     private bool FlowNo(int n)
     {
-        if (_flowWhy.Length == 0)
+        if (_flowWhy == 0)
         {
-            _flowWhy = "block condition " + n;
+            _flowWhy = n;
         }
 
         return false;
@@ -124,16 +129,44 @@ public sealed partial class BlockLayoutEngine
         }
 
         // A block that is not a formatting context root has its children's margins collapse with its own; laid out alone it could not say how. With only inline
-        // content (or as a text control) there is nothing that collapses.
+        // content, as a text control, or with block children that have no vertical margins down to the last block, there is nothing that collapses.
         if (!IsTextControl(in v) && !EstablishesBfc(c, in v, false))
         {
-            for (int ch = boxes.FirstChildOf(c.Index); ch >= 0; ch = boxes.NextSiblingOf(ch))
+            int budget = 2000;
+            if (!BlockMarginsZero(boxes, c.Index, ref budget))
             {
-                Box cb = boxes.Make(ch);
-                if ((cb.Flags & BoxTraits.OutOfFlow) == 0 && cb.Level == BoxLevel.Block && cb.Kind is BoxKind.Container or BoxKind.Replaced)
-                {
-                    return FlowNo(6);
-                }
+                return FlowNo(6);
+            }
+        }
+
+        return true;
+    }
+
+    // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).
+    private bool BlockMarginsZero(BoxTree boxes, int box, ref int budget)
+    {
+        for (int ch = boxes.FirstChildOf(box); ch >= 0; ch = boxes.NextSiblingOf(ch))
+        {
+            if (--budget < 0)
+            {
+                return false;
+            }
+
+            Box cb = boxes.Make(ch);
+            if ((cb.Flags & BoxTraits.OutOfFlow) != 0 || cb.Level != BoxLevel.Block || cb.Kind is not (BoxKind.Container or BoxKind.Replaced))
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues cv = ref cb.Values;
+            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+            {
+                return false;
+            }
+
+            if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false) && !BlockMarginsZero(boxes, ch, ref budget))
+            {
+                return false;
             }
         }
 
@@ -178,14 +211,15 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The block's fragment and the boxes above it: one fragment each, in a plain block flow, with nothing out of flow beside the chain.
-    private static bool ShiftChain(BoxTree boxes, FragmentTree output, Box b, out int dst, out int depth, out string? why)
+    private static bool ShiftChain(BoxTree boxes, FragmentTree output, Box b, out int dst, out int depth, out string? why, out int chainBox, out int chainCondition)
     {
         why = null;
+        chainBox = chainCondition = 0;
         depth = 0;
         dst = output.FirstFragmentOfBox(b.Index);
         if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index || output.ParentOf(dst) < 0)
         {
-            why = "the block has no single fragment";
+            why = "outer size: the block has no single fragment";
             return false;
         }
 
@@ -200,13 +234,15 @@ public sealed partial class BlockLayoutEngine
             int pbi = output.BoxOf(p);
             if ((FragmentKind)output.KindOf(p) != FragmentKind.Box || pbi < 0 || output.NextOfBoxOf(p) >= 0 || output.FirstFragmentOfBox(pbi) != p || boxes.ParentOf(output.BoxOf(c)) != pbi)
             {
-                why = "a box above the block has no single fragment or is not its parent";
+                why = "outer size: a box above the block has no single fragment or is not its parent";
                 return false;
             }
 
             if (!ShiftAncestorOk(boxes.Make(pbi), out int awhy))
             {
-                why = "a box above the block is not in a plain block flow (box " + pbi + ", condition " + awhy + ")";
+                why = "outer size: a box above the block is not in a plain block flow";
+                chainBox = pbi;
+                chainCondition = awhy;
                 return false;
             }
 
@@ -228,7 +264,7 @@ public sealed partial class BlockLayoutEngine
             {
                 if (s != cb && boxes.HazardOf(s) != 0)
                 {
-                    why = "something out of flow beside the chain";
+                    why = "outer size: something out of flow beside the chain";
                     return false;
                 }
             }
@@ -250,7 +286,8 @@ public sealed partial class BlockLayoutEngine
 
         // The lowest block that holds every change, can be laid out alone and sits in a chain of plain blocks.
         Box b = default;
-        _flowWhy = "";
+        _flowWhy = 0;
+        _chainWhyBox = _chainWhyCondition = 0;
         int dst = -1, depth = 0;
         string? chainWhy = null;
         int d0 = boxes.OwnDirtyAt(0);
@@ -269,21 +306,24 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            if (ShiftChain(boxes, output, candidate, out dst, out depth, out chainWhy))
+            if (ShiftChain(boxes, output, candidate, out dst, out depth, out chainWhy, out int cwBox, out int cwCond))
             {
                 b = candidate;
                 break;
             }
+
+            _chainWhyBox = cwBox;
+            _chainWhyCondition = cwCond;
         }
 
         if (b.IsNull)
         {
-            return below >= 0 ? false : ShiftRefuse(chainWhy ?? "no block holds the change (" + _flowWhy + ")");
+            return below >= 0 ? false : ShiftRefuse(chainWhy ?? "outer size: no block holds the change");
         }
 
         if (!SubtreeAllowsContainment(boxes, b))
         {
-            return ShiftRefuse("anchors or paragraph records below the block");
+            return ShiftRefuse("outer size: anchors or paragraph records below the block");
         }
 
         // What the box measured before; the layout below gives the new figures.
@@ -302,7 +342,7 @@ public sealed partial class BlockLayoutEngine
         {
             if (ppv.ScrollbarGutter != ScrollbarGutterKind.Auto)
             {
-                return ShiftRefuse("the parent reserves a scroll bar gutter");
+                return ShiftRefuse("outer size: the parent reserves a scroll bar gutter");
             }
 
             if ((boxes.BarsOf(parentBox) & ScrollbarBits.Vertical) != 0)
@@ -329,7 +369,7 @@ public sealed partial class BlockLayoutEngine
         if (!ok)
         {
             RevertBars(boxes);
-            return ShiftRefuse("the block did not lay out alone");
+            return ShiftRefuse("outer size: the block did not lay out alone");
         }
 
         Rect newBox = mini.BorderBoxOf(0);
@@ -339,21 +379,21 @@ public sealed partial class BlockLayoutEngine
         if (Math.Abs(margins.Left - oldMl) > 1e-9 || !mini.SameEdgesAs(0, output, dst) || (FragmentKind)mini.KindOf(0) != FragmentKind.Box)
         {
             RevertBars(boxes);
-            return ShiftRefuse("the block would sit elsewhere or have other edges");
+            return ShiftRefuse("outer size: the block would sit elsewhere or have other edges");
         }
 
         double dh = newBox.Height - oldBox.Height;
         if (dh != 0 && !(oldBox.Height > 0 && newBox.Height > 0))
         {
             RevertBars(boxes);
-            return ShiftRefuse("the block's margins may collapse through it");
+            return ShiftRefuse("outer size: the block's margins may collapse through it");
         }
 
         bool reshaped = !output.CanSplice(mini, dst);
         if (reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)))
         {
             RevertBars(boxes);
-            return ShiftRefuse("the fragments cannot be written over the old ones");
+            return ShiftRefuse("outer size: the fragments cannot be written over the old ones");
         }
 
         // Phase one: what every box above takes, from the layout as it is. Nothing is written yet.
@@ -504,8 +544,6 @@ public sealed partial class BlockLayoutEngine
         bool scroll = pv.IsScrollContainer || bars != 0;
         // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
         double ol = 0, ot = 0, orr = pw, ob = pOldH, nl = 0, nt = 0, nr = pw, nb = pNewH;
-        double oldFirstBaseline = double.NaN, newFirstBaseline = double.NaN;
-        bool haveOldBase = false, haveNewBase = false;
         // The child's old and new contributions first: when the box has nothing but the box itself and the new one stays inside what it had, nothing else is read.
         double cl = double.PositiveInfinity, ct = double.PositiveInfinity, cr = double.NegativeInfinity, cb = double.NegativeInfinity;
         double nl2 = double.PositiveInfinity, nt2 = double.PositiveInfinity, nr2 = double.NegativeInfinity, nb2 = double.NegativeInfinity;
@@ -557,7 +595,7 @@ public sealed partial class BlockLayoutEngine
         double eB = Edge(ovOld.Bottom, ob, nb, pOldH, pNewH, false, scroll, out bool okB);
         if (!(okL && okT && okR && okB))
         {
-            why = "the scrollable overflow of a box above does not follow its children";
+            why = "outer size: the scrollable overflow of a box above does not follow its children";
             return false;
         }
 
@@ -570,7 +608,7 @@ public sealed partial class BlockLayoutEngine
             double client = pOldH - t.BorderOf(p).Top - t.BorderOf(p).Bottom;
             if (!SameSide(pad, nad, client))
             {
-                why = "scroll bars of a box above may come or go";
+                why = "outer size: scroll bars of a box above may come or go";
                 return false;
             }
         }
@@ -580,15 +618,11 @@ public sealed partial class BlockLayoutEngine
             double vh = _viewportHeightForShift;
             if (vh > 0 && !SameSide(ovOld.Height, newOv.Height, vh))
             {
-                why = "the viewport's scroll bars may come or go";
+                why = "outer size: the viewport's scroll bars may come or go";
                 return false;
             }
         }
 
-        _ = haveOldBase;
-        _ = haveNewBase;
-        _ = oldFirstBaseline;
-        _ = newFirstBaseline;
         return BaselineFigures(t, p, child, in cOldRect, in cNewRect, cOldBase, cNewBase, dy, out newBase, out why);
     }
 
@@ -675,7 +709,7 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        why = "the baseline of a box above does not follow its first child";
+        why = "outer size: the baseline of a box above does not follow its first child";
         return false;
     }
 }
