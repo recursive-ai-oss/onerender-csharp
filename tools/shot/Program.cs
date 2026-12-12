@@ -2,6 +2,7 @@ using OneRender.Image;
 
 // Usage: OneRender.Shot <out-dir> <WxH> <page.html>...   writes <out-dir>/<page>.png for each page, with the bundled fonts (classic scrollbars when ONERENDER_SHOT_BARS=1).
 //        OneRender.Shot hyph <lang>:<word>...             prints the letters before each place the built-in hyphenator allows a hyphen.
+//        ONERENDER_SHOT_DPR=2.625 sets the device pixel ratio (Width and Height stay in CSS px); ONERENDER_SHOT_DARK=1 asks for the dark scheme.
 //        OneRender.Shot find <out.png> <WxH> <query> <page.html>   searches the page like a find bar and writes the highlighted page.
 if (args.Length == 5 && args[0] == "find")
 {
@@ -147,7 +148,8 @@ int w = int.Parse(wh[0], System.Globalization.CultureInfo.InvariantCulture), h =
 Directory.CreateDirectory(args[0]);
 for (int i = 2; i < args.Length; i++)
 {
-    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h, Scrollbars = Environment.GetEnvironmentVariable("ONERENDER_SHOT_BARS") == "1" ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden });
+    float dpr = float.TryParse(Environment.GetEnvironmentVariable("ONERENDER_SHOT_DPR"), System.Globalization.CultureInfo.InvariantCulture, out float d) ? d : 1f;
+    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h, DevicePixelRatio = dpr, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1", FormTheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_THEME") == "android" ? OneRender.Forms.FormTheme.Android : OneRender.Forms.FormTheme.Desktop, Scrollbars = Environment.GetEnvironmentVariable("ONERENDER_SHOT_BARS") == "1" ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden });
     string png = Path.Combine(args[0], Path.GetFileNameWithoutExtension(args[i]) + ".png");
     File.WriteAllBytes(png, img.ToPng());
     Console.WriteLine(png);

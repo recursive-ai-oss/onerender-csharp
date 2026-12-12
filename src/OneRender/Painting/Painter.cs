@@ -87,6 +87,9 @@ public readonly struct PaintOptions
 
     // Whether no resize handle is drawn at all (a host whose platform has none, see HtmlPageOptions.ResizeHandles).
     internal bool NoResizeHandle { get; init; }
+
+    // How unstyled form controls look (see HtmlPageOptions.FormTheme).
+    internal Forms.FormTheme FormTheme { get; init; }
 }
 
 /// <summary>
@@ -451,6 +454,7 @@ public sealed partial class Painter
         _embedderDark = options.EmbedderDarkScheme;
         _smallResizeHandle = options.SmallResizeHandle;
         _noResizeHandle = options.NoResizeHandle;
+        _formTheme = options.FormTheme;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;

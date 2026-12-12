@@ -162,7 +162,7 @@ public sealed partial class Painter
     private bool SameOptions(in PaintOptions o) =>
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
-        && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio
+        && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio && o.FormTheme == _journalOptions.FormTheme
         && !o.Tags && SameEditing(o.Editing) && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
 
     // Either nothing is edited, or the same multi-line control is edited with the same view and only its caret and selection moved.
@@ -235,6 +235,7 @@ public sealed partial class Painter
         _images = _journalOptions.Images;
         _form = _journalOptions.Form;
         _fonts = _journalOptions.Fonts;
+        _formTheme = _journalOptions.FormTheme;
         _dpr = _journalOptions.DevicePixelRatio > 0 && double.IsFinite(_journalOptions.DevicePixelRatio) ? _journalOptions.DevicePixelRatio : 1;
         _scroll = _journalOptions.Scroll;
         _vw = _journalOptions.ViewportWidth;

@@ -46,7 +46,7 @@ public sealed partial class Painter
                 : (c.A > 0.99f && (Near(c, 239, 239, 239) || Near(c, 229, 229, 229) || Near(c, 245, 245, 245))) || (Math.Abs(c.A - 0.3f) < 0.02f && Near(c, 239, 239, 239));
 
     // Whether a control's own border and background are the ones its native look replaces.
-    private static NativeLook LookOf(in ComputedValues v, bool square)
+    private NativeLook LookOf(in ComputedValues v, bool square)
     {
         // A builder control with no frame of its own gets the native one the user agent style sheet would give an HTML control.
         if (v.NativeFrame)
@@ -68,6 +68,9 @@ public sealed partial class Painter
             case ControlKind.DateIndicator:
             case ControlKind.ClockIndicator:
                 return NativeLook.Overlay;
+            case ControlKind.Temporal when _formTheme == FormTheme.Android:
+                // A phone's date field has the 1 px frame of a drop-down, on the field face.
+                return IsDefaultFrame(in v, square, 1, BorderStyleKind.Solid, field: true) ? NativeLook.Replace : NativeLook.None;
             case ControlKind.Temporal:
             case ControlKind.TextField:
             case ControlKind.Password:
@@ -85,19 +88,23 @@ public sealed partial class Painter
         }
     }
 
-    private static bool IsDefaultFrame(in ComputedValues v, bool square, double width, BorderStyleKind style, bool field)
+    private bool IsDefaultFrame(in ComputedValues v, bool square, double width, BorderStyleKind style, bool field)
     {
         if (!square || v.Background.HasImages || !IsDefaultFill(v.BackgroundColor, field, v.DarkScheme))
         {
             return false;
         }
 
-        return Math.Abs(v.BorderTopWidth - width) < 0.01 && Math.Abs(v.BorderRightWidth - width) < 0.01
-            && Math.Abs(v.BorderBottomWidth - width) < 0.01 && Math.Abs(v.BorderLeftWidth - width) < 0.01
+        // At a ratio that is not a whole number the used border is the default width rounded down to a device pixel
+        // (2 px is 1.905 px at 2.625), and it is still the default frame.
+        return IsDefaultWidth(v.BorderTopWidth, width) && IsDefaultWidth(v.BorderRightWidth, width)
+            && IsDefaultWidth(v.BorderBottomWidth, width) && IsDefaultWidth(v.BorderLeftWidth, width)
             && v.BorderTopStyle == style && v.BorderRightStyle == style && v.BorderBottomStyle == style && v.BorderLeftStyle == style
             && IsDefaultBorderColor(v.BorderTopColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderRightColor, v.DarkScheme)
             && IsDefaultBorderColor(v.BorderBottomColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderLeftColor, v.DarkScheme);
     }
+
+    private bool IsDefaultWidth(double actual, double width) => Math.Abs(actual - width) < 0.01 || Math.Abs(actual - SnapWidth(width)) < 0.01;
 
     private ItemId ControlId(int f, int index) => Id2(f, ControlPart, index);
 
@@ -166,7 +173,7 @@ public sealed partial class Painter
         float w = SnapWidth(1);
         var side = new BorderSide(w, BorderStyle.Solid, line);
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
-        if (v.Control == ControlKind.SelectMenu)
+        if (v.Control == ControlKind.SelectMenu || (v.Control == ControlKind.Temporal && _formTheme == FormTheme.Android))
         {
             PaintSelectArrow(f, in v, r, cur);
         }
@@ -216,6 +223,8 @@ public sealed partial class Painter
     {
         // Probe: the chevron sits on a whole pixel row, the one at or above the box's middle (a 19 px box at y 20 and a 26 px box at y 20 give rows 26-32 and 30-36).
         float right = r.X + r.Width, cy = MathF.Floor(r.Y + (r.Height / 2));
+        // Chrome for Android draws the strokes two device pixels thick at a ratio of 2.625 (the arms keep their length), not two CSS px.
+        float stroke = _formTheme == FormTheme.Android && _dpr > 1 ? (float)(2 / _dpr) : 2f;
         PaintColor c = ToColor(v.Color, cur);
         if ((v.ControlState & ControlStates.Disabled) != 0)
         {
@@ -230,11 +239,11 @@ public sealed partial class Painter
         if (v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb)
         {
             float left = r.X;
-            FillPolyline3(ControlId(f, 2), left + 5f, cy - 2.4f, left + 9f, cy + 1.6f, left + 13f, cy - 2.4f, 2f, c);
+            FillPolyline3(ControlId(f, 2), left + 5f, cy - 2.4f, left + 9f, cy + 1.6f, left + 13f, cy - 2.4f, stroke, c);
             return;
         }
 
-        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
+        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, stroke, c);
     }
 
     // Probe (Chrome, light scheme, 1x, on white and on #eee): two diagonal strokes of whole pixels in the corner of the padding box, 7 and 3 pixels

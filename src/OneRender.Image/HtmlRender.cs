@@ -48,6 +48,9 @@ public sealed class HtmlRenderOptions
     /// </summary>
     public double? AnimationTime { get; init; }
 
+    /// <summary>How unstyled form controls look. Default <see cref="OneRender.Forms.FormTheme.Desktop"/>; a phone theme draws them as that phone's browser does.</summary>
+    public OneRender.Forms.FormTheme FormTheme { get; init; }
+
     /// <summary>
     /// Whether the host prefers a dark color scheme: the <c>prefers-color-scheme</c> media feature, and the scheme a <c>color-scheme: light dark</c>
     /// page uses. A page that does not opt in with <c>color-scheme</c> stays light. Default false.
@@ -113,6 +116,7 @@ public static class HtmlRender
             Environment = options.Environment,
             Scrollbars = options.Scrollbars,
             ScriptingEnabled = options.ScriptingEnabled,
+            FormTheme = options.FormTheme,
         };
         HtmlPage page = HtmlPage.Create(html, pageOptions, cancellationToken);
         var list = new DisplayList();
