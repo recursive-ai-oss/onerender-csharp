@@ -435,6 +435,7 @@ public sealed partial class Painter
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
+        _trimmed = false;
         _vpEntry = -1;
         ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
@@ -522,6 +523,8 @@ public sealed partial class Painter
     /// </summary>
     internal void TrimMemory()
     {
+        // The patch entries and the fragment positions they read were freed with the arrays; only a paint rebuilds them.
+        _trimmed = true;
         _journalValid = false;
         _journalPending = false;
         _journalTree = null;
@@ -2029,6 +2032,9 @@ public sealed partial class Painter
         return changed;
     }
 
+    // True from TrimMemory until the next paint: the per-fragment arrays are empty, so nothing painted before can be patched.
+    private bool _trimmed;
+
     private int[] _animStamp = new int[64];
     private int _animStampValue;
 
@@ -2046,6 +2052,12 @@ public sealed partial class Painter
         if (_lastTree is null || _patchCount == 0)
         {
             return 0;
+        }
+
+        if (_trimmed)
+        {
+            // The positions the matrices are computed from were freed; the caller paints the page again, which rebuilds them.
+            return -1;
         }
 
         // The matrices are computed from the trees of the last paint, which were released when that paint ended.

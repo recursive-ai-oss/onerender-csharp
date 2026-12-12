@@ -51,6 +51,12 @@ public sealed partial class InteractivePage
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
         InputOutcome own = AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs)) | DispatchQueuedEvents();
+        if ((own & InputOutcome.Animated) != 0)
+        {
+            // A running animation is not idle: freeing the painter's memory under it would force a full paint every few frames.
+            _trimSince = double.IsNaN(nowMs) ? _motionNow : nowMs;
+        }
+
         TrimWhenIdle(double.IsNaN(nowMs) ? _motionNow : nowMs);
         // The documents in iframe, object and embed elements run their animations on the same clock.
         return own | AdvanceFrames(nowMs, cancellationToken);
