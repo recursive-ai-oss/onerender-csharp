@@ -82,6 +82,50 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     }
 
     /// <summary>
+    /// Which edges a box's scroll positions start from: <paramref name="flowsLeft"/> when the content starts at the right edge (positions run
+    /// negative to the left), <paramref name="flowsUp"/> when it starts at the bottom edge. They follow the writing mode and direction (CSSOM View
+    /// section 6), and a flex container's reversed main axis moves its start to the other edge (Flexbox 1 section 5.1), so a right-to-left row
+    /// reversed starts at the left and a left-to-right one reversed at the right.
+    /// </summary>
+    /// <param name="v">The box's computed values.</param>
+    /// <param name="flexContainer">Whether the box lays out as a flex container.</param>
+    /// <param name="flowsLeft">Whether horizontal positions run negative.</param>
+    /// <param name="flowsUp">Whether vertical positions run negative.</param>
+    internal static void Origin(in ComputedValues v, bool flexContainer, out bool flowsLeft, out bool flowsUp)
+    {
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : RightToLeftOrigin(in v);
+        flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
+        if (flexContainer && !vertical)
+        {
+            if (v.FlexDirection == FlexDirectionKind.RowReverse)
+            {
+                flowsLeft = !flowsLeft;
+            }
+            else if (v.FlexDirection == FlexDirectionKind.ColumnReverse)
+            {
+                flowsUp = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Origin"/> for the scrollbar decisions of layout, which take the direction alone in vertical writing modes.
+    /// </summary>
+    internal static void HorizontalOrigin(in ComputedValues v, bool flexContainer, out bool flowsLeft, out bool flowsUp)
+    {
+        if (v.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            flowsLeft = RightToLeftOrigin(in v);
+            flowsUp = false;
+            return;
+        }
+
+        Origin(in v, flexContainer, out flowsLeft, out flowsUp);
+    }
+
+    /// <summary>
     /// The range of a fragment's box. The scrollport is the padding box (Overflow 3 §2.1); the scrollable overflow area was recorded
     /// by layout. Overflow that extends before the start edge of a left-to-right container cannot be reached (Overflow 3 §2.2).
     /// </summary>
@@ -93,10 +137,8 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         double maxX = 0, minX = 0, maxY = 0, minY = 0;
         // CSSOM View §6 (scrolling area origin): the scroll position is 0 at the start edge of the content and runs negative toward the end
         // on an axis whose content flows right to left (x) or bottom to top (y).
-        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
-        bool rtl = v.Direction == DirectionKind.Rtl;
-        bool flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : RightToLeftOrigin(in v);
-        bool flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
+        int boxIndex = tree.BoxOf(fragment);
+        Origin(in v, boxIndex >= 0 && tree.Boxes.Make(boxIndex).Context == FormattingContext.Flex, out bool flowsLeft, out bool flowsUp);
         // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
         ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
@@ -360,7 +402,14 @@ public sealed class ScrollState
         Rect ov = fragments.OverflowOf(0);
         Rect rootBox = fragments.BorderBoxOf(0);
         ov = new Rect(ov.X + rootBox.X, ov.Y + rootBox.Y, ov.Width, ov.Height);
-        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? thickness : 0)), 0, ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? thickness : 0)));
+        double maxY = ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? thickness : 0));
+        if (ViewportOverflow.StartsAtRight(fragments.Boxes))
+        {
+            // The page starts at the right edge: what lies past it cannot be reached, what lies to the left can (negative positions).
+            return new ScrollRange(Math.Min(0, ov.X), 0, 0, maxY);
+        }
+
+        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? thickness : 0)), 0, maxY);
     }
 
     /// <summary>A scroll container's position after clamping to what it can reach.</summary>
