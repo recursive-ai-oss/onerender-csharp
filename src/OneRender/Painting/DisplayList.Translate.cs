@@ -11,7 +11,7 @@ public sealed partial class DisplayList
     // the caller paint the part again.
 
     /// <summary>True when every item in the range can be moved by <see cref="TranslateRange"/>.</summary>
-    internal bool CanTranslate(int start, int count)
+    internal bool CanTranslate(int start, int count, bool scrollTransforms = false)
     {
         if (start < 0 || count < 0 || start + count > _count)
         {
@@ -45,6 +45,16 @@ public sealed partial class DisplayList
                 case ItemKind.PushClipRoundedRect:
                 case ItemKind.PopClip:
                     break;
+                case ItemKind.PushTransform:
+                case ItemKind.PopTransform:
+                    // Only the translation a scroll container applies to its content (or a bar thumb's travel along its track) is the same wherever the container
+                    // stands; any other transform holds the position of what it moves.
+                    if (!scrollTransforms)
+                    {
+                        return false;
+                    }
+
+                    break;
                 default:
                     return false;
             }
@@ -59,12 +69,12 @@ public sealed partial class DisplayList
     /// came out different to <paramref name="damage"/>. The range must pass <see cref="CanTranslate"/>; pushes in it move before the items they hold, which are
     /// then bounded against the moved push (items of other ranges inside such a push are moved by their own call, in list order).
     /// </summary>
-    internal void TranslateRange(int start, int count, float dx, float dy, DamageRegion damage)
+    internal void TranslateRange(int start, int count, float dx, float dy, DamageRegion damage, bool scrollTransforms = false)
     {
         for (int i = start; i < start + count; i++)
         {
             ref ItemRecord r = ref _items[i];
-            if (r.Kind == ItemKind.PopClip)
+            if (r.Kind is ItemKind.PopClip or ItemKind.PopTransform)
             {
                 continue;
             }
@@ -116,10 +126,14 @@ public sealed partial class DisplayList
                 case ItemKind.GlyphRun:
                     MoveGlyphRun(ref r, dx, dy);
                     break;
+                case ItemKind.PushTransform:
+                    // The matrix stays; what it holds is recomputed against the moved clip around it below.
+                    _hash = oldContent;
+                    break;
             }
 
             r.ContentHash = _hash;
-            if (r.Kind != ItemKind.GlyphRun && !(r.Kind == ItemKind.BoxShadow && r.Local.IsEmpty))
+            if (r.Kind != ItemKind.GlyphRun && r.Kind != ItemKind.PushTransform && !(r.Kind == ItemKind.BoxShadow && r.Local.IsEmpty))
             {
                 r.Local = new RectF(r.Local.X + dx, r.Local.Y + dy, r.Local.Width, r.Local.Height);
             }

@@ -44,6 +44,9 @@ public sealed partial class Painter
     // reached through this one). Those clips come from this fragment's geometry, so a change here may change what it painted.
     private const byte JBelow = 16;
 
+    // Set with JUnpatchable on a scroll container whose only scopes are its clip, its scroll transform and its bars: its items can be moved with the box.
+    private const byte JScroller = 32;
+
     private int[] _rMark = new int[64];
     private int[] _rDone = new int[64];
     private int[] _rList = new int[64];
@@ -131,6 +134,11 @@ public sealed partial class Painter
         if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.ClipProp || fr.ClampClip || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0)
         {
             _jflags[f] |= JUnpatchable;
+            if (fr.PreClips == 0 && !fr.Group && !fr.Host && !fr.ClipProp && !fr.ClampClip && !fr.Outer && fr.FxOuter == 0 && fr.FxInner == 0 && fr.Clip
+                && _patchCount - entriesBefore == (fr.Scroll ? 1 : 0))
+            {
+                _jflags[f] |= JScroller;
+            }
         }
 
         if (fr.PreClips > 0)

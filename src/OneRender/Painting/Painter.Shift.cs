@@ -51,6 +51,9 @@ public sealed partial class Painter
     /// <summary>How long the last move of shifted siblings took, in ms (a diagnostic for tests and benchmarks).</summary>
     internal double LastShiftMs { get; private set; }
 
+    /// <summary>Why the last move of a fragment was refused (a diagnostic for tests).</summary>
+    internal string LastMoveRefusal { get; private set; } = "";
+
     private bool ShiftItemsCore(LayoutDelta delta, DamageRegion damage)
     {
         if (!ShiftPaintEnabled || _boxes.Styled.Styles.HasVertical || _tree.HasGapRules || _tree.HasTableBorders)
@@ -146,9 +149,11 @@ public sealed partial class Painter
 
     private bool MoveFragment(int f, float fdy, DamageRegion damage)
     {
-        if ((_jflags[f] & (JUnpatchable | JSpecial | JBelow | JDecoration | JOutline)) != 0
-            || (_flags[f] & (FlagScroller | FlagSticky | FlagAnchor)) != 0 || _contentLater[f] || _bordersLater[f] || _hid[f] != 0)
+        bool scroller = (_jflags[f] & JScroller) != 0;
+        if ((_jflags[f] & (scroller ? JSpecial | JBelow | JDecoration | JOutline : JUnpatchable | JSpecial | JBelow | JDecoration | JOutline)) != 0
+            || (_flags[f] & ((scroller ? 0 : FlagScroller) | FlagSticky | FlagAnchor)) != 0 || _contentLater[f] || _bordersLater[f] || _hid[f] != 0)
         {
+            LastMoveRefusal = $"fragment {f} jflags {_jflags[f]} flags {_flags[f]} later {_contentLater[f]}/{_bordersLater[f]} hid {_hid[f]}";
             return false;
         }
 
@@ -173,17 +178,41 @@ public sealed partial class Painter
         }
 
         int count = _spanCount[f];
+        if (scroller)
+        {
+            if (count > 0 && _spanStart[f] >= 0)
+            {
+                if (!_list.CanTranslate(_spanStart[f], count, true))
+                {
+                    LastMoveRefusal = $"scroller {f} items not movable";
+                    return false;
+                }
+
+                _list.TranslateRange(_spanStart[f], count, 0f, fdy, damage, true);
+            }
+
+            // The bars stand outside the span, in the clip, and hold paths: painted again over their own items now that the clip has moved.
+            if (_barCount[f] > 0 && (_barStart[f] < 0 || !RewriteBars(f, in _boxes.Make(_tree.BoxOf(f)).Values, damage)))
+            {
+                LastMoveRefusal = $"scroller {f} bars";
+                return false;
+            }
+
+            return true;
+        }
+
         if (count <= 0 || _spanStart[f] < 0)
         {
             return true;
         }
 
-        if (!_list.CanTranslate(_spanStart[f], count))
+        if (!_list.CanTranslate(_spanStart[f], count, scroller))
         {
+            LastMoveRefusal = $"fragment {f} items not movable";
             return false;
         }
 
-        _list.TranslateRange(_spanStart[f], count, 0f, fdy, damage);
+        _list.TranslateRange(_spanStart[f], count, 0f, fdy, damage, scroller);
         return true;
     }
 }

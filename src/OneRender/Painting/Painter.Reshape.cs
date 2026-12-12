@@ -601,6 +601,13 @@ public sealed partial class Painter
             return true;
         }
 
+        return RewriteBars(i, in v, damage);
+    }
+
+    // Paints the bars of a scroll container again over their own items; the thumbs' entries take the new ones.
+    private bool RewriteBars(int i, in ComputedValues v, DamageRegion damage)
+    {
+        int box = _tree.BoxOf(i);
         int saved = _patchCount;
         _list.BeginRewrite(_barStart[i], _barCount[i], damage, false);
         PaintBoxScrollbars(i, in v);
