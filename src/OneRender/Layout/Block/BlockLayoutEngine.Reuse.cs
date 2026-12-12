@@ -133,6 +133,9 @@ public sealed partial class BlockLayoutEngine
     /// <summary>How the last reusing layout differs from the one before it; paint uses it to rewrite only what changed.</summary>
     internal LayoutDelta Delta { get; } = new();
 
+    /// <summary>The tree the last layout replaced (its contents are valid until the next layout writes into it), for tests that compare the two.</summary>
+    internal FragmentTree? ReplacedTree => _scratch;
+
     /// <summary>
     /// Drops what a later layout would reuse: the records of the layout that ran, the spare tree it writes the next one into and the inline workers' tables. The next layout
     /// is a full one and builds them again. Between layouts only.
@@ -164,7 +167,12 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // Nothing was taken from the layout before (boxes were added, say), but the two trees can still be paired by what they hold.
             Delta.Reset(false);
+            if (output.Count > 0 && ReferenceEquals(_scratch!.Boxes, output.Boxes))
+            {
+                _scratch.TryMapAgainst(output, Delta);
+            }
         }
 
         output.SwapContents(_scratch!);

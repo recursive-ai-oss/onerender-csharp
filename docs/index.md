@@ -26,6 +26,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
 | [spelling.md](spelling.md) | Spellchecking of editable text: the host seam, the `spellcheck` attribute, what is asked and when, the squiggle and `::spelling-error`, suggestions and replacement. |
+| [selection.md](selection.md) | The page's selection: what a host does to show it, `::selection`, defaults, `user-select`, images, line ends, known differences from Chrome. |
 | [user-select.md](user-select.md) | `user-select`: computed and used values, what a host that selects and copies text reads per element. |
 | [media-environment.md](media-environment.md) | The host's media features at creation and at runtime (`SetMedia`, `MatchMedia`), system colors, forced colors mode, and `env()` values (`SetEnvironment`). |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |

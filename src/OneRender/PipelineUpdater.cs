@@ -58,6 +58,8 @@ internal sealed class PipelineUpdater
     /// <summary>How the last layout differs from the one before it; valid right after <see cref="UpdateBoxesAndLayout"/> reported <see cref="FlushWork.Relaid"/>.</summary>
     internal LayoutDelta LayoutDelta => _engine.Delta;
 
+    internal FragmentTree? ReplacedTree => _engine.ReplacedTree;
+
     /// <summary>What the last <see cref="UpdateBoxesAndLayout"/> did.</summary>
     internal FlushWork LastWork { get; private set; }
 
