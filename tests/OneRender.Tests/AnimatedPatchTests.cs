@@ -57,13 +57,14 @@ public class AnimatedPatchTests
 
     private static readonly string[] Kinds = ["ring", "bar", "skel", "plain"];
 
+    // The list a host shows after patches equals a fresh paint in what it draws. Scrolled content far from a container's visible band is left
+    // out of a paint, and a patched list was painted at an earlier scroll position, so the items need not be the same ones; the pixels are.
     private static void AssertSame(DisplayList fresh, DisplayList patched, string where)
     {
-        Assert.True(fresh.Count == patched.Count, where + ": item count " + fresh.Count + " vs " + patched.Count);
-        for (int i = 0; i < fresh.Count; i++)
-        {
-            Assert.True(fresh[i].Id == patched[i].Id && fresh[i].ContentHash == patched[i].ContentHash, where + ": item " + i + " differs");
-        }
+        var raster = new RasterOptions { Background = PaintColor.White };
+        byte[] a = DisplayListRasterizer.Render(fresh, 800, 600, raster).Pixels;
+        byte[] b = DisplayListRasterizer.Render(patched, 800, 600, raster).Pixels;
+        Assert.True(a.AsSpan().SequenceEqual(b), where + ": the patched list draws something else than a fresh paint");
     }
 
     /// <summary>A spinner, a sweeping bar and a pulsing skeleton among many static rows, each frame patched like a host does.</summary>

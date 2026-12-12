@@ -6,6 +6,7 @@ using OneRender.Interaction;
 using OneRender.Painting;
 
 // Usage: appscale click <lines> | idle <rows> | mem <rows> | para <paragraphs> | heap <rows> | heappara <paragraphs>
+RecursiveAI.OneHtml.Mutation.MutableDocument? mdoc = null;
 string mode = args.Length > 0 ? args[0] : "click";
 int n = args.Length > 1 && int.TryParse(args[1], System.Globalization.CultureInfo.InvariantCulture, out int n0) ? n0 : 1000;
 
@@ -73,9 +74,17 @@ InteractivePage Make(string html, out Painter painter, out RetainedDisplayList l
     var fonts = FontProviders.CreateDefault();
     var opts = new HtmlPageOptions(fonts) { ViewportWidth = 800, ViewportHeight = 600 };
     var io = Environment.GetEnvironmentVariable("AFTER") == "idle" ? new InteractionOptions { IdleTrimMs = 1000 } : null;
-    InteractivePage p = (Environment.GetEnvironmentVariable("MUTABLE") == "1" || mode == "typece")
-        ? InteractivePage.Create(RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html), opts, io)
-        : InteractivePage.Create(html, opts, io);
+    InteractivePage p;
+    if (Environment.GetEnvironmentVariable("MUTABLE") == "1" || mode == "typece")
+    {
+        mdoc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(html);
+        p = InteractivePage.Create(mdoc, opts, io);
+    }
+    else
+    {
+        p = InteractivePage.Create(html, opts, io);
+    }
+
     painter = new Painter();
     list = new RetainedDisplayList();
     // IMAGES=1: an image source is attached, as a hosting app has; DPR scales the device-pixel ratio.
@@ -233,6 +242,73 @@ else if (mode == "idle")
 
     var cpu = Process.GetCurrentProcess().TotalProcessorTime - cpu0;
     Console.WriteLine($"per blink: advance {adv / frames:F2} ms repaint {rep / frames:F2} ms raster {ras / frames:F2} ms; cpu per second at 2 blinks/s = {cpu.TotalMilliseconds / frames * 2 / 10:F2}%");
+}
+else if (mode == "listedit")
+{
+    // A long list scrolled to the middle (SCROLL fraction): insert a row, remove a row, insert five rows next to the visible ones, each followed
+    // by the repaint; then a wheel step inside the margin and one past it.
+    Environment.SetEnvironmentVariable("MUTABLE", "1");
+    InteractivePage p = Make(Rows(n), out Painter painter, out RetainedDisplayList list, out PaintOptions po);
+    p.Repaint(painter, list, in po);
+    var doc = mdoc!;
+    var host = doc.Root.QuerySelectorAll("#l")[0];
+    double frac = double.TryParse(Environment.GetEnvironmentVariable("SCROLL"), System.Globalization.CultureInfo.InvariantCulture, out double fr) ? fr : 0.5;
+    p.HandleWheel(new WheelInput { X = 100, Y = 300, DeltaY = n * 24 * frac });
+    p.Repaint(painter, list, in po);
+    painter.PatchScroll(list);
+    if (Environment.GetEnvironmentVariable("HIST") == "1")
+    {
+        var h = new SortedDictionary<string, int>();
+        for (int i = 0; i < list.Current.Count; i++) { string key = list.Current[i].Kind.ToString(); h[key] = h.GetValueOrDefault(key) + 1; }
+        Console.WriteLine(string.Join(", ", h.Select(kv => kv.Key + "=" + kv.Value)));
+    }
+
+    var row = host.FirstChild;
+    for (int i = 0; i < (int)(n * frac) - 1; i++) row = row.NextSibling;
+    for (int rep = 0; rep < 5; rep++)
+    {
+        sw.Restart();
+        var nr = doc.CreateElement("div");
+        nr.SetAttribute("class", "r");
+        nr.SetAttribute("style", "display:flex;gap:6px;height:24px;padding:2px 4px;border-bottom:1px solid #ddd");
+        nr.AppendChild(doc.CreateTextNode("new row " + rep));
+        host.InsertBefore(nr, row);
+        p.Flush();
+        double a = Ms(sw);
+        int items = p.Repaint(painter, list, in po);
+        Console.WriteLine($"insert row: flush {a:F1} ms, total {Ms(sw):F1} ms, items {items}");
+        list.ClearDamage();
+        sw.Restart();
+        var next = row.NextSibling;
+        host.RemoveChild(row);
+        row = next;
+        p.Flush();
+        items = p.Repaint(painter, list, in po);
+        Console.WriteLine($"remove row: total {Ms(sw):F1} ms, items {items}");
+        list.ClearDamage();
+        sw.Restart();
+        for (int j = 0; j < 5; j++)
+        {
+            var pr = doc.CreateElement("div");
+            pr.SetAttribute("style", "height:24px");
+            pr.AppendChild(doc.CreateTextNode("pasted " + j));
+            host.InsertBefore(pr, row);
+        }
+
+        p.Flush();
+        items = p.Repaint(painter, list, in po);
+        Console.WriteLine($"insert 5 rows: total {Ms(sw):F1} ms, items {items}");
+        list.ClearDamage();
+    }
+
+    foreach (double dy in new[] { 50.0, 300.0, 5000.0, -9000.0 })
+    {
+        sw.Restart();
+        p.HandleWheel(new WheelInput { X = 100, Y = 300, DeltaY = dy });
+        int c = painter.PatchScroll(list);
+        Console.WriteLine($"wheel {dy}: PatchScroll {c} in {Ms(sw):F1} ms, items {list.Current.Count}");
+        list.ClearDamage();
+    }
 }
 else if (mode == "caret")
 {

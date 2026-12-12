@@ -269,6 +269,10 @@ public sealed partial class Painter
         public bool OnViewport;
         public double TrackLength;
         public double ThumbLength;
+
+        // A scroll entry whose scope left out content beyond a margin: how far it may move from where it was painted before that content is needed.
+        public double CullMargin;
+        public float CullTy;
     }
 
     private struct Frame
@@ -289,6 +293,14 @@ public sealed partial class Painter
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
+
+        // A scroll scope that culls: what lies outside [CullLo, CullHi] (content coordinates) is not painted; see Painter.Cull.
+        public bool CullOn;
+        public int CullEntry;
+        public double CullLo;
+        public double CullHi;
+        public double CullMargin;
+        public float CullTy;
     }
 
     /// <summary>Paints <paramref name="fragments"/> into <paramref name="list"/>, which is cleared first.</summary>
@@ -382,7 +394,17 @@ public sealed partial class Painter
         _edSlotFirst = -1;
         _edSlotsOk = false;
         _edEmpty = false;
+        _cullTree = null;
+        _cullRetained = null;
         PaintCore(fragments, retained.Begin(), options, cancellationToken);
+        if (_cullUsed)
+        {
+            _cullTree = fragments;
+            _cullRetained = retained;
+            _cullVersion = fragments.Version;
+            _cullOptions = options;
+        }
+
         retained.Commit();
         RecordCaret(fragments, retained, in options);
         if (_journalPending)
@@ -444,6 +466,9 @@ public sealed partial class Painter
         ResolveHostEditing(in options);
         ResolveSpelling(in options);
         PrepareTags(in options);
+        _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
+        _cullUsed = false;
+        _cullEditFirst = -2;
         Prepass(n, ct);
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
@@ -530,6 +555,9 @@ public sealed partial class Painter
         _journalPending = false;
         _journalTree = null;
         _journalRetained = null;
+        _cullTree = null;
+        _cullRetained = null;
+        _cullOptions = default;
         AllocateScratch(64);
     }
 
@@ -1324,6 +1352,11 @@ public sealed partial class Painter
                     continue;
                 }
 
+                if (_cullOn && !_elAny && phaseNow is PhaseBlocks or PhaseFloats or PhaseInlines && TryCullAtomic(entry, top))
+                {
+                    continue;
+                }
+
                 // Stacking-context children come from further up the tree than their parent, so the clips of the
                 // containing blocks between are applied around them.
                 ulong mask = 0;
@@ -1343,7 +1376,11 @@ public sealed partial class Painter
             {
                 SyncTags(entry, true);
                 int start = _list.Count;
-                PaintText(entry);
+                if (!(_cullOn && !_elAny && TryCullText(entry, top)))
+                {
+                    PaintText(entry);
+                }
+
                 _spanStart[entry] = start;
                 _spanCount[entry] = _list.Count - start;
             }
@@ -1351,7 +1388,11 @@ public sealed partial class Painter
             {
                 SyncTags(entry, false);
                 int start = _list.Count;
-                PaintBoxDecoration(entry);
+                if (!(_cullOn && !_elAny && TryCullBox(entry, top)))
+                {
+                    PaintBoxDecoration(entry);
+                }
+
                 _spanStart[entry] = start;
                 _spanCount[entry] = _list.Count - start;
             }
@@ -1504,6 +1545,10 @@ public sealed partial class Painter
                 // The content scrolls inside the clip, which stays put.
                 PushScrollTransform(f, Id(f, 6), in v);
                 _stack[top].Scroll = true;
+                if (_cullOn)
+                {
+                    BeginCull(top, f);
+                }
             }
 
             _stack[top].Bars = _boxes.BarsOf(_tree.BoxOf(f)) != 0;
@@ -1951,11 +1996,21 @@ public sealed partial class Painter
     /// Call it after changing a position on the <see cref="ScrollState"/> the last paint used, with the list that paint produced.
     /// </summary>
     /// <param name="retained">The retained list holding the last painted frame.</param>
-    /// <returns>The number of items that changed, or -1 when the painter's memory was freed since the last paint (<c>InteractivePage.TrimMemory</c>) and the list must be painted again.</returns>
+    /// <remarks>
+    /// A paint leaves out text and box decorations that lie further than a page outside a scroll container's visible band, so painting and
+    /// repainting a very long list or textarea costs what is in view. A scroll that moves a container further than that margin
+    /// paints the list again from the last layout, inside this call, so what the list shows always equals a fresh paint at the new position.
+    /// </remarks>
+    /// <returns>The number of items that changed (the item count when the list was painted again), or -1 when the painter's memory was freed since the last paint (<c>InteractivePage.TrimMemory</c>) and the list must be painted again.</returns>
     public int PatchScroll(RetainedDisplayList retained)
     {
         ArgumentNullException.ThrowIfNull(retained);
-        int changed = PatchScroll(retained.Current, retained.Damage);
+        int changed = PatchScrollChecked(retained.Current, retained.Damage);
+        if (changed == CullExceeded)
+        {
+            return RepaintForScroll(retained);
+        }
+
         if (changed >= 0 && _journalValid && ReferenceEquals(_journalRetained, retained))
         {
             // What scrolled into view or out of it decides which animated images play.
@@ -1985,8 +2040,14 @@ public sealed partial class Painter
     /// <summary>The same as <see cref="PatchScroll(RetainedDisplayList)"/> for a plain list.</summary>
     /// <param name="list">The list the last paint produced.</param>
     /// <param name="damage">Receives the changed areas; may be null.</param>
-    /// <returns>The number of items that changed, or -1 when the painter's memory was freed since the last paint and the list must be painted again.</returns>
+    /// <returns>The number of items that changed, or -1 when the list must be painted again: the painter's memory was freed since the last paint, or a scroll container moved further than the margin the paint left content out for.</returns>
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
+    {
+        int changed = PatchScrollChecked(list, damage);
+        return changed == CullExceeded ? -1 : changed;
+    }
+
+    private int PatchScrollChecked(DisplayList list, DamageRegion? damage)
     {
         ArgumentNullException.ThrowIfNull(list);
         if (_trimmed && _patchCount > 0)
@@ -2016,6 +2077,11 @@ public sealed partial class Painter
 
     private int PatchScrollCore(DisplayList list, DamageRegion? damage)
     {
+        if (_cullUsed && !ScrollWithinCull())
+        {
+            return CullExceeded;
+        }
+
         int changed = 0;
         for (int k = 0; k < _patchCount; k++)
         {

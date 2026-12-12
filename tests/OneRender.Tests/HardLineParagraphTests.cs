@@ -203,6 +203,20 @@ public class HardLineParagraphTests
     [InlineData(";white-space:pre")]
     public void TypingInATextareaRewritesTheListInPlaceAndItEqualsAFreshPaint(string extra)
     {
+        // Item by item, so nothing is left out of either list (leaving out what is far from the visible lines is covered by ScrollCullTests).
+        Painter.DisableCulling = true;
+        try
+        {
+            TypingInATextareaCore(extra);
+        }
+        finally
+        {
+            Painter.DisableCulling = false;
+        }
+    }
+
+    private static void TypingInATextareaCore(string extra)
+    {
         string text = string.Join("\n", Enumerable.Range(0, 120).Select(i => "Line " + i + ": the quick brown fox jumps over the lazy dog"));
         InteractivePage p = Make(Html(text, "width:300px;height:200px;font:13px monospace" + extra));
         var host = p.Page.Document.Root.QuerySelectorAll("textarea")[0];

@@ -296,7 +296,11 @@ public sealed partial class Painter
             Mark(_journalCaretFragment);
 
             // Typing keeps the caret in view by scrolling the control, in the same step as the edit.
-            PatchScrollCore(_list, retained.Damage);
+            if (PatchScrollCore(_list, retained.Damage) == CullExceeded)
+            {
+                // The scroll moved further than the margin the list was painted with: the content now in view was left out.
+                return false;
+            }
         }
 
         int limit = _n / 2;
