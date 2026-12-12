@@ -85,7 +85,7 @@ internal static class FormDefaults
     /// high. It follows <see cref="Css"/> as a user-origin sheet.
     /// </summary>
     public const string IosCss =
-        "input,textarea,select,button{font-family:Arial;font-size:11px;}" +
+        "input,textarea,select,button{font-family:system-ui;font-size:11px;letter-spacing:.03em;}" +
         "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]){box-sizing:border-box;height:20px;}" +
         "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]),textarea{padding:2px 5px;border:.5px solid light-dark(#e7e7e8,#2a2a2c);border-radius:6px;background-color:light-dark(#fff,#000);}" +
         "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]):disabled,textarea:disabled{color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));background-color:light-dark(#fff,#000);border-color:light-dark(#f3f3f3,#151516);}" +
@@ -102,8 +102,17 @@ internal static class FormDefaults
         "input[type=submit i]:enabled:is(:hover,:active){border-color:transparent;background-color:light-dark(#0088ff,#0091ff);}" +
         "input[type=search i]:disabled,input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled,select:disabled,button:disabled,input:is([type=button i],[type=reset i]):disabled{border-color:transparent;color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));background-color:light-dark(#f6f6f7,#0f0f10);}" +
         "input[type=submit i]:disabled{border-color:transparent;color:#fff;background-color:light-dark(rgba(0,136,255,.5),rgba(0,145,255,.5));}" +
+        // A 20 px control's baseline is 14 px from its top in Safari (the stand-in font's ascent is a pixel smaller): raise it half a pixel so a line holding one is 21.5 px.
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i],[type=search i],[type=button i],[type=reset i],[type=submit i]),select,button{vertical-align:.5px;}" +
         "input[type=file i]:disabled{color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));}" +
-        "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;margin:3px 3px 3px 2px;}" +
+        "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;margin:3px 3px 3px 2px;vertical-align:-2px;}"
+        + "input[type=checkbox i]{border-radius:5px;}"
+        + "input[type=radio i]{border-radius:50%;}"
+        + "input[type=color i]{padding:3px;border:0;border-radius:50%;vertical-align:-5px;background-color:transparent;background-image:conic-gradient(from 90deg,#f00 0%,#f0f 15%,#a0f 30%,#0af 40%,#0d8 50%,#0f0 62%,#ff0 80%,#f00 100%);}"
+        + "input[type=color i]:disabled{opacity:.4;}" +
+        // The focus ring: the system blue at half strength, 3 px wide, hugging the control's border edge and its corners; a slider and a color input show none.
+        "input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid light-dark(rgba(0,136,255,.5),rgba(0,145,255,.5));outline-offset:0;}" +
+        "input:is([type=color i],[type=range i]):focus-visible{outline:none;}" +
         "progress{inline-size:160px;block-size:16px;}" +
         "meter{inline-size:80px;block-size:16px;}";
 }

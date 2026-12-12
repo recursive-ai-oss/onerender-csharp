@@ -159,8 +159,11 @@ for (int i = 2; i < args.Length; i++)
         // as <page>-<id>.png) and checkboxes marked data-indeterminate set indeterminate, which only a script can do in a browser.
         FormTheme theme = themeName switch { "android" => FormTheme.Android, "ios" => FormTheme.Ios, _ => FormTheme.Desktop };
         float fd = float.TryParse(Environment.GetEnvironmentVariable("ONERENDER_SHOT_DPR"), System.Globalization.CultureInfo.InvariantCulture, out float f0) ? f0 : 1f;
+        var liveFonts = OneRender.Image.FontProviders.CreateDefault();
+        // Safari on iOS rounds a font's ascent, descent and line gap up, which sets the height of every line of text.
+        liveFonts.Catalog.RoundLineMetricsUp = theme == FormTheme.Ios;
         var live = OneRender.Interaction.InteractivePage.Create(source,
-            new OneRender.HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, DevicePixelRatio = fd, FormTheme = theme, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1" });
+            new OneRender.HtmlPageOptions(liveFonts) { ViewportWidth = w, ViewportHeight = h, DevicePixelRatio = fd, FormTheme = theme, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1" });
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, "id=[\"']?([A-Za-z0-9_-]+)[\"']?[^>]*data-indeterminate"))
         {
             live.SetIndeterminate(live.Page.Document.GetElementById(m.Groups[1].Value), true);
@@ -172,7 +175,7 @@ for (int i = 2; i < args.Length; i++)
         }
 
         var liveList = new OneRender.Painting.RetainedDisplayList();
-        live.Repaint(new OneRender.Painting.Painter(), liveList, new OneRender.Painting.PaintOptions(w, h) { Fonts = OneRender.Image.FontProviders.CreateDefault(), DevicePixelRatio = fd });
+        live.Repaint(new OneRender.Painting.Painter(), liveList, new OneRender.Painting.PaintOptions(w, h) { Fonts = liveFonts, DevicePixelRatio = fd });
         string livePng = Path.Combine(args[0], Path.GetFileNameWithoutExtension(args[i]) + (focusId is { Length: > 0 } ? "-" + focusId : string.Empty) + ".png");
         File.WriteAllBytes(livePng, OneRender.Image.DisplayListRasterizer.Render(liveList.Current, (int)Math.Ceiling(w * fd), (int)Math.Ceiling(h * fd), new OneRender.Image.RasterOptions { DevicePixelRatio = fd }).ToPng());
         Console.WriteLine(livePng);

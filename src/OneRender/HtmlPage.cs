@@ -160,6 +160,11 @@ public sealed class HtmlPageOptions
     // Resize handles are drawn and grabbed unless the host turned them off, or the theme is the iOS one (Safari draws none).
     internal bool HandlesResize => ResizeHandles && FormTheme != Forms.FormTheme.Ios;
 
+    // Safari on iOS paints a page that asks for the dark scheme on black, where Chrome's canvas is #121212; the host's own colors win.
+    private static readonly SystemColorPalette IosColors = SystemColorPalette.Default.With("Canvas", 0xFFFFFFFF, 0xFF000000);
+
+    internal SystemColorPalette? EffectiveSystemColors => SystemColors ?? (FormTheme == Forms.FormTheme.Ios ? IosColors : null);
+
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
@@ -759,7 +764,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         var table = new StyleTable();
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
         table.PrefersDarkScheme = options.DarkScheme;
-        table.SystemColors = options.SystemColors;
+        table.SystemColors = options.EffectiveSystemColors;
         table.ForcedColors = options.ForcedColors;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;

@@ -54,6 +54,45 @@ public sealed partial class FontCatalog
     /// <summary>The host's font file source for <c>@font-face</c>. May be set at any time; changing it does not retry fonts that already failed.</summary>
     public IFontResourceResolver? Resolver { get; set; }
 
+    private bool _roundLineMetricsUp;
+
+    /// <summary>
+    /// Whether every face reports its ascent, descent and line gap rounded up to whole CSS pixels, as WebKit on iOS does (16 px Arial has a
+    /// 20 px line there, 18.4 px elsewhere). Default false. A host that draws pages the way Safari on iOS does (<see cref="Forms.FormTheme.Ios"/>)
+    /// sets it before layout so the page's own lines are as tall as Safari's; changing it later re-measures on the next layout.
+    /// </summary>
+    public bool RoundLineMetricsUp
+    {
+        get => _roundLineMetricsUp;
+        set
+        {
+            if (_roundLineMetricsUp == value)
+            {
+                return;
+            }
+
+            _roundLineMetricsUp = value;
+            foreach (Dictionary<string, List<FaceEntry>> group in (ReadOnlySpan<Dictionary<string, List<FaceEntry>>>)[_registered, _web, _installed])
+            {
+                foreach (List<FaceEntry> list in group.Values)
+                {
+                    foreach (FaceEntry e in list)
+                    {
+                        e.RoundLineMetricsUp = value;
+                    }
+                }
+            }
+
+            Changed();
+        }
+    }
+
+    private FaceEntry Stamp(FaceEntry e)
+    {
+        e.RoundLineMetricsUp = _roundLineMetricsUp;
+        return e;
+    }
+
     /// <summary>Alias and generic family names.</summary>
     public IFontFamilyAliases? Aliases { get; set; }
 
@@ -105,7 +144,7 @@ public sealed partial class FontCatalog
             return false;
         }
 
-        var e = FaceEntry.FromFace(_nextId++, family, face, weight, style, stretch);
+        var e = Stamp(FaceEntry.FromFace(_nextId++, family, face, weight, style, stretch));
         if (!_registered.TryGetValue(family, out List<FaceEntry>? list))
         {
             _registered[family] = list = [];
@@ -145,7 +184,7 @@ public sealed partial class FontCatalog
             {
                 if ((_nextId - _released) < MaxFaces && src.EnsureLoaded(this) && src.Face is { } f)
                 {
-                    uiList.Add(FaceEntry.FromFace(_nextId++, rule.Family, f, src.WeightMin, src.Style, src.StretchMin));
+                    uiList.Add(Stamp(FaceEntry.FromFace(_nextId++, rule.Family, f, src.WeightMin, src.Style, src.StretchMin)));
                     added++;
                 }
             }
@@ -157,7 +196,7 @@ public sealed partial class FontCatalog
             }
         }
 
-        FaceEntry e = FaceEntry.FromRule(_nextId++, rule);
+        FaceEntry e = Stamp(FaceEntry.FromRule(_nextId++, rule));
         if (!_web.TryGetValue(rule.Family, out List<FaceEntry>? list))
         {
             _web[rule.Family] = list = [];
@@ -457,7 +496,7 @@ public sealed partial class FontCatalog
             {
                 if ((_nextId - _released) < MaxFaces)
                 {
-                    sys.Add(FaceEntry.FromSystem(_nextId++, f));
+                    sys.Add(Stamp(FaceEntry.FromSystem(_nextId++, f)));
                 }
             }
 
