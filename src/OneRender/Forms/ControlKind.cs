@@ -74,6 +74,9 @@ public enum ControlKind : byte
 
     /// <summary>A control of a popup that moves it (previous or next month, clear, today); the control fraction says which.</summary>
     PickerNav,
+
+    /// <summary>A scrolling column of a popup's choices (the hours, minutes or AM/PM of a time popup).</summary>
+    PickerColumn,
 }
 
 /// <summary>The state of a control that the way it is drawn depends on.</summary>

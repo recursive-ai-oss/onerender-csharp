@@ -280,7 +280,7 @@ internal sealed partial class Rasterizer
 
         try
         {
-            string sized = SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor);
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();
@@ -324,7 +324,7 @@ internal static class SvgRaster
 
         try
         {
-            string sized = SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale);
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();

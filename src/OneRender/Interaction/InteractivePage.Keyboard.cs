@@ -20,7 +20,21 @@ public sealed partial class InteractivePage
             FireDeferredChange();
         }
 
-        InputOutcome result = HandleKeyCore(in input, cancellationToken);
+        // Like a pointer input: a listener's commit renumbers the page, and the key's own default action still holds nodes of the numbering it started with.
+        _holdReplaced++;
+        InputOutcome result;
+        try
+        {
+            result = HandleKeyCore(in input, cancellationToken);
+        }
+        finally
+        {
+            if (--_holdReplaced == 0 && _events.Depth == 0)
+            {
+                _replacedInDispatch.Clear();
+            }
+        }
+
         SyncScrollControls(cancellationToken);
         result |= TakeControlsOutcome();
         if (!_deferredChange.IsNull && !input.Down)
