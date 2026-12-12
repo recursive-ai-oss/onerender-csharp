@@ -360,7 +360,18 @@ Span<bool> hyphens = new bool[14];
 bool findOk = findPage.FindText("one") == 2 && findPage.FindNext() && findPage.FindActiveIndex == 1
     && PatternHyphenator.BuiltIn.TryHyphenate("de", "Kaffeemaschine", hyphens) && hyphens[3] && hyphens[6];
 
-return colorOk && findOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
+// A selected range is drawn with its ::selection fill and recolored glyphs.
+InteractivePage selPage = InteractivePage.Create("<!DOCTYPE html><html><head><style>p{margin:0;font:16px/24px Liberation Sans}::selection{background:#fde68a;color:#7f1d1d}</style></head><body><p id=sp>Select these words</p></body></html>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 40 });
+RecursiveAI.OneHtml.Node selText = selPage.Page.Document.GetElementById("sp").FirstChild;
+var selPainter = new Painter();
+var selList = new RetainedDisplayList();
+bool selOk = selPage.SetBaseAndExtent(selText, 0, selText, 6);
+selPage.Repaint(selPainter, selList, new PaintOptions(200, 40) { Fonts = FontProviders.CreateDefault(), Scroll = selPage.Page.Scroll });
+RgbaImage selImg = DisplayListRasterizer.Render(selList.Current, 200, 40);
+selOk = selOk && selImg.Pixels[(10 * 4) + (12 * 200 * 4)] == 253 && selImg.Pixels[(10 * 4) + (12 * 200 * 4) + 1] == 230;
+Console.WriteLine("selection drawn=" + selOk);
+
+return colorOk && findOk && selOk && editOk && spellOk && resizeOk && moOk && liveOk && pdfOk && pagedOk && factsOk && ixOk && hostOk && formsOk && names.Length == 3 && tableOk && sfnt && painted && pageOk && boxes >= 3 && scrollOk && shaped && again && woff2Ok ? 0 : 1;
 
 // Colour glyphs: COLR paint graphs lowered to display list items, sbix bitmaps and OpenType-SVG glyphs, drawn by the raster backend.
 static bool ColorGlyphsOk()

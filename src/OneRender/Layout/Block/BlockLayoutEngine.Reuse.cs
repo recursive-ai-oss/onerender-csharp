@@ -319,8 +319,6 @@ public sealed partial class BlockLayoutEngine
             || c.IsAnonymous
             || c.ChildLayout != ChildLayout.Inline
             || c.FirstChild.IsNull
-            || c.FirstChild.Kind == BoxKind.Marker
-            || (c.Flags & BoxTraits.ListItem) != 0
             || (f.Flags & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) != 0
             || _probeBox >= 0
             || !MemoEligible(c, in f)

@@ -195,7 +195,22 @@ public sealed partial class Painter
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio && o.FormTheme == _journalOptions.FormTheme
-        && !o.Tags && SameEditing(o.Editing) && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+        && !o.Tags && SameEditing(o.Editing) && SameHostView(o.HostEditing) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+
+    // The editing view may come and go while only the selected range is on it: the painter keeps what the last paint drew, so a patch can start from it.
+    // A caret, an IME preedit or an editing host's highlight on either side needs the page painted again.
+    private bool SameHostView(HostEditView? now)
+    {
+        HostEditView? was = _journalOptions.HostEditing;
+        if ((now is null) == (was is null))
+        {
+            return true;
+        }
+
+        bool nowOk = now is null || (now.HasSelectionRange && now.SegmentCount == 0 && now.CaretTextSource < 0 && now.CaretElementSource < 0 && now.CompositionTextSource < 0);
+        bool wasOk = was is null || (_jsRange && _jhCaretFragment < 0 && _jhSegCount == 0 && _jhEmptyBox < 0 && _jhCompBox < 0);
+        return nowOk && wasOk;
+    }
 
     // Either nothing is edited, or the same control is edited with the same view and what it shows (text, caret, selection) may have changed.
     private bool SameEditing(TextEditView? now) =>
@@ -472,7 +487,7 @@ public sealed partial class Painter
         BoxTree boxes = _boxes;
         bool textTouched = false;
         ResolveHostEditing(in options);
-        if (_hostEdit is not null || _jhCaretFragment >= 0 || _jhSegCount > 0 || _jhEmptyBox >= 0 || _jhCompBox >= 0)
+        if (_hostEdit is not null || _jsRange || _jhCaretFragment >= 0 || _jhSegCount > 0 || _jhEmptyBox >= 0 || _jhCompBox >= 0)
         {
             if (!MarkHostEditing(ref textTouched))
             {
