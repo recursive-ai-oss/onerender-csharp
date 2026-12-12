@@ -184,4 +184,78 @@ public class StructuralEditTimingTests
         string row = $"{name} rows={rows} sheet={sheet}: edit {bestEdit:F2} all {bestAll:F2} | cascade {best[0]:F2} rebase {best[1]:F2} prepare {best[2]:F2} place {best[3]:F2} styled {best[4]:F2} displayCheck {best[5]:F2} boxes+layout {best[6]:F2} (boxes {best[8]:F2} layout {best[9]:F2}) hits {best[7]:F2} | rebuilds {page.MutationRebuildCount} reason {page.LastMutationRebuildReason} | layout '{why}'\n";
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", row);
     }
+
+    [Theory]
+    [InlineData(1000, "li")]
+    [InlineData(20000, "li")]
+    
+    [InlineData(1000, "div")]
+    [InlineData(20000, "div")]
+    
+    public void AppPageCost(int rows, string tag)
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is null || Environment.GetEnvironmentVariable("ONERENDER_TIMING_ONLY") != "app")
+        {
+            return;
+        }
+
+        var sb = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}.r:hover{background:#eee}#ed{min-height:20px;border:1px solid #888}</style><body style='margin:0;font:14px/20px sans-serif'>");
+        sb.Append("<button id=bt>b</button><label id=lb for=f>Name</label><input id=f value=hello style='width:300px;height:24px;box-sizing:border-box'>");
+        sb.Append("<div id=ed contenteditable=true><p>one</p><p>two</p></div>");
+        sb.Append(tag == "li" ? "<ul id=list style='margin:0;padding:0;list-style:none'>" : "<div id=list>");
+        for (int i = 0; i < rows; i++)
+        {
+            sb.Append('<').Append(tag).Append(" class=r>row ").Append(i).Append("</").Append(tag).Append('>');
+        }
+
+        sb.Append(tag == "li" ? "</ul></body>" : "</div></body>");
+        var fonts = FontProviders.CreateDefault();
+        MutableDocument md = MutableDocument.Parse(sb.ToString());
+        var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(W, H) { Fonts = fonts, Scroll = page.Page.Scroll, Images = new ImageStore(_ => null) };
+        page.Repaint(painter, list, in options);
+        MutableNode label = md.DocumentElement.LastChild.FirstChild.NextSibling;
+        MutableNode ul = Row(md, 4);
+        MutableNode mid = Row(ul, rows / 2), after = mid.NextSibling;
+        MutableNode fresh = md.CreateElement(tag);
+        fresh.SetAttribute("class", "r");
+        fresh.AppendChild(md.CreateTextNode("new"));
+        int n = 0;
+        var cases = new (string Name, Action Edit, Action Undo)[]
+        {
+            ("label", () => label.SetTextContent("Name " + n++), () => { }),
+            ("rowadd", () => ul.InsertBefore(fresh, mid), () => fresh.Remove()),
+            ("rowdel", () => mid.Remove(), () => ul.InsertBefore(mid, after)),
+        };
+        var outp = new StringBuilder();
+        foreach ((string name, Action edit, Action undo) in cases)
+        {
+            double best = double.MaxValue, bestLayout = 0;
+            string why = "";
+            for (int i = 0; i < 6; i++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                edit();
+                page.Flush();
+                double e = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                if (e < best)
+                {
+                    best = e;
+                    bestLayout = page.Page.Updater!.LastLayoutMs;
+                    why = page.Page.Updater.ContainedRefusal + " " + page.Page.Updater.ContainedRefusalDetail + " reused " + page.Page.Updater.ReusedSubtrees + " contained " + page.Page.Updater.ContainedLayouts;
+                }
+
+                page.Repaint(painter, list, in options);
+                undo();
+                page.Flush();
+                page.Repaint(painter, list, in options);
+            }
+
+            outp.Append($"app {tag} rows={rows} {name}: flush {best:F2} layout {bestLayout:F2} [{why}]\n");
+        }
+
+        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", outp.ToString());
+    }
 }

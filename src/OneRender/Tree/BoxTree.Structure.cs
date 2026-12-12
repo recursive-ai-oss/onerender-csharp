@@ -209,6 +209,11 @@ public sealed partial class BoxTree
                     return a;
                 }
 
+                if ((BoxKind)_kind[b] == BoxKind.Inline && st.KindOf(a) == (byte)StyledNodeKind.Element && InlineContentCanBeMadeAlone(a, b))
+                {
+                    return a;
+                }
+
                 if ((BoxKind)_kind[b] is BoxKind.Container or BoxKind.Inline)
                 {
                     _mark[a] = _markStamp;
@@ -230,6 +235,82 @@ public sealed partial class BoxTree
         }
 
         return -1;
+    }
+
+    // An inline box whose content is text and other inline boxes, inside a line of text, can have its children made again without its siblings:
+    // nothing it holds is a block that would split it, and no text at its edges has white space that the container's pass would trim.
+    private bool InlineContentCanBeMadeAlone(int a, int b)
+    {
+        StyledTree st = Styled;
+        int p = _parent[b];
+        if (_nextPiece[b] >= 0 || (_flags[b] & (ushort)(BoxTraits.Continuation | BoxTraits.Anonymous)) != 0 || p < 0 || (BoxKind)_kind[p] != BoxKind.Container
+            || _childLayout[p] != (byte)ChildLayout.Inline || st.ReplacedOf(a) != ReplacedKind.None)
+        {
+            return false;
+        }
+
+        int budget = 64;
+        EnsureStack(_count + 1);
+        int sp = 0;
+        for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
+        {
+            _stack[sp++] = c;
+        }
+
+        while (sp > 0)
+        {
+            int n = _stack[--sp];
+            if (--budget < 0)
+            {
+                return false;
+            }
+
+            switch ((StyledNodeKind)st.KindOf(n))
+            {
+                case StyledNodeKind.Text:
+                {
+                    ReadOnlySpan<char> text = st.TextOf(n);
+                    if (text.IsEmpty || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
+                    {
+                        return false;
+                    }
+
+                    break;
+                }
+
+                case StyledNodeKind.Element:
+                {
+                    ref readonly ComputedValues v = ref st.Styles[st.StyleOf(n)];
+                    if (v.Display.IsNone)
+                    {
+                        break;
+                    }
+
+                    if (v.Display.Outside != OuterDisplay.Inline || v.Display.IsContents || v.Display.IsListItem || v.Floating != FloatKind.None
+                        || v.Position is PositionKind.Absolute or PositionKind.Fixed || st.ReplacedOf(n) != ReplacedKind.None)
+                    {
+                        return false;
+                    }
+
+                    if (v.Display.Inside != InnerDisplay.Flow)
+                    {
+                        return false; // an inline-block or inline-flex box is a box of its own kind
+                    }
+
+                    for (int c = st.FirstChildOf(n); c >= 0; c = st.NextSiblingOf(c))
+                    {
+                        _stack[sp++] = c;
+                    }
+
+                    break;
+                }
+
+                default:
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     private void AddTarget(int node, StyledTree st)
@@ -336,7 +417,7 @@ public sealed partial class BoxTree
             {
                 int x = _tgt[t];
                 int c = _nodeBox[x];
-                if (c < 0 || _fresh[c] != 0 || _node[c] != x || (BoxKind)_kind[c] != BoxKind.Container)
+                if (c < 0 || _fresh[c] != 0 || _node[c] != x || (BoxKind)_kind[c] is not (BoxKind.Container or BoxKind.Inline))
                 {
                     continue;
                 }

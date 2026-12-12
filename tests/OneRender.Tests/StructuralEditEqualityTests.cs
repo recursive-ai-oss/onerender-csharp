@@ -152,7 +152,7 @@ public class StructuralEditEqualityTests
             case 0:
             case 1:
             {
-                MutableNode n = md.CreateElement(c.LocalName == "ul" ? "li" : "div");
+                MutableNode n = md.CreateElement(c.LocalName is "ul" or "ol" ? "li" : "div");
                 if (rng.Next(3) > 0)
                 {
                     n.AppendChild(md.CreateTextNode("t" + rng.Next(100)));
@@ -356,5 +356,57 @@ public class StructuralEditEqualityTests
 
         Assert.Equal(0, p.MutationRebuildCount);
         Assert.True(p.Page.Updater!.ContainedLayouts > 0, "no edit was laid out on the group alone");
+    }
+
+    // Text and inline elements that come, go and change inside a line of text beside blocks: only the inline element's boxes are made again.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void InlineContentEditsInALineOfTextEqualAFreshPage(int seed)
+    {
+        const string page = "<!DOCTYPE html><style>html,body{margin:0}body{font:14px/20px Liberation Sans}.r{height:18px;margin:0}b{color:#a00}.big{font-size:20px}</style><body>" +
+            "<button id=bt>go</button> <label id=lb for=f>Name</label><input id=f value=hello style='width:120px'> <span id=sp>one <b id=bb>two</b> three</span>" +
+            "<div id=ed>block</div><div class=r>a</div><div class=r>b</div><p id=after>tail text</p></body>";
+        MutableDocument md = MutableDocument.Parse(page);
+        var p = InteractivePage.Create(md, Options());
+        var rng = new Random(seed);
+        string[] words = ["Name", "A longer label that may wrap onto a second line when the page is narrow enough to need it", "x", " lead", "trail ", "  ", "", "ü ñ"];
+        for (int step = 0; step < 40; step++)
+        {
+            MutableNode target = Find(md, rng.Next(3) switch { 0 => "lb", 1 => "bb", _ => "sp" });
+            if (target.IsNull)
+            {
+                continue;
+            }
+
+            switch (rng.Next(4))
+            {
+                case 0:
+                    target.SetTextContent(words[rng.Next(words.Length)]);
+                    break;
+                case 1:
+                    target.AppendChild(md.CreateTextNode(words[rng.Next(words.Length)]));
+                    break;
+                case 2:
+                {
+                    MutableNode e = md.CreateElement(rng.Next(2) == 0 ? "i" : "div");
+                    e.AppendChild(md.CreateTextNode("n" + step));
+                    target.AppendChild(e);
+                    break;
+                }
+
+                default:
+                    if (!target.FirstChild.IsNull)
+                    {
+                        target.RemoveChild(target.FirstChild);
+                    }
+
+                    break;
+            }
+
+            AssertSameAsFresh(p, md, $"seed {seed} step {step}");
+        }
     }
 }

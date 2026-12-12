@@ -78,10 +78,11 @@ public sealed partial class BlockLayoutEngine
 
     // A block in a plain block flow whose own layout does not depend on anything outside it but the width of its containing block.
     private int _flowWhy;
+    private string _candTrace = "";
     private int _chainWhyBox, _chainWhyCondition;
 
     /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up (a diagnostic for tests and tooling).</summary>
-    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition + "; " + AccountDetail;
+    internal string ContainedRefusalDetail => "candidates " + _candTrace + "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition + "; " + AccountDetail;
 
     private bool FlowNo(int n)
     {
@@ -96,7 +97,9 @@ public sealed partial class BlockLayoutEngine
     private bool IsFlowBoundary(BoxTree boxes, Box c)
     {
         if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
-            || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || (c.Flags & (BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            // The anonymous block that wraps a run of inline content between blocks takes its width from its parent and has no margins, so it is laid out alone like any block.
+            || ((c.Flags & BoxTraits.Anonymous) != 0 && c.ChildLayout != ChildLayout.Inline)
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
             return FlowNo(1);
@@ -393,6 +396,7 @@ public sealed partial class BlockLayoutEngine
         // The lowest block that holds every change, can be laid out alone and sits in a chain of plain blocks.
         Box b = default;
         _flowWhy = 0;
+        _candTrace = "";
         _chainWhyBox = _chainWhyCondition = 0;
         int dst = -1, depth = 0;
         string? chainWhy = null;
@@ -418,7 +422,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             Box candidate = boxes.Make(p);
-            if (!IsFlowBoundary(boxes, candidate))
+            int whyBefore = _flowWhy;
+            _flowWhy = 0;
+            bool boundary = IsFlowBoundary(boxes, candidate);
+            _candTrace += p + ":" + candidate.Kind + (candidate.IsAnonymous ? "a" : "") + ":" + _flowWhy + " ";
+            _flowWhy = whyBefore == 0 ? _flowWhy : whyBefore;
+            if (!boundary)
             {
                 continue;
             }
