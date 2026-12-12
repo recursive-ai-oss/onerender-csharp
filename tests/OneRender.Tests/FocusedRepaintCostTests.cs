@@ -201,7 +201,7 @@ public class FocusedRepaintCostTests
                 times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
             }
 
-            last = $"patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}' fragment {painter.LastReclassifyFragment} shifted {painter.ShiftedPaints} reshaped {painter.ReshapedPaints}";
+            last = $"patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}' fragment {painter.LastReclassifyFragment} shifted {painter.ShiftedPaints} reshaped {painter.ReshapedPaints} delta why {page.Page.Updater!.LayoutDelta.Why}@{page.Page.Updater.LayoutDelta.WhyAt} count {page.Page.Fragments.Count}";
             if (surface is not null)
             {
                 DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
@@ -211,6 +211,11 @@ public class FocusedRepaintCostTests
             }
 
             list.ClearDamage();
+        }
+
+        if (edit == "label")
+        {
+            Assert.True(painter.PatchedPaints - patched0 >= 8, $"a label whose text node is replaced is painted in place {painter.PatchedPaints - patched0} of 16 times; {last}");
         }
 
         times.Sort();
