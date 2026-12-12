@@ -417,8 +417,20 @@ public sealed partial class Painter
         }
     }
 
+    // Where the last full paint spent its time, for measurements.
+    internal double LastPrepassMs, LastExecuteMs, LastRunMs;
+
+    // The classification a paint of the same tree can start from (see Run). Set only by the paint that follows a scroll past the cull margin.
+    private bool _reuseNext, _prepassNoPatch, _prepassElAny, _prepassClean, _prepassTags;
+    private int _prepassVersion, _prepassCount, _prepassElLine;
+    private FragmentTree? _prepassFor;
+
+    // Whether the last full paint reused the classification, for tests.
+    internal bool LastPaintReused;
+
     private void Run(in PaintOptions options, CancellationToken ct)
     {
+        long tRun = System.Diagnostics.Stopwatch.GetTimestamp();
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
@@ -431,18 +443,38 @@ public sealed partial class Painter
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
-        Array.Fill(_head, -1, 0, n * PhaseCount);
-        Array.Fill(_tail, -1, 0, n * PhaseCount);
-        Array.Fill(_outlineHead, -1, 0, n);
-        Array.Fill(_outlineTail, -1, 0, n);
-        int boxCount = _boxes.Count;
-        if (_boxOrdinal.Length < boxCount)
+        // A paint of the same tree again (a scroll past the margin) finds the classification of the last one still in the working arrays: the
+        // fragments' places in the paint order do not depend on where the scroll containers stand.
+        bool reuse = _reuseNext && !_trimmed && ReferenceEquals(_prepassFor, _tree) && _prepassVersion == _tree.Version && _prepassCount == n && _prepassClean && _prepassTags == options.Tags && _flags.Length >= n;
+        _reuseNext = false;
+        _prepassFor = null;
+        LastPaintReused = reuse;
+        if (!reuse)
         {
-            _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            Array.Fill(_head, -1, 0, n * PhaseCount);
+            Array.Fill(_tail, -1, 0, n * PhaseCount);
+            Array.Fill(_outlineHead, -1, 0, n);
+            Array.Fill(_outlineTail, -1, 0, n);
+            int boxCount = _boxes.Count;
+            if (_boxOrdinal.Length < boxCount)
+            {
+                _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            }
+
+            Array.Clear(_boxOrdinal, 0, boxCount);
+            _sortCount = 0;
+        }
+        else
+        {
+            // What the last paint recorded while it drew: where each fragment's items went, and its scroll and sticky entries.
+            Array.Fill(_spanStart, -1, 0, n);
+            Array.Fill(_scrollEntryOf, -1, 0, n);
+            Array.Fill(_stickyEntryOf, -1, 0, n);
+            _noPatch = _prepassNoPatch;
+            _elAny = _prepassElAny;
+            _elLine = _prepassElLine;
         }
 
-        Array.Clear(_boxOrdinal, 0, boxCount);
-        _sortCount = 0;
         _skipBackground = -1;
         _skipBox = -1;
         _rootPaintsBackground = false;
@@ -474,7 +506,13 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
-        Prepass(n, ct);
+        long tPre = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!reuse)
+        {
+            Prepass(n, ct);
+        }
+
+        LastPrepassMs = System.Diagnostics.Stopwatch.GetElapsedTime(tPre).TotalMilliseconds;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -488,8 +526,22 @@ public sealed partial class Painter
         }
 
         _canvasCount = _list.Count - _canvasStart;
-        LinkSorted();
+        if (!reuse)
+        {
+            LinkSorted();
+        }
+
+        _prepassFor = _tree;
+        _prepassVersion = _tree.Version;
+        _prepassCount = n;
+        _prepassNoPatch = _noPatch;
+        _prepassElAny = _elAny;
+        _prepassElLine = _elLine;
+        _prepassTags = options.Tags;
+        _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        long tEx = System.Diagnostics.Stopwatch.GetTimestamp();
         Execute(ct);
+        LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(tEx).TotalMilliseconds;
         while (_list.TopIsTag)
         {
             _list.EndTag();
@@ -502,6 +554,7 @@ public sealed partial class Painter
         _vbEntries = _patchCount - _vbEntry;
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        LastRunMs = System.Diagnostics.Stopwatch.GetElapsedTime(tRun).TotalMilliseconds;
     }
 
     private void EnsureCapacity(int n)
@@ -2103,10 +2156,14 @@ public sealed partial class Painter
             return CullExceeded;
         }
 
-        int changed = 0;
-        for (int k = 0; k < _patchCount; k++)
+        // One scroll that changes and nothing else but scroll bar thumbs: the picture it leaves may be the last one moved (DamageRegion moves). The
+        // thumbs are patched first so what is painted around the content is as the new frame has it when that is decided.
+        int primary = -1;
+        bool alone = damage is not null && damage.IsEmpty;
+        for (int k = 0; k < _patchCount && alone; k++)
         {
-            if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+            byte kind = _patch[k].Kind;
+            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind)
             {
                 continue;
             }
@@ -2117,13 +2174,70 @@ public sealed partial class Painter
                 continue;
             }
 
-            list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
-            _patch[k].LastX = tx;
-            _patch[k].LastY = ty;
-            changed++;
+            if (kind is PatchScrollKind or PatchViewportKind && primary < 0)
+            {
+                primary = k;
+            }
+            else if (kind != PatchThumbKind)
+            {
+                alone = false;
+            }
+        }
+
+        int changed = 0;
+        if (alone && primary >= 0)
+        {
+            for (int k = 0; k < _patchCount; k++)
+            {
+                if (_patch[k].Kind == PatchThumbKind)
+                {
+                    changed += PatchEntryAt(list, k, damage);
+                }
+            }
+
+            ComputeEntry(primary, out float ptx, out float pty);
+            float mdx = ptx - _patch[primary].LastX, mdy = pty - _patch[primary].LastY;
+            RectF dest = default;
+            bool movable = _vw > 0 && _vh > 0 && list.TryScrollMove(new ItemId(_patch[primary].Id), mdx, mdy, new RectF(0f, 0f, (float)_vw, (float)_vh), out dest);
+            // The thumbs' old and new places are in the damage now; the copied area must not meet them.
+            for (int r = 0; movable && r < damage!.Count; r++)
+            {
+                movable = !damage[r].Touches(dest);
+            }
+
+            changed += PatchEntryAt(list, primary, damage);
+            if (movable)
+            {
+                damage!.SetMove(new DamageMove(dest, mdx, mdy));
+            }
+        }
+
+        for (int k = 0; k < _patchCount; k++)
+        {
+            changed += PatchEntryAt(list, k, damage);
         }
 
         return changed;
+    }
+
+    // Brings one entry's transform to where the scroll positions put it; 1 when it moved, 0 when it already stood there or is not a scroll-driven entry.
+    private int PatchEntryAt(DisplayList list, int k, DamageRegion? damage)
+    {
+        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+        {
+            return 0;
+        }
+
+        ComputeEntry(k, out float tx, out float ty);
+        if (tx == _patch[k].LastX && ty == _patch[k].LastY)
+        {
+            return 0;
+        }
+
+        list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
+        _patch[k].LastX = tx;
+        _patch[k].LastY = ty;
+        return 1;
     }
 
     // True from TrimMemory until the next paint: the per-fragment arrays are empty, so nothing painted before can be patched.

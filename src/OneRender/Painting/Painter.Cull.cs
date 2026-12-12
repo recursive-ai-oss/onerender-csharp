@@ -24,6 +24,10 @@ public sealed partial class Painter
     [ThreadStatic]
     internal static bool DisableCulling;
 
+    // Tests turn the reuse of the classification off to compare with a paint that makes it again.
+    [ThreadStatic]
+    internal static bool DisableReuse;
+
     private bool _cullOn;
     private bool _cullUsed;
     private int _cullEditFirst = -2;
@@ -223,7 +227,9 @@ public sealed partial class Painter
         }
 
         PaintOptions options = _cullOptions;
+        _reuseNext = !DisableReuse;
         Paint(tree, retained, in options);
+        _reuseNext = false;
         ReportImages(retained.Current, options.Images, options.ViewportWidth, options.ViewportHeight);
         return retained.Current.Count;
     }

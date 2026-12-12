@@ -125,7 +125,7 @@ public sealed class SurfaceTooLargeException : ArgumentOutOfRangeException
 /// <item>Blurs are clamped to a standard deviation of 256 device pixels.</item>
 /// </list>
 /// </summary>
-public static class DisplayListRasterizer
+public static partial class DisplayListRasterizer
 {
     /// <summary>Largest surface edge in device pixels.</summary>
     public const int MaxDimension = 16384;
@@ -197,7 +197,7 @@ public static class DisplayListRasterizer
             RectI area = new(x0, y0, x1 - x0, y1 - y0);
             // The region is cleared before anything is drawn, so no pixel of the surface is read. Items that read pixels around the
             // region (3D projection, backdrop filters) need the whole surface and take the full-size canvas.
-            bool windowed = !ReadsAroundRegion(list);
+            bool windowed = !list.ReadsAroundRegion;
             using Rasterizer r = new(list, surface.Width, surface.Height, o, cancellationToken, windowed ? area : null);
             if (windowed)
             {
@@ -215,20 +215,6 @@ public static class DisplayListRasterizer
         {
             throw new RasterizationException("The display list could not be rasterized: " + ex.Message, ex);
         }
-    }
-
-    private static bool ReadsAroundRegion(DisplayList list)
-    {
-        for (int i = 0; i < list.Count; i++)
-        {
-            ItemKind k = list[i].Kind;
-            if (k is ItemKind.PushTransform3D or ItemKind.BackdropFilter)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static void CheckArgs(int width, int height, RasterOptions o)

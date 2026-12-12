@@ -33,6 +33,10 @@ public sealed partial class DisplayList
     private const int FlagSyntheticBold = 2;
 
     internal ItemRecord[] _items = new ItemRecord[64];
+
+    // True once the list has held an item that reads pixels around the area it draws (3D projection, backdrop filter) since the last Clear. A redraw of a
+    // small region asks it instead of walking the list; it can stay set after the item was rewritten away, which only makes a redraw take the full surface.
+    internal bool ReadsAroundRegion { get; private set; }
     private int _count;
 
     internal float[] _num = new float[512];
@@ -126,6 +130,7 @@ public sealed partial class DisplayList
         _top = -1;
         _depth = 0;
         _requiredMinor = 0;
+        ReadsAroundRegion = false;
         IdSalt = 0;
         FrameSerial = 0;
     }
