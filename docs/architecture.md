@@ -392,7 +392,7 @@ are reused, so a relayout of unchanged content allocates nothing.
   fixed and sticky item the last paint emitted and calls `PatchTransform` on those that changed; the damage is the old and new
   bounds of what moved, clipped by the container, and nothing allocates. The patched list equals a fresh paint (tested by comparing
   ids, bounds and both hashes). The sequence for a host is: `page.Scroll.SetOffset(box, x, y)`, `painter.PatchScroll(retained)`,
-  draw the damage.
+  draw the damage. `PatchScroll` returns -1 when the painter's memory was freed since the last paint (`InteractivePage.TrimMemory`): paint the list again.
 - **Sticky shifts** are `StickyPositioning.Offset(borderBox, margins, containingBlock, scrollport, scroll, insets)`, a pure
   function: on each axis the box is moved inward of the scrollport edge by its inset (the scrollport shifted by the scroll offset,
   in unscrolled coordinates) and then limited so its margin box stays in its containing block (the parent's content box); with
