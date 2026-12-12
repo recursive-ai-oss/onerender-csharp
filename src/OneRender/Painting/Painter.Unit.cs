@@ -184,7 +184,8 @@ public sealed partial class Painter
 
         for (int t = 0; t < boxes.TouchedCount; t++)
         {
-            if (!InsideBox(boxes.TouchedAt(t), bBox))
+            // The control's own style (its focus border, say) is painted outside the range of items that is replaced.
+            if (boxes.TouchedAt(t) == bBox || !InsideBox(boxes.TouchedAt(t), bBox))
             {
                 return Decline(168);
             }

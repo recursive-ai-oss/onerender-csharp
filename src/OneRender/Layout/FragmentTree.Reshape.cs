@@ -294,18 +294,9 @@ public sealed partial class FragmentTree
         {
             if (_kind[f] == (byte)FragmentKind.Box)
             {
-                int b = _box[f];
-                if (_boxLast[b] >= 0)
-                {
-                    _nextOfBox[_boxLast[b]] = f;
-                }
-                else
-                {
-                    _boxFirst[b] = f;
-                }
-
-                _boxLast[b] = f;
+                // A box the change added to the box tree may be past the ends of the chain columns.
                 _nextOfBox[f] = -1;
+                LinkBox(_box[f], f);
             }
 
             int c = _first[f];
