@@ -106,6 +106,12 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private bool InTopLayer(Node element)
+    {
+        MutableNode m = _bridge.Snap.ToMutable(element);
+        return !m.IsNull && (_bridge.Doc.GetFormState(m, FormStateKind.PopoverOpen) == true || _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true);
+    }
+
     // Records a modal or popover change. Returns whether the top layer's membership changed.
     private bool NoteTopLayer(Node element, bool inLayer)
     {
@@ -284,7 +290,8 @@ public sealed partial class InteractivePage
                     _domFormApply[apply++] = new FormStateChange(InSnapshot(page), c.Kind, c.Value);
                     if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
                     {
-                        topLayerChanged |= NoteTopLayer(c.Element, c.Value == true);
+                        // An element is in the top layer while it is a showing popover or a modal; a report about one of the two says nothing of the other.
+                        topLayerChanged |= NoteTopLayer(c.Element, InTopLayer(c.Element));
                         if (c.Kind == FormStateKind.Modal)
                         {
                             topLayerChanged |= NoteModal(c.Element, c.Value == true);

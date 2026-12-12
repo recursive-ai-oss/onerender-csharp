@@ -32,3 +32,9 @@ Dialogs and popovers share one stack in the order they opened, and a close reque
 - A dialog whose `closedby` takes no close request stays on the stack, so the popovers above it still close first and Escape then does nothing.
 
 `tests/OneRender.Tests/CloseRequestTests` replays about sixty scenarios against Chrome's recorded answers (`testdata/interaction/chrome/close-requests.json`, made by `tools/interaction/close-requests.mjs`).
+
+## Top layer: hit testing, focus and inertness
+
+Modal dialogs and showing popovers are in the top layer in the order they were added, and each paints, and takes pointer events, above everything added before it and above its own `::backdrop`. A popover opened inside a modal dialog, a dialog inside a dialog and a modal opened from a popover all follow that order. While a modal dialog is open, everything outside it and outside what lies above it in the top layer is inert: not hit, not focusable, and its `::backdrop` takes the clicks, reaching the dialog as the target. A press on an open dialog's own area (modal or not) focuses the dialog.
+
+Known differences from Chrome: its `:hover` chain for a top-layer box stops at that box, while the cascade here also hovers the DOM ancestors, and its first Tab in a few shapes starts from a sequential focus starting point other than the focused element. `tests/OneRender.Tests/TopLayerHitTests` replays Chrome's answers for 19 page shapes (`testdata/interaction/chrome/top-layer-hits.json`, made by `tools/interaction/top-layer-hits.mjs`).

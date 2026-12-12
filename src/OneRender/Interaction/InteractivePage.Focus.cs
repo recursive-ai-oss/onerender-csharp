@@ -293,8 +293,9 @@ public sealed partial class InteractivePage
                 return target;
             }
 
-            // A press on a modal dialog outside its controls leaves focus on the dialog, not on the page behind it.
-            if (FocusRules.IsHtml(e, "dialog") && FocusRules.HasAttribute(e, "open") && _bridge.Doc.GetFormState(_bridge.ToMutable(e), FormStateKind.Modal) == true)
+            // A press on an open dialog outside its controls leaves focus on the dialog (the reference browser does so for modal and
+            // non-modal ones alike), not on the page behind it.
+            if (FocusRules.IsHtml(e, "dialog") && FocusRules.HasAttribute(e, "open"))
             {
                 return e;
             }

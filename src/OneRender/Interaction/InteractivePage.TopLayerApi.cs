@@ -234,6 +234,14 @@ public sealed partial class InteractivePage
         Node control = FocusDelegate(dialog);
         if (control.IsNull)
         {
+            // HTML "dialog focusing steps": the dialog itself, unless it cannot take focus. A non-modal dialog opened behind a modal one is
+            // inert (HTML §6.6.3), so focus stays where it was.
+            OneRender.Tree.StyledNode styled = _page.Styled.FindBySource(dialog.Index);
+            if (!styled.IsNull && styled.Values.Inert)
+            {
+                return InputOutcome.None;
+            }
+
             control = dialog;
         }
 
