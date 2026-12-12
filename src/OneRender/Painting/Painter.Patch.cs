@@ -21,6 +21,10 @@ public sealed partial class Painter
     // Where the items of a box's outline stand (the outline is painted when its owner is left, not with the box).
     private int[] _olStart = new int[64];
     private int[] _olCount = new int[64];
+
+    // Where the scroll bars of a scroll container stand: they are painted when the container is left, outside the span of any fragment.
+    private int[] _barStart = new int[64];
+    private int[] _barCount = new int[64];
     private byte[] _jflags = new byte[64];
 
     // Where the fragment sits in its paint owner's order: the phase list it is linked into and, for z-ordered entries, its z-index.
@@ -39,6 +43,9 @@ public sealed partial class Painter
     // Some fragment below this one was painted inside clips of containing blocks that lie above it in the tree (a stacking-context child
     // reached through this one). Those clips come from this fragment's geometry, so a change here may change what it painted.
     private const byte JBelow = 16;
+
+    // Set with JUnpatchable on a scroll container whose only scopes are its clip, its scroll transform and its bars: its items can be moved with the box.
+    private const byte JScroller = 32;
 
     private int[] _rMark = new int[64];
     private int[] _rDone = new int[64];
@@ -127,6 +134,11 @@ public sealed partial class Painter
         if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.ClipProp || fr.ClampClip || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0)
         {
             _jflags[f] |= JUnpatchable;
+            if (fr.PreClips == 0 && !fr.Group && !fr.Host && !fr.ClipProp && !fr.ClampClip && !fr.Outer && fr.FxOuter == 0 && fr.FxInner == 0 && fr.Clip
+                && _patchCount - entriesBefore == (fr.Scroll ? 1 : 0))
+            {
+                _jflags[f] |= JScroller;
+            }
         }
 
         if (fr.PreClips > 0)
@@ -555,6 +567,7 @@ public sealed partial class Painter
         {
             if (!Rewrite(_rList[k], damage))
             {
+                LastReclassifyFragment = _rList[k];
                 return Fail();
             }
         }
@@ -674,7 +687,7 @@ public sealed partial class Painter
         int oldCount = _spanCount[x];
         int tail = _list.Count;
         // Whether the items may come out in another number is known only for plain boxes and text; the rest must come out as they were.
-        bool plain = (_flags[x] & FlagAtomic) == 0 && _journalEditView is null && (_hostEdit is null || _hostOnlyRange) && _edit is null;
+        bool plain = (_flags[x] & FlagAtomic) == 0 && !PaintsEditingState(x);
         _list.BeginRewrite(start, oldCount, damage, plain);
         int entries = _patchCount;
         if ((_flags[x] & FlagAtomic) != 0)
@@ -716,6 +729,57 @@ public sealed partial class Painter
         }
 
         return true;
+    }
+
+    // Whether the fragment holds the selection, caret or composition of the control or host being edited: its items are written again from the editing view and must
+    // come out in the number they were. Any other fragment (a row whose hover background comes and goes) may change its number of items while something is edited.
+    private bool PaintsEditingState(int x)
+    {
+        if (_journalEditView is null && _hostEdit is null && _edit is null)
+        {
+            return false;
+        }
+
+        if (_journalEditView is not null && (x == _journalSelFragment || x == _journalCaretFragment))
+        {
+            return true;
+        }
+
+        if (_edit is not null && (x == _slotFragment || x == _caretFrag))
+        {
+            return true;
+        }
+
+        if (_hostEdit is null)
+        {
+            return _journalEditView is null && _edit is not null;
+        }
+
+        if (x == _hostCaretFragment)
+        {
+            return true;
+        }
+
+        int box = _tree.BoxOf(x);
+        if (box < 0)
+        {
+            return true;
+        }
+
+        if (box == _hostCaretBox || box == _hostEmptyBox || box == _hostCompBox)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < _hostEdit.SegmentCount; i++)
+        {
+            if (_hostSegBox[i] == box)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The painter's record of where each fragment's items stand, after the range of one fragment was replaced by another number of items. Fragments that
@@ -774,10 +838,21 @@ public sealed partial class Painter
                     _olCount[f] = 0;
                 }
             }
+
+            if (_barStart[f] >= 0)
+            {
+                _barStart[f] = _list.MapIndex(_barStart[f]);
+                if (_barStart[f] < 0)
+                {
+                    _barCount[f] = 0;
+                }
+            }
         }
 
         _canvasStart = _list.MapIndex(_canvasStart);
         _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
+        _caretItem = _caretItem >= 0 ? _list.MapIndex(_caretItem) : -1;
+        _slotFirst = _slotFirst >= 0 ? _list.MapIndex(_slotFirst) : -1;
         _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
         _spanStart[x] = start;
         _spanCount[x] = newCount;

@@ -113,6 +113,7 @@ public class EditShapeCostTimingTests
         BlockLayoutEngine.ShiftedLayoutEnabled = shift;
         HitTester.ShiftEnabled = shift;
         Painter.ShiftPaintEnabled = shift;
+        Painter.ScrollerBarsPatchEnabled = Environment.GetEnvironmentVariable("ONERENDER_NOBARS") != "1";
         string top = "", head = "";
         string longText = string.Join("\n", Enumerable.Range(0, 1000).Select(i => "line " + i));
         switch (name)

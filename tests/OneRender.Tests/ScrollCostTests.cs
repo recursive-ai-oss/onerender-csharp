@@ -337,7 +337,7 @@ public class ScrollCostTests
 
     // ---------------------------------------------------------------- scrolls move pixels
 
-    private static string Rows2(int n, string style = "height:24px;padding:0 6px;border-bottom:1px solid #ddd")
+    internal static string Rows2(int n, string style = "height:24px;padding:0 6px;border-bottom:1px solid #ddd")
     {
         var sb = new StringBuilder();
         for (int i = 0; i < n; i++)
@@ -348,7 +348,7 @@ public class ScrollCostTests
         return sb.ToString();
     }
 
-    private static string Doc(string body, string head = "") =>
+    internal static string Doc(string body, string head = "") =>
         "<!DOCTYPE html><style>" + head + "</style><body style='margin:0;background:#fff;font:14px sans-serif'>" + body + "</body>";
 
     public static TheoryData<string, string> MoveScenes() => new()
@@ -567,15 +567,17 @@ public class ScrollCostTests
             "textarea" => "<textarea id=f style='display:block;width:200px;height:60px'>one two three</textarea>",
             _ => "<input id=f style='display:block;width:200px' value='hello world'>",
         };
+        Painter.ScrollerBarsPatchEnabled = Environment.GetEnvironmentVariable("ONERENDER_NOBARS") != "1";
         var (page, painter, list, options) = Open(EditorInScroller(rows, editor));
         var ro = new RasterOptions();
         var surface = DisplayListRasterizer.Render(list.Current, W, H, ro);
         list.ClearDamage();
         Node f = Ix.Id(page, "f");
+        double t = 1000;
         page.Focus(f);
         page.SetSelection(f, 0, 0);
-        double t = 1000;
         var steps = new List<(string Label, Action Act)> { ("type", () => page.InsertText("x", t += 16)) };
+
         if (name == "grow-editor")
         {
             steps.Add(("enter", () => page.HandleKey(new KeyInput { Key = "Enter", Code = "Enter", Down = true, Time = t += 16 })));
@@ -618,6 +620,35 @@ public class ScrollCostTests
             sb.Append($" patched {painter.PatchedPaints} unit {painter.UnitRepaints} shifted {painter.ShiftedPaints} reshaped {painter.ReshapedPaints}; last declines: patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}'; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail}");
             File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb + "\n");
         }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(2f)]
+    public void AnEditThatGrowsAScrollerContentRepaintsTheEditorAndTheBars(float dpr)
+    {
+        // A short scroller: each new line changes the thumb's length and the range the scroll position is clamped to.
+        var (page, painter, list, options) = Open(Doc("<div id=s style='height:150px;overflow:auto'><div id=f contenteditable style='width:200px'>abc</div>" + Rows2(8, "height:20px") + "</div>"));
+        var ro = new RasterOptions { DevicePixelRatio = dpr };
+        RgbaImage surface = DisplayListRasterizer.Render(list.Current, (int)(W * dpr), (int)(H * dpr), ro);
+        list.ClearDamage();
+        Node f = Ix.Id(page, "f");
+        page.Focus(f);
+        page.SetSelection(f, 0, 0);
+        double t = 1000;
+        for (int i = 0; i < 6; i++)
+        {
+            page.HandleKey(new KeyInput { Key = i < 4 ? "Enter" : "Backspace", Code = i < 4 ? "Enter" : "Backspace", Down = true, Time = t += 16 });
+            page.Advance(t += 16);
+            page.Repaint(painter, list, in options);
+            DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
+            list.ClearDamage();
+            var fresh = new RetainedDisplayList();
+            new Painter().Paint(page.Page.Fragments, fresh, options with { Form = page.Page.Form, Editing = page.Page.Form.ActiveView, HostEditing = page.Page.Form.HostView, Spelling = page.Page.Form.Spelling, SmallResizeHandle = false });
+            Assert.True(DisplayListRasterizer.Render(fresh.Current, (int)(W * dpr), (int)(H * dpr), ro).Pixels.AsSpan().SequenceEqual(surface.Pixels), "step " + i);
+        }
+
+        Assert.True(painter.ReshapedPaints >= 4, "the scroller's bars were rewritten in place, reshaped " + painter.ReshapedPaints + ", unit decline " + painter.LastUnitDecline);
     }
 
     [Theory]

@@ -424,6 +424,15 @@ public sealed partial class Painter
                     _olCount[f] = 0;
                 }
             }
+
+            if (_barStart[f] >= 0)
+            {
+                _barStart[f] = _list.MapIndex(_barStart[f]);
+                if (_barStart[f] < 0)
+                {
+                    _barCount[f] = 0;
+                }
+            }
         }
 
         _canvasStart = _list.MapIndex(_canvasStart);

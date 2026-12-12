@@ -581,4 +581,91 @@ public class ScrollbarTests
         // No bar items: the page is the box, the child and the background fills only.
         Assert.Equal(0, p.Page.Boxes.BarsOf(p.Page.Boxes.PrincipalBox(p.Page.Styled.FindBySource(p.Page.Document.GetElementById("s").Index)).Index));
     }
+
+    // ------------------------------------------------------------------ HitsScrollbar
+
+    [Fact]
+    public void HitsScrollbarIsTrueOnTheViewportBarPartsAndFalseOnContent()
+    {
+        InteractivePage p = Page("<div style='height:1200px'>x</div>", 400, 300);
+        Assert.True(p.HitsScrollbar(392, 5));    // up button
+        Assert.True(p.HitsScrollbar(392, 100));  // track or thumb
+        Assert.True(p.HitsScrollbar(392, 295));  // down button
+        Assert.False(p.HitsScrollbar(200, 100));
+        Assert.False(p.HitsScrollbar(384, 100));
+        Assert.False(p.HitsScrollbar(-5, 100));
+        Assert.False(p.HitsScrollbar(900, 100));
+    }
+
+    [Fact]
+    public void HitsScrollbarCoversAContainersThumbTrackButtonsAndCorner()
+    {
+        InteractivePage p = Page("<div id=s style='overflow:scroll;position:absolute;left:10px;top:10px;width:200px;height:100px'><div style='width:500px;height:300px'></div></div>");
+        Assert.True(p.HitsScrollbar(202, 15));   // button
+        Assert.True(p.HitsScrollbar(202, 35));   // thumb
+        Assert.True(p.HitsScrollbar(202, 70));   // track
+        Assert.True(p.HitsScrollbar(50, 102));   // horizontal bar
+        Assert.True(p.HitsScrollbar(202, 102));  // corner
+        Assert.False(p.HitsScrollbar(100, 50));
+        Assert.False(p.HitsScrollbar(250, 50));  // outside the box
+    }
+
+    [Fact]
+    public void HitsScrollbarFollowsScrollOffsetsAndTransforms()
+    {
+        InteractivePage p = Page("<div style='transform:translate(100px,50px)'><div id=s style='overflow:auto;width:200px;height:100px'><div style='height:300px'></div></div></div><div id=o style='overflow:auto;position:absolute;left:0;top:200px;width:300px;height:100px'><div id=i style='overflow:auto;margin-top:60px;width:200px;height:60px'><div style='height:200px'></div></div></div>");
+        // The bar of #s is at x 285..300 (page x 185..200 shifted by 100), y 50..150.
+        Assert.True(p.HitsScrollbar(292, 100));
+        Assert.False(p.HitsScrollbar(192, 100));
+        Assert.False(p.HitsScrollbar(250, 100));
+        // The inner scroller sits 60px down inside the outer one; scrolling the outer moves its bar under the point.
+        Assert.False(p.HitsScrollbar(192, 245));
+        Assert.True(p.ScrollElementTo(Ix.Id(p, "o"), 0, 20));
+        Assert.True(p.HitsScrollbar(192, 245));
+        Assert.True(p.HitsScrollbar(192, 270));
+        Assert.False(p.HitsScrollbar(100, 270));
+    }
+
+    [Fact]
+    public void HitsScrollbarIsFalseWithScrollbarWidthNone()
+    {
+        InteractivePage p = Page(Box.Replace("overflow:auto", "overflow:auto;scrollbar-width:none", StringComparison.Ordinal));
+        for (double y = 10; y < 110; y += 5)
+        {
+            Assert.False(p.HitsScrollbar(202, y));
+            Assert.False(p.HitsScrollbar(209, y));
+        }
+    }
+
+    [Fact]
+    public void HitsScrollbarAgreesWithAPressOnTheBar()
+    {
+        const string body = "<div id=s style='overflow:auto;position:absolute;left:10px;top:10px;width:200px;height:100px'><div style='width:600px;height:500px'></div></div>";
+        InteractivePage p = Page("<div style='height:1200px;width:1200px'></div>" + body);
+        int agreed = 0;
+        for (int y = -2; y < 300; y += 3)
+        {
+            for (int x = -2; x < 400; x += 3)
+            {
+                // A press on a bar scrolls the page or drags the thumb; it is told by scrolling from the middle and pressing, moving, releasing.
+                bool predicted = p.HitsScrollbar(x, y);
+                p.ScrollElementTo(Ix.Id(p, "s"), 150, 150);
+                p.ScrollViewportTo(300, 300);
+                (double bx, double by) = (p.Scroll.GetOffset(p.Page.Fragments, BoxOf(p, "s")).X, p.Scroll.GetOffset(p.Page.Fragments, BoxOf(p, "s")).Y);
+                (double vx, double vy) = (p.Scroll.ViewportX, p.Scroll.ViewportY);
+                p.HandlePointer(Ix.Down(x, y));
+                p.HandlePointer(Ix.Move(x + 6, y + 6, 1, MouseButtons.Primary));
+                p.HandlePointer(Ix.Up(x + 6, y + 6, 2));
+                (double ax, double ay) = (p.Scroll.GetOffset(p.Page.Fragments, BoxOf(p, "s")).X, p.Scroll.GetOffset(p.Page.Fragments, BoxOf(p, "s")).Y);
+                bool scrolled = ax != bx || ay != by || p.Scroll.ViewportX != vx || p.Scroll.ViewportY != vy;
+                if (scrolled)
+                {
+                    Assert.True(predicted, "a press at " + x + "," + y + " scrolled but HitsScrollbar was false");
+                    agreed++;
+                }
+            }
+        }
+
+        Assert.True(agreed > 40);
+    }
 }

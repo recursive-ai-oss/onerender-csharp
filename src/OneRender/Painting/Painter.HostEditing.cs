@@ -13,8 +13,6 @@ public sealed partial class Painter
 
     private HostEditView? _hostEdit;
 
-    // The view carries only the selected range: no caret or preedit whose items have fixed places, so a fragment may paint more or fewer items than before.
-    private bool _hostOnlyRange;
     private int _hostCaretBox = -1;
     private int _hostCaretFragment = -1;
     private int _hostEmptyBox = -1;
@@ -26,7 +24,6 @@ public sealed partial class Painter
     private void ResolveHostEditing(in PaintOptions options)
     {
         _hostEdit = null;
-        _hostOnlyRange = false;
         _hostCaretBox = _hostCaretFragment = _hostEmptyBox = _hostCompBox = -1;
         _hostEmptyDone = false;
         HostEditView? v = options.HostEditing;
@@ -54,7 +51,6 @@ public sealed partial class Painter
         }
 
         _hostEdit = v;
-        _hostOnlyRange = _selRange && segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0;
         if (_hostCaretBox >= 0)
         {
             // The fragment that holds the caret (found in the off phase of the blink too, where it paints a transparent item so that a blink rewrites it in place): the one whose text covers its offset, else the last one that ends there.
