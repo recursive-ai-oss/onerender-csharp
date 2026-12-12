@@ -132,6 +132,12 @@ public sealed partial class Painter
     // Whether an old fragment's items take part in a stretch; adds them to it.
     private bool TakeOld(int f)
     {
+        // A ring is painted outside the fragment's span, so a box whose only items are its ring has an empty span but still leaves the ring in the list.
+        if ((_jflags[f] & JOutline) != 0 && f != _rsRoot)
+        {
+            return Decline(1303);
+        }
+
         if (_spanStart[f] < 0 || _spanCount[f] <= 0)
         {
             return true;

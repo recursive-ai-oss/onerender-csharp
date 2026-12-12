@@ -28,15 +28,17 @@ public class StructuralPatchTests
         var d = new TheoryData<string, float, int, bool>();
         foreach (float dpr in new[] { 1f, 2f })
         {
-            foreach (string scene in new[] { "plain", "background", "wrapped", "nested", "clip", "scroller", "positioned", "decorated", "ordered", "outlined", "opacity" })
+            foreach (string scene in new[] { "plain", "background", "wrapped", "nested", "clip", "scroller", "positioned", "decorated", "ordered", "outlined", "boxshadow", "textshadow", "opacity" })
             {
                 d.Add(scene, dpr, 7, false);
                 d.Add(scene, dpr, 11, false);
 
-                // The row painted again alone in a reshaped block leaves a stale outline ring on the row after it (a defect of that path, not of following fragments).
-                if (scene != "outlined")
+                // Ink that reaches outside the border box (rings, shadows) has to be damaged where it stood and where it stands.
+                d.Add(scene, dpr, 5, true);
+                if (scene is "outlined" or "boxshadow" or "textshadow")
                 {
-                    d.Add(scene, dpr, 5, true);
+                    d.Add(scene, dpr, 13, true);
+                    d.Add(scene, dpr, 21, true);
                 }
             }
         }
@@ -46,9 +48,9 @@ public class StructuralPatchTests
 
     private static string Html(string scene, int rows)
     {
-        string head = "<style>.r{margin:0}.bg .r{background:#eef;border-bottom:1px solid #99a}.w{width:150px}.n b{color:#a00}.dec{text-decoration:underline}.out .r:nth-child(5){outline:2px solid #c0c}</style>";
+        string head = "<style>.r{margin:0}.bg .r{background:#eef;border-bottom:1px solid #99a}.w{width:150px}.n b{color:#a00}.dec{text-decoration:underline}.out .r:nth-child(5){outline:2px solid #c0c}.bs .r:nth-child(5),.bs .r:nth-child(9){box-shadow:0 0 6px 3px #06c;background:#fed}.ts .r:nth-child(3n){text-shadow:3px 2px 2px #c00}</style>";
         string listStyle = "margin:0;padding:0;list-style:none";
-        string cls = scene == "background" ? "bg" : scene == "wrapped" ? "w" : scene == "nested" ? "n" : scene == "outlined" ? "out" : "";
+        string cls = scene == "background" ? "bg" : scene == "wrapped" ? "w" : scene == "nested" ? "n" : scene == "outlined" ? "out" : scene == "boxshadow" ? "bs" : scene == "textshadow" ? "ts" : "";
         var sb = new StringBuilder("<!DOCTYPE html>").Append(head).Append("<body style=\"margin:0;font:14px/20px sans-serif\"><div style=\"height:26px;background:#cde\"><span id=lb>Title</span></div>");
         string open = scene switch
         {
