@@ -7,7 +7,7 @@ using OneRender.Painting;
 
 // Usage: appscale click <lines> | idle <rows> | mem <rows> | para <paragraphs> | heap <rows> | heappara <paragraphs>
 string mode = args.Length > 0 ? args[0] : "click";
-int n = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 1000;
+int n = args.Length > 1 && int.TryParse(args[1], System.Globalization.CultureInfo.InvariantCulture, out int n0) ? n0 : 1000;
 
 string Textarea(int lines)
 {
@@ -277,6 +277,37 @@ else if (mode == "start")
         p.Repaint(painter, list, in po);
         Console.WriteLine($"start {i}: create {create:F0} ms, first paint {Ms(sw):F0} ms");
     }
+}
+else if (mode == "pixels")
+{
+    // pixels <manifest-out> <page.html>... : each page painted in a fresh list and rasterized, one line per page with the SHA-256 of its PNG and of the page painted
+    // again through the retained list after a no-op repaint. Run on two builds and compare the manifests to see that no pixel moved.
+    var lines = new List<string>();
+    var fontsP = FontProviders.CreateDefault();
+    foreach (string file in args.Skip(2))
+    {
+        string html = file switch { "gen:textarea" => Textarea(300), "gen:paras" => Paras(60), "gen:rows" => Rows(60), "gen:editable" => Editable(40), _ => File.ReadAllText(file) };
+        try
+        {
+            var opts = new HtmlPageOptions(fontsP) { ViewportWidth = 800, ViewportHeight = 600 };
+            InteractivePage pg = InteractivePage.Create(html, opts);
+            var pt = new Painter();
+            var rl = new RetainedDisplayList();
+            var o = new PaintOptions(800, 600) { Fonts = fontsP, Scroll = pg.Page.Scroll };
+            pg.Repaint(pt, rl, in o);
+            string a = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(DisplayListRasterizer.Render(rl.Current, 800, 600).ToPng()));
+            pg.Repaint(pt, rl, in o);
+            string b = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(DisplayListRasterizer.Render(rl.Current, 800, 600).ToPng()));
+            lines.Add($"{Path.GetFileName(file)} {a[..16]} {(a == b ? "same" : "RETAINED-DIFFERS")}");
+        }
+        catch (Exception e)
+        {
+            lines.Add($"{Path.GetFileName(file)} error {e.GetType().Name}");
+        }
+    }
+
+    File.WriteAllLines(args[1], lines);
+    Console.WriteLine($"{lines.Count} pages, {lines.Count(l => l.EndsWith("RETAINED-DIFFERS"))} retained differences, {lines.Count(l => l.Contains(" error "))} errors");
 }
 else if (mode == "paint")
 {
