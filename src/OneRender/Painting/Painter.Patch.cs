@@ -147,10 +147,12 @@ public sealed partial class Painter
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
-        _journalEditView = _caretValid && !_caretEmpty && options.Editing is { Multiline: true } view ? view : null;
+        // A single-line field is patched too, when its text is one fragment: that fragment's span holds the field's clip and shift items, so
+        // rewriting it follows the scroll that typing causes.
+        _journalEditView = _caretValid && !_caretEmpty && options.Editing is { } view && (view.Multiline || _slotFragment == _caretFrag) ? view : null;
         if (_journalEditView is not null)
         {
-            _journalEditSig = EditSignature.Of(_journalEditView);
+            _journalEditSig = PatchSignature(_journalEditView);
             _journalSelFragment = _slotFragment;
             _journalCaretFragment = _caretFrag;
         }
@@ -165,9 +167,13 @@ public sealed partial class Painter
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio
         && !o.Tags && SameEditing(o.Editing) && (o.HostEditing is null) == (_journalOptions.HostEditing is null) && o.Spelling is null && !_journalSpelling && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
 
-    // Either nothing is edited, or the same multi-line control is edited with the same view and only its caret and selection moved.
+    // Either nothing is edited, or the same control is edited with the same view and what it shows (text, caret, selection) may have changed.
     private bool SameEditing(TextEditView? now) =>
-        now is null ? _journalOptions.Editing is null : _journalEditView is not null && ReferenceEquals(now, _journalEditView) && EditSignature.Of(now).Equals(_journalEditSig);
+        now is null ? _journalOptions.Editing is null : _journalEditView is not null && ReferenceEquals(now, _journalEditView) && PatchSignature(now).Equals(_journalEditSig);
+
+    // What must be equal for a rewrite of the edited text to be enough. The scroll of a single-line field is not part of it: the rewrite
+    // writes the field's clip and shift items again from the view.
+    private static EditSignature PatchSignature(TextEditView e) => EditSignature.Of(e) with { ScrollX = 0 };
 
     /// <summary>
     /// Brings the retained list up to date by painting again only the fragments that can look different, over the items they wrote
@@ -212,6 +218,7 @@ public sealed partial class Painter
             {
                 // The items are where they were, so the caret's record stands, now for this tree version.
                 _caretVersion = fragments.Version;
+                _caretSignature = EditSignature.Of(_journalEditView);
             }
 
             PatchedPaints++;
@@ -296,10 +303,16 @@ public sealed partial class Painter
             Mark(_journalCaretFragment);
 
             // Typing keeps the caret in view by scrolling the control, in the same step as the edit.
-            if (PatchScrollCore(_list, retained.Damage) == CullExceeded)
+            int scrolled = PatchScrollCore(_list, retained.Damage);
+            if (scrolled == CullExceeded)
             {
                 // The scroll moved further than the margin the list was painted with: the content now in view was left out.
                 return false;
+            }
+
+            if (scrolled > 0)
+            {
+                _list.ImagesRewritten = true;
             }
         }
 

@@ -297,6 +297,9 @@ public sealed partial class DisplayList
         Grow(ref _strings, (2 * _stringCount) + 16);
     }
 
+    /// <summary>True when a rewrite since the flag was last cleared changed an image item (its handle or where it is drawn). The host's image visibility report depends only on those.</summary>
+    internal bool ImagesRewritten { get; set; }
+
     /// <summary>True while a rewrite is open.</summary>
     internal bool Rewriting => _ow >= 0;
 
@@ -379,6 +382,11 @@ public sealed partial class DisplayList
             bool changed = o.ContentHash != n.ContentHash || o.CtxHash != n.CtxHash || o.Device != n.Device;
             if (changed)
             {
+                if (n.Kind == ItemKind.Image)
+                {
+                    ImagesRewritten = true;
+                }
+
                 _owDamage!.Add(o.Device);
                 _owDamage.Add(n.Device);
                 if (push)
