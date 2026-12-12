@@ -187,6 +187,7 @@ public sealed partial class Painter
     private int[] _ordinal = new int[64];
 
     internal int OrdinalOf(int fragment) => _ordinal[fragment];
+    private int[] _fragBox = new int[64];
     private int[] _boxOrdinal = new int[64];
     private double[] _absX = new double[64];
     private double[] _absY = new double[64];
@@ -588,6 +589,7 @@ public sealed partial class Painter
         _listIndex = new int[size];
         _listCount = new int[size];
         _ordinal = new int[size];
+        _fragBox = new int[size];
         _absX = new double[size];
         _absY = new double[size];
         _baseY = new double[size];
@@ -619,6 +621,11 @@ public sealed partial class Painter
     {
         // The patch entries and the fragment positions they read were freed with the arrays; only a paint rebuilds them.
         _trimmed = true;
+        _spareB = null;
+        _spareZ = null;
+        _spareI = null;
+        _spareL = null;
+        _spareD = null;
         _caretValid = false;
         _journalValid = false;
         _journalPending = false;
@@ -636,6 +643,8 @@ public sealed partial class Painter
     {
         int i = 0;
         int visited = 0;
+        int lastVisited = -1;
+        _preorderOk = true;
         while (i >= 0)
         {
             if ((++visited & 511) == 0)
@@ -643,6 +652,8 @@ public sealed partial class Painter
                 ct.ThrowIfCancellationRequested();
             }
 
+            _preorderOk &= i > lastVisited;
+            lastVisited = i;
             Visit(i);
             int c = _tree.FirstChildOf(i);
             if (c >= 0)
@@ -780,6 +791,7 @@ public sealed partial class Painter
         }
 
         _flags[i] = 0;
+        _fragBox[i] = _tree.BoxOf(i);
         _contentLater[i] = false;
         _bordersLater[i] = false;
         _blendInside[i] = false;

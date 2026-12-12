@@ -232,6 +232,12 @@ public sealed partial class Painter
         }
 
         _rsRoot = r;
+        if (delta.AddedCount > 0)
+        {
+            // Fragments in free slots do not stand at their place in tree order.
+            _preorderOk = false;
+        }
+
         for (int k = 0; k < delta.AddedCount; k++)
         {
             _rsMark[delta.AddedAt(k)] = _rsStamp;
@@ -460,8 +466,15 @@ public sealed partial class Painter
             return true;
         }
 
+        bool rows = s == 1 && SnapshotStretch(u0, u1, newFirst, retained.Damage);
         _list.ReplaceRange(u0, u1, newFirst, retained.Damage);
         MapSpansAfterReplace();
+        if (rows)
+        {
+            // Rows bound to other text: the new items stand where the old ones did.
+            TryRowMove(retained.Damage, new ReadOnlySpan<int>(_snapItems, 0, _snapNewCount));
+        }
+
         return true;
     }
 

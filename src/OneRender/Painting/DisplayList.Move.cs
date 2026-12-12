@@ -158,6 +158,66 @@ public sealed partial class DisplayList
         return true;
     }
 
+    /// <summary>
+    /// True when the item is drawn whole: nothing of it is cut off by the clips around it, and the transforms around it are translations. A moved copy of such an item
+    /// looks like the item.
+    /// </summary>
+    internal bool IsDrawnWhole(int index)
+    {
+        ref ItemRecord r = ref _items[index];
+        PushState ps = StateOf(r.Parent);
+        if (!IsTranslation(in ps.Ctm) || ps.Has3D || r.Device.IsEmpty)
+        {
+            return false;
+        }
+
+        return Covers(in ps.Clip, Project(r.Rel, in ps));
+    }
+
+    /// <summary>
+    /// Whether the picture of <paramref name="area"/> is decided by the items in <paramref name="except"/> alone: every other item that touches it paints one color
+    /// over all of it (a background), so a copy of the pixels of one part of the area to another leaves those items as they are. Nothing may read what is behind it.
+    /// </summary>
+    /// <param name="area">The area, in root space.</param>
+    /// <param name="except">The indices of the items that are moved, ascending.</param>
+    internal bool AreaKeepsLookBesides(in RectF area, ReadOnlySpan<int> except)
+    {
+        LastMoveRefusal = "reads";
+        if (ReadsAroundRegion || area.IsEmpty)
+        {
+            return false;
+        }
+
+        for (int k = 0; k < _count; k++)
+        {
+            ref ItemRecord r = ref _items[k];
+            if (r.Kind is ItemKind.BackdropFilter or ItemKind.PushTransform3D or ItemKind.PushFilter or ItemKind.PushMask or ItemKind.PushMaskLayer
+                || (r.Kind == ItemKind.PushGroup && new DisplayItem(this, k).Blend != BlendMode.Normal))
+            {
+                return false;
+            }
+
+            if (r.Kind is >= ItemKind.PushClipRect and <= ItemKind.EndTag or ItemKind.PopFilter or ItemKind.PopMask or ItemKind.PopMaskLayer or ItemKind.PushHostScope or ItemKind.PopHostScope)
+            {
+                continue;
+            }
+
+            if (r.Device.IsEmpty || !r.Device.Touches(area) || except.BinarySearch(k) >= 0)
+            {
+                continue;
+            }
+
+            if (!StaticItemKeepsLook(k, in area))
+            {
+                LastMoveRefusal = "static " + r.Kind + " " + k;
+                return false;
+            }
+        }
+
+        LastMoveRefusal = null;
+        return true;
+    }
+
     // The root-space area the content of a clip push can reach: its shape cut by the clips around it. Empty when it is clipped away entirely.
     internal RectF ClipReachOf(int index)
     {
