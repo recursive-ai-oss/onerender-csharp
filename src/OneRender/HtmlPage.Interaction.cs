@@ -49,7 +49,7 @@ public sealed partial class HtmlPage
             _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
         }
 
-        if (_updater is null || _front is null || NeedsRebuildForPseudoRules(styles) || Styled.HasSplitText)
+        if (_updater is null || _front is null || NeedsRebuildForPseudoRules(styles) || Styled.HasUntrackedText)
         {
             return false;
         }
@@ -158,7 +158,7 @@ public sealed partial class HtmlPage
     internal bool TryRestyleScrollParts(StyleSource styles, ReadOnlySpan<int> parts, double now, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
-        if (_updater is null || _front is null || (st.HasSplitText && !st.SplitByScrollPartsOnly))
+        if (_updater is null || _front is null || (st.HasMarkerText || (st.HasSplitText && !st.SplitByScrollPartsOnly)))
         {
             return false;
         }
@@ -470,7 +470,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
     internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasSplitText)
+        if (_updater is null || _front is null || Styled.HasUntrackedText)
         {
             return false;
         }
@@ -554,7 +554,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the element is not of that shape (the caller builds the page again, which reads the text from the overrides).</returns>
     internal bool TryApplyText(int sourceIndex, string text, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasSplitText || !ApplyElementText(Styled, sourceIndex, text))
+        if (_updater is null || _front is null || Styled.HasUntrackedText || !ApplyElementText(Styled, sourceIndex, text))
         {
             return false;
         }

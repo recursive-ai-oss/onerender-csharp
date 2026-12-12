@@ -190,6 +190,9 @@ public class StructuralEditTimingTests
     [InlineData(20000, "li")]
     [InlineData(100000, "li")]
     
+    [InlineData(1000, "oli")]
+    [InlineData(20000, "oli")]
+    [InlineData(100000, "oli")]
     [InlineData(1000, "div")]
     [InlineData(20000, "div")]
     [InlineData(100000, "div")]
@@ -204,13 +207,14 @@ public class StructuralEditTimingTests
         var sb = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}.r:hover{background:#eee}#ed{min-height:20px;border:1px solid #888}</style><body style='margin:0;font:14px/20px sans-serif'>");
         sb.Append("<button id=bt>b</button><label id=lb for=f>Name</label><input id=f value=hello style='width:300px;height:24px;box-sizing:border-box'>");
         sb.Append("<div id=ed contenteditable=true><p>one</p><p>two</p></div>");
-        sb.Append(tag == "li" ? "<ul id=list style='margin:0;padding:0;list-style:none'>" : "<div id=list>");
+        string item = tag == "oli" ? "li" : tag;
+        sb.Append(tag == "li" ? "<ul id=list style='margin:0;padding:0;list-style:none'>" : tag == "oli" ? "<ol id=list style='margin:0;padding:0 0 0 40px'>" : "<div id=list>");
         for (int i = 0; i < rows; i++)
         {
-            sb.Append('<').Append(tag).Append(" class=r>row ").Append(i).Append("</").Append(tag).Append('>');
+            sb.Append('<').Append(item).Append(" class=r>row ").Append(i).Append("</").Append(item).Append('>');
         }
 
-        sb.Append(tag == "li" ? "</ul></body>" : "</div></body>");
+        sb.Append(tag == "li" ? "</ul></body>" : tag == "oli" ? "</ol></body>" : "</div></body>");
         var fonts = FontProviders.CreateDefault();
         MutableDocument md = MutableDocument.Parse(sb.ToString());
         var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
@@ -221,7 +225,7 @@ public class StructuralEditTimingTests
         MutableNode label = md.DocumentElement.LastChild.FirstChild.NextSibling;
         MutableNode ul = Row(md, 4);
         MutableNode mid = Row(ul, rows / 2), after = mid.NextSibling;
-        MutableNode fresh = md.CreateElement(tag);
+        MutableNode fresh = md.CreateElement(item);
         fresh.SetAttribute("class", "r");
         fresh.AppendChild(md.CreateTextNode("new"));
         int n = 0;

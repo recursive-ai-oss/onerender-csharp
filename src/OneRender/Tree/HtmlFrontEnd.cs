@@ -344,6 +344,8 @@ public sealed partial class HtmlFrontEnd
         _styles = styles;
         _current = styles;
         _columnStyles.Clear();
+        // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
+        _listCounts.Clear();
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
         int idx = AddElement(styles, element, parentIdx, depth);
         if (idx >= 0 && ShouldDescend(idx))
@@ -1051,7 +1053,7 @@ public sealed partial class HtmlFrontEnd
         if (idx >= 0)
         {
             _tree.SetText(idx, text);
-            _tree.HasSplitText = true; // the page is built from parts the in-place paths do not track
+            _tree.HasMarkerText = true; // numbers and strings depend on the item's place in its list, which the in-place paths do not track
         }
 
         return true;

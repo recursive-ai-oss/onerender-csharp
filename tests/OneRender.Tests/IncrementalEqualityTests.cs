@@ -11,7 +11,7 @@ namespace OneRender.Tests;
 /// </summary>
 public class IncrementalEqualityTests
 {
-    private static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
+    internal static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
     {
         long nothing = 0, paint = 0, patched = 0, rebuilt = 0, reused = 0, repainted = 0;
         var fonts = FontProviders.CreateDefault();
@@ -56,6 +56,16 @@ public class IncrementalEqualityTests
     {
         string stats = Run(5000, 8, 120, 120);
         Console.WriteLine("STATS " + stats);
+    }
+
+    // The mutation path of an interactive page (inserts, removals, moves, display toggles, details, ordered lists) in longer batches.
+    [Fact]
+    public void MutationPathBatchesEqualAFreshPage()
+    {
+        for (int seed = 100; seed < 116; seed++)
+        {
+            StructuralEditEqualityTests.RunRandom(seed, 60);
+        }
     }
 
     [Fact]

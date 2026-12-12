@@ -956,6 +956,12 @@ public sealed partial class StyledTree : IStyleHolder
 
     private bool _hasSplitText, _splitByScrollPartsOnly;
 
+    /// <summary>True when a list marker holds generated text (a number, a string): the in-place restyle and text paths leave such pages alone, and a change to a list is applied by building the list again where it stands.</summary>
+    internal bool HasMarkerText { get; set; }
+
+    /// <summary>True when something the in-place restyle and text paths do not track was made while building: split text or marker text.</summary>
+    internal bool HasUntrackedText => _hasSplitText || HasMarkerText;
+
     /// <summary>Records that scroll parts (buttons, groups, markers) are what keeps edits from being applied in place. Keeps that distinction only while nothing else split the text.</summary>
     internal void NoteScrollPartsSplit()
     {

@@ -185,6 +185,8 @@ public sealed partial class Painter
     private int[] _listIndex = new int[64];
     private int[] _listCount = new int[64];
     private int[] _ordinal = new int[64];
+
+    internal int OrdinalOf(int fragment) => _ordinal[fragment];
     private int[] _boxOrdinal = new int[64];
     private double[] _absX = new double[64];
     private double[] _absY = new double[64];
@@ -1078,13 +1080,72 @@ public sealed partial class Painter
         _sortCount++;
     }
 
+    // Whether fragment a comes before fragment b in tree order. Fragment numbers follow tree order after a layout of the whole page, but a layout of one
+    // box writes new fragments where it finds room, so pieces of one split box are compared by where they stand in the tree.
+    private bool PrecedesInTree(int a, int b)
+    {
+        if (a == b)
+        {
+            return false;
+        }
+
+        int da = 0, db = 0;
+        for (int x = a; (x = _tree.ParentOf(x)) >= 0;)
+        {
+            da++;
+        }
+
+        for (int x = b; (x = _tree.ParentOf(x)) >= 0;)
+        {
+            db++;
+        }
+
+        int ia = a, ib = b;
+        int ca = -1, cb = -1;
+        while (da > db)
+        {
+            ca = ia;
+            ia = _tree.ParentOf(ia);
+            da--;
+        }
+
+        while (db > da)
+        {
+            cb = ib;
+            ib = _tree.ParentOf(ib);
+            db--;
+        }
+
+        if (ia == ib)
+        {
+            // One holds the other: the outer one comes first.
+            return ca < 0 && cb >= 0;
+        }
+
+        while (_tree.ParentOf(ia) != _tree.ParentOf(ib))
+        {
+            ia = _tree.ParentOf(ia);
+            ib = _tree.ParentOf(ib);
+        }
+
+        for (int s = _tree.NextSiblingOf(ia); s >= 0; s = _tree.NextSiblingOf(s))
+        {
+            if (s == ib)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void LinkSorted()
     {
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
-            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && _sortFrags[m] < _sortFrags[m - 1]; m--)
+            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && PrecedesInTree(_sortFrags[m], _sortFrags[m - 1]); m--)
             {
                 (_sortFrags[m], _sortFrags[m - 1]) = (_sortFrags[m - 1], _sortFrags[m]);
             }
