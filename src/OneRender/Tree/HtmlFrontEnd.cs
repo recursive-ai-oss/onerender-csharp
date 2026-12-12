@@ -29,6 +29,9 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal ReferenceTable? References { get; set; }
 
+    /// <summary>How unstyled form controls look (<see cref="HtmlPageOptions.FormTheme"/>).</summary>
+    internal Forms.FormTheme FormTheme { get; set; }
+
     /// <summary>The host's images, to tell a marker image that loads (drawn as an image) from one that does not (the list style type shows instead).</summary>
     internal Painting.IImageSource? Images { get; set; }
 

@@ -71,6 +71,13 @@ public sealed partial class HtmlFrontEnd
     private void AdjustTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
     {
         ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
+        bool phone = FormTheme == FormTheme.Android;
+        if (phone)
+        {
+            AdjustPhoneTemporal(element, ref v, fonts, borderBox, type);
+            return;
+        }
+
         if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-top"))
         {
             v.PaddingTop = Length.Zero;
@@ -143,6 +150,54 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // Chrome for Android (measured in an API 35 emulator): a date, time, month, week or datetime-local input is a field with the style sheet's
+    // padding (1 px, 2 px) and a 1 px border, 10 em wide (15 em for datetime-local) and one line plus 2 px high, whatever the value or the font.
+    // It shows its value as plain text and a drop-down chevron, and a tap opens the system picker, so no editable fields are laid out.
+    private void AdjustPhoneTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
+    {
+        ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
+        if (v.Cursor == CursorKind.Text && (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "cursor")))
+        {
+            v.Cursor = CursorKind.Default;
+        }
+
+        double line = FormMetrics.UsedLineHeight(fonts, in v);
+        double width = Math.Floor((type == TemporalType.DateTimeLocal ? 15 : 10) * v.FontSize * 64) / 64;
+        SetContentWidth(ref v, width, borderBox);
+        SetContentHeight(ref v, line + (2 * v.Zoom), borderBox, stretchable: true);
+        CenterVertically(ref v, line + (2 * v.Zoom), borderBox);
+        SingleLine(ref v);
+        if (Form?.Picker is { } pk && pk.Index == element.Index)
+        {
+            OpenPopupOwner(ref v);
+            v.OutlineStyle = BorderStyleKind.None;
+            v.OutlineAuto = false;
+        }
+    }
+
+    // The value as the phone's field shows it: the fields and the text between them without placeholders, and an hour with no leading zero.
+    private static string PhoneTemporalText(TemporalEditor ed)
+    {
+        if (ed.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder(SeparatorText(ed, -1));
+        for (int i = 0; i < ed.FieldCount; i++)
+        {
+            string text = ed.FieldText(i);
+            if (ed.FieldAt(i) == TemporalField.Hour && text.Length == 2 && text[0] == '0')
+            {
+                text = text.Substring(1);
+            }
+
+            sb.Append(text).Append(SeparatorText(ed, i));
+        }
+
+        return sb.ToString();
+    }
+
     // The popup is positioned against its input and must not be clipped by it.
     private static void OpenPopupOwner(ref ComputedValues v)
     {
@@ -203,6 +258,12 @@ public sealed partial class HtmlFrontEnd
         ComputedValues owner = table[_tree.StyleOf(idx)];
         TemporalEditor ed = EditorForRender(element, type);
         bool disabled = element.Matches(DisabledSelector);
+        if (FormTheme == FormTheme.Android)
+        {
+            AddPhoneTemporalText(idx, ed, in owner);
+            return;
+        }
+
         bool focused = !disabled && Form is not null && Form.TemporalFocus == element.Index;
         double line = FormMetrics.UsedLineHeight(table.Fonts, in owner);
         double icon = type == TemporalType.Time ? Math.Max(line, ClockHeight(in owner)) : line;
@@ -290,6 +351,29 @@ public sealed partial class HtmlFrontEnd
             ind.OutlineOffset = 0;
         }
         _ = Finish(wrap, indBase, in ind);
+    }
+
+    // The text of a phone's date field, inset 4 px from the field's padding edge and clear of the chevron the painter draws at the end.
+    private void AddPhoneTemporalText(int idx, TemporalEditor ed, in ComputedValues owner)
+    {
+        double line = FormMetrics.UsedLineHeight(_tree.Styles.Fonts, in owner);
+        double zoom = owner.Zoom;
+        (StyleId wrapBase, ComputedValues w) = Start(idx, DisplayType.Block);
+        w.BoxSizing = BoxSizingKind.BorderBox;
+        w.Direction = DirectionKind.Ltr;
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(zoom);
+        w.PaddingLeft = Length.FromPx(4 * zoom);
+        w.PaddingRight = Length.FromPx(20 * zoom);
+        w.Width = Length.FromPercent(100);
+        w.Height = Length.FromPx(line + (2 * zoom));
+        w.OverflowX = w.OverflowY = OverflowKind.Hidden;
+        w.LineHeight = Length.FromPx(line);
+        SingleLine(ref w);
+        int wrap = Finish(idx, wrapBase, in w);
+        if (wrap >= 0)
+        {
+            AddText(wrap, PhoneTemporalText(ed));
+        }
     }
 
     // ------------------------------------------------------------------ popups

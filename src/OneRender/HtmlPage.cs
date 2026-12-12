@@ -151,6 +151,12 @@ public sealed class HtmlPageOptions
     /// </summary>
     public bool ResizeHandles { get; init; } = true;
 
+    /// <summary>
+    /// How unstyled form controls look. Default <see cref="Forms.FormTheme.Desktop"/>. A host on a phone sets the theme of the phone's browser so
+    /// that controls the author did not style look like the ones the user knows from there. Author styles and <c>appearance: none</c> win.
+    /// </summary>
+    public Forms.FormTheme FormTheme { get; init; }
+
     // What the options say about the color scheme and forced colors, whichever of the two ways the host gave them.
     internal bool DarkScheme => Media is { } m ? m.ColorScheme == PrefersColorScheme.Dark : PrefersDarkColorScheme;
 
@@ -190,6 +196,7 @@ public sealed class HtmlPageOptions
         SystemColors = SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
+        FormTheme = FormTheme,
     };
 
     // The same options with other env() values.
@@ -216,6 +223,7 @@ public sealed class HtmlPageOptions
         SystemColors = SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
+        FormTheme = FormTheme,
         FrameDepth = FrameDepth,
     };
 
@@ -244,6 +252,7 @@ public sealed class HtmlPageOptions
         SystemColors = replaceEnvironment ? colors : SystemColors,
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
+        FormTheme = FormTheme,
         FrameDepth = FrameDepth,
     };
 }
@@ -568,6 +577,10 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             if (options.UserAgentStyles)
             {
                 sheets.Add(Stylesheet.Parse(UserAgentSupplement, null, null, cancellationToken));
+                if (options.FormTheme == Forms.FormTheme.Android)
+                {
+                    sheets.Add(Stylesheet.Parse(Forms.FormDefaults.AndroidCss, null, null, cancellationToken));
+                }
             }
             else
             {
@@ -744,7 +757,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
-        var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks };
+        var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
         front.BuildFor(styles, document, cancellationToken);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
@@ -1115,7 +1128,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer, NoResizeHandle = !Options.ResizeHandles }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer || Options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !Options.ResizeHandles, FormTheme = Options.FormTheme }, cancellationToken);
     }
 
     /// <summary>
