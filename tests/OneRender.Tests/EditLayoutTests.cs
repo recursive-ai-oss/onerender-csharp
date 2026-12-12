@@ -294,13 +294,13 @@ public class EditLayoutTests
 
     // The page's hit tester, kept current by the refresh after a contained edit, answers as one built from nothing on the same fragments
     // (and, with the cross-check the test run turns on, as the full walk).
-    private static void AssertHitsLikeAFreshIndex(InteractivePage p, string what)
+    private static void AssertHitsLikeAFreshIndex(InteractivePage p, string what, bool coarse = false)
     {
         HtmlPage hp = p.Page;
         var fresh = new HitTester(hp.Fragments, hp.Scroll, W, H);
-        for (double y = 0; y < 90; y += 3)
+        for (double y = 0; y < 90; y += coarse ? 11 : 3)
         {
-            for (double x = 0; x < 260; x += 7)
+            for (double x = 0; x < 260; x += coarse ? 23 : 7)
             {
                 bool a = p.Hits.HitTest(x, y, out HitResult ra);
                 bool b = fresh.HitTest(x, y, out HitResult rb);
@@ -372,6 +372,44 @@ public class EditLayoutTests
         {
             Assert.True(p.Hits.RefreshedInPlace > 0, "the index was always built again in full");
         }
+    }
+
+    [Theory]
+    [InlineData("<textarea id=f style='width:200px;height:60px;display:block'>one</textarea>")]
+    [InlineData("<div style='overflow:auto;width:220px;height:70px'><textarea id=f style='width:200px;height:60px'>one</textarea></div>")]
+    [InlineData("<input id=f value='' style='width:120px;height:26px'>")]
+    public void HitTestingAfterAFieldGainsAndLosesLinesAnswersLikeAFreshIndex(string field)
+    {
+        InteractivePage p = Make(field + Rows(900));
+        Node f = Ix.Id(p, "f");
+        p.Focus(f);
+        p.SetSelection(f, 0, 0);
+        double t = 1000;
+        p.InsertText("z", t += 16);
+        p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+        int refreshed = p.Hits.RefreshedInPlace;
+        int reshaped = 0;
+        // Past 32 lines the unit's lists get bounding trees; the lines go and come back.
+        for (int i = 0; i < 70; i++)
+        {
+            p.InsertText(i % 4 == 3 ? "ab" : "\n", t += 16);
+            reshaped += p.Page.Fragments.ReshapeVersion == p.Page.Fragments.Version ? 1 : 0;
+            AssertHitsLikeAFreshIndex(p, "grow " + i, coarse: true);
+        }
+
+        for (int i = 0; i < 80; i++)
+        {
+            p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+            reshaped += p.Page.Fragments.ReshapeVersion == p.Page.Fragments.Version ? 1 : 0;
+            AssertHitsLikeAFreshIndex(p, "shrink " + i, coarse: true);
+        }
+
+        if (!field.StartsWith("<input", StringComparison.Ordinal))
+        {
+            Assert.True(reshaped >= 10, "the text area never changed its set of fragments");
+        }
+
+        Assert.True(p.Hits.RefreshedInPlace - refreshed >= reshaped / 2, $"{p.Hits.RefreshedInPlace - refreshed} refreshes in place for {reshaped} reshapes");
     }
 
     private static MutableNode Find(MutableDocument md, string id)

@@ -266,15 +266,191 @@ public sealed class HitTester
     internal void RebuildAfterSplice()
     {
         int n = _tree.Count;
-        if (n == _built && n > 0 && _tree.SpliceVersion == _tree.Version && _tree.ReshapeVersion != _tree.Version && _builtVersion == _tree.Version - 1 && RefreshBelow(_tree.SpliceRoot))
+        if (n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
         {
-            _builtVersion = _tree.Version;
-            RefreshedInPlace++;
-            return;
+            bool done = _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
+            if (done)
+            {
+                _builtVersion = _tree.Version;
+                RefreshedInPlace++;
+                return;
+            }
         }
 
         Rebuild();
     }
+
+    // The unit root (a field, a text area, a scroller) came out with other fragments below it than it had. Nothing below it is a unit of its own, so
+    // everything it lists is the list of its slots: they are made again from its new subtree, and the entries of the slots after them move over by the
+    // difference. False, with the index to be built in full, when anything below the unit is more than a box, a line or text.
+    private bool RefreshReshaped(int root)
+    {
+        int count = _tree.Count;
+        if (_built <= 0 || (uint)root >= (uint)_built || (_flags[root] & FlagAtomic) == 0 || count > _flags.Length || _treeUsed > _treeUsedAtBuild + 4096 || _infUsed > _infUsedAtBuild + 4096)
+        {
+            return false;
+        }
+
+        if (_scroll is not null)
+        {
+            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+            if (source != _vpSource || !ScrollState.GetViewportRange(_tree, _vw, _vh).Equals(_vpRange))
+            {
+                return false;
+            }
+        }
+
+        // What the removed fragments were: plain, or the index is built in full.
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            if (dead < _built && (_flags[dead] & ~FlagText) != 0)
+            {
+                return false;
+            }
+        }
+
+        int sortBefore = _sortCount;
+        _pairCount = 0;
+        if (_pairSlot.Length < count)
+        {
+            return false;
+        }
+
+        // The new subtree in tree order, visited as the full build visits it.
+        int i = _tree.FirstChildOf(root);
+        while (i >= 0)
+        {
+            if (i < _built && (_flags[i] & ~FlagText) != 0)
+            {
+                return false;
+            }
+
+            Visit(i);
+            if ((_flags[i] & ~FlagText) != 0 || _sortCount != sortBefore || _containing[i] != _tree.ParentOf(i))
+            {
+                return false;
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (true)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+                if (i == root || i < 0)
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        int first = root * PhaseCount;
+        int[] perPhase = _reshapeCounts;
+        Array.Clear(perPhase);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            int slot = _pairSlot[p];
+            if (slot < first || slot >= first + PhaseCount)
+            {
+                return false;
+            }
+
+            perPhase[slot - first]++;
+        }
+
+        int oldBuiltSlots = _built * PhaseCount;
+        int total = _slotStart[oldBuiltSlots];
+        int s0 = _slotStart[first], s1 = _slotStart[first + PhaseCount];
+        int m = _pairCount;
+        int delta = m - (s1 - s0);
+        if (total + delta > _items.Length)
+        {
+            return false;
+        }
+
+        if (delta != 0)
+        {
+            Array.Copy(_items, s1, _items, s0 + m, total - s1);
+        }
+
+        int at = s0;
+        for (int phase = 0; phase < PhaseCount; phase++)
+        {
+            _slotStart[first + phase] = at;
+            at += perPhase[phase];
+        }
+
+        // Entries go in tree order within a phase, as the full build lays them out.
+        Array.Clear(_reshapeFill);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            int phase = _pairSlot[p] - first;
+            _items[_slotStart[first + phase] + _reshapeFill[phase]++] = _pairFrag[p];
+        }
+
+        if (delta != 0)
+        {
+            for (int s = first + PhaseCount; s <= oldBuiltSlots; s++)
+            {
+                _slotStart[s] += delta;
+            }
+        }
+
+        // Slots of fragments the tree has beyond what was indexed are empty.
+        int newSlots = count * PhaseCount;
+        if (newSlots > oldBuiltSlots)
+        {
+            int end = total + delta;
+            for (int s = oldBuiltSlots + 1; s <= newSlots; s++)
+            {
+                _slotStart[s] = end;
+            }
+
+            Array.Fill(_slotTree, -1, oldBuiltSlots, newSlots - oldBuiltSlots);
+            _built = count;
+        }
+
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            if (dead < _built)
+            {
+                _flags[dead] = 0;
+                _listOwner[dead] = -1;
+            }
+        }
+
+        if ((_flags[root] & FlagScroller) != 0)
+        {
+            ref readonly ComputedValues rv = ref _boxes.Make(_tree.BoxOf(root)).Values;
+            ScrollRange rr = ScrollRange.Of(_tree, root, in rv);
+            _range[root] = rr;
+            if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
+            {
+                return false;
+            }
+        }
+
+        return RefreshBounds(root, reshaped: true);
+    }
+
+    private readonly int[] _reshapeCounts = new int[PhaseCount];
+    private readonly int[] _reshapeFill = new int[PhaseCount];
+    private int _treeUsedAtBuild;
+    private int _infUsedAtBuild;
 
     // The fragments below root keep their kinds, boxes and places in the lists; their positions, text and scroll ranges are read again.
     // False when something an entry depends on changed.
@@ -356,13 +532,13 @@ public sealed class HitTester
             }
         }
 
-        return RefreshBounds(root);
+        return RefreshBounds(root, reshaped: false);
     }
 
     // The bounds of what the list entries below root cover follow the new positions: entries first (children before parents), then the trees
     // over the lists below root, then root's own bound. When that one differs from before, the lists above it would need new bounds as well
     // (a walk over their whole length), so the caller indexes the page in full.
-    private bool RefreshBounds(int root)
+    private bool RefreshBounds(int root, bool reshaped)
     {
         int sp = 0;
         _refreshStack ??= new int[64];
@@ -425,7 +601,16 @@ public sealed class HitTester
             for (int phase = 0; phase < PhaseCount; phase++)
             {
                 int slot = (u * PhaseCount) + phase;
-                if (_slotTree[slot] >= 0)
+                if (reshaped && u == root)
+                {
+                    // The list has another length: its tree is made again beside the old one.
+                    _slotTree[slot] = -1;
+                    if (_slotStart[slot + 1] - _slotStart[slot] >= TreeThreshold)
+                    {
+                        BuildTree(slot);
+                    }
+                }
+                else if (_slotTree[slot] >= 0)
                 {
                     if (!BuildTree(slot, inPlace: true))
                     {
@@ -519,6 +704,8 @@ public sealed class HitTester
         }
 
         BuildIndex(n);
+        _treeUsedAtBuild = _treeUsed;
+        _infUsedAtBuild = _infUsed;
     }
 
     // Frees the index; the next query builds it again.
