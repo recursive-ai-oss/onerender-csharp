@@ -12,6 +12,7 @@ public sealed partial class Painter
     private const int HostPart = 24;
 
     private HostEditView? _hostEdit;
+
     private int _hostCaretBox = -1;
     private int _hostCaretFragment = -1;
     private int _hostEmptyBox = -1;
@@ -26,6 +27,7 @@ public sealed partial class Painter
         _hostCaretBox = _hostCaretFragment = _hostEmptyBox = _hostCompBox = -1;
         _hostEmptyDone = false;
         HostEditView? v = options.HostEditing;
+        ResolvePageSelection(v);
         if (v is null)
         {
             return;
@@ -43,7 +45,7 @@ public sealed partial class Painter
         _hostEmptyBox = v.CaretTextSource < 0 && v.CaretElementSource >= 0 ? BoxOfSource(styled, v.CaretElementSource) : -1;
         _hostEmptyNode = _hostEmptyBox >= 0 ? styled.FindBySource(v.CaretElementSource) : default;
         _hostCompBox = v.CompositionTextSource >= 0 ? BoxOfSource(styled, v.CompositionTextSource) : -1;
-        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0)
+        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0 && !_selRange)
         {
             return;
         }
@@ -93,6 +95,11 @@ public sealed partial class Painter
         if (_recolor || (FragmentKind)_tree.KindOf(f) != FragmentKind.Text)
         {
             return false;
+        }
+
+        if (_selRange && PaintSelectedText(f))
+        {
+            return true;
         }
 
         int box = _tree.BoxOf(f);
@@ -209,6 +216,7 @@ public sealed partial class Painter
 
     private void SnapshotHostEditing()
     {
+        SnapshotPageSelection();
         _jhCaretFragment = _hostEdit is null ? -1 : _hostCaretFragment;
         _jhEmptyBox = _hostEdit is null ? -1 : _hostEmptyBox;
         _jhCompBox = _hostEdit is null ? -1 : _hostCompBox;
@@ -226,6 +234,11 @@ public sealed partial class Painter
     // by box, so the boxes of text are left for the caller's single scan (it reads _tbMark).
     private bool MarkHostEditing(ref bool textTouched)
     {
+        if (!MarkPageSelection())
+        {
+            return false;
+        }
+
         if (_jhCaretFragment >= 0)
         {
             Mark(_jhCaretFragment);

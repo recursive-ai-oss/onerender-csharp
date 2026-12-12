@@ -373,6 +373,10 @@ public sealed partial class Painter
             if (!_contentLater[f])
             {
                 PaintReplaced(f, box, in v, in g);
+                if (_selRange)
+                {
+                    PaintSelectedReplaced(f, box, in g);
+                }
             }
         }
         else if (box.Kind == BoxKind.Marker)
