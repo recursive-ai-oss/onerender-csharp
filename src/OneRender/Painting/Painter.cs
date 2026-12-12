@@ -2225,6 +2225,11 @@ public sealed partial class Painter
         return PatchScrollCore(list, damage);
     }
 
+    private const int MaxCompanions = 4096;
+    private ItemId[] _companions = new ItemId[16];
+    private int[] _companionEntries = new int[16];
+    private int _companionCount;
+
     private int PatchScrollCore(DisplayList list, DamageRegion? damage)
     {
         if (_cullUsed && !ScrollWithinCull())
@@ -2235,6 +2240,7 @@ public sealed partial class Painter
         // One scroll that changes and nothing else but scroll bar thumbs: the picture it leaves may be the last one moved (DamageRegion moves). The
         // thumbs are patched first so what is painted around the content is as the new frame has it when that is decided.
         int primary = -1;
+        _companionCount = 0;
         bool alone = damage is not null && damage.IsEmpty;
         for (int k = 0; k < _patchCount && alone; k++)
         {
@@ -2253,6 +2259,18 @@ public sealed partial class Painter
             if (kind is PatchScrollKind or PatchViewportKind && primary < 0)
             {
                 primary = k;
+            }
+            else if (kind == PatchScrollKind && _patch[primary].Kind == PatchScrollKind && _patch[k].Box == _patch[primary].Box && _companionCount < MaxCompanions)
+            {
+                // The same scroller's content painted again apart from it (positioned boxes inside it): it moves by the same amount.
+                if (_companionCount == _companions.Length)
+                {
+                    Array.Resize(ref _companions, _companionCount * 2);
+                    Array.Resize(ref _companionEntries, _companionCount * 2);
+                }
+
+                _companions[_companionCount] = new ItemId(_patch[k].Id);
+                _companionEntries[_companionCount++] = k;
             }
             else if (kind != PatchThumbKind)
             {
@@ -2274,7 +2292,7 @@ public sealed partial class Painter
             ComputeEntry(primary, out float ptx, out float pty);
             float mdx = ptx - _patch[primary].LastX, mdy = pty - _patch[primary].LastY;
             RectF dest = default;
-            bool movable = _vw > 0 && _vh > 0 && list.TryScrollMove(new ItemId(_patch[primary].Id), mdx, mdy, new RectF(0f, 0f, (float)_vw, (float)_vh), out dest);
+            bool movable = _vw > 0 && _vh > 0 && list.TryScrollMove(new ItemId(_patch[primary].Id), new ReadOnlySpan<ItemId>(_companions, 0, _companionCount), mdx, mdy, new RectF(0f, 0f, (float)_vw, (float)_vh), out dest);
             // The thumbs' old and new places are in the damage now; the copied area must not meet them.
             for (int r = 0; movable && r < damage!.Count; r++)
             {
@@ -2282,6 +2300,11 @@ public sealed partial class Painter
             }
 
             changed += PatchEntryAt(list, primary, damage);
+            for (int c = 0; c < _companionCount; c++)
+            {
+                changed += PatchEntryAt(list, _companionEntries[c], damage);
+            }
+
             if (movable)
             {
                 damage!.SetMove(new DamageMove(dest, mdx, mdy));

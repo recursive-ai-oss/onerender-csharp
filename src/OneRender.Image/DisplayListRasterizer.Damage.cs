@@ -59,6 +59,19 @@ public static partial class DisplayListRasterizer
             RenderStrip(list, surface, new RectI(area.X, cy0, cx0 - area.X, cy1 - cy0), o, cancellationToken);
             RenderStrip(list, surface, new RectI(cx1, cy0, area.Right - cx1, cy1 - cy0), o, cancellationToken);
         }
+
+        // What changed after the move was recorded is drawn over the copy, whole: the copied pixels there are the old frame's.
+        for (int i = 0; i < damage.AfterMoveCount && !copied.IsEmpty; i++)
+        {
+            RectF r = damage.GetAfterMove(i);
+            double rx0 = Math.Floor(Math.Max(r.X * (double)dpr, -1e9)) - 1, ry0 = Math.Floor(Math.Max(r.Y * (double)dpr, -1e9)) - 1;
+            double rx1 = Math.Ceiling(Math.Min(r.Right * (double)dpr, 1e9)) + 1, ry1 = Math.Ceiling(Math.Min(r.Bottom * (double)dpr, 1e9)) + 1;
+            RectI area = new((int)rx0, (int)ry0, (int)(rx1 - rx0), (int)(ry1 - ry0));
+            if (Overlaps(area, copied))
+            {
+                RenderRegion(list, surface, area, o, cancellationToken);
+            }
+        }
     }
 
     private static bool Overlaps(in RectI a, in RectI b) => a.X < b.Right && b.X < a.Right && a.Y < b.Bottom && b.Y < a.Bottom;

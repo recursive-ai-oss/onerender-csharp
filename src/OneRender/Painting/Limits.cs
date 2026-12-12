@@ -132,12 +132,14 @@ public sealed class DamageRegion
         }
     }
 
+    private const int MaxAfterMove = 16;
     private DamageMove _move;
     private bool _hasMove;
 
     /// <summary>
-    /// Number of moves: 0, or 1 when the only thing that changed is a scroll whose content can be copied from the last frame (see <see cref="DamageMove"/>).
-    /// Any later change added to the region drops the move, so a host that finds one may trust it.
+    /// Number of moves: 0, or 1 when a scroll left content that can be copied from the last frame (see <see cref="DamageMove"/>).
+    /// Unless <see cref="KeepsMoveOverLaterDamage"/> is set, any later change added to the region drops the move, so a host that finds one may trust
+    /// that the rectangles outside the destination are all there is left to draw. With it set, a host also draws <see cref="AfterMoveCount"/> rectangles.
     /// </summary>
     public int MoveCount => _hasMove ? 1 : 0;
 
@@ -151,11 +153,40 @@ public sealed class DamageRegion
         return _move;
     }
 
+    private RectF[]? _after;
+    private int _afterCount;
+
+    /// <summary>
+    /// When true, damage added after a move leaves the move in place and is listed in <see cref="GetAfterMove"/> as well as in the rectangles, so a hover
+    /// or a caret that changes in the frame of a scroll does not cost the copy. A host that sets this must draw those rectangles after it copied. The
+    /// default is false, which keeps the rule that a move is the whole story. Clearing the region leaves the setting alone.
+    /// </summary>
+    public bool KeepsMoveOverLaterDamage { get; set; }
+
+    /// <summary>
+    /// Number of rectangles that changed after the move was recorded (0 unless <see cref="KeepsMoveOverLaterDamage"/> is set and a move is held). They are
+    /// in the new frame's root space and may lie inside the move's destination.
+    /// </summary>
+    public int AfterMoveCount => _hasMove ? _afterCount : 0;
+
+    /// <summary>
+    /// A rectangle to draw from the new frame after the move's copy, over the destination too, because what the copy put there is stale.
+    /// </summary>
+    /// <param name="index">0 to <see cref="AfterMoveCount"/> - 1.</param>
+    /// <returns>A non-empty rectangle.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range.</exception>
+    public RectF GetAfterMove(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)AfterMoveCount);
+        return _after![index];
+    }
+
     // Records that the rectangles just added are a scroll whose destination can be copied. Only valid when the region was empty before them.
     internal void SetMove(in DamageMove move)
     {
         _move = move;
         _hasMove = true;
+        _afterCount = 0;
     }
 
     /// <summary>Empties the region.</summary>
@@ -163,6 +194,7 @@ public sealed class DamageRegion
     {
         _count = 0;
         _hasMove = false;
+        _afterCount = 0;
     }
 
     /// <summary>
@@ -176,8 +208,21 @@ public sealed class DamageRegion
             return;
         }
 
-        // Something else changed: what the move says about the destination no longer holds.
-        _hasMove = false;
+        if (_hasMove)
+        {
+            if (KeepsMoveOverLaterDamage && _afterCount < MaxAfterMove)
+            {
+                // The rectangle joins the damage below as well, so a host that ignores moves still redraws it.
+                _after ??= new RectF[MaxAfterMove];
+                _after[_afterCount++] = rect;
+            }
+            else
+            {
+                // Something else changed: what the move says about the destination no longer holds.
+                _hasMove = false;
+            }
+        }
+
         RectF r = rect;
         bool merged = true;
         while (merged)
@@ -227,6 +272,18 @@ public sealed class DamageRegion
             // Nothing was in the region before, so the other region's rectangles are all there is, and its move still holds.
             _move = other._move;
             _hasMove = true;
+            _afterCount = 0;
+            for (int i = 0; i < other.AfterMoveCount && KeepsMoveOverLaterDamage; i++)
+            {
+                _after ??= new RectF[MaxAfterMove];
+                _after[_afterCount++] = other._after![i];
+            }
+
+            // Later rectangles the target would have to drop make the move unsafe.
+            if (other.AfterMoveCount > _afterCount)
+            {
+                _hasMove = false;
+            }
         }
     }
 

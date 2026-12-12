@@ -20,52 +20,52 @@ public sealed partial class DisplayList
     // Why the last answer was no, for tests and measurements.
     internal string? LastMoveRefusal;
 
+    // Scopes besides the scroller's own that may be listed with it, and the scratch for their indices.
+    private const int MaxMoveScopes = 4096;
+    private int[] _moveRoots = new int[16];
+
     /// <summary>
     /// Decides whether changing the scroll transform <paramref name="id"/> by (<paramref name="dx"/>, <paramref name="dy"/>) leaves a picture that is the old
     /// one moved, and gives the area where it does. Call it before the patch: it reads the list as the last frame left it.
     /// </summary>
-    internal bool TryScrollMove(ItemId id, float dx, float dy, RectF viewport, out RectF destination)
+    internal bool TryScrollMove(ItemId id, float dx, float dy, RectF viewport, out RectF destination) =>
+        TryScrollMove(id, ReadOnlySpan<ItemId>.Empty, dx, dy, viewport, out destination);
+
+    /// <summary>
+    /// As above, for a scroller whose content is drawn in more than one scope: the transforms in <paramref name="also"/> carry the same scroll as
+    /// <paramref name="id"/> (absolutely and relatively positioned boxes inside the scroller are painted apart from it, in the stacking context, under
+    /// their own copy of the scroll transform), so everything inside them moves too.
+    /// </summary>
+    internal bool TryScrollMove(ItemId id, ReadOnlySpan<ItemId> also, float dx, float dy, RectF viewport, out RectF destination)
     {
         destination = RectF.Empty;
         LastMoveRefusal = "scope";
-        int i = Find(id.Value);
-        if (i < 0 || _items[i].Kind != ItemKind.PushTransform || _items[i].Match <= i || ReadsAroundRegion || !float.IsFinite(dx) || !float.IsFinite(dy) || (dx == 0f && dy == 0f))
+        if (also.Length > MaxMoveScopes || !float.IsFinite(dx) || !float.IsFinite(dy) || (dx == 0f && dy == 0f) || ReadsAroundRegion)
         {
             return false;
         }
 
-        int match = _items[i].Match;
+        int[] roots = _moveRoots.Length >= also.Length + 1 ? _moveRoots : (_moveRoots = new int[Math.Max(also.Length + 1, _moveRoots.Length * 2)]);
+        int rootCount = 0;
+        for (int n = 0; n <= also.Length; n++)
+        {
+            int r0 = Find((n == 0 ? id : also[n - 1]).Value);
+            if (r0 < 0 || _items[r0].Kind != ItemKind.PushTransform || _items[r0].Match <= r0)
+            {
+                return false;
+            }
+
+            roots[rootCount++] = r0;
+        }
+
+        int i = roots[0];
+        Array.Sort(roots, 0, rootCount);
         int parent = _items[i].Parent;
         PushState ps = StateOf(parent);
         LastMoveRefusal = "ctm";
         if (!IsTranslation(in ps.Ctm) || ps.Has3D)
         {
             return false;
-        }
-
-        // The ancestors: only clips to rectangles, rounded or not, and translations.
-        float radius = 0f;
-        for (int a = parent; a >= 0; a = _items[a].Parent)
-        {
-            switch (_items[a].Kind)
-            {
-                case ItemKind.PushClipRect:
-                    break;
-                case ItemKind.PushClipRoundedRect:
-                    CornerRadii r = new DisplayItem(this, a).Radii;
-                    radius = Math.Max(radius, MaxRadius(r));
-                    break;
-                case ItemKind.PushTransform:
-                    if (!IsTranslation(new DisplayItem(this, a).Matrix))
-                    {
-                        return false;
-                    }
-
-                    break;
-                default:
-                    LastMoveRefusal = "ancestor " + _items[a].Kind;
-                    return false;
-            }
         }
 
         LastMoveRefusal = "clip";
@@ -75,13 +75,63 @@ public sealed partial class DisplayList
             return false;
         }
 
-        // Inside the scope: nothing that reads what is behind it.
-        for (int k = i + 1; k < match; k++)
+        float radius = 0f;
+        for (int n = 0; n < rootCount; n++)
         {
-            ItemKind kind = _items[k].Kind;
-            if (kind is ItemKind.BackdropFilter or ItemKind.PushTransform3D || (kind == ItemKind.PushGroup && new DisplayItem(this, k).Blend != BlendMode.Normal))
+            int root = roots[n];
+            int rparent = _items[root].Parent;
+            PushState rps = StateOf(rparent);
+            if (n > 0)
             {
-                return false;
+                // The same content under another copy of the scroll: it moves alike only where nothing cuts it off differently from the first.
+                LastMoveRefusal = "scope ctm";
+                if (!IsTranslation(in rps.Ctm) || rps.Has3D)
+                {
+                    return false;
+                }
+
+                LastMoveRefusal = "scope clip";
+                if (!Covers(rparent < 0 ? viewport : rps.Clip, in c))
+                {
+                    return false;
+                }
+            }
+
+            // The ancestors: only clips to rectangles, rounded or not, and translations.
+            for (int a = rparent; a >= 0; a = _items[a].Parent)
+            {
+                switch (_items[a].Kind)
+                {
+                    case ItemKind.PushClipRect:
+                        break;
+                    case ItemKind.PushClipRoundedRect:
+                        CornerRadii r = new DisplayItem(this, a).Radii;
+                        radius = Math.Max(radius, MaxRadius(r));
+                        break;
+                    case ItemKind.PushTransform:
+                        if (!IsTranslation(new DisplayItem(this, a).Matrix))
+                        {
+                            LastMoveRefusal = "ancestor transform";
+                            return false;
+                        }
+
+                        break;
+                    default:
+                        LastMoveRefusal = "ancestor " + _items[a].Kind;
+                        return false;
+                }
+            }
+
+            // Inside the scope: nothing that reads what is behind it.
+            int rmatch = _items[root].Match;
+            for (int k = root + 1; k < rmatch; k++)
+            {
+                ItemKind kind = _items[k].Kind;
+                if (kind is ItemKind.BackdropFilter or ItemKind.PushTransform3D || (kind == ItemKind.PushGroup && new DisplayItem(this, k).Blend != BlendMode.Normal))
+                {
+                    LastMoveRefusal = "scope content";
+                    return false;
+                }
             }
         }
 
@@ -101,11 +151,18 @@ public sealed partial class DisplayList
             return false;
         }
 
+        int nextRoot = 0;
         for (int k = 0; k < _count; k++)
         {
-            if (k >= i && k <= match)
+            // The scopes are sorted and either disjoint or nested, so one pointer follows the walk.
+            while (nextRoot < rootCount && roots[nextRoot] < k)
             {
-                k = match;
+                nextRoot++;
+            }
+
+            if (nextRoot < rootCount && roots[nextRoot] == k)
+            {
+                k = _items[k].Match;
                 continue;
             }
 
