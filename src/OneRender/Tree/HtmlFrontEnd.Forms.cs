@@ -1391,8 +1391,10 @@ public sealed partial class HtmlFrontEnd
         {
             // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
             v.ControlInnerPadding = 20 * v.Zoom;
-            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + (4 * v.Zoom));
-            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + (16 * v.Zoom));
+            // The arrow sits at the end of the line, so a right-to-left drop-down keeps the room for it on the left (the painter puts it there).
+            bool arrowLeft = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
+            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + ((arrowLeft ? 16 : 4) * v.Zoom));
+            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + ((arrowLeft ? 4 : 16) * v.Zoom));
             v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + v.Zoom);
             v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + v.Zoom);
         }
