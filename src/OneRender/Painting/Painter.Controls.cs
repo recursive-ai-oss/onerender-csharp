@@ -512,6 +512,17 @@ public sealed partial class Painter
         var r = new RectF(outer.X + ((outer.Width - side13) / 2), outer.Y + ((outer.Height - side13) / 2), side13, side13);
         bool on = (v.ControlState & (ControlStates.Checked | ControlStates.Indeterminate)) != 0;
         var radii = CornerRadii.Uniform(2f);
+        if ((v.ControlState & ControlStates.Indeterminate) != 0 && (v.ControlState & ControlStates.Checked) == 0 && _formTheme == FormTheme.Android)
+        {
+            // Chrome for Android draws a mixed box as an unchecked one with a grey bar, not as a filled one.
+            PaintColor ink = disabled ? pal.DisabledBorder : pal.Border;
+            _list.FillRoundedRect(ControlId(f, 0), r, radii, disabled ? pal.DisabledFace : pal.Face);
+            var edge = new BorderSide(SnapWidth(1), BorderStyle.Solid, ink);
+            _list.DrawBorder(ControlId(f, 1), r, radii, edge, edge, edge, edge);
+            _list.FillRoundedRect(ControlId(f, 2), new RectF(r.X + (r.Width * 0.2f), r.Y + (r.Height / 2) - 1f, r.Width * 0.6f, 2f), CornerRadii.Uniform(1f), ink);
+            return;
+        }
+
         if (on)
         {
             PaintColor accent = AccentOf(in v, pal);

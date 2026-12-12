@@ -74,5 +74,7 @@ internal static class FormDefaults
     /// </summary>
     public const string AndroidCss =
         "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){padding-block:1px;padding-inline:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;}" +
-        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled{color:#808080;}";
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled{color:#808080;}" +
+        // A check box and a radio button are 16 px on a phone, not 13 (computed width and height in Chrome for Android).
+        "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;}";
 }
