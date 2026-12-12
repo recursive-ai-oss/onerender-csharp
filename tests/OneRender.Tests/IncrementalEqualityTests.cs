@@ -58,6 +58,16 @@ public class IncrementalEqualityTests
         Console.WriteLine("STATS " + stats);
     }
 
+    // The mutation path of an interactive page (inserts, removals, moves, display toggles, details, ordered lists) in longer batches.
+    [Fact]
+    public void MutationPathBatchesEqualAFreshPage()
+    {
+        for (int seed = 100; seed < 116; seed++)
+        {
+            StructuralEditEqualityTests.RunRandom(seed, 60);
+        }
+    }
+
     [Fact]
     public void CalmPagesReuseSubtreesAndStillEqualAFreshBuild()
     {

@@ -294,13 +294,16 @@ public class StructuralEditEqualityTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
-    public void SeededRandomStructuralEditsEqualAFreshPage(int seed)
+    public void SeededRandomStructuralEditsEqualAFreshPage(int seed) => RunRandom(seed, 50);
+
+    /// <summary>Random structural edits (list, flex, grid, nested, ordered list, stacking, details, display toggles) on a page that follows a mutable document, each step compared with a fresh page.</summary>
+    internal static void RunRandom(int seed, int steps)
     {
         MutableDocument md = MutableDocument.Parse(Head + Body);
         var p = InteractivePage.Create(md, Options());
         var rng = new Random(seed);
         var reasons = new SortedSet<string>();
-        for (int step = 0; step < 50; step++)
+        for (int step = 0; step < steps; step++)
         {
             int edits = rng.Next(1, 4);
             for (int k = 0; k < edits; k++)

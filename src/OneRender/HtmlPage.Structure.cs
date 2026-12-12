@@ -435,6 +435,11 @@ public sealed partial class HtmlPage
                     listParent = st.ParentOf(node);
                 }
 
+                if (listParent > 0 && _front.IsDetailsContent(listParent))
+                {
+                    listParent = st.ParentOf(listParent); // the wrapper of a details element's content has no source: the details element is built again
+                }
+
                 if (listParent > 0)
                 {
                     (again2 ??= []).Add(listParent);
@@ -444,6 +449,18 @@ public sealed partial class HtmlPage
 
         if (again2 is not null)
         {
+            // A node with no source of its own (the wrapper of a details element's content, its generated summary text) is built again with its owner.
+            for (int k = 0; k < again2.Count; k++)
+            {
+                int n0 = again2[k];
+                while (n0 > 0 && st.SourceIndexOf(n0) < 0 && st.ParentOf(n0) > 0)
+                {
+                    n0 = st.ParentOf(n0);
+                }
+
+                again2[k] = n0;
+            }
+
             var set = new HashSet<int>(again2);
             // Only the outermost: what an element's rebuild makes again is built under the new style, and its old nodes are gone when later ones are met.
             var outer = new List<int>(again2.Count);
