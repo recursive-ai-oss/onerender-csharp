@@ -69,6 +69,51 @@ public sealed partial class HtmlFrontEnd
         return found;
     }
 
+    // The drawing in document order: an svg that holds foreignObject elements is drawn in pieces cut after the root child that holds each object, so an
+    // object covers what came before it and is covered by what comes after (SVG 2 §13.5). Definitions go in every piece. Within a group the shapes
+    // are drawn together with the group, so an object nested in one sits above the group's other shapes.
+    private void SetForeignSegments(StyleSource styles, Node svg, int idx, StyleId style, List<Node>? foreign, Func<Node, ComputedStyle, string?>? motion)
+    {
+        if (foreign is null || foreign.Count == 0)
+        {
+            _tree.SetPaintSource(idx, null);
+            return;
+        }
+
+        var order = new Dictionary<int, int>();
+        int count = 0;
+        for (Node c = svg.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == NodeKind.Element)
+            {
+                order[c.Index] = count++;
+            }
+        }
+
+        var tops = new int[foreign.Count];
+        for (int i = 0; i < tops.Length; i++)
+        {
+            Node a = foreign[i];
+            while (!a.Parent.IsNull && a.Parent.Index != svg.Index)
+            {
+                a = a.Parent;
+            }
+
+            tops[i] = order.TryGetValue(a.Index, out int o) ? o : count;
+        }
+
+        ComputedValues sv = _tree.Styles[style];
+        SvgLengthEnv lengths = SvgLengthsOf(_tree, style);
+        string? Piece(int after, int upTo) => SvgSerializer.Serialize(svg, _svgText, styles, sv.Color, sv.DarkScheme, motion, lengths: lengths, visitedStyle: VisitedSvgStyles(svg, styles),
+            rootChildFilter: n => IsSvgDefinition(n.LocalName) || (order.TryGetValue(n.Index, out int k) && k > after && k <= upTo));
+        _tree.SetPaintSource(idx, Piece(-1, tops[0]));
+        for (int i = 0; i < tops.Length; i++)
+        {
+            int upTo = i + 1 < tops.Length ? tops[i + 1] : int.MaxValue;
+            _tree.SetForeignTail(foreign[i].Index, upTo > tops[i] ? Piece(tops[i], upTo) : null);
+        }
+    }
+
     private static bool IsSvgDefinition(string name) =>
         name is "defs" or "symbol" or "clipPath" or "mask" or "pattern" or "marker" or "filter" or "title" or "desc" or "metadata" or "style" or "script" or "linearGradient" or "radialGradient";
 

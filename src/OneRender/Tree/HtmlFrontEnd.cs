@@ -455,6 +455,7 @@ public sealed partial class HtmlFrontEnd
         if (_pendingForeign is not null)
         {
             _tree.ReplaceStyle(idx, ForeignHostStyle(_tree.StyleOf(idx)));
+            SetForeignSegments(styles, element, idx, _tree.StyleOf(idx), _pendingForeign, motion);
         }
     }
 

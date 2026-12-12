@@ -1054,7 +1054,7 @@ public sealed partial class Painter
 
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
-        string? markup = box.Node.ReplacedSource;
+        string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
         RectF cr = g.Content;
         if (cr.IsEmpty)
         {
@@ -1104,5 +1104,24 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+    }
+
+    // SVG 2 §13.5: the part of an svg's drawing that comes after a foreignObject is drawn over it, in the svg's content box.
+    private void PaintForeignTail(int f, string markup)
+    {
+        int host = _tree.ParentOf(f);
+        if (host < 0 || (FragmentKind)_tree.KindOf(host) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues hv = ref _boxes.Make(_tree.BoxOf(host)).Values;
+        BoxGeometry hg = GeometryOf(host, in hv);
+        if (hg.Content.IsEmpty)
+        {
+            return;
+        }
+
+        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, WithDefsOfOtherSvgs(host, markup), new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A));
     }
 }

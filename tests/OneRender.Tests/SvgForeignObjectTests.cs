@@ -134,7 +134,6 @@ public class SvgForeignObjectTests
     {
         string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "raster", "kit-svg-foreign-object.html"));
         RgbaImage img = Render(html, 240, 140);
-        File.WriteAllBytes(Path.Combine(Path.GetTempPath(), "us224-fo-raster.rgba"), img.Pixels);
         int n = Differing(img, "kit-svg-foreign-object.png");
         Assert.True(n < 80, $"{n} pixels differ from Chrome");
     }
@@ -202,5 +201,21 @@ public class SvgForeignObjectTests
         ip.HandleWheel(new WheelInput { X = 20, Y = 20, DeltaY = 20, Time = 1 });
         Rect moved = ip.Layout.GetBoundingClientRect(d);
         Assert.True(moved.Y < r.Y, $"the object did not scroll: {moved.Y}");
+    }
+
+    private static (byte R, byte G, byte B) Pixel(RgbaImage img, int w, int x, int y) => (img.Pixels[((y * w) + x) * 4], img.Pixels[(((y * w) + x) * 4) + 1], img.Pixels[(((y * w) + x) * 4) + 2]);
+
+    [Fact]
+    public void AnObjectIsPaintedInTheDocumentOrderOfTheShapesAroundIt()
+    {
+        // Shapes before an object are covered by it and shapes after it cover it (SVG 2 §13.5), as in Chrome.
+        string page = "<!doctype html><body style='margin:0'><svg width=100 height=60 style='display:block'>" +
+            "<rect x=0 y=0 width=40 height=20 fill='#00f'/>" +
+            "<foreignObject x=0 y=0 width=60 height=60><div style='width:60px;height:60px;background:#0a0'></div></foreignObject>" +
+            "<rect x=30 y=30 width=40 height=20 fill='#f00'/></svg></body>";
+        RgbaImage img = Render(page, 100, 60);
+        Assert.Equal(((byte)0, (byte)0xaa, (byte)0), Pixel(img, 100, 10, 10)); // the object over the earlier rect
+        Assert.Equal(((byte)0xff, (byte)0, (byte)0), Pixel(img, 100, 50, 40)); // the later rect over the object
+        Assert.Equal(((byte)0, (byte)0xaa, (byte)0), Pixel(img, 100, 10, 40)); // the object alone
     }
 }

@@ -79,6 +79,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             if (!string.Equals(markup, tree.ReplacedSourceOf(node), StringComparison.Ordinal))
             {
                 tree.SetReplacedSource(node, markup);
+                if (tree.FirstChildOf(node) >= 0)
+                {
+                    SetForeignSegments(styles, element, node, resolved, CollectForeignObjects(styles, element), null);
+                }
+
                 tree.NoteReplaced(node);
             }
         }

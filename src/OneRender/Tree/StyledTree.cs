@@ -161,6 +161,8 @@ public sealed partial class StyledTree : IStyleHolder
     {
         _plainBr.Clear();
         _foreign.Clear();
+        _paintSource.Clear();
+        _foreignTail.Clear();
         _firstLine.Clear();
         _firstLineBackground.Clear();
         _lang.Clear();
@@ -343,6 +345,39 @@ public sealed partial class StyledTree : IStyleHolder
     private readonly HashSet<int> _foreign = [];
 
     internal void MarkForeign(int i) => _foreign.Add(i);
+
+    // The drawing of an svg that holds foreignObject elements comes in pieces so the objects sit in the paint order of the document (SVG 2 §13.5):
+    // the svg's own box draws up to the first object, and each object, once drawn, draws the piece that follows it.
+    private readonly Dictionary<int, string> _paintSource = [];
+    private readonly Dictionary<int, string> _foreignTail = [];
+
+    internal void SetPaintSource(int i, string? markup)
+    {
+        if (markup is null)
+        {
+            _paintSource.Remove(i);
+        }
+        else
+        {
+            _paintSource[i] = markup;
+        }
+    }
+
+    internal string? PaintSourceOf(int i) => _paintSource.Count > 0 && _paintSource.TryGetValue(i, out string? m) ? m : null;
+
+    internal void SetForeignTail(int sourceIndex, string? markup)
+    {
+        if (markup is null)
+        {
+            _foreignTail.Remove(sourceIndex);
+        }
+        else
+        {
+            _foreignTail[sourceIndex] = markup;
+        }
+    }
+
+    internal string? ForeignTailOf(int sourceIndex) => _foreignTail.Count > 0 && _foreignTail.TryGetValue(sourceIndex, out string? m) ? m : null;
 
     /// <summary>True when some foreignObject has a box, so layout looks for the svg boxes that hold them.</summary>
     internal bool HasForeign => _foreign.Count > 0;
