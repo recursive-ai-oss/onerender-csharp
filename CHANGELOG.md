@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-12
+
+### Added
+
+- `InteractivePage.HitsScrollbar(x, y)` tells a host whether a viewport point is on a classic scrollbar (thumb, track, arrow button or corner) of the viewport or of the scroll container under it, at the current scroll offsets and transforms. It runs the lookup a primary press runs, so it is false for overlay and `scrollbar-width: none` bars. A host that starts a text selection on a primary press can skip it when the press lands on a scrollbar (oneapp-csharp#5).
+
 ## [1.7.1] - 2026-12-09
 
 ### Added
