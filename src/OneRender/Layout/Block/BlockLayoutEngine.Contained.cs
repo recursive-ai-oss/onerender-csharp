@@ -1,0 +1,511 @@
+using OneRender.Forms;
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+public sealed partial class BlockLayoutEngine
+{
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Layout of a contained subtree (CSS Containment 2 §3.2 in spirit).
+    //
+    // An edit inside a text field, or inside a box whose outer size the content cannot change, leaves everything outside that box as it
+    // was. When every box that changed itself lies below one box B that
+    //   - is an independent formatting context with nothing in it that reaches outside (BoxTree hazards),
+    //   - has a width the content cannot change (a length, or the default width of a text control) and a height likewise, and
+    //   - sits in a plain block flow (or is a flex or grid item with both sizes given),
+    // then B is laid out on its own at the width it had and the result replaces the fragments below B's fragment in place. B must come
+    // out with the size, baseline, borders, padding and overflow it had; when it does not, or the new fragments do not have the shape of
+    // the old ones, nothing is written and the caller lays out the whole page as usual. The work is then the size of B, not of the page.
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    private FragmentTree? _mini;
+    private int[] _cStamp = [];
+    private int _cStampNo;
+    private int[] _cWalk = new int[64];
+
+    /// <summary>Whether a change inside a contained box is laid out on that box alone. Off only to compare timings and results in tests.</summary>
+    internal static bool ContainedLayoutEnabled { get; set; } = true;
+
+    /// <summary>How many layouts were done on one contained subtree instead of the page (a diagnostic for tests and tooling).</summary>
+    internal int ContainedLayouts { get; private set; }
+
+    /// <summary>
+    /// Tries to bring <paramref name="output"/> up to date with the changes of <paramref name="boxes"/> by laying out only the subtree they are in.
+    /// Returns false, having changed nothing the next layout depends on, when the change does not qualify.
+    /// </summary>
+    internal bool TryLayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
+        if (!ContainedLayoutEnabled || !input.Reuse || boxes.Root.IsNull || boxes.DirtyCount == 0 || boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow || output.Count == 0)
+        {
+            return false;
+        }
+
+        bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
+            && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version && _m.Length >= boxes.Count
+            && ReferenceEquals(output.Boxes, boxes) && _minContent.Length >= boxes.Count;
+        if (!same || (boxes.HazardOf(0) & BoxTree.HazardColumns) != 0 || !DirtyIsAccountedFor(boxes))
+        {
+            return false;
+        }
+
+        if (boxes.EnterFrameViews())
+        {
+            boxes.ExitFrameViews();
+            return false;
+        }
+
+        try
+        {
+            return LayoutContained(boxes, in input, output, cancellationToken);
+        }
+        finally
+        {
+            boxes.ExitFrameViews();
+        }
+    }
+
+    // Every dirty box is a box that changed itself or an ancestor of one: nothing was marked for another reason.
+    private bool DirtyIsAccountedFor(BoxTree boxes)
+    {
+        if (_cStamp.Length < boxes.Count)
+        {
+            _cStamp = new int[boxes.Count + (boxes.Count / 2) + 1];
+            _cStampNo = 0;
+        }
+
+        if (++_cStampNo == int.MaxValue)
+        {
+            Array.Clear(_cStamp);
+            _cStampNo = 1;
+        }
+
+        int marked = 0;
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            for (int b = boxes.OwnDirtyAt(i); b >= 0 && _cStamp[b] != _cStampNo; b = boxes.ParentOf(b))
+            {
+                if (!boxes.IsDirty(b))
+                {
+                    return false;
+                }
+
+                _cStamp[b] = _cStampNo;
+                marked++;
+            }
+        }
+
+        return marked == boxes.DirtyCount;
+    }
+
+    private bool LayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
+        _boxes = boxes;
+        _fonts = input.Fonts;
+        _token = cancellationToken;
+        _out = output;
+        BeginPositioning(boxes, in input);
+        if (_quirks)
+        {
+            return false;
+        }
+
+        // The lowest eligible box that holds every change below it.
+        Box b = default;
+        int d0 = boxes.OwnDirtyAt(0);
+        int climbed = 0;
+        for (int p = boxes.ParentOf(d0); p > 0 && climbed < 12; p = boxes.ParentOf(p), climbed++)
+        {
+            if (!HoldsAllChanges(boxes, p))
+            {
+                continue;
+            }
+
+            Box candidate = boxes.Make(p);
+            if (IsBoundary(boxes, candidate))
+            {
+                b = candidate;
+                break;
+            }
+        }
+
+        if (b.IsNull)
+        {
+            return false;
+        }
+
+        int dst = output.FirstFragmentOfBox(b.Index);
+        if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index)
+        {
+            return false;
+        }
+
+        // What the box measured before; the layout below must reproduce it.
+        Rect oldBox = output.BorderBoxOf(dst);
+        double oldBaseline = output.BaselineOf(dst);
+        // Something may have sized itself from this box's content widths (a flex item's automatic minimum size, a shrink-to-fit parent);
+        // they must come out the same as before.
+        double oldMin = _minContent[b.Index], oldMax = _maxContent[b.Index];
+        double oldInnerMin = b.Index < _minInner.Length ? _minInner[b.Index] : double.NaN, oldInnerMax = b.Index < _maxInner.Length ? _maxInner[b.Index] : double.NaN;
+
+        if (!SubtreeAllowsContainment(boxes, b))
+        {
+            return false;
+        }
+
+        _mini ??= new FragmentTree(boxes);
+        if (!ReferenceEquals(_mini.Boxes, boxes))
+        {
+            _mini = new FragmentTree(boxes);
+        }
+
+        // The state of an ordinary layout pass, for a pass that only writes into the spare tree below one box.
+        _recording = false;
+        _reuse = true;
+        _prevTree = null;
+        _counter = 0;
+        _depth = 0;
+        _depthReported = false;
+        _sp = 0;
+        _pos = _neg = 0;
+        _bsp = 0;
+        _floatCount = 0;
+        _shapeCount = 0;
+        _shapeRows = 0;
+        _liveCount = 0;
+        _defCount = 0;
+        _shrinkNext = false;
+        _gridDepth = 0;
+        _gridIntrinsicMode = 0;
+        _tableDepth = 0;
+        _tableDepthReported = false;
+        _tcActive = false;
+        ScrollbarsBegin(boxes, in input);
+        ScrollbarsBeginPass(boxes, 0);
+        PrepareFlex(boxes.Count);
+        InvalidateIntrinsicBelow(boxes, b.Index);
+        _out = _mini;
+        _mini.Clear();
+        LayoutInput icb = ViewportAdjusted(boxes, in input);
+        BeginPositioning(boxes, in icb);
+        bool ok;
+        try
+        {
+            _absForce = true;
+            _absW = oldBox.Width;
+            _absMl = 0;
+            _absMr = 0;
+            _absH = double.NaN;
+            Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
+            _absForce = false;
+            ResolveAbsolutes();
+            ok = !r.IsNull && _mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b)) && output.CanSplice(_mini, dst);
+        }
+        finally
+        {
+            _absForce = false;
+            _out = output;
+        }
+
+        if (ok)
+        {
+            _out = output;
+            ok = SameIntrinsicSizes(b, oldMin, oldMax, oldInnerMin, oldInnerMax);
+        }
+
+        if (!ok)
+        {
+            RevertBars(boxes);
+            return false;
+        }
+
+        output.Splice(_mini, dst, Delta);
+        // The records of the boxes below B described the tree before; a later layout that does not lay them out again must not copy from them.
+        InvalidateRecordsBelow(boxes, b.Index);
+        _hits = 0;
+        _stores = 0;
+        _reuse = false;
+        _recording = false;
+        ContainedLayouts++;
+        boxes.ClearDirty();
+        return true;
+    }
+
+    // Measures the box again where something had measured it before, and says whether it came out the same.
+    private bool SameIntrinsicSizes(Box b, double oldMin, double oldMax, double oldInnerMin, double oldInnerMax)
+    {
+        int i = b.Index;
+        if (!double.IsNaN(oldMin) || !double.IsNaN(oldMax))
+        {
+            _minContent[i] = double.NaN;
+            _maxContent[i] = double.NaN;
+            ComputeIntrinsic(b);
+            if (!SameBits(_minContent[i], oldMin) || !SameBits(_maxContent[i], oldMax))
+            {
+                return false;
+            }
+        }
+
+        if (!double.IsNaN(oldInnerMin) || !double.IsNaN(oldInnerMax))
+        {
+            double outerMin = _minContent[i], outerMax = _maxContent[i];
+            _minContent[i] = double.NaN;
+            ComputeIntrinsic(b);
+            double nMin = _minContent[i], nMax = _maxContent[i];
+            _minContent[i] = outerMin;
+            _maxContent[i] = outerMax;
+            _minInner[i] = nMin;
+            _maxInner[i] = nMax;
+            if (!SameBits(nMin, oldInnerMin) || !SameBits(nMax, oldInnerMax))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameBits(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+
+    private void RevertBars(BoxTree boxes)
+    {
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            int b = _sbTouched[i];
+            boxes.SetBars(b, _sbStart[b]);
+        }
+
+        _sbTouchedCount = 0;
+        _reuse = false;
+    }
+
+    private static bool HoldsAllChanges(BoxTree boxes, int ancestor)
+    {
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            int o = boxes.OwnDirtyAt(i);
+            bool inside = false;
+            for (int x = boxes.ParentOf(o); x >= 0; x = boxes.ParentOf(x))
+            {
+                if (x == ancestor)
+                {
+                    inside = true;
+                    break;
+                }
+            }
+
+            if (!inside)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsTextControl(in ComputedValues v) => v.Control is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea;
+
+    private static bool PlainLength(Length l) => l.Kind is LengthKind.Px or LengthKind.Auto or LengthKind.None or LengthKind.Percent;
+
+    // Whether the box can be laid out alone and still come out as a full layout would make it.
+    private bool IsBoundary(BoxTree boxes, Box c)
+    {
+        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || boxes.HazardOf(c.Index) != 0
+            || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || !c.NextPiece.IsNull || c.Index == _vpSource)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref c.Values;
+        if (v.OwnFrame != FlowFrame.HorizontalTb || v.Frame != v.OwnFrame || v.IsMulticol || IsLineClamp(c, in v)
+            || v.Ext.TextBoxTrim != 0 || MarginTrimApplies(c, in v) || v.ContentVisibility != ContentVisibilityKind.Visible || v.AnchorData is not null
+            || v.Position is PositionKind.Absolute or PositionKind.Fixed || v.Floating != FloatKind.None || v.Display.IsListItem)
+        {
+            return false;
+        }
+
+        // A padding in percent resolves against a width this layout does not know.
+        if (v.PaddingTop.Kind is not LengthKind.Px || v.PaddingRight.Kind is not LengthKind.Px || v.PaddingBottom.Kind is not LengthKind.Px || v.PaddingLeft.Kind is not LengthKind.Px
+            || !PlainLength(v.MinWidth) || !PlainLength(v.MaxWidth) || !PlainLength(v.MinHeight) || !PlainLength(v.MaxHeight))
+        {
+            return false;
+        }
+
+        bool control = IsTextControl(in v);
+        bool block = c.Level == BoxLevel.Block;
+        Box parent = c.Parent;
+        while (!parent.IsNull && parent.Kind == BoxKind.Inline)
+        {
+            parent = parent.Parent;
+        }
+
+        if (parent.IsNull || parent.Kind != BoxKind.Container)
+        {
+            return false;
+        }
+
+        bool flexOrGridItem = parent.Context is FormattingContext.Flex or FormattingContext.Grid;
+        if (!flexOrGridItem && !EstablishesBfc(c, in v, false))
+        {
+            return false;
+        }
+
+        if (flexOrGridItem)
+        {
+            if (v.Width.Kind != LengthKind.Px || v.Height.Kind != LengthKind.Px)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (parent.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+            {
+                return false;
+            }
+
+            bool widthFixed = v.Width.Kind is LengthKind.Px or LengthKind.Percent || (v.Width.Kind == LengthKind.Auto && (block || control));
+            bool heightFixed = v.Height.Kind == LengthKind.Px || (v.Height.Kind == LengthKind.Auto && control);
+            if (!widthFixed || !heightFixed)
+            {
+                return false;
+            }
+        }
+
+        // The boxes around it must not lay it out in a way the box's own frame does not describe.
+        for (Box a = parent; !a.IsNull; a = a.Parent)
+        {
+            if (a.Kind != BoxKind.Container)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref a.Values;
+            if (av.IsMulticol || av.OwnFrame != FlowFrame.HorizontalTb || a.Context >= FormattingContext.Table || av.ContentVisibility != ContentVisibilityKind.Visible || IsLineClamp(a, in av))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Nothing below the box may be named as an anchor: positioned boxes elsewhere could follow it.
+    private bool SubtreeAllowsContainment(BoxTree boxes, Box b)
+    {
+        int sp = 0;
+        int visited = 0;
+        _cWalk[sp++] = b.Index;
+        while (sp > 0)
+        {
+            int x = _cWalk[--sp];
+            if (++visited > 20000)
+            {
+                return false;
+            }
+
+            if (boxes.KindOf(x) == (byte)BoxKind.Container && boxes.Make(x).Values.AnchorData is not null)
+            {
+                return false;
+            }
+
+            // A long paragraph of preserved lines keeps a record that lets an edit lay out only the lines it touches; the page's own layout uses it.
+            if (_hardLines is not null && _hardLines.TryGetValue(x, out HardLineMemo? memo) && memo.Valid)
+            {
+                return false;
+            }
+
+            for (int c = boxes.FirstChildOf(x); c >= 0; c = boxes.NextSiblingOf(c))
+            {
+                if (sp == _cWalk.Length)
+                {
+                    Array.Resize(ref _cWalk, sp * 2);
+                }
+
+                _cWalk[sp++] = c;
+            }
+        }
+
+        return true;
+    }
+
+    // The caches of intrinsic sizes of the changed boxes at and below the boundary, as the start of an ordinary layout drops those of every dirty box.
+    private void InvalidateIntrinsicBelow(BoxTree boxes, int root)
+    {
+        for (int i = 0; i < boxes.DirtyCount; i++)
+        {
+            int d = boxes.DirtyAt(i);
+            if (!IsAtOrBelow(boxes, d, root))
+            {
+                continue;
+            }
+
+            _minContent[d] = double.NaN;
+            _maxContent[d] = double.NaN;
+            if (d < _gridRowLength.Length)
+            {
+                _gridRowLength[d] = double.NaN;
+            }
+
+            if (d < _minInner.Length)
+            {
+                _minInner[d] = double.NaN;
+                _maxInner[d] = double.NaN;
+            }
+        }
+
+        _isp = 0;
+    }
+
+    private void InvalidateRecordsBelow(BoxTree boxes, int root)
+    {
+        int sp = 0;
+        _cWalk[sp++] = root;
+        while (sp > 0)
+        {
+            int x = _cWalk[--sp];
+            _m[x].Valid = false;
+            for (int c = boxes.FirstChildOf(x); c >= 0; c = boxes.NextSiblingOf(c))
+            {
+                if (sp == _cWalk.Length)
+                {
+                    Array.Resize(ref _cWalk, sp * 2);
+                }
+
+                _cWalk[sp++] = c;
+            }
+        }
+    }
+
+    private static bool IsAtOrBelow(BoxTree boxes, int box, int root)
+    {
+        for (int x = box; x >= 0; x = boxes.ParentOf(x))
+        {
+            if (x == root)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What spills out of a box that clips on both axes (or has layout containment) is not scrollable overflow of its ancestors.
+    private static bool ClipsBothAxes(Box c)
+    {
+        ref readonly ComputedValues v = ref c.Values;
+        return (v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible) || ((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment);
+    }
+
+    // The box came out the size it was (width was given), with the baseline, borders, padding and overflow it had.
+    private static bool SameOuterResult(FragmentTree mini, FragmentTree published, int dst, Rect oldBox, double oldBaseline, bool clips)
+    {
+        Rect now = mini.BorderBoxOf(0);
+        return (FragmentKind)mini.KindOf(0) == FragmentKind.Box
+            && now.Width == oldBox.Width && now.Height == oldBox.Height
+            && BitConverter.DoubleToInt64Bits(mini.BaselineOf(0)) == BitConverter.DoubleToInt64Bits(oldBaseline)
+            && mini.SameEdgesAs(0, published, dst)
+            && (clips || mini.SameOverflowAs(0, published, dst));
+    }
+}

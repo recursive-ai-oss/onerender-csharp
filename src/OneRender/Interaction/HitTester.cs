@@ -199,6 +199,105 @@ public sealed class HitTester
         _vh = height;
     }
 
+    /// <summary>
+    /// Brings the index up to date after an edit that changed only text: when the last layout rewrote one subtree in place and the index was
+    /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the whole tree is indexed.
+    /// </summary>
+    internal void RebuildAfterTextEdit()
+    {
+        int n = _tree.Count;
+        if (n == _built && n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1 && RefreshBelow(_tree.SpliceRoot))
+        {
+            _builtVersion = _tree.Version;
+            return;
+        }
+
+        Rebuild();
+    }
+
+    // The fragments below root keep their kinds, boxes and places in the lists; their positions, text and scroll ranges are read again.
+    // False when something an entry depends on changed.
+    private bool RefreshBelow(int root)
+    {
+        if ((uint)root >= (uint)_built)
+        {
+            return false;
+        }
+
+        if (_scroll is not null)
+        {
+            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+            if (source != _vpSource || !ScrollState.GetViewportRange(_tree, _vw, _vh).Equals(_vpRange))
+            {
+                return false;
+            }
+        }
+
+        int i = _tree.FirstChildOf(root);
+        while (i >= 0)
+        {
+            int parent = _tree.ParentOf(i);
+            Rect bb = _tree.BorderBoxOf(i);
+            _absX[i] = _absX[parent] + bb.X;
+            _absY[i] = _absY[parent] + bb.Y;
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
+            {
+                if (_tree.GlyphRunOf(i).IsValid != ((_flags[i] & FlagText) != 0))
+                {
+                    return false;
+                }
+            }
+            else if ((_flags[i] & FlagScroller) != 0)
+            {
+                ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(i)).Values;
+                ScrollRange r = ScrollRange.Of(_tree, i, in v);
+                _range[i] = r;
+                if (_scroll is not null && r.CanScroll != ((_flags[i] & FlagScrollable) != 0))
+                {
+                    return false;
+                }
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (true)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+                if (i == root || i < 0)
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        // The root's own scroll range follows its overflow (a textarea whose text grew).
+        if ((_flags[root] & FlagScroller) != 0)
+        {
+            ref readonly ComputedValues rv = ref _boxes.Make(_tree.BoxOf(root)).Values;
+            ScrollRange rr = ScrollRange.Of(_tree, root, in rv);
+            _range[root] = rr;
+            if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()
     {

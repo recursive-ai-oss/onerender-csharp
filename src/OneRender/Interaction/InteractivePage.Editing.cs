@@ -93,7 +93,7 @@ public sealed partial class InteractivePage
             }
             else
             {
-                page._hits.Rebuild();
+                page._hits.RebuildAfterTextEdit();
                 page._generation++;
             }
 

@@ -446,10 +446,11 @@ public sealed partial class BoxTree
                 }
 
                 _dirtyList[_dirtyCount++] = b;
+                MarkOwnOnly(b);
             }
         }
 
-        MarkDirty(c);
+        MarkOwn(c);
 
         // Hazards, children before parents, over the new boxes only; the kept ones carry theirs.
         EnsureStack(_count + 1);
