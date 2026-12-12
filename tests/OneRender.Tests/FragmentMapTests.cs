@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using OneRender.Interaction;
 using OneRender.Layout;
+using OneRender.Tree;
 using OneRender.Image;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
@@ -20,7 +21,7 @@ public class FragmentMapTests
 
     private static MutableDocument Page(int rows)
     {
-        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}</style><body style=\"margin:0;font:14px/20px sans-serif\"><label id=lb>Name</label><ul id=list style=\"margin:0;padding:0;list-style:none\">");
+        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}.h{display:none}</style><body style=\"margin:0;font:14px/20px sans-serif\"><label id=lb>Name</label><ul id=list style=\"margin:0;padding:0;list-style:none\">");
         for (int i = 0; i < rows; i++)
         {
             html.Append(CultureInfo.InvariantCulture, $"<li class=r>row {i}</li>");
@@ -29,29 +30,86 @@ public class FragmentMapTests
         return MutableDocument.Parse(html.Append("</ul><div id=tail style='height:30px'>tail</div></body>").ToString());
     }
 
-    [Theory]
-    [InlineData(40, 1)]
-    [InlineData(40, 2)]
-    [InlineData(200, 3)]
-    public void ThePairingOfTwoLayoutsDescribesTheChange(int rows, int seed)
+    // What a tree held, read before the edit: the layout may write the published tree in place, so the earlier one is not kept anywhere to read afterwards.
+    private sealed class Snapshot
     {
+        public readonly int Count;
+        public readonly bool[] Dead;
+        public readonly byte[] Kind;
+        public readonly int[] Box, Parent, Next;
+        public readonly Rect[] Bounds;
+        public readonly double[] Baseline;
+
+        public Snapshot(FragmentTree t)
+        {
+            Count = t.Count;
+            Dead = new bool[Count];
+            Kind = new byte[Count];
+            Box = new int[Count];
+            Parent = new int[Count];
+            Next = new int[Count];
+            Bounds = new Rect[Count];
+            Baseline = new double[Count];
+            for (int i = 0; i < Count; i++)
+            {
+                Dead[i] = t.IsDead(i);
+                if (Dead[i])
+                {
+                    continue;
+                }
+
+                Kind[i] = t.KindOf(i);
+                Box[i] = t.BoxOf(i);
+                Parent[i] = t.ParentOf(i);
+                Next[i] = t.NextSiblingOf(i);
+                Bounds[i] = t.BorderBoxOf(i);
+                Baseline[i] = t.BaselineOf(i);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(40, 1, true)]
+    [InlineData(40, 2, true)]
+    [InlineData(200, 3, true)]
+    [InlineData(40, 1, false)]
+    [InlineData(40, 2, false)]
+    [InlineData(200, 3, false)]
+    public void ThePairingOfTwoLayoutsDescribesTheChange(int rows, int seed, bool inPlace)
+    {
+        bool wasMapped = FragmentTree.MapEnabled, wasWindow = BoxTree.WindowedRegenerationEnabled;
         FragmentTree.MapEnabled = true;
+        BoxTree.WindowedRegenerationEnabled = inPlace;
+        try
+        {
+            Run(rows, seed);
+        }
+        finally
+        {
+            FragmentTree.MapEnabled = wasMapped;
+            BoxTree.WindowedRegenerationEnabled = wasWindow;
+        }
+    }
+
+    private static void Run(int rows, int seed)
+    {
         var fonts = FontProviders.CreateDefault();
         MutableDocument md = Page(rows);
         var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H }, null);
         MutableNode list = md.Root.QuerySelector("#list");
         var rng = new Random(seed);
-        int mapped = 0, runs = 0;
+        int mapped = 0;
         string why = "";
-        for (int step = 0; step < 24; step++)
+        for (int step = 0; step < 40; step++)
         {
-            int kind = rng.Next(4);
+            int kind = rng.Next(6);
             MutableNode at = list.FirstChild;
             for (int k = rng.Next(0, rows / 2); k > 0 && !at.NextSibling.IsNull; k--)
             {
                 at = at.NextSibling;
             }
 
+            var old = new Snapshot(page.Page.Fragments);
             switch (kind)
             {
                 case 0:
@@ -66,6 +124,13 @@ public class FragmentMapTests
                 case 2:
                     md.Root.QuerySelector("#lb").SetTextContent("Name " + step);
                     break;
+                case 3:
+                    // A row moves to another place in the list.
+                    list.InsertBefore(at, list.LastChild);
+                    break;
+                case 4:
+                    at.ToggleClass("h");
+                    break;
                 default:
                     md.Root.QuerySelector("#tail").SetAttribute("style", "height:" + (20 + rng.Next(40)) + "px");
                     break;
@@ -73,8 +138,7 @@ public class FragmentMapTests
 
             page.Flush();
             FragmentTree now = page.Page.Fragments;
-            FragmentTree? before = page.Page.Updater!.ReplacedTree;
-            LayoutDelta d = page.Page.Updater.LayoutDelta;
+            LayoutDelta d = page.Page.Updater!.LayoutDelta;
             if (!d.Mapped)
             {
                 why += $" [{kind}: aligned {d.Aligned} why {d.Why} map {d.MapWhy}]";
@@ -82,9 +146,7 @@ public class FragmentMapTests
             }
 
             mapped++;
-            runs += d.ShiftCount;
-            Assert.NotNull(before);
-            Assert.Equal(before!.Count, d.OldCount);
+            Assert.Equal(old.Count, d.OldCount);
             Assert.Equal(now.Count, d.NewCount);
             var changed = new HashSet<int>();
             for (int k = 0; k < d.Count; k++)
@@ -92,11 +154,28 @@ public class FragmentMapTests
                 changed.Add(d.IndexAt(k));
             }
 
+            // Each shift moves a sibling and the ones after it; shifts of one parent add up.
+            var dyOf = new Dictionary<int, double>();
+            for (int r = 0; r < d.ShiftCount; r++)
+            {
+                for (int sf = d.ShiftFirstAt(r); sf >= 0; sf = now.NextSiblingOf(sf))
+                {
+                    Assert.Equal(d.ShiftParentAt(r), now.ParentOf(sf));
+                    dyOf[sf] = dyOf.GetValueOrDefault(sf) + d.ShiftDyAt(r);
+                }
+            }
+
             int added = 0;
             var seen = new HashSet<int>();
             for (int i = 0; i < now.Count; i++)
             {
                 int o = d.OldIndexOf(i);
+                if (now.IsDead(i))
+                {
+                    Assert.True(o < 0, "a slot that waits for reuse stands for nothing");
+                    continue;
+                }
+
                 if (o < 0)
                 {
                     added++;
@@ -104,32 +183,48 @@ public class FragmentMapTests
                 }
 
                 Assert.True(seen.Add(o), "an old fragment is paired once");
-                Assert.Equal(before.KindOf(o), now.KindOf(i));
-                if (changed.Contains(i) || d.IsInRun(i))
+                Assert.False(old.Dead[o]);
+                Assert.Equal(old.Kind[o], now.KindOf(i));
+                int p = now.ParentOf(i);
+                Assert.True(p < 0 ? old.Parent[o] < 0 : d.OldIndexOf(p) == old.Parent[o], "a pair stands under a pair");
+                int nx = now.NextSiblingOf(i);
+                if (nx >= 0 && d.OldIndexOf(nx) >= 0)
+                {
+                    // Siblings that are paired keep their order.
+                    int q = old.Next[o];
+                    while (q >= 0 && q != d.OldIndexOf(nx))
+                    {
+                        q = old.Next[q];
+                    }
+
+                    Assert.True(q >= 0, "paired siblings keep their order");
+                }
+
+                if (changed.Contains(i))
                 {
                     continue;
                 }
 
-                // Not listed: it is what it was, wherever it moved with its parent.
-                Assert.Equal(before.BorderBoxOf(o), now.BorderBoxOf(i));
-                Assert.Equal(before.BoxOf(o), now.BoxOf(i));
-                Assert.Equal(before.BaselineOf(o), now.BaselineOf(i));
+                // Not listed: it is what it was, wherever it moved with its parent, and moved by its shifts.
+                Rect was = old.Bounds[o];
+                Assert.Equal(new Rect(was.X, was.Y + dyOf.GetValueOrDefault(i), was.Width, was.Height), now.BorderBoxOf(i));
+                Assert.Equal(old.Box[o], now.BoxOf(i));
+                Assert.Equal(old.Baseline[o], now.BaselineOf(i));
             }
 
             Assert.Equal(added, d.MapAddedCount);
-            Assert.Equal(before.Count - seen.Count, d.MapRemovedCount);
-            for (int r = 0; r < d.ShiftCount; r++)
+            int gone = 0;
+            for (int o = 0; o < old.Count; o++)
             {
-                for (int s = d.ShiftFirstAt(r); s >= 0; s = now.NextSiblingOf(s))
+                if (!old.Dead[o] && !seen.Contains(o))
                 {
-                    int o = d.OldIndexOf(s);
-                    Assert.True(o >= 0);
-                    Assert.Equal(d.ShiftDyAt(r), now.BorderBoxOf(s).Y - before.BorderBoxOf(o).Y, 6);
+                    gone++;
                 }
             }
+
+            Assert.Equal(gone, d.MapRemovedCount);
         }
 
-        FragmentTree.MapEnabled = false;
         Assert.True(mapped >= 1, "some layouts are paired: " + mapped + why);
     }
 }

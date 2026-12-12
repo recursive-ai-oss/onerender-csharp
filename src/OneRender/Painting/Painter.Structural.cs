@@ -26,8 +26,9 @@ public sealed partial class Painter
     /// <summary>How long the last following of added and removed fragments took for the records and for the items, in ms (a diagnostic for timings).</summary>
     internal double LastMapFragmentsMs, LastMapItemsMs;
 
-    // Whether the fragment indices of the tree are in tree (pre-)order, which lets two fragments be ordered by their indices.
-    private bool _preorderOk;
+    // Tree-order ordinals of the fragments, for the few comparisons a patch needs (fragment indices do not follow tree order).
+    private int[] _treeOrd = [];
+    private bool _treeOrdValid;
 
     // ---- runs: pieces of the new index range that stand for consecutive old indices ----
 
@@ -103,7 +104,7 @@ public sealed partial class Painter
         }
 
         BoxTree boxes = _boxes;
-        if (_tree.DeadCount != 0 || _tree.HasTableBorders || _tree.HasGapRules || boxes.Styled.Styles.HasVertical || _edit is not null || options.Editing is not null
+        if (_tree.HasTableBorders || _tree.HasGapRules || boxes.Styled.Styles.HasVertical || _edit is not null || options.Editing is not null
             || options.HostEditing is not null || _journalEditView is not null || _journalSpell is not null || _jsRange || _selRange || _jhCaretFragment >= 0 || _jhSegCount > 0
             || _jhEmptyBox >= 0 || _jhCompBox >= 0 || _hostEdit is not null || (options.Spelling?.Count ?? 0) > 0)
         {
@@ -315,6 +316,48 @@ public sealed partial class Painter
         return phase is 3 or 4 ? _phaseOf[f] : -1;
     }
 
+    // Where a fragment stands in tree order. Fragments keep their slots when others come and go, so the index says nothing about order; the ordinals are
+    // worked out once per patch, and only when two fragments have to be compared.
+    private int TreeOrdinal(int f)
+    {
+        if (!_treeOrdValid)
+        {
+            if (_treeOrd.Length < _n)
+            {
+                _treeOrd = new int[Math.Max(_n, _treeOrd.Length * 2)];
+            }
+
+            int k = 0;
+            int i = 0;
+            while (i >= 0)
+            {
+                _treeOrd[i] = k++;
+                int c = _tree.FirstChildOf(i);
+                if (c >= 0)
+                {
+                    i = c;
+                    continue;
+                }
+
+                while (i >= 0)
+                {
+                    int next = _tree.NextSiblingOf(i);
+                    if (next >= 0)
+                    {
+                        i = next;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+            }
+
+            _treeOrdValid = true;
+        }
+
+        return _treeOrd[f];
+    }
+
     private int PreviousInOrder(int f)
     {
         int p = _tree.PreviousSiblingOf(f);
@@ -461,6 +504,32 @@ public sealed partial class Painter
         _n = n;
         _lastTree = _tree;
 
+        // Slots that wait for reuse stand for no fragment: the records they were left with are not read.
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            if (dead < n)
+            {
+                _spanStart[dead] = -1;
+                _spanCount[dead] = 0;
+                _flags[dead] = 0;
+                _hid[dead] = 0;
+                _jflags[dead] = 0;
+                _olStart[dead] = -1;
+                _olCount[dead] = 0;
+                _barStart[dead] = -1;
+                _barCount[dead] = 0;
+                _unitEnd[dead] = 0;
+                _phaseOf[dead] = 0;
+                _ownerFor[dead] = -1;
+                _contextFor[dead] = -1;
+                _scrollerFor[dead] = -1;
+                _stickyAbove[dead] = -1;
+                _contentLater[dead] = false;
+                _bordersLater[dead] = false;
+            }
+        }
+
         if (!MapValues(_ownerFor, n) || !MapValues(_contextFor, n) || !MapValues(_scrollerFor, n) || !MapValues(_stickyAbove, n))
         {
             return MFail();
@@ -532,6 +601,7 @@ public sealed partial class Painter
 
         _itemOpCount = 0;
         _addCount = 0;
+        _treeOrdValid = false;
         for (int k = 0; k < delta.MapAddedCount; k++)
         {
             _addMark[delta.MapAddedAt(k)] = _addStamp;
@@ -634,17 +704,6 @@ public sealed partial class Painter
         if (seq != delta.MapAddedCount)
         {
             return MFail();
-        }
-
-        if (_preorderOk)
-        {
-            // The added fragments must stand between their neighbours in tree order for the indices to stay in tree order.
-            for (int k = 0; k < delta.MapAddedCount && _preorderOk; k++)
-            {
-                int f = delta.MapAddedAt(k);
-                int prev = PreviousInOrder(f), next = NextInOrder(f);
-                _preorderOk = prev < f && (next < 0 || f < next);
-            }
         }
 
         return true;
@@ -1203,13 +1262,13 @@ public sealed partial class Painter
             }
 
             any = true;
-            if (key != op.List || !_preorderOk)
+            if (key != op.List)
             {
                 start = -1;
                 return true;
             }
 
-            if (f <= op.Pred)
+            if (TreeOrdinal(f) <= TreeOrdinal(op.Pred))
             {
                 before += op.Built;
             }
