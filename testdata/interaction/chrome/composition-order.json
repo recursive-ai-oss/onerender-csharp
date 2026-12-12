@@ -1,0 +1,52 @@
+{
+ "browser": "Chrome/149.0.7827.155",
+ "note": "Recorded by tools/interaction/composition-order.mjs: a collapsed caret after 'a', imeSetComposition n, ni, then insertText for the commit; imeSetComposition x then empty for the cancel (which starts from the committed text of the first). Lines: target, type, then inputType, isComposing, cancelable, data and the value the target holds when the event fires.",
+ "scenarios": {
+  "ed-commit": [
+   "ed compositionstart data=\"\"",
+   "ed compositionupdate data=\"n\"",
+   "ed beforeinput insertCompositionText composing=true cancelable=false data=\"n\" value=\"abc\"",
+   "ed input insertCompositionText composing=true cancelable=false data=\"n\" value=\"anbc\"",
+   "ed compositionupdate data=\"ni\"",
+   "ed beforeinput insertCompositionText composing=true cancelable=false data=\"ni\" value=\"anbc\"",
+   "ed input insertCompositionText composing=true cancelable=false data=\"ni\" value=\"anibc\"",
+   "ed compositionupdate data=\"你\"",
+   "ed beforeinput insertCompositionText composing=true cancelable=false data=\"你\" value=\"anibc\"",
+   "ed input insertCompositionText composing=true cancelable=false data=\"你\" value=\"a你bc\"",
+   "ed compositionend data=\"你\""
+  ],
+  "ed-cancel": [
+   "ed compositionstart data=\"\"",
+   "ed compositionupdate data=\"x\"",
+   "ed beforeinput insertCompositionText composing=true cancelable=false data=\"x\" value=\"a你bc\"",
+   "ed input insertCompositionText composing=true cancelable=false data=\"x\" value=\"ax你bc\"",
+   "ed compositionupdate data=\"\"",
+   "ed beforeinput insertCompositionText composing=true cancelable=false data=\"\" value=\"ax你bc\"",
+   "ed input insertCompositionText composing=true cancelable=false value=\"a你bc\"",
+   "ed compositionend data=\"\""
+  ],
+  "inp-commit": [
+   "inp compositionstart data=\"\"",
+   "inp compositionupdate data=\"n\"",
+   "inp beforeinput insertCompositionText composing=true cancelable=false data=\"n\" value=\"abc\"",
+   "inp input insertCompositionText composing=true cancelable=false data=\"n\" value=\"anbc\"",
+   "inp compositionupdate data=\"ni\"",
+   "inp beforeinput insertCompositionText composing=true cancelable=false data=\"ni\" value=\"anbc\"",
+   "inp input insertCompositionText composing=true cancelable=false data=\"ni\" value=\"anibc\"",
+   "inp compositionupdate data=\"你\"",
+   "inp beforeinput insertCompositionText composing=true cancelable=false data=\"你\" value=\"anibc\"",
+   "inp input insertCompositionText composing=true cancelable=false data=\"你\" value=\"a你bc\"",
+   "inp compositionend data=\"你\""
+  ],
+  "inp-cancel": [
+   "inp compositionstart data=\"\"",
+   "inp compositionupdate data=\"x\"",
+   "inp beforeinput insertCompositionText composing=true cancelable=false data=\"x\" value=\"a你bc\"",
+   "inp input insertCompositionText composing=true cancelable=false data=\"x\" value=\"ax你bc\"",
+   "inp compositionupdate data=\"\"",
+   "inp beforeinput insertCompositionText composing=true cancelable=false data=\"\" value=\"ax你bc\"",
+   "inp input insertCompositionText composing=true cancelable=false value=\"a你bc\"",
+   "inp compositionend data=\"\""
+  ]
+ }
+}
