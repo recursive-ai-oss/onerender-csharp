@@ -73,6 +73,7 @@ public sealed partial class DisplayList
             throw new DisplayListException("Item id " + id.Value + " is used twice in one list.");
         }
 
+        ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
         Grow(ref _items, _count + 1);
         Grow(ref _num, _numCount + numReserve);
         Insert(id.Value, _count);
@@ -579,6 +580,7 @@ public sealed partial class DisplayList
 
     private void BeginStaged(ItemKind kind, ItemId id, in RectF local, int flags, int numReserve)
     {
+        ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
         Grow(ref _items, _count + 1);
         Grow(ref _num, _numCount + numReserve);
         int slot = -1;

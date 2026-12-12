@@ -308,13 +308,25 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.PushClipRect:
-                    PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
+                    if (!SkipClipped(it))
+                    {
+                        PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
+                    }
+
                     break;
                 case ItemKind.PushClipRoundedRect:
-                    PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
+                    if (!SkipClipped(it))
+                    {
+                        PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
+                    }
+
                     break;
                 case ItemKind.PushClipPath:
-                    PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
+                    if (!SkipClipped(it))
+                    {
+                        PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
+                    }
+
                     break;
                 case ItemKind.PopClip:
                     Restore();
@@ -411,6 +423,28 @@ internal sealed partial class Rasterizer : IDisposable
                 i = _next;
             }
         }
+    }
+
+    // Tests and measurements turn it off to compare with the walk that visits everything.
+    internal static bool SkipClippedContent = true;
+
+    // A clip whose shape (already cut by the clips around it) misses what is being drawn hides everything inside it, so the content up to its pop is not
+    // visited. A redraw of a small region of a long list then costs the clips that reach it, not every row's clip and path.
+    private bool SkipClipped(in DisplayItem it)
+    {
+        if (!SkipClippedContent || Visible(it))
+        {
+            return false;
+        }
+
+        int match = it.MatchIndex;
+        if (match <= it.Index)
+        {
+            return false;
+        }
+
+        _next = match;
+        return true;
     }
 
     private bool Visible(in DisplayItem it)
