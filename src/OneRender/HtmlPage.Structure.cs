@@ -411,6 +411,37 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
+        // list is built again where it stands, which numbers its items from the start as a build of the page does.
+        if (st.HasMarkerText)
+        {
+            for (int k = 0; k < st.PendingCount; k++)
+            {
+                NodeChanges kinds = st.PendingKinds(k);
+                int node = st.PendingNode(k);
+                if (IsDead(st, node))
+                {
+                    continue;
+                }
+
+                int listParent = -1;
+                if ((kinds & NodeChanges.Children) != 0 && ChildrenHoldListItem(st, node))
+                {
+                    listParent = node;
+                }
+                else if ((kinds & (NodeChanges.Style | NodeChanges.Added)) != 0 && st.KindOf(node) == (byte)StyledNodeKind.Element
+                    && (st.Styles[st.StyleOf(node)].Display.IsListItem || ((kinds & NodeChanges.Style) != 0 && st.Styles[st.OldStyleOf(node)].Display.IsListItem)))
+                {
+                    listParent = st.ParentOf(node);
+                }
+
+                if (listParent > 0)
+                {
+                    (again2 ??= []).Add(listParent);
+                }
+            }
+        }
+
         if (again2 is not null)
         {
             var set = new HashSet<int>(again2);
@@ -470,6 +501,21 @@ public sealed partial class HtmlPage
 
     // Milliseconds of the latest applied mutation: renumbering and removals, placing nodes, restyling the styled tree, the display check, boxes and layout.
     internal double LastPrepareMs, LastPlaceMs, LastStyledMs, LastDisplayCheckMs, LastBoxesLayoutMs;
+
+    private static bool IsDead(StyledTree st, int node) => node != 0 && (st.IsFreeSlot(node) || st.ParentOf(node) < 0);
+
+    private static bool ChildrenHoldListItem(StyledTree st, int parent)
+    {
+        for (int c = st.FirstChildOf(parent); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.KindOf(c) == (byte)StyledNodeKind.Element && st.Styles[st.StyleOf(c)].Display.IsListItem)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static void AddFlatChange(SortedSet<int> set, Node node)
     {
