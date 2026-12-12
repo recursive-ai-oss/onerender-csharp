@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using OneRender.Accessibility;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Painting;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Accessibility.Rendered;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -217,5 +219,71 @@ public class SvgForeignObjectTests
         Assert.Equal(((byte)0, (byte)0xaa, (byte)0), Pixel(img, 100, 10, 10)); // the object over the earlier rect
         Assert.Equal(((byte)0xff, (byte)0, (byte)0), Pixel(img, 100, 50, 40)); // the later rect over the object
         Assert.Equal(((byte)0, (byte)0xaa, (byte)0), Pixel(img, 100, 10, 40)); // the object alone
+    }
+
+    private const string TextPage = "<!doctype html><body style='margin:0'><svg width=400 height=200 viewBox='0 0 200 100' style='display:block'>" +
+        "<g transform='translate(10 10)'><foreignObject x=5 y=5 width=150 height=60>" +
+        "<p id=p style='margin:0;font:16px Liberation Sans'>Hello world</p>" +
+        "<div id=e contenteditable style='font:16px Liberation Sans;height:20px'>abcdef</div></foreignObject></g></svg></body>";
+
+    [Fact]
+    public void TextInsideAForeignObjectIsFoundAndSelectedThroughTheTransform()
+    {
+        InteractivePage ip = Create(TextPage, 400, 200);
+        Rect p = ip.Layout.GetBoundingClientRect(Ix.Id(ip, "p"));
+        double y = p.Y + (p.Height / 2);
+        Assert.True(ip.CaretPositionFromPoint(p.X + 1, y, out Node start, out int so), "no caret at the start of the text");
+        Assert.True(ip.CaretPositionFromPoint(p.X + 36, y, out Node mid, out int mo), "no caret inside the text");
+        Assert.Equal("Hello world", start.Data);
+        Assert.Equal(0, so);
+        // The text is drawn at 2x: 36 px in is between "e" and "l" of a 32 px face (about 3 characters at 1x).
+        Assert.Equal(2, mo);
+        Assert.True(ip.SetBaseAndExtent(start, so, mid, mo));
+        Assert.Equal("Hello world"[..mo], ip.GetDocumentSelectionText());
+    }
+
+    [Fact]
+    public void DraggingInAnEditableBoxInsideAForeignObjectSelectsItsText()
+    {
+        InteractivePage ip = Create(TextPage, 400, 200);
+        Rect e = ip.Layout.GetBoundingClientRect(Ix.Id(ip, "e"));
+        double y = e.Y + (e.Height / 2);
+        ip.HandlePointer(Ix.Down(e.X + 1, y, 1));
+        ip.HandlePointer(Ix.Move(e.X + 60, y, 2, MouseButtons.Primary));
+        ip.HandlePointer(Ix.Up(e.X + 60, y, 3));
+        string sel = ip.GetDocumentSelectionText();
+        Assert.True(sel.Length >= 2 && "abcdef".StartsWith(sel, StringComparison.Ordinal), $"selected '{sel}'");
+    }
+
+    [Fact]
+    public void FactsReportForeignObjectContentWhereTheDrawingShowsIt()
+    {
+        RenderedPage r = AccessibilityFacts.Render(LayoutPage.Replace("<div style=\"width:100px", "<div id=\"d\" style=\"width:100px", StringComparison.Ordinal).Replace("<p style", "<p id=p style", StringComparison.Ordinal), new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 1280, ViewportHeight = 720, Scrollbars = ScrollbarMode.Hidden });
+        Node div = r.Document.GetElementById("d");
+        Node p = r.Document.GetElementById("p");
+        void Expect(Node n, double x, double y, double w, double h)
+        {
+            LayoutRect b = r.Facts[n].Layout.BorderBox;
+            Assert.True(Math.Abs(b.X - x) < 0.5 && Math.Abs(b.Y - y) < 0.5 && Math.Abs(b.Width - w) < 0.5 && Math.Abs(b.Height - h) < 0.5, $"{n.LocalName} {b.X},{b.Y} {b.Width}x{b.Height}, want {x},{y} {w}x{h}");
+        }
+
+        Expect(div, 30, 20, 200, 40);
+        Expect(p, 30, 60, 120, 28);
+        // The text is laid out at the 2x scale too.
+        LayoutRect text = r.Facts[p.FirstChild].Layout.BorderBox;
+        Assert.True(text.X >= 29.5 && text.Y >= 59.5 && text.Height > 20, $"text {text.X},{text.Y} {text.Width}x{text.Height}");
+    }
+
+    [Fact]
+    public void AShapeDrawnAfterAForeignObjectTakesThePointerOverIt()
+    {
+        InteractivePage ip = Create("<!doctype html><body style='margin:0'><svg width=100 height=60 style='display:block'>" +
+            "<rect id=before x=0 y=0 width=40 height=20 fill='#00f'/>" +
+            "<foreignObject x=0 y=0 width=60 height=60><div id=d style='width:60px;height:60px'></div></foreignObject>" +
+            "<g><rect id=after x=30 y=30 width=40 height=20 fill='#f00'/></g></svg></body>", 300, 200);
+        Assert.Equal("d", Ix.At(ip, 10, 10)); // the object covers the rect drawn before it
+        Assert.Equal("after", Ix.At(ip, 50, 40)); // the later rect covers the object
+        Assert.Equal("d", Ix.At(ip, 10, 40));
+        Assert.Equal("d", Ix.At(ip, 50, 10)); // no shape under the point: the object's content
     }
 }
