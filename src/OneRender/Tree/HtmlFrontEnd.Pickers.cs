@@ -685,6 +685,7 @@ public sealed partial class HtmlFrontEnd
         v.FlexBasis = Length.FromPercent(0);
         v.Height = Length.FromPercent(100);
         v.OverflowY = OverflowKind.Auto;
+        v.Control = ControlKind.PickerColumn;
         return Finish(parent, b, in v);
     }
 

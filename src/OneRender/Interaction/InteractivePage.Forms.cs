@@ -1170,9 +1170,113 @@ public sealed partial class InteractivePage
         return InputOutcome.Relaid;
     }
 
+    // The host's own picker, when it takes the request (see IFormHost.RequestSelect).
+    private bool HostTakesSelect(Node select, bool multiple)
+    {
+        if (FormHost is not { } host)
+        {
+            return false;
+        }
+
+        var options = new List<SelectPickerOption>();
+        int first = GetSelectedIndex(select), i = 0;
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
+        {
+            // A drop-down always shows an option (HTML §4.10.7 selectedness setting algorithm), even when none is marked selected.
+            bool on = multiple ? IsOptionSelected(o) : i == first;
+
+            Node group = DocumentSnapshots.Current(o).Parent;
+            string? groupLabel = !group.IsNull && FocusRules.IsHtml(group, "optgroup") ? DocumentSnapshots.Attr(group, "label") ?? string.Empty : null;
+            string? valueAttr = DocumentSnapshots.Attr(o, "value");
+            string label = HtmlFrontEnd.OptionLabel(o);
+            options.Add(new SelectPickerOption(label, valueAttr ?? label, IsDisabledControl(o), groupLabel, on));
+        }
+
+        return host.RequestSelect(new SelectPickerRequest(select, multiple, [.. options], first, _queries.GetBoundingClientRect(select)));
+    }
+
+    /// <summary>
+    /// Gives a <c>select</c> the options the user chose (the answer to <see cref="IFormHost.RequestSelect"/>): exactly those become selected, and
+    /// <c>input</c> then <c>change</c> fire when the selection differs. A disabled option, a number out of range or a second number for a select
+    /// without <c>multiple</c> (only the first number counts) is ignored.
+    /// </summary>
+    /// <param name="select">A <c>select</c> element.</param>
+    /// <param name="indices">Positions in <see cref="SelectPickerRequest.Options"/> of the chosen options.</param>
+    /// <param name="cancellationToken">Cancels the restyle.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome ChooseSelectOptions(Node select, ReadOnlySpan<int> indices, CancellationToken cancellationToken = default)
+    {
+        select = Renode(select);
+        if (select.IsNull || !FocusRules.IsHtml(select, "select") || IsDisabledControl(select))
+        {
+            return InputOutcome.None;
+        }
+
+        bool multiple = FocusRules.HasAttribute(select, "multiple");
+        int n = 0, i = 0;
+        bool changed = false;
+        if (!multiple)
+        {
+            // One option: the first number. An option that is missing or disabled changes nothing.
+            if (indices.Length == 0 || indices[0] < 0 || indices[0] >= OptionCount(select) || IsDisabledControl(OptionAt(select, indices[0])))
+            {
+                return InputOutcome.None;
+            }
+
+            if (!SelectCore(select, indices[0], ref n))
+            {
+                return InputOutcome.None;
+            }
+
+            InputOutcome one = ApplyFormChange(n, cancellationToken);
+            FireInputThenChange(select);
+            return one;
+        }
+
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
+        {
+            // A disabled option keeps the state it has: the user could not have changed it.
+            bool want = IsOptionSelected(o);
+            if (!IsDisabledControl(o))
+            {
+                want = false;
+                foreach (int k in indices)
+                {
+                    if (k == i)
+                    {
+                        want = true;
+                        break;
+                    }
+                }
+            }
+
+            if (IsOptionSelected(o) != want)
+            {
+                _page.Form.SetSelected(o, want);
+                AddScratch(ref n, o);
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return InputOutcome.None;
+        }
+
+        AddScratch(ref n, select);
+        InputOutcome outcome = ApplyFormChange(n, cancellationToken);
+        FireInputThenChange(select);
+        return outcome;
+    }
+
     private InputOutcome OpenDropdown(Node select, CancellationToken ct)
     {
         if (_page.Form.IsOpen(select) || IsDisabledControl(select))
+        {
+            return InputOutcome.None;
+        }
+
+        if (HostTakesSelect(select, false))
         {
             return InputOutcome.None;
         }
@@ -1222,6 +1326,9 @@ public sealed partial class InteractivePage
     // Moves the highlight inside the open popup, restyling the two options involved.
     private InputOutcome Highlight(Node select, Node option, CancellationToken ct)
     {
+        // The option may come from before a listener committed (the `change` that choosing it fired): its node is of the numbering the
+        // page has left, and the cascade only takes nodes of the current one.
+        option = Renode(option);
         int old = _page.Form.HighlightIndex;
         if (option.IsNull || old == option.Index)
         {
@@ -1270,6 +1377,11 @@ public sealed partial class InteractivePage
         }
 
         bool multiple = FocusRules.HasAttribute(select, "multiple");
+        if (multiple && (_lastModifiers & (KeyModifiers.Shift | KeyModifiers.Control | KeyModifiers.Meta)) == 0 && HostTakesSelect(select, true))
+        {
+            return InputOutcome.None;
+        }
+
         int clicked = IndexOfOption(select, option);
         if (multiple && (_lastModifiers & KeyModifiers.Shift) != 0)
         {

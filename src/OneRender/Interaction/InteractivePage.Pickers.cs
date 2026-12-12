@@ -1,4 +1,5 @@
 using OneRender.Forms;
+using OneRender.Layout;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Events;
@@ -402,7 +403,63 @@ public sealed partial class InteractivePage
             pk.TodayDays = TemporalValues.DaysFromCivil(now.Year, now.Month, now.Day);
         }
 
-        return ShowPicker(pk, ct);
+        InputOutcome shown = ShowPicker(pk, ct);
+        if (t is TemporalType.Time or TemporalType.DateTimeLocal)
+        {
+            ScrollTimeColumns(input, ed);
+        }
+
+        return shown;
+    }
+
+    // Row height of the time popup's lists and the height of the columns (HtmlFrontEnd.AddTimeColumns).
+    private const double TimeRowHeight = 24, TimeColumnHeight = 160;
+
+    // A time popup opens with the chosen hour and minute in view, centred as far as the lists allow, so a long list does not show only its first rows.
+    private void ScrollTimeColumns(Node input, TemporalEditor ed)
+    {
+        TemporalEditor.TimeParts(ed, out int hour12, out int minute, out _);
+        StyledNode owner = _page.Styled.FindBySource(input.Index);
+        int column = 0;
+        var stack = new Stack<StyledNode>();
+        for (StyledNode c = owner.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            stack.Push(c);
+        }
+
+        var found = new List<StyledNode>();
+        while (stack.Count > 0 && found.Count < 3)
+        {
+            StyledNode n = stack.Pop();
+            if (n.Kind == StyledNodeKind.Element && n.Values.Control == ControlKind.PickerColumn)
+            {
+                found.Add(n);
+                continue;
+            }
+
+            var kids = new List<StyledNode>();
+            for (StyledNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                kids.Add(c);
+            }
+
+            for (int i = kids.Count - 1; i >= 0; i--)
+            {
+                stack.Push(kids[i]);
+            }
+        }
+
+        foreach (StyledNode col in found)
+        {
+            // Hours are 1 to 12 and minutes 0 to 59; the AM/PM list is shorter than its column.
+            double row = column switch { 0 => hour12 > 0 ? hour12 - 1 : 0, 1 => minute > 0 ? minute : 0, _ => 0 };
+            column++;
+            Box box = _page.Boxes.PrincipalBox(col);
+            if (!box.IsNull && row > 0)
+            {
+                _page.Scroll.SetOffset(box, 0, Math.Max(0, (row * TimeRowHeight) - ((TimeColumnHeight - TimeRowHeight) / 2)));
+            }
+        }
     }
 
     // The month the calendar opens on and the day with the keyboard cursor: those of the value, else of min, else January 1970 (the engine has no wall clock).

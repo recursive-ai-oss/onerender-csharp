@@ -89,6 +89,9 @@ public enum HostRequestKind : byte
 
     /// <summary>A date or time picker for a date, time, datetime-local, month or week input.</summary>
     DateTimePicker,
+
+    /// <summary>An option picker for a <c>select</c>.</summary>
+    SelectPicker,
 }
 
 /// <summary>A request to choose files for a file input (activated by a click, Space or Enter).</summary>
@@ -174,6 +177,62 @@ public sealed class DateTimePickerRequest
     public Rect Anchor { get; }
 }
 
+/// <summary>One choice of a <c>select</c>, as a host shows it in its own picker.</summary>
+public sealed class SelectPickerOption
+{
+    internal SelectPickerOption(string label, string value, bool disabled, string? group, bool selected)
+    {
+        Label = label;
+        Value = value;
+        IsDisabled = disabled;
+        Group = group;
+        IsSelected = selected;
+    }
+
+    /// <summary>The text the option shows: its <c>label</c> attribute, else its text.</summary>
+    public string Label { get; }
+
+    /// <summary>The option's value (its <c>value</c> attribute, else its text), for a host that needs to tell options apart.</summary>
+    public string Value { get; }
+
+    /// <summary>Whether the option cannot be chosen: it, or the <c>optgroup</c> holding it, is <c>disabled</c>.</summary>
+    public bool IsDisabled { get; }
+
+    /// <summary>The <c>label</c> of the <c>optgroup</c> holding the option, or null for an option outside any group. Options of a group are consecutive.</summary>
+    public string? Group { get; }
+
+    /// <summary>Whether the option is selected now.</summary>
+    public bool IsSelected { get; }
+}
+
+/// <summary>A request to choose an option of a <c>select</c>: the drop-down of a single select about to open, or a <c>multiple</c> select that was activated.</summary>
+public sealed class SelectPickerRequest
+{
+    internal SelectPickerRequest(Node select, bool multiple, SelectPickerOption[] options, int selectedIndex, Rect anchor)
+    {
+        Select = select;
+        Multiple = multiple;
+        Options = options;
+        SelectedIndex = selectedIndex;
+        Anchor = anchor;
+    }
+
+    /// <summary>The <c>select</c> element. Answer with <see cref="InteractivePage.ChooseSelectOptions"/>.</summary>
+    public Node Select { get; }
+
+    /// <summary>Whether the select has the <c>multiple</c> attribute: the answer may name any number of options, else one.</summary>
+    public bool Multiple { get; }
+
+    /// <summary>The options in document order, optgroup members included. Option numbers in the answer are positions in this list.</summary>
+    public IReadOnlyList<SelectPickerOption> Options { get; }
+
+    /// <summary>The position of the first selected option, or -1 when none is. A multiple select has every selected one marked in <see cref="Options"/>.</summary>
+    public int SelectedIndex { get; }
+
+    /// <summary>The border box of the select in viewport CSS px, for placing a native popup.</summary>
+    public Rect Anchor { get; }
+}
+
 /// <summary>
 /// What a page asks of the host for form controls that need the operating system: choosing files, and optionally a native color or date picker.
 /// Every method has a default that declines, so a host implements only what it supports. Set it on <see cref="InteractivePage.FormHost"/>.
@@ -198,6 +257,13 @@ public interface IFormHost
     /// false to let the page show its own calendar popup.
     /// </summary>
     bool RequestDateTime(DateTimePickerRequest request) => false;
+
+    /// <summary>
+    /// Asks the host for a native option picker for a <c>select</c> when its drop-down would open (a click, Space, F4 or Alt+ArrowDown) and, for a
+    /// <c>multiple</c> select, when it is clicked without Shift or Ctrl. Return true to take the request and answer with
+    /// <see cref="InteractivePage.ChooseSelectOptions"/> (nothing happens if the user cancels: no answer is needed); return false to let the page show its own list.
+    /// </summary>
+    bool RequestSelect(SelectPickerRequest request) => false;
 
     /// <summary>
     /// The host's clock in the user's local time, read when a calendar popup opens. The engine has no wall clock of its own, so a date popup shows its
