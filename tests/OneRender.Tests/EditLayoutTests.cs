@@ -46,6 +46,8 @@ public class EditLayoutTests
         return InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = W, ViewportHeight = H, Scrollbars = classicScrollbars ? ScrollbarMode.Classic : ScrollbarMode.Hidden });
     }
 
+    private static string? LastRefusal;
+
     private static int Contained(InteractivePage p) => p.Page.Updater!.ContainedLayouts;
 
     // The page as an engine with nothing to reuse lays it out, against what the page holds.
@@ -54,8 +56,14 @@ public class EditLayoutTests
         HtmlPage hp = p.Page;
         var fresh = new FragmentTree(hp.Boxes);
         new BlockLayoutEngine().Layout(hp.Boxes, new LayoutInput(W, H, hp.Options.Fonts) { Scrollbars = hp.Options.EffectiveScrollbars }, fresh);
-        Assert.Null(fresh.FirstDifferenceFrom(hp.Fragments));
-        _ = what;
+        // A box that was laid out on its own and came out with other fragments leaves free slots behind, so the trees are compared as they are read.
+        Assert.True(null == fresh.FirstDifferenceByWalk(hp.Fragments), what + ": " + fresh.FirstDifferenceByWalk(hp.Fragments));
+        if (hp.Fragments.ReshapeVersion < 0 && fresh.Count == hp.Fragments.Count)
+        {
+            Assert.Null(fresh.FirstDifferenceFrom(hp.Fragments));
+        }
+
+        Assert.True(hp.Fragments.BoxChainsAgreeWithTree(), what + ": the fragments of a box are not chained in tree order");
     }
 
     private static void Settle(InteractivePage p, ref double time)
@@ -71,6 +79,7 @@ public class EditLayoutTests
         edit();
         bool contained = Contained(p) > before;
         AssertSameAsFullLayout(p, what);
+        LastRefusal = contained ? null : p.Page.Updater!.ContainedRefusal;
         return contained;
     }
 
@@ -149,8 +158,76 @@ public class EditLayoutTests
             contained += Edit(p, () => p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 }), "backspace") ? 1 : 0;
         }
 
-        // Edits that change how many lines the text has are laid out with the page; the rest are not.
-        Assert.True(contained >= 6, $"{contained} of 15 edits were laid out on the textarea alone");
+        Assert.True(contained >= 14, $"{contained} of 15 edits were laid out on the textarea alone");
+    }
+
+    [Theory]
+    [InlineData("<input id=f value='' style='width:120px'>")]
+    [InlineData("<div style='padding:6px'><input id=f value='' style='width:90px;height:30px;border:1px solid #888;padding:2px 8px'></div>")]
+    public void TheFirstCharacterIntoAnEmptyFieldAndTheLastOneOutAreLaidOutOnTheFieldAlone(string field)
+    {
+        InteractivePage p = Make(field + Rows(1500));
+        Node f = Ix.Id(p, "f");
+        p.Focus(f);
+        double t = 1000;
+        // The first edit after the page is made lays out in full and records what later ones reuse.
+        p.InsertText("z", t += 16);
+        p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+        int fragments = p.Page.Fragments.Count;
+        for (int round = 0; round < 6; round++)
+        {
+            Assert.True(Edit(p, () => p.InsertText("a", t += 16), "first character"), "first: " + LastRefusal);
+            Assert.True(Edit(p, () => p.InsertText("b", t += 16), "second character"), "second: " + LastRefusal);
+            Assert.True(Edit(p, () => p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 }), "backspace"), "backspace: " + LastRefusal);
+            Assert.True(Edit(p, () => p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 }), "last character out"), "last: " + LastRefusal);
+        }
+
+        // Slots of removed fragments are used again: the columns do not grow with every round.
+        Assert.True(p.Page.Fragments.Count <= fragments + 4, $"{fragments} fragments grew to {p.Page.Fragments.Count}");
+    }
+
+    [Fact]
+    public void ATextareaThatGainsAndLosesLinesKeepsTheSlotsItUses()
+    {
+        InteractivePage p = Make("<textarea id=f style='width:200px;height:60px;display:block'>one</textarea>" + Rows(1000));
+        Node f = Ix.Id(p, "f");
+        p.Focus(f);
+        p.SetSelection(f, 3, 3);
+        double t = 1000;
+        for (int i = 0; i < 4; i++)
+        {
+            p.InsertText("\n", t += 16);
+        }
+
+        int fragments = p.Page.Fragments.Count;
+        for (int round = 0; round < 12; round++)
+        {
+            Assert.True(Edit(p, () => p.InsertText("\nx", t += 16), "two lines more"), "lines: " + LastRefusal);
+            for (int k = 0; k < 2; k++)
+            {
+                Assert.True(Edit(p, () => p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 }), "backspace"), "backspace: " + LastRefusal);
+            }
+        }
+
+        Assert.True(p.Page.Fragments.Count <= fragments + 8, $"{fragments} fragments grew to {p.Page.Fragments.Count}");
+    }
+
+    [Fact]
+    public void AnInlineTextareaThatEmptiesSitsOnTheLineAsAFullLayoutPutsIt()
+    {
+        // An inline-block textarea with no text sits on its bottom edge, with text on its last line: emptying it moves it in its line, so the line is laid out again.
+        InteractivePage p = Make("<p>Notes <textarea id=f style='width:200px;height:60px'>ab</textarea> after</p>" + Rows(500));
+        Node f = Ix.Id(p, "f");
+        p.Focus(f);
+        p.SetSelection(f, 2, 2);
+        double t = 1000;
+        p.InsertText("c", t += 16);
+        for (int i = 0; i < 3; i++)
+        {
+            Edit(p, () => p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 }), "backspace");
+        }
+
+        Edit(p, () => p.InsertText("x", t += 16), "first character again");
     }
 
     [Fact]
@@ -217,13 +294,13 @@ public class EditLayoutTests
 
     // The page's hit tester, kept current by the refresh after a contained edit, answers as one built from nothing on the same fragments
     // (and, with the cross-check the test run turns on, as the full walk).
-    private static void AssertHitsLikeAFreshIndex(InteractivePage p, string what)
+    private static void AssertHitsLikeAFreshIndex(InteractivePage p, string what, bool coarse = false)
     {
         HtmlPage hp = p.Page;
         var fresh = new HitTester(hp.Fragments, hp.Scroll, W, H);
-        for (double y = 0; y < 90; y += 3)
+        for (double y = 0; y < 90; y += coarse ? 11 : 3)
         {
-            for (double x = 0; x < 260; x += 7)
+            for (double x = 0; x < 260; x += coarse ? 23 : 7)
             {
                 bool a = p.Hits.HitTest(x, y, out HitResult ra);
                 bool b = fresh.HitTest(x, y, out HitResult rb);
@@ -295,6 +372,44 @@ public class EditLayoutTests
         {
             Assert.True(p.Hits.RefreshedInPlace > 0, "the index was always built again in full");
         }
+    }
+
+    [Theory]
+    [InlineData("<textarea id=f style='width:200px;height:60px;display:block'>one</textarea>")]
+    [InlineData("<div style='overflow:auto;width:220px;height:70px'><textarea id=f style='width:200px;height:60px'>one</textarea></div>")]
+    [InlineData("<input id=f value='' style='width:120px;height:26px'>")]
+    public void HitTestingAfterAFieldGainsAndLosesLinesAnswersLikeAFreshIndex(string field)
+    {
+        InteractivePage p = Make(field + Rows(900));
+        Node f = Ix.Id(p, "f");
+        p.Focus(f);
+        p.SetSelection(f, 0, 0);
+        double t = 1000;
+        p.InsertText("z", t += 16);
+        p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+        int refreshed = p.Hits.RefreshedInPlace;
+        int reshaped = 0;
+        // Past 32 lines the unit's lists get bounding trees; the lines go and come back.
+        for (int i = 0; i < 70; i++)
+        {
+            p.InsertText(i % 4 == 3 ? "ab" : "\n", t += 16);
+            reshaped += p.Page.Fragments.ReshapeVersion == p.Page.Fragments.Version ? 1 : 0;
+            AssertHitsLikeAFreshIndex(p, "grow " + i, coarse: true);
+        }
+
+        for (int i = 0; i < 80; i++)
+        {
+            p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+            reshaped += p.Page.Fragments.ReshapeVersion == p.Page.Fragments.Version ? 1 : 0;
+            AssertHitsLikeAFreshIndex(p, "shrink " + i, coarse: true);
+        }
+
+        if (!field.StartsWith("<input", StringComparison.Ordinal))
+        {
+            Assert.True(reshaped >= 10, "the text area never changed its set of fragments");
+        }
+
+        Assert.True(p.Hits.RefreshedInPlace - refreshed >= reshaped / 2, $"{p.Hits.RefreshedInPlace - refreshed} refreshes in place for {reshaped} reshapes");
     }
 
     private static MutableNode Find(MutableDocument md, string id)

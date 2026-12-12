@@ -51,6 +51,34 @@ public sealed partial class BoxTree
     {
         _touchedCount = 0;
         _touchedOverflow = false;
+        _otherOverflow = false;
+        _regenCount = 0;
+    }
+
+    private bool _otherOverflow = true;
+    private readonly int[] _regenRoots = new int[16];
+    private int _regenCount;
+
+    /// <summary>
+    /// True when the touched list cannot be trusted only because the children of some boxes were made again (see <see cref="RegeneratedAt"/>): every other box
+    /// changed is in the list.
+    /// </summary>
+    internal bool TouchedOverflowOnlyByRegeneration => _touchedOverflow && !_otherOverflow && _regenCount > 0;
+
+    /// <summary>How many boxes had their children made again since <see cref="ClearTouched"/>.</summary>
+    internal int RegeneratedCount => _regenCount;
+
+    internal int RegeneratedAt(int i) => _regenRoots[i];
+
+    private void NoteRegenerated(int box)
+    {
+        if (_regenCount == _regenRoots.Length)
+        {
+            _otherOverflow = true;
+            return;
+        }
+
+        _regenRoots[_regenCount++] = box;
     }
 
     private void Touch(int box, bool byText = false)
@@ -58,6 +86,7 @@ public sealed partial class BoxTree
         if (_touchedCount == MaxTouched)
         {
             _touchedOverflow = true;
+            _otherOverflow = true;
             return;
         }
 
@@ -104,6 +133,7 @@ public sealed partial class BoxTree
     // The boxes whose own style, text or children changed, as opposed to the ancestors that are dirty only because something below them is.
     private const int MaxOwnDirty = 64;
     private readonly int[] _ownList = new int[MaxOwnDirty];
+    private readonly bool[] _ownChildrenOnly = new bool[MaxOwnDirty];
     private int _ownCount;
     private bool _ownOverflow;
 
@@ -115,13 +145,16 @@ public sealed partial class BoxTree
 
     internal int OwnDirtyAt(int i) => _ownList[i];
 
+    /// <summary>True when the box at this position of the list changed only in which children it has (its own style and size are as they were).</summary>
+    internal bool OwnDirtyIsChildrenOnly(int i) => _ownChildrenOnly[i];
+
     private void MarkOwn(int box)
     {
         MarkOwnOnly(box);
         MarkDirty(box);
     }
 
-    private void MarkOwnOnly(int box)
+    private void MarkOwnOnly(int box, bool childrenOnly = false)
     {
         if (_ownCount == MaxOwnDirty)
         {
@@ -129,6 +162,7 @@ public sealed partial class BoxTree
         }
         else
         {
+            _ownChildrenOnly[_ownCount] = childrenOnly;
             _ownList[_ownCount++] = box;
         }
     }
@@ -152,6 +186,7 @@ public sealed partial class BoxTree
     {
         _epoch++;
         _touchedOverflow = true;
+        _otherOverflow = true;
         _touchedCount = 0;
         _ownCount = 0;
         _ownOverflow = false;
@@ -413,6 +448,7 @@ public sealed partial class BoxTree
         if (sp > 0)
         {
             _touchedOverflow = true;
+            _otherOverflow = true;
         }
     }
 

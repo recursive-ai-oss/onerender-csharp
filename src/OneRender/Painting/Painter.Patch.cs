@@ -51,6 +51,7 @@ public sealed partial class Painter
     private bool _noPatch;
     private bool _journalPending;
     private bool _journalValid;
+    private bool _journalRecoverable;
     private FragmentTree? _journalTree;
     private RetainedDisplayList? _journalRetained;
     private int _journalVersion;
@@ -128,6 +129,9 @@ public sealed partial class Painter
     }
 
     private bool _journalSpelling;
+    private SpellingView.Entry[]? _journalSpell;
+    private int _journalEditBox = -1;
+    private int _journalEditSource = -1;
 
     // The text control being edited when the list was painted in the fixed shape that lets a caret or selection be rewritten in place (see
     // Painter.Caret), with the first and last fragment of its text, which hold the selection and caret items. Null when there was none.
@@ -139,6 +143,7 @@ public sealed partial class Painter
     private void RecordJournal(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)
     {
         _journalValid = true;
+        _journalRecoverable = false;
         _journalTree = fragments;
         _journalRetained = retained;
         _journalVersion = fragments.Version;
@@ -147,6 +152,9 @@ public sealed partial class Painter
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
+        _journalSpell = options.Spelling is { Count: > 0 } sv ? [.. sv.Entries] : null;
+        _journalEditBox = _editControlBox;
+        _journalEditSource = options.Editing?.SourceElement ?? -1;
         // A single-line field is patched too, when its text is one fragment: that fragment's span holds the field's clip and shift items, so
         // rewriting it follows the scroll that typing causes.
         _journalEditView = _caretValid && !_caretEmpty && options.Editing is { } view && (view.Multiline || _slotFragment == _caretFrag) ? view : null;
@@ -209,7 +217,10 @@ public sealed partial class Painter
             bool ok = Patch(retained, delta, layoutRan, in options);
             if (!ok)
             {
+                // Items were rewritten in their own slots, so the list is as sound as before; only the record of what each fragment painted can no longer be
+                // trusted for the next patch. Repainting the control that changed (TryRepaintUnit) can still use it.
                 _journalValid = false;
+                _journalRecoverable = true;
                 return false;
             }
 

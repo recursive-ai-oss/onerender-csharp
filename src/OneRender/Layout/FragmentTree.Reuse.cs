@@ -57,6 +57,10 @@ public sealed partial class FragmentTree
         (_garbageGlyphs, other._garbageGlyphs) = (other._garbageGlyphs, _garbageGlyphs);
         (_garbageRuns, other._garbageRuns) = (other._garbageRuns, _garbageRuns);
         (_count, other._count) = (other._count, _count);
+        ReshapeVersion = -1;
+        other.ReshapeVersion = -1;
+        (_free, other._free) = (other._free, _free);
+        (_freeCount, other._freeCount) = (other._freeCount, _freeCount);
         (_tbIndex, other._tbIndex) = (other._tbIndex, _tbIndex);
         (_tb, other._tb) = (other._tb, _tb);
         (_tbCount, other._tbCount) = (other._tbCount, _tbCount);

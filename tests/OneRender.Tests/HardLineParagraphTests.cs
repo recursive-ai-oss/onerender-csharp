@@ -60,20 +60,33 @@ public class HardLineParagraphTests
     // Everything layout wrote for the two pages must be equal, fragment by fragment, including the glyphs and the offsets into the text.
     private static void AssertSameFragments(FragmentTree expected, FragmentTree actual, string context)
     {
-        Assert.True(expected.Count == actual.Count, $"{context}: fragment count {actual.Count}, fresh {expected.Count}");
-        for (int i = 0; i < expected.Count; i++)
+        // A box laid out on its own that came out with other fragments leaves free slots behind and moves nothing else, so the trees are compared as they are read.
+        bool walked = actual.DeadCount > 0;
+        int[] eo = Order(expected), ao = walked ? Order(actual) : eo;
+        Assert.True(eo.Length == ao.Length, $"{context}: fragment count {ao.Length}, fresh {eo.Length}");
+        if (!walked)
         {
+            Assert.True(expected.Count == actual.Count, $"{context}: fragment count {actual.Count}, fresh {expected.Count}");
+        }
+
+        for (int n = 0; n < eo.Length; n++)
+        {
+            int i = eo[n], j = ao[n];
             string at = $"{context}: fragment {i}";
-            Assert.True(expected.KindOf(i) == actual.KindOf(i), at + " kind");
-            Assert.True(expected.ParentOf(i) == actual.ParentOf(i) && expected.FirstChildOf(i) == actual.FirstChildOf(i) && expected.LastChildOf(i) == actual.LastChildOf(i)
-                && expected.NextSiblingOf(i) == actual.NextSiblingOf(i) && expected.PreviousSiblingOf(i) == actual.PreviousSiblingOf(i), at + " links");
-            Assert.True(expected.BorderBoxOf(i).Equals(actual.BorderBoxOf(i)), at + $" rect {actual.BorderBoxOf(i)} fresh {expected.BorderBoxOf(i)}");
-            Assert.True(expected.BaselineOf(i).Equals(actual.BaselineOf(i)), at + " baseline");
-            Assert.True(expected.LineEdgeOf(i).Equals(actual.LineEdgeOf(i)), at + " line edge");
-            Assert.True(expected.BorderOf(i).Equals(actual.BorderOf(i)) && expected.PaddingOf(i).Equals(actual.PaddingOf(i)), at + " edges");
-            Assert.True(expected.OverflowOf(i).Equals(actual.OverflowOf(i)), at + $" overflow {actual.OverflowOf(i)} fresh {expected.OverflowOf(i)}");
-            Assert.True(expected.TextStartOf(i) == actual.TextStartOf(i) && expected.TextLengthOf(i) == actual.TextLengthOf(i), at + $" text range {actual.TextStartOf(i)}+{actual.TextLengthOf(i)} fresh {expected.TextStartOf(i)}+{expected.TextLengthOf(i)}");
-            GlyphRunId re = expected.GlyphRunOf(i), ra = actual.GlyphRunOf(i);
+            Assert.True(expected.KindOf(i) == actual.KindOf(j), at + " kind");
+            if (!walked)
+            {
+                Assert.True(expected.ParentOf(i) == actual.ParentOf(j) && expected.FirstChildOf(i) == actual.FirstChildOf(j) && expected.LastChildOf(i) == actual.LastChildOf(j)
+                    && expected.NextSiblingOf(i) == actual.NextSiblingOf(j) && expected.PreviousSiblingOf(i) == actual.PreviousSiblingOf(j), at + " links");
+            }
+
+            Assert.True(expected.BorderBoxOf(i).Equals(actual.BorderBoxOf(j)), at + $" rect {actual.BorderBoxOf(j)} fresh {expected.BorderBoxOf(i)}");
+            Assert.True(expected.BaselineOf(i).Equals(actual.BaselineOf(j)), at + " baseline");
+            Assert.True(expected.LineEdgeOf(i).Equals(actual.LineEdgeOf(j)), at + " line edge");
+            Assert.True(expected.BorderOf(i).Equals(actual.BorderOf(j)) && expected.PaddingOf(i).Equals(actual.PaddingOf(j)), at + " edges");
+            Assert.True(expected.OverflowOf(i).Equals(actual.OverflowOf(j)), at + $" overflow {actual.OverflowOf(j)} fresh {expected.OverflowOf(i)}");
+            Assert.True(expected.TextStartOf(i) == actual.TextStartOf(j) && expected.TextLengthOf(i) == actual.TextLengthOf(j), at + $" text range {actual.TextStartOf(j)}+{actual.TextLengthOf(j)} fresh {expected.TextStartOf(i)}+{expected.TextLengthOf(i)}");
+            GlyphRunId re = expected.GlyphRunOf(i), ra = actual.GlyphRunOf(j);
             Assert.True((re.Index < 0) == (ra.Index < 0), at + " run presence");
             if (re.Index < 0)
             {
@@ -88,6 +101,32 @@ public class HardLineParagraphTests
             Assert.True(expected.GlyphY(in e).SequenceEqual(actual.GlyphY(in a)), at + " glyph y");
             Assert.True(expected.GlyphClusters(in e).SequenceEqual(actual.GlyphClusters(in a)), at + " glyph clusters");
         }
+    }
+
+    // The fragments in tree order (document order of the fragment tree), without the free slots.
+    private static int[] Order(FragmentTree t)
+    {
+        var list = new List<int>();
+        int i = 0;
+        while (i >= 0 && t.Count > 0)
+        {
+            list.Add(i);
+            int c = t.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (i >= 0 && t.NextSiblingOf(i) < 0)
+            {
+                i = t.ParentOf(i);
+            }
+
+            i = i < 0 ? -1 : t.NextSiblingOf(i);
+        }
+
+        return list.ToArray();
     }
 
     private static void Key(InteractivePage p, string key)

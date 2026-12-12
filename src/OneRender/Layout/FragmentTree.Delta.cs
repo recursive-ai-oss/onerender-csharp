@@ -32,6 +32,7 @@ internal sealed class LayoutDelta
     {
         Aligned = aligned;
         Count = 0;
+        ReshapeRoot = -1;
     }
 
     internal void Add(int index, byte flags)
@@ -48,6 +49,51 @@ internal sealed class LayoutDelta
     }
 
     internal void SetUnaligned() => Aligned = false;
+
+    // ---- a splice that gave its subtree other fragments than it had ----
+
+    private int[] _added = new int[16];
+    private int[] _removed = new int[16];
+
+    /// <summary>The fragment whose subtree the last layout replaced with another set of fragments, or -1 when it did not.</summary>
+    internal int ReshapeRoot { get; private set; } = -1;
+
+    /// <summary>The fragments the reshaping created (in slots that were free or new).</summary>
+    internal int AddedCount { get; private set; }
+
+    /// <summary>The fragments the reshaping removed.</summary>
+    internal int RemovedCount { get; private set; }
+
+    internal int AddedAt(int i) => _added[i];
+
+    internal int RemovedAt(int i) => _removed[i];
+
+    internal void BeginReshape(int root)
+    {
+        ReshapeRoot = root;
+        AddedCount = 0;
+        RemovedCount = 0;
+    }
+
+    internal void AddAdded(int f)
+    {
+        if (AddedCount == _added.Length)
+        {
+            Array.Resize(ref _added, AddedCount * 2);
+        }
+
+        _added[AddedCount++] = f;
+    }
+
+    internal void AddRemoved(int f)
+    {
+        if (RemovedCount == _removed.Length)
+        {
+            Array.Resize(ref _removed, RemovedCount * 2);
+        }
+
+        _removed[RemovedCount++] = f;
+    }
 }
 
 public sealed partial class FragmentTree

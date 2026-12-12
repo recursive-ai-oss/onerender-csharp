@@ -141,6 +141,8 @@ public class AppScaleTests
 
         void Step(Action act, bool patched, string what)
         {
+            // A selection over more lines than the block has slots is painted again as a unit and has more items; a caret move after it rewrites them in place.
+            items = s.List.Current.Count;
             act();
             s.List.ClearDamage();
             s.Paint();
@@ -165,9 +167,9 @@ public class AppScaleTests
         Step(() => s.Page.SetSelection(ta, 170, 400), true, "select 6 lines");
         Step(() => s.Page.SetSelection(ta, 175, 190), true, "select within a line");
         Step(() => s.Page.SetSelection(ta, 190, 190), true, "collapse");
-        // Selecting a thousand lines needs more items than the block has (256 lines): a full paint, which still matches.
+        // Selecting a thousand lines needs more items than the block has (256 lines): the control is painted again as a unit, which still matches.
         Step(() => s.Page.SetSelection(ta, 0, 50_000), false, "select 1000 lines");
-        // Back to a caret: the full paint had a different shape, so this one is full too, and the next ones are in place again.
+        // Back to a caret: the unit has another shape than the one a caret is rewritten in, so this one is painted again too, and the next ones are in place.
         Step(() => s.Page.SetSelection(ta, 200, 200), false, "collapse after a big selection");
         Step(() => s.Page.SetSelection(ta, 210, 210), true, "caret after a full paint");
     }

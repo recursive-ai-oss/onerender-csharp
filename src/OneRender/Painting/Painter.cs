@@ -391,6 +391,7 @@ public sealed partial class Painter
     {
         ArgumentNullException.ThrowIfNull(retained);
         _journalValid = false;
+        _journalRecoverable = false;
         _journalPending = false;
         _caretValid = false;
         _edCaretItem = -1;
@@ -537,6 +538,7 @@ public sealed partial class Painter
         _stickyEntryOf = new int[size];
         _spanStart = new int[size];
         _spanCount = new int[size];
+        _unitEnd = new int[size];
         _jflags = new byte[size];
         _phaseOf = new long[size];
         _deferOrder = new int[size];
@@ -1304,10 +1306,10 @@ public sealed partial class Painter
 
     // ------------------------------------------------------------------ execution
 
-    private void Execute(CancellationToken ct)
+    private void Execute(CancellationToken ct, int root = 0)
     {
         int sp = 0;
-        PushFrame(ref sp, 0, 0);
+        PushFrame(ref sp, root, 0);
         int steps = 0;
         while (sp > 0)
         {
@@ -1330,7 +1332,9 @@ public sealed partial class Painter
 
             if (_stack[top].Phase >= PhaseCount)
             {
+                int unit = _stack[top].Fragment;
                 Exit(top);
+                _unitEnd[unit] = _list.Count;
                 sp--;
                 continue;
             }

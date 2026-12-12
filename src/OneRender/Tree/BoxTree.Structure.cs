@@ -374,6 +374,7 @@ public sealed partial class BoxTree
         }
 
         int createdStart = _createdCount;
+        NoteRegenerated(c);
 
         // Take the container's children out: anonymous boxes are dissolved (they are made again), the rest wait in _old.
         _oldCount = 0;
@@ -450,7 +451,8 @@ public sealed partial class BoxTree
             }
         }
 
-        MarkOwn(c);
+        MarkOwnOnly(c, childrenOnly: true);
+        MarkDirty(c);
 
         // Hazards, children before parents, over the new boxes only; the kept ones carry theirs.
         EnsureStack(_count + 1);

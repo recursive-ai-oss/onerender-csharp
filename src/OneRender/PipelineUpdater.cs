@@ -43,6 +43,9 @@ internal sealed class PipelineUpdater
     /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
     internal int ContainedLayouts => _engine.ContainedLayouts;
 
+    /// <summary>Why the last attempt at laying out one contained subtree gave up.</summary>
+    internal string? ContainedRefusal => _engine.ContainedRefusal;
+
     /// <summary>Frees what the next layout would reuse; that layout then runs in full.</summary>
     internal void TrimMemory() => _engine.ReleaseReuseState();
 

@@ -138,7 +138,7 @@ public sealed partial class InteractivePage
         {
             page.Boxes.ApplyAnimatedRows(motion.ChangedNodes, true);
             updater.LayoutAll(ct);
-            _hits.Rebuild();
+            _hits.RebuildAfterSplice();
             _generation++;
             return;
         }
@@ -303,7 +303,8 @@ public sealed partial class InteractivePage
 
             bool layoutRan = fragments.Version != painter.JournalVersion;
             list.Current.ImagesRewritten = false;
-            if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
+            if ((painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
+                    || painter.TryRepaintUnit(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan))
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();

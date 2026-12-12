@@ -97,6 +97,7 @@ public sealed partial class FragmentTree
             }
         }
 
+        TakeBaseline(src, dst, delta);
         if (!SameOverflowAs(dst, src, 0))
         {
             // The box clips, so only its own scrollable area changed (a field's text growing past its edge).
@@ -119,6 +120,16 @@ public sealed partial class FragmentTree
         if (_garbageGlyphs > 4096 + (_glyphCount - _garbageGlyphs) || _garbageRuns > 1024 + (_runCount - _garbageRuns))
         {
             CompactRuns();
+        }
+    }
+
+    // The box's own baseline may differ when nothing reads it (a field that gained its first line).
+    private void TakeBaseline(FragmentTree src, int dst, LayoutDelta delta)
+    {
+        if (BitsDiffer(_baseline[dst], src._baseline[0]))
+        {
+            _baseline[dst] = src._baseline[0];
+            delta.Add(dst, LayoutDelta.Changed | LayoutDelta.Moved);
         }
     }
 
