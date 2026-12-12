@@ -1298,7 +1298,10 @@ public sealed partial class Painter
         double d = Math.Max(1.0, Math.Round(third, MidpointRounding.AwayFromZero));
         bool outside = v.ListStylePosition == ListStylePositionKind.Outside;
         double gap = Math.Floor(third + 7);
-        double cx = outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
+        // A right-to-left item has its marker on the right: the symbol's edge toward the item lies `gap` beyond the item's start edge, which is
+        // the marker box's left edge for an outside marker, and an inside marker sits against the box's right edge.
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        double cx = outside ? (rtl ? r.X + gap + (d / 2) : r.Right - gap - (d / 2)) : (rtl ? r.Right - (d / 2) : r.X + (d / 2));
         double sp = _boxes.Styled.Styles.DevicePixelRatio;
         double symAsc = Math.Round(asc * sp, MidpointRounding.AwayFromZero) / sp;
         double lineBaseline = Math.Round(baseline * sp, MidpointRounding.AwayFromZero) / sp;

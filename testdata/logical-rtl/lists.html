@@ -1,0 +1,14 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;font:16px/20px Arial,sans-serif}
+.c{display:inline-block;vertical-align:top;width:160px;height:200px;margin:4px;outline:1px solid #aaa}
+ul,ol{margin:0;padding-inline-start:30px}
+</style></head><body>
+<div class="c" dir="rtl"><ul><li>disc</li><li style="list-style-type:circle">circle</li><li style="list-style-type:square">square</li><li style="list-style-position:inside">inside</li><li style="list-style-type:'★ '">string</li></ul></div>
+<div class="c" dir="rtl"><ol><li>one</li><li style="list-style-position:inside">inside</li><li style="list-style-type:upper-roman">roman</li></ol></div>
+<div class="c" dir="rtl"><details open><summary>open</summary>body</details><details><summary>closed</summary>body</details><details open style="direction:ltr"><summary>ltr open</summary>b</details></div>
+<div class="c" style="writing-mode:vertical-rl;"><ul><li>disc</li><li style="list-style-type:square">sq</li><li style="list-style-position:inside">in</li></ul></div>
+<div class="c" style="writing-mode:vertical-lr;direction:rtl"><ul><li>disc</li><li style="list-style-position:inside">in</li></ul></div>
+<div class="c" style="writing-mode:vertical-rl;"><details open><summary>open</summary>body</details><details><summary>closed</summary>x</details></div>
+<div class="c" dir="rtl"><select style="width:100px"><option>one</option></select><br><select size="3" style="width:100px"><option>one</option><option selected>two</option></select><br><input list="d" style="width:100px"><datalist id="d"><option>x</option></datalist><br><input type="date" style="width:120px"><br><input type="file" style="width:150px"></div>
+<div class="c" dir="rtl"><input type="search" value="q" style="width:100px"><br><input type="number" value="5" style="width:100px"><br><input type="time" style="width:100px"><br><input type="color"><br><button style="width:100px">btn</button></div>
+</body></html>

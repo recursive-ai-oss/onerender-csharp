@@ -209,6 +209,8 @@ public sealed partial class HtmlFrontEnd
 
         (StyleId wrapBase, ComputedValues w) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         w.BoxSizing = BoxSizingKind.BorderBox;
+        // The fields of the en-US order and the picker indicator keep their left-to-right order in a right-to-left page (Chrome's capture).
+        w.Direction = DirectionKind.Ltr;
         double zoom = owner.Zoom;
         w.PaddingTop = w.PaddingBottom = Length.FromPx(zoom);
         w.PaddingLeft = Length.FromPx(zoom);
