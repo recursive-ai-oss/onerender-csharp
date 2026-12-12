@@ -592,15 +592,18 @@ public sealed partial class Painter
 
         // Paint them again over their old slots.
         DamageRegion damage = retained.Damage;
+        SnapshotRows(retained);
         for (int k = 0; k < _rCount; k++)
         {
             if (!Rewrite(_rList[k], damage))
             {
                 LastReclassifyFragment = _rList[k];
+                _snapActive = false;
                 return Fail();
             }
         }
 
+        DetectRowMove(retained);
 
         SnapshotHostEditing();
         _journalOptions = _journalOptions with { HostEditing = options.HostEditing };

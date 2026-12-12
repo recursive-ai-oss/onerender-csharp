@@ -456,4 +456,87 @@ public class StructuralPatchTests
         replaces.Sort();
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", $"hover rows={rows}: flush+repaint median {times[times.Count / 2]:F2} ms; records after splice {splices[splices.Count / 2]:F2} ms; replace range {replaces[replaces.Count / 2]:F2} ms; patched {painter.PatchedPaints - patched0} of 18\n");
     }
+
+    /// <summary>
+    /// A window onto a long list: each step gives every row the text of the row after it. The picture is a fresh paint's, and where the rows are plain the damage
+    /// says the old rows moved by one row, so the host draws only the row that is new.
+    /// </summary>
+    [Theory]
+    [InlineData("plain", 1f, true)]
+    [InlineData("plain", 2f, true)]
+    [InlineData("scroller", 1f, true)]
+    [InlineData("scroller", 2f, true)]
+    [InlineData("ruled", 1f, false)]
+    [InlineData("zebra", 2f, false)]
+    public void ReboundRowsAreMovedNotRepainted(string kind, float dpr, bool expectMove)
+    {
+        string rowStyle = kind == "ruled" ? "border-bottom:1px solid #99a;" : string.Empty;
+        string wrap = string.Empty;
+        var html = new StringBuilder("<!DOCTYPE html><style>.rw{height:20px;line-height:20px;padding:0 8px;" + rowStyle + "}" + (kind == "zebra" ? ".rw:nth-child(odd){background:#eef}" : string.Empty)
+            + "</style><body style=\"margin:0;font:14px/20px sans-serif\">" + (kind == "scroller" ? "<div style=\"height:300px;overflow:auto;width:320px\">" : string.Empty) + "<div id=v style=\"background:#fff;width:300px;" + wrap + "\">");
+        const int rowCount = 12;
+        for (int i = 0; i < rowCount; i++)
+        {
+            html.Append(CultureInfo.InvariantCulture, $"<div class=rw>item number {i}</div>");
+        }
+
+        html.Append(kind == "scroller" ? "</div></div>" : "</div>").Append("<div style=\"height:200px\"></div></body>");
+        var fonts = FontProviders.CreateDefault();
+        MutableDocument md = MutableDocument.Parse(html.ToString());
+        var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H, Scrollbars = OneRender.Layout.ScrollbarMode.Classic }, null);
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(W, H) { Fonts = fonts, Scroll = page.Page.Scroll, DevicePixelRatio = dpr, Images = new ImageStore(_ => null) };
+        page.Repaint(painter, list, in options);
+        var ro = new RasterOptions { DevicePixelRatio = dpr };
+        int pw = (int)(W * dpr), ph = (int)(H * dpr);
+        RgbaImage surface = DisplayListRasterizer.Render(list.Current, pw, ph, ro);
+        list.ClearDamage();
+        var rows = new List<MutableNode>();
+        for (MutableNode r = md.Root.QuerySelector("#v").FirstChild; !r.IsNull; r = r.NextSibling)
+        {
+            rows.Add(r);
+        }
+
+        var texts = new List<string>();
+        for (int i = 0; i < rowCount; i++)
+        {
+            texts.Add($"item number {i}");
+        }
+
+        int moved = 0, steps = 12;
+        double strip = 0, whole = 0;
+        for (int step = 0; step < steps; step++)
+        {
+            texts.RemoveAt(0);
+            texts.Add($"item number {rowCount + step}");
+            for (int i = 0; i < rowCount; i++)
+            {
+                rows[i].SetTextContent(texts[i]);
+            }
+
+            page.Flush();
+            page.Repaint(painter, list, in options);
+            bool hasMove = list.Damage.MoveCount == 1;
+            moved += hasMove ? 1 : 0;
+            RectF bounds = list.Damage.Bounds;
+            whole += bounds.Width * bounds.Height;
+            strip += hasMove ? (bounds.Width * bounds.Height) - (list.Damage.GetMove(0).Destination.Width * list.Damage.GetMove(0).Destination.Height) : bounds.Width * bounds.Height;
+            DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
+            list.ClearDamage();
+            var fresh = new RetainedDisplayList();
+            new Painter().Paint(page.Page.Fragments, fresh, options);
+            Assert.True(DisplayListRasterizer.Render(fresh.Current, pw, ph, ro).Pixels.AsSpan().SequenceEqual(surface.Pixels), $"{kind} dpr {dpr} step {step} (moved {hasMove})");
+        }
+
+        if (expectMove)
+        {
+            Assert.True(moved >= steps - 2, $"{kind} dpr {dpr}: only {moved} of {steps} steps carried a move; patch '{painter.LastPatchDecline}' row moves {painter.RowMoves} decline {painter.LastRowMoveDecline} reshaped {painter.ReshapedPaints} refusal {list.Current.LastMoveRefusal} why {page.Page.Updater!.LayoutDelta.Why}@{page.Page.Updater.LayoutDelta.WhyAt} aligned {page.Page.Updater.LayoutDelta.Aligned} reshape {page.Page.Updater.LayoutDelta.ReshapeRoot}");
+            Assert.True(strip * 4 < whole, $"{kind} dpr {dpr}: area to draw {strip} of {whole}");
+        }
+        else
+        {
+            Assert.Equal(0, moved);
+        }
+    }
 }
