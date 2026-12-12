@@ -13,12 +13,12 @@ namespace OneRender.Tests;
 /// <summary>
 /// A foreignObject's HTML painted and hit tested in document order among the shapes of its svg (SVG 2, rendering order), and list items
 /// whose own <c>dir</c> decides where their markers and text sit (CSS Lists 3 section 3, CSS Text 3 section 6.1), against Chrome's pixels.
-/// Pages and captures are in <c>testdata/kit-batch10</c>. A page passes at the text-and-shapes profile of <c>docs/pixel-similarity.md</c>:
+/// Pages and captures are in <c>testdata/kit-order-direction</c>. A page passes at the text-and-shapes profile of <c>docs/pixel-similarity.md</c>:
 /// SSIM at least 0.98 on luma over 8x8 windows and at most 1.5% of pixels off by more than 32 in any channel.
 /// </summary>
-public class KitBatch10Tests
+public class KitOrderDirectionTests
 {
-    private static string Dir => Path.Combine(AppContext.BaseDirectory, "testdata", "kit-batch10");
+    private static string Dir => Path.Combine(AppContext.BaseDirectory, "testdata", "kit-order-direction");
 
     public static IEnumerable<object[]> Cases()
     {
