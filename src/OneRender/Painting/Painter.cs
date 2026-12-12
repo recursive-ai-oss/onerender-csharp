@@ -416,6 +416,8 @@ public sealed partial class Painter
         }
     }
 
+    internal static long LastPrepassTicks, LastExecuteTicks;
+
     private void Run(in PaintOptions options, CancellationToken ct)
     {
         int n = _tree.Count;
@@ -473,7 +475,9 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Prepass(n, ct);
+        LastPrepassTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -488,7 +492,9 @@ public sealed partial class Painter
 
         _canvasCount = _list.Count - _canvasStart;
         LinkSorted();
+        t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Execute(ct);
+        LastExecuteTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         while (_list.TopIsTag)
         {
             _list.EndTag();

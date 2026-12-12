@@ -201,6 +201,17 @@ public class EditShapeCostTimingTests
             }
 
             sb.Append($"  {label}: edit {bestEdit:F3} all {bestAll:F3}");
+            if (Environment.GetEnvironmentVariable("ONERENDER_TIMING_PAINT") is not null)
+            {
+                // One full paint, split into the classification of every fragment and the walk that writes the items.
+                var fresh = new Painter();
+                var freshList = new RetainedDisplayList();
+                fresh.Paint(page.Page.Fragments, freshList, in options);
+                long w = Stopwatch.GetTimestamp();
+                fresh.Paint(page.Page.Fragments, freshList, in options);
+                sb.Append($" [full paint {Stopwatch.GetElapsedTime(w).TotalMilliseconds:F1} = prepass {Stopwatch.GetElapsedTime(0, Painter.LastPrepassTicks).TotalMilliseconds:F1} + execute {Stopwatch.GetElapsedTime(0, Painter.LastExecuteTicks).TotalMilliseconds:F1}; list {freshList.Current.Count} items]");
+            }
+
         }
 
         sb.Append($"  (contained layouts {page.Page.Updater.ContainedLayouts - layouts0})\n");

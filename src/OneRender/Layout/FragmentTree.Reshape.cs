@@ -23,17 +23,32 @@ public sealed partial class FragmentTree
 
     private int TakeSlot()
     {
-        if (_freeCount > 0)
+        if (_freeCount == 0)
         {
-            return _free[--_freeCount];
+            // Out of free slots: the columns are extended by a stretch of them in one step, so a field that keeps gaining lines changes the size of the tree
+            // once in a long while, not with every line (what is indexed by fragment count has to be built again each time it changes).
+            int reserve = 64 + (_count / 64);
+            while (_count + reserve > _kind.Length)
+            {
+                Grow();
+            }
+
+            if (_free.Length < reserve)
+            {
+                Array.Resize(ref _free, reserve * 2);
+            }
+
+            for (int k = reserve - 1; k >= 0; k--)
+            {
+                int slot = _count + k;
+                InitFragment(slot, DeadKind, -1, -1, 0, 0, 0, 0);
+                _free[_freeCount++] = slot;
+            }
+
+            _count += reserve;
         }
 
-        if (_count == _kind.Length)
-        {
-            Grow();
-        }
-
-        return _count++;
+        return _free[--_freeCount];
     }
 
     private static bool SpliceKind(byte kind) => kind is (byte)FragmentKind.Box or (byte)FragmentKind.Line or (byte)FragmentKind.Text;
