@@ -712,7 +712,24 @@ public sealed class HitTester
     /// <returns>The number of results written.</returns>
     public int HitTestAll(double x, double y, Span<HitResult> results) => Collect(x, y, results);
 
+    // A page with a foreignObject may need results below the topmost one to order them (see OrderForeignHits), so a short buffer is widened.
+    private readonly HitResult[] _wide = new HitResult[64];
+
     private int Collect(double x, double y, Span<HitResult> results)
+    {
+        if (results.Length >= _wide.Length || results.IsEmpty || !_boxes.Styled.HasForeign)
+        {
+            return CollectCore(x, y, results);
+        }
+
+        int n = CollectCore(x, y, _wide);
+        int kept = Math.Min(n, results.Length);
+        _wide.AsSpan(0, kept).CopyTo(results);
+        _wide.AsSpan(0, n).Clear();
+        return kept;
+    }
+
+    private int CollectCore(double x, double y, Span<HitResult> results)
     {
         if (results.IsEmpty || double.IsNaN(x) || double.IsNaN(y))
         {
@@ -773,6 +790,11 @@ public sealed class HitTester
             }
         }
 
+        if (found > 1 && _boxes.Styled.HasForeign)
+        {
+            OrderForeignHits(results, found);
+        }
+
         // The root element stands for the canvas: whatever else is under the point, it is too (CSS Backgrounds 3 §2.11.2).
         if (found < results.Length)
         {
@@ -784,6 +806,97 @@ public sealed class HitTester
         }
 
         return found;
+    }
+
+    // SVG 2 §13.5: a foreignObject is painted in the svg's paint order, so a shape drawn after it (after the root child that holds it) is above it and takes the
+    // pointer. The page's boxes put the object's content over the whole svg, so a shape found by the svg's own geometry that comes later in the drawing is moved
+    // in front of the object's results.
+    private void OrderForeignHits(Span<HitResult> results, int found)
+    {
+        Document? doc = _boxes.Styled.SourceDocument;
+        if (doc is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < found; i++)
+        {
+            Node fo = ForeignObjectOf(results[i].Element, doc);
+            if (fo.IsNull)
+            {
+                continue;
+            }
+
+            Node svg = fo.Parent;
+            while (!svg.IsNull && !(svg.IsElement && svg.Namespace == ElementNamespace.Svg && svg.LocalName.Equals("svg", StringComparison.Ordinal)))
+            {
+                svg = svg.Parent;
+            }
+
+            if (svg.IsNull)
+            {
+                continue;
+            }
+
+            int foOrder = RootChildOrder(svg, fo);
+            for (int j = i + 1; j < found; j++)
+            {
+                Node target = results[j].Node;
+                if (results[j].Element.IsNull || target.IsNull || results[j].Element.SourceIndex != svg.Index || target.Index == svg.Index || RootChildOrder(svg, target) <= foOrder)
+                {
+                    continue;
+                }
+
+                HitResult moved = results[j];
+                for (int k = j; k > i; k--)
+                {
+                    results[k] = results[k - 1];
+                }
+
+                results[i] = moved;
+                return;
+            }
+
+            return;
+        }
+    }
+
+    private static Node ForeignObjectOf(StyledNode element, Document doc)
+    {
+        for (StyledNode a = element; !a.IsNull; a = a.Parent)
+        {
+            int src = a.SourceIndex;
+            if (src < 0)
+            {
+                continue;
+            }
+
+            Node n = doc.GetNode(src);
+            if (!n.IsNull && n.IsElement && n.Namespace == ElementNamespace.Svg && n.LocalName.Equals("foreignObject", StringComparison.Ordinal))
+            {
+                return n;
+            }
+        }
+
+        return default;
+    }
+
+    // The position, among the svg's element children, of the child that holds the node.
+    private static int RootChildOrder(Node svg, Node node)
+    {
+        Node a = node;
+        while (!a.Parent.IsNull && a.Parent.Index != svg.Index)
+        {
+            a = a.Parent;
+        }
+
+        int order = 0;
+        for (Node s = a.PreviousElementSibling; !s.IsNull; s = s.PreviousElementSibling)
+        {
+            order++;
+        }
+
+        return order;
     }
 
     private void PushUnit(ref int sp, int fragment)
