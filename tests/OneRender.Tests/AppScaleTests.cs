@@ -260,6 +260,21 @@ public class AppScaleTests
     }
 
     [Fact]
+    public void TrimmingEmptiesTheShapedRunCache()
+    {
+        var fonts = FontProviders.CreateDefault();
+        var page = InteractivePage.Create(Rows(1000), new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
+        page.Resize(W - 1, H);
+        page.Resize(W, H);
+        var shaper = ((OneRender.Text.TextFontProvider)fonts).Shaper;
+        Assert.True(shaper.CachedRuns >= 900, $"{shaper.CachedRuns} runs cached");
+        page.TrimMemory();
+        Assert.Equal(0, shaper.CachedRuns);
+        page.Resize(W - 1, H);
+        Assert.True(shaper.CachedRuns >= 900);
+    }
+
+    [Fact]
     public void TrimmingFreesWhatTheNextUpdateReusesAndChangesNothingShown()
     {
         var s = new Surface(Rows(3000));

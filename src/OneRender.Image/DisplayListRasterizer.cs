@@ -194,15 +194,41 @@ public static class DisplayListRasterizer
 
         try
         {
-            using Rasterizer r = new(list, surface.Width, surface.Height, o, cancellationToken);
-            r.LoadPixels(surface);
-            r.Run(new RectI(x0, y0, x1 - x0, y1 - y0));
-            r.StorePixels(surface, new RectI(x0, y0, x1 - x0, y1 - y0));
+            RectI area = new(x0, y0, x1 - x0, y1 - y0);
+            // The region is cleared before anything is drawn, so no pixel of the surface is read. Items that read pixels around the
+            // region (3D projection, backdrop filters) need the whole surface and take the full-size canvas.
+            bool windowed = !ReadsAroundRegion(list);
+            using Rasterizer r = new(list, surface.Width, surface.Height, o, cancellationToken, windowed ? area : null);
+            if (windowed)
+            {
+                r.Run(new RectI(0, 0, area.Width, area.Height));
+                r.StoreWindow(surface);
+            }
+            else
+            {
+                r.LoadPixels(surface);
+                r.Run(area);
+                r.StorePixels(surface, area);
+            }
         }
         catch (Exception ex) when (ex is OneImage.ImageException or OverflowException or ArgumentException or InvalidOperationException or OutOfMemoryException)
         {
             throw new RasterizationException("The display list could not be rasterized: " + ex.Message, ex);
         }
+    }
+
+    private static bool ReadsAroundRegion(DisplayList list)
+    {
+        for (int i = 0; i < list.Count; i++)
+        {
+            ItemKind k = list[i].Kind;
+            if (k is ItemKind.PushTransform3D or ItemKind.BackdropFilter)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void CheckArgs(int width, int height, RasterOptions o)

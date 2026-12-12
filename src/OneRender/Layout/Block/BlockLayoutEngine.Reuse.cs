@@ -139,6 +139,9 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     internal void ReleaseReuseState()
     {
+        // The shaped runs of every text the page has laid out stay in the shaper's cache for the next layout; a big page keeps about a
+        // kilobyte of glyph arrays per label there, on top of the copies the fragments and the display list hold.
+        ((_memoFonts ?? _fonts) as Text.TextFontProvider)?.Shaper.ClearCache();
         _m = [];
         _log = new int[64];
         _logCount = 0;

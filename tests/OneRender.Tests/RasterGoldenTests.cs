@@ -196,4 +196,53 @@ public class RasterGoldenTests
             }
         }
     }
+
+    [Fact]
+    public void RandomRegionsEqualTheFullRender()
+    {
+        Random rng = new(216);
+        foreach (Func<DisplayList> scene in new Func<DisplayList>[] { Scenes.Fills, Scenes.Borders, Scenes.Gradients, Scenes.Shadows, Scenes.Clips, Scenes.Transforms, Scenes.Groups, Scenes.Text, Scenes.Images })
+        {
+            DisplayList l = scene();
+            foreach (float dpr in new[] { 1f, 1.5f })
+            {
+            RasterOptions opt = new() { Images = new Scenes.OneImageResolver(), DevicePixelRatio = dpr };
+            RgbaImage full = DisplayListRasterizer.Render(l, 240, 190, opt);
+            RgbaImage surface = new(240, 190, (byte[])full.Pixels.Clone());
+            for (int n = 0; n < 12; n++)
+            {
+                int x = rng.Next(-20, 230), y = rng.Next(-20, 180), w = rng.Next(1, 120), h = rng.Next(1, 100);
+                // Scribble over the region first: a redraw must replace it, not blend into it.
+                for (int yy = Math.Max(y, 0); yy < Math.Min(y + h, 190); yy++)
+                {
+                    for (int xx = Math.Max(x, 0); xx < Math.Min(x + w, 240); xx++)
+                    {
+                        surface.Pixels[((yy * 240) + xx) * 4] ^= 0x5a;
+                    }
+                }
+
+                DisplayListRasterizer.RenderRegion(l, surface, new RectI(x, y, w, h), opt);
+                Assert.True(full.Pixels.AsSpan().SequenceEqual(surface.Pixels), $"scene {scene.Method.Name}, dpr {dpr}, region {x},{y} {w}x{h}");
+            }
+            }
+        }
+    }
+
+    [Fact]
+    public void SmallRegionAllocatesAboutTheRegion()
+    {
+        DisplayList l = Scenes.Text();
+        RgbaImage surface = new(1920, 1080, new byte[1920 * 1080 * 4]);
+        RasterOptions opt = new();
+        RectI caret = new(40, 40, 2, 18);
+        DisplayListRasterizer.RenderRegion(l, surface, caret, opt);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 20; i++)
+        {
+            DisplayListRasterizer.RenderRegion(l, surface, caret, opt);
+        }
+
+        long perCall = (GC.GetAllocatedBytesForCurrentThread() - before) / 20;
+        Assert.True(perCall < 256 * 1024, "a caret-sized redraw allocated " + perCall + " bytes");
+    }
 }
