@@ -204,6 +204,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The fallback bar of a `meter` with `appearance: none` is half the content box high with its edges on whole pixels (7 px in a 14 px box), as the native bar's are; its gradients now fall on the same rows as Chrome's.
 - Editing `contenteditable` text on a page made from HTML: the first editing host that takes focus (or `DesignMode` turned on) moves the page onto the mutable twin of its document, so typing, deletion, paste and the rest edit the text, fire `beforeinput` with its target range and `input`, as they do on a page that follows a `MutableDocument`. No node is renumbered by the switch.
 
+## [1.7.2] - 2026-12-12
+
+### Added
+
+- `InteractivePage.HitsScrollbar(x, y)` tells a host whether a viewport point is on a classic scrollbar (thumb, track, arrow button or corner) of the viewport or of the scroll container under it, at the current scroll offsets and transforms. It runs the lookup a primary press runs, so it is false for overlay and `scrollbar-width: none` bars. A host that starts a text selection on a primary press can skip it when the press lands on a scrollbar (oneapp-csharp#5).
+
 ## [1.7.1] - 2026-12-09
 
 ### Added
