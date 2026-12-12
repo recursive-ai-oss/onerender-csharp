@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
@@ -87,6 +88,7 @@ public class EditShapeCostTimingTests
         }
 
         HitTester.CrossCheck = false;
+        BlockLayoutEngine.ShiftedLayoutEnabled = Environment.GetEnvironmentVariable("ONERENDER_NOSHIFT") != "1";
         string top = "", head = "";
         string longText = string.Join("\n", Enumerable.Range(0, 1000).Select(i => "line " + i));
         switch (name)

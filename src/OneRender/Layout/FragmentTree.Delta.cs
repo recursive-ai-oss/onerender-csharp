@@ -33,6 +33,7 @@ internal sealed class LayoutDelta
         Aligned = aligned;
         Count = 0;
         ReshapeRoot = -1;
+        ShiftCount = 0;
     }
 
     internal void Add(int index, byte flags)
@@ -49,6 +50,38 @@ internal sealed class LayoutDelta
     }
 
     internal void SetUnaligned() => Aligned = false;
+
+    // ---- siblings that moved because the box before them changed its size ----
+
+    private int[] _shiftParent = new int[8];
+    private int[] _shiftFirst = new int[8];
+    private double[] _shiftDy = new double[8];
+
+    /// <summary>How many runs of siblings moved: in each, the fragment and every sibling after it moved by the same distance, with everything below them.</summary>
+    internal int ShiftCount { get; private set; }
+
+    internal int ShiftParentAt(int i) => _shiftParent[i];
+
+    /// <summary>The first sibling of run <paramref name="i"/> that moved.</summary>
+    internal int ShiftFirstAt(int i) => _shiftFirst[i];
+
+    /// <summary>How far the run moved along its parent's block axis, in px.</summary>
+    internal double ShiftDyAt(int i) => _shiftDy[i];
+
+    internal void AddShift(int parent, int first, double dy)
+    {
+        if (ShiftCount == _shiftParent.Length)
+        {
+            Array.Resize(ref _shiftParent, ShiftCount * 2);
+            Array.Resize(ref _shiftFirst, ShiftCount * 2);
+            Array.Resize(ref _shiftDy, ShiftCount * 2);
+        }
+
+        _shiftParent[ShiftCount] = parent;
+        _shiftFirst[ShiftCount] = first;
+        _shiftDy[ShiftCount] = dy;
+        ShiftCount++;
+    }
 
     // ---- a splice that gave its subtree other fragments than it had ----
 
