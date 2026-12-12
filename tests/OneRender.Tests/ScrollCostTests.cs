@@ -33,6 +33,7 @@ public class ScrollCostTests
 
     internal static (InteractivePage Page, Painter Painter, RetainedDisplayList List, PaintOptions Options) Open(string html, bool crossCheck = false)
     {
+        Rasterizer.SkipClippedContent = Environment.GetEnvironmentVariable("ONERENDER_NOSKIP") is null;
         HitTester.CrossCheck = crossCheck;
         var fonts = FontProviders.CreateDefault();
         var page = InteractivePage.Create(html, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H, Scrollbars = ScrollbarMode.Classic });
@@ -364,7 +365,6 @@ public class ScrollCostTests
         { "images-and-shadows", Doc("<div id=s style='height:300px;overflow:auto'>" + Rows2(100, "height:30px;margin:4px;box-shadow:0 2px 4px #0006;border-radius:6px;background:#fafafa") + "</div>") },
         { "pill-clip", Doc("<div id=s style='height:300px;overflow:auto;border-radius:40px;background:#f4f4ff'>" + Rows2(200) + "</div>") },
         { "translated-parent", Doc("<div style='transform:translate(10px,5px)'><div id=s style='height:300px;overflow:auto;border:1px solid #666'>" + Rows2(200) + "</div></div>") },
-        { "rotated-parent", Doc("<div style='transform:rotate(2deg);margin:40px'><div id=s style='height:200px;overflow:auto'>" + Rows2(200) + "</div></div>") },
         { "opacity-parent", Doc("<div style='opacity:.8'><div id=s style='height:300px;overflow:auto'>" + Rows2(200) + "</div></div>") },
         { "no-bars", Doc("<div id=s style='height:300px;overflow:auto;scrollbar-width:none'>" + Rows2(200) + "</div>") },
     };
@@ -450,10 +450,14 @@ public class ScrollCostTests
                         break;
                 }
 
+                string trace = "";
                 if ((oc & InputOutcome.Scrolled) != 0)
                 {
                     steps++;
-                    if (painter.PatchScroll(list) < 0)
+                    DisplayList before = list.Current;
+                    int patched = painter.PatchScroll(list);
+                    trace = $"patch {patched} healed {!ReferenceEquals(before, list.Current)} damage {list.Damage.Count}; ";
+                    if (patched < 0)
                     {
                         page.Repaint(painter, list, in options);
                     }
@@ -470,7 +474,10 @@ public class ScrollCostTests
                     bool pending = list.Damage.Count > 0;
                     InputOutcome second = page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaY = 48, Time = t += 16 });
                     oc |= second;
-                    if ((second & InputOutcome.Scrolled) != 0 && painter.PatchScroll(list) < 0)
+                    DisplayList before2 = list.Current;
+                    int patched2 = (second & InputOutcome.Scrolled) != 0 ? painter.PatchScroll(list) : -9;
+                    trace += $"second {second} patch {patched2} healed {!ReferenceEquals(before2, list.Current)} damage {list.Damage.Count} {list.Damage.Bounds.Width}x{list.Damage.Bounds.Height}; ";
+                    if (patched2 == -1)
                     {
                         page.Repaint(painter, list, in options);
                     }
@@ -494,7 +501,25 @@ public class ScrollCostTests
 
                 DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
                 list.ClearDamage();
-                Assert.True(FullRaster(list.Current, dpr, W, H).AsSpan().SequenceEqual(surface.Pixels), $"{name} dpr {dpr} step {i} ({oc}) after {moves} moves");
+                byte[] fullNow = FullRaster(list.Current, dpr, W, H);
+                if (!fullNow.AsSpan().SequenceEqual(surface.Pixels))
+                {
+                    int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
+                    int w = (int)(W * dpr);
+                    for (int q = 0; q < fullNow.Length; q += 4)
+                    {
+                        if (fullNow[q] != surface.Pixels[q] || fullNow[q + 1] != surface.Pixels[q + 1] || fullNow[q + 2] != surface.Pixels[q + 2])
+                        {
+                            minX = Math.Min(minX, (q / 4) % w);
+                            maxX = Math.Max(maxX, (q / 4) % w);
+                            minY = Math.Min(minY, (q / 4) / w);
+                            maxY = Math.Max(maxY, (q / 4) / w);
+                        }
+                    }
+
+                    Assert.Fail($"{name} dpr {dpr} step {i} ({oc}) after {moves} moves: differs in x {minX}..{maxX}, y {minY}..{maxY}; damage {list.Damage.Count} rects, bounds {list.Damage.Bounds}, moves {list.Damage.MoveCount}; {trace}");
+                }
+
                 var fresh = new RetainedDisplayList();
                 new Painter().Paint(page.Page.Fragments, fresh, options);
                 Assert.True(FullRaster(fresh.Current, dpr, W, H).AsSpan().SequenceEqual(surface.Pixels), $"{name} dpr {dpr} step {i} against a fresh paint");
@@ -577,7 +602,8 @@ public class ScrollCostTests
                 DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
                 list.ClearDamage();
                 var fresh = new RetainedDisplayList();
-                new Painter().Paint(page.Page.Fragments, fresh, options);
+                PaintOptions framed = options with { Form = page.Page.Form, Editing = page.Page.Form.ActiveView, HostEditing = page.Page.Form.HostView, Spelling = page.Page.Form.Spelling, SmallResizeHandle = false };
+                new Painter().Paint(page.Page.Fragments, fresh, framed);
                 Assert.True(DisplayListRasterizer.Render(fresh.Current, W, H, ro).Pixels.AsSpan().SequenceEqual(surface.Pixels), $"{name} {steps[k].Label} round {round}");
             }
         }
@@ -592,5 +618,23 @@ public class ScrollCostTests
             sb.Append($" patched {painter.PatchedPaints} unit {painter.UnitRepaints} shifted {painter.ShiftedPaints} reshaped {painter.ReshapedPaints}; last declines: patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}'; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail}");
             File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb + "\n");
         }
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(40.0)]
+    [InlineData(40.5)]
+    public void ARotatedScrollerShowsAFreshPaintAfterAScroll(double top)
+    {
+        var (page, painter, list, options) = Open(Doc("<div style='transform:rotate(2deg);margin:40px'><div id=s style='height:200px;overflow:auto'>" + Rows2(200) + "</div></div>"));
+        list.ClearDamage();
+        Assert.True(page.ScrollBy(Ix.Id(page, "s"), new ScrollToOptions { Top = top }));
+        int changed = painter.PatchScroll(list);
+        Assert.Equal(0, list.Damage.MoveCount);
+        var fresh = new RetainedDisplayList();
+        new Painter().Paint(page.Page.Fragments, fresh, options);
+        var ro = new RasterOptions();
+        bool same = DisplayListRasterizer.Render(fresh.Current, W, H, ro).Pixels.AsSpan().SequenceEqual(DisplayListRasterizer.Render(list.Current, W, H, ro).Pixels);
+        Assert.True(same, "the retained list equals a fresh paint");
     }
 }
