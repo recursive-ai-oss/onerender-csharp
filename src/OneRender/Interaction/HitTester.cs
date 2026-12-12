@@ -256,6 +256,201 @@ public sealed class HitTester
         _vh = height;
     }
 
+    /// <summary>
+    /// Brings the index up to date after an edit that changed only text: when the last layout rewrote one subtree in place and the index was
+    /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the whole tree is indexed.
+    /// </summary>
+    /// <summary>How many times <see cref="RebuildAfterTextEdit"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
+    internal int RefreshedInPlace { get; private set; }
+
+    internal void RebuildAfterTextEdit()
+    {
+        int n = _tree.Count;
+        if (n == _built && n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1 && RefreshBelow(_tree.SpliceRoot))
+        {
+            _builtVersion = _tree.Version;
+            RefreshedInPlace++;
+            return;
+        }
+
+        Rebuild();
+    }
+
+    // The fragments below root keep their kinds, boxes and places in the lists; their positions, text and scroll ranges are read again.
+    // False when something an entry depends on changed.
+    private bool RefreshBelow(int root)
+    {
+        if ((uint)root >= (uint)_built)
+        {
+            return false;
+        }
+
+        if (_scroll is not null)
+        {
+            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+            if (source != _vpSource || !ScrollState.GetViewportRange(_tree, _vw, _vh).Equals(_vpRange))
+            {
+                return false;
+            }
+        }
+
+        int i = _tree.FirstChildOf(root);
+        while (i >= 0)
+        {
+            int parent = _tree.ParentOf(i);
+            Rect bb = _tree.BorderBoxOf(i);
+            _absX[i] = _absX[parent] + bb.X;
+            _absY[i] = _absY[parent] + bb.Y;
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
+            {
+                if (_tree.GlyphRunOf(i).IsValid != ((_flags[i] & FlagText) != 0))
+                {
+                    return false;
+                }
+            }
+            else if ((_flags[i] & FlagScroller) != 0)
+            {
+                ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(i)).Values;
+                ScrollRange r = ScrollRange.Of(_tree, i, in v);
+                _range[i] = r;
+                if (_scroll is not null && r.CanScroll != ((_flags[i] & FlagScrollable) != 0))
+                {
+                    return false;
+                }
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (true)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+                if (i == root || i < 0)
+                {
+                    i = -1;
+                    break;
+                }
+            }
+        }
+
+        // The root's own scroll range follows its overflow (a textarea whose text grew).
+        if ((_flags[root] & FlagScroller) != 0)
+        {
+            ref readonly ComputedValues rv = ref _boxes.Make(_tree.BoxOf(root)).Values;
+            ScrollRange rr = ScrollRange.Of(_tree, root, in rv);
+            _range[root] = rr;
+            if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
+            {
+                return false;
+            }
+        }
+
+        return RefreshBounds(root);
+    }
+
+    // The bounds of what the list entries below root cover follow the new positions: entries first (children before parents), then the trees
+    // over the lists below root, then root's own bound. When that one differs from before, the lists above it would need new bounds as well
+    // (a walk over their whole length), so the caller indexes the page in full.
+    private bool RefreshBounds(int root)
+    {
+        int sp = 0;
+        _refreshStack ??= new int[64];
+        _refreshStack[sp++] = root;
+        // Pre-order into a list, then bound it backwards.
+        var order = _refreshOrder ??= new List<int>();
+        order.Clear();
+        while (sp > 0)
+        {
+            int f = _refreshStack[--sp];
+            order.Add(f);
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if (sp == _refreshStack.Length)
+                {
+                    Array.Resize(ref _refreshStack, sp * 2);
+                }
+
+                _refreshStack[sp++] = c;
+            }
+        }
+
+        double ox0 = _bx0[root], oy0 = _by0[root], ox1 = _bx1[root], oy1 = _by1[root];
+        ushort oldFlags = _flags[root];
+        for (int k = order.Count - 1; k >= 0; k--)
+        {
+            int f = order[k];
+            if (_listOwner[f] < 0)
+            {
+                continue;
+            }
+
+            // An entry listed by a unit outside the subtree (a top-layer box) sits in a list whose tree this does not refresh.
+            int o = f == root ? root : _listOwner[f];
+            while (o >= 0 && o != root)
+            {
+                o = _tree.ParentOf(o);
+            }
+
+            if (o < 0)
+            {
+                return false;
+            }
+
+            if (f != root)
+            {
+                BoundOf(f);
+            }
+        }
+
+        // A tree over a list of a unit at or below root.
+        for (int k = 0; k < order.Count; k++)
+        {
+            int u = order[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (_slotTree[slot] >= 0)
+                {
+                    if (!BuildTree(slot, inPlace: true))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        if (_listOwner[root] >= 0)
+        {
+            BoundOf(root);
+            bool same = _flags[root] == oldFlags && (((_flags[root] & FlagUnbounded) != 0) || (_bx0[root] == ox0 && _by0[root] == oy0 && _bx1[root] == ox1 && _by1[root] == oy1));
+            if (!same)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private int[]? _refreshStack;
+    private List<int>? _refreshOrder;
+
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()
     {
@@ -1284,7 +1479,8 @@ public sealed class HitTester
         return true;
     }
 
-    private void BuildTree(int slot)
+    // With inPlace the slot's existing tree is written again over its own storage (same entries, new bounds); false when it no longer fits.
+    private bool BuildTree(int slot, bool inPlace = false)
     {
         int start = _slotStart[slot];
         int count = _slotStart[slot + 1] - start;
@@ -1295,27 +1491,44 @@ public sealed class HitTester
             leaves <<= 1;
         }
 
-        int id = _bigCount++;
-        if (id == _bigBase.Length)
+        int id, baseNode, infAt;
+        if (inPlace)
         {
-            int size = id * 2;
-            Array.Resize(ref _bigBase, size);
-            Array.Resize(ref _bigLeaves, size);
-            Array.Resize(ref _bigInfStart, size);
-            Array.Resize(ref _bigInfCount, size);
+            id = _slotTree[slot];
+            baseNode = _bigBase[id];
+            if (_bigLeaves[id] != leaves)
+            {
+                return false;
+            }
+
+            infAt = _bigInfStart[id];
+        }
+        else
+        {
+            id = _bigCount++;
+            if (id == _bigBase.Length)
+            {
+                int size = id * 2;
+                Array.Resize(ref _bigBase, size);
+                Array.Resize(ref _bigLeaves, size);
+                Array.Resize(ref _bigInfStart, size);
+                Array.Resize(ref _bigInfCount, size);
+            }
+
+            baseNode = _treeUsed;
+            _treeUsed += leaves * 2;
+            if (_tb.Length < _treeUsed * 4)
+            {
+                Array.Resize(ref _tb, Math.Max(_treeUsed * 4, _tb.Length * 2));
+            }
+
+            _bigBase[id] = baseNode;
+            _bigLeaves[id] = leaves;
+            _slotTree[slot] = id;
+            _bigInfStart[id] = _infUsed;
+            infAt = _infUsed;
         }
 
-        int baseNode = _treeUsed;
-        _treeUsed += leaves * 2;
-        if (_tb.Length < _treeUsed * 4)
-        {
-            Array.Resize(ref _tb, Math.Max(_treeUsed * 4, _tb.Length * 2));
-        }
-
-        _bigBase[id] = baseNode;
-        _bigLeaves[id] = leaves;
-        _slotTree[slot] = id;
-        _bigInfStart[id] = _infUsed;
         for (int node = 1; node < leaves * 2; node++)
         {
             SetNode((baseNode + node) * 4, double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity);
@@ -1326,12 +1539,24 @@ public sealed class HitTester
             int f = _items[start + k];
             if ((_flags[f] & FlagUnbounded) != 0)
             {
+                if (inPlace)
+                {
+                    if (infAt - _bigInfStart[id] >= _bigInfCount[id])
+                    {
+                        return false;
+                    }
+
+                    _infPos[infAt++] = k;
+                    continue;
+                }
+
                 if (_infUsed == _infPos.Length)
                 {
                     Array.Resize(ref _infPos, _infPos.Length * 2);
                 }
 
                 _infPos[_infUsed++] = k;
+                infAt = _infUsed;
                 continue;
             }
 
@@ -1342,7 +1567,12 @@ public sealed class HitTester
             _tb[o + 3] = Math.Max(_tb[o + 3], _by1[f]);
         }
 
-        _bigInfCount[id] = _infUsed - _bigInfStart[id];
+        if (inPlace ? infAt - _bigInfStart[id] != _bigInfCount[id] : false)
+        {
+            return false;
+        }
+
+        _bigInfCount[id] = infAt - _bigInfStart[id];
         for (int node = leaves - 1; node >= 1; node--)
         {
             int o = (baseNode + node) * 4, l = (baseNode + (node * 2)) * 4, r = l + 4;
@@ -1351,6 +1581,8 @@ public sealed class HitTester
             _tb[o + 2] = Math.Max(_tb[l + 2], _tb[r + 2]);
             _tb[o + 3] = Math.Max(_tb[l + 3], _tb[r + 3]);
         }
+
+        return true;
     }
 
     private void SetNode(int o, double x0, double y0, double x1, double y1)

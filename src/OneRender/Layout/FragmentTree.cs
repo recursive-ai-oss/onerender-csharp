@@ -87,6 +87,8 @@ public sealed partial class FragmentTree
         DeferredRootFrame = FlowFrame.HorizontalTb;
         _runCount = 0;
         _glyphCount = 0;
+        _garbageGlyphs = 0;
+        _garbageRuns = 0;
         ClearTableBorders();
         ClearGapRules();
         ClearGridTracks();

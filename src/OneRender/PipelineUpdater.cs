@@ -40,6 +40,9 @@ internal sealed class PipelineUpdater
 
     public int ReusedSubtrees => _engine.ReusedSubtrees;
 
+    /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
+    internal int ContainedLayouts => _engine.ContainedLayouts;
+
     /// <summary>Frees what the next layout would reuse; that layout then runs in full.</summary>
     internal void TrimMemory() => _engine.ReleaseReuseState();
 
@@ -152,6 +155,11 @@ internal sealed class PipelineUpdater
     public void LayoutAll(CancellationToken cancellationToken)
     {
         var input = new LayoutInput(Width, Height, _fonts) { Reuse = true, Scrollbars = Scrollbars };
+        if (_engine.TryLayoutContained(Boxes, in input, Fragments, cancellationToken))
+        {
+            return;
+        }
+
         _engine.Layout(Boxes, in input, Fragments, cancellationToken);
         Boxes.ClearDirty();
     }

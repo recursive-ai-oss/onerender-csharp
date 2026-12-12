@@ -97,6 +97,40 @@ public sealed partial class BoxTree
         }
 
         _dirtyCount = 0;
+        _ownCount = 0;
+        _ownOverflow = false;
+    }
+
+    // The boxes whose own style, text or children changed, as opposed to the ancestors that are dirty only because something below them is.
+    private const int MaxOwnDirty = 64;
+    private readonly int[] _ownList = new int[MaxOwnDirty];
+    private int _ownCount;
+    private bool _ownOverflow;
+
+    /// <summary>The number of boxes that changed themselves since the last layout; more than a few dozen are not listed (see <see cref="OwnDirtyOverflow"/>).</summary>
+    internal int OwnDirtyCount => _ownCount;
+
+    /// <summary>True when more boxes changed than are listed.</summary>
+    internal bool OwnDirtyOverflow => _ownOverflow;
+
+    internal int OwnDirtyAt(int i) => _ownList[i];
+
+    private void MarkOwn(int box)
+    {
+        MarkOwnOnly(box);
+        MarkDirty(box);
+    }
+
+    private void MarkOwnOnly(int box)
+    {
+        if (_ownCount == MaxOwnDirty)
+        {
+            _ownOverflow = true;
+        }
+        else
+        {
+            _ownList[_ownCount++] = box;
+        }
     }
 
     /// <summary>Marks a box and its ancestors as having a changed subtree.</summary>
@@ -119,6 +153,8 @@ public sealed partial class BoxTree
         _epoch++;
         _touchedOverflow = true;
         _touchedCount = 0;
+        _ownCount = 0;
+        _ownOverflow = false;
         if (_dirty.Length < _count)
         {
             int size = Math.Max(_count, _dirty.Length * 2);
@@ -304,7 +340,7 @@ public sealed partial class BoxTree
                 for (int b = principal; b >= 0; b = _nextPiece[b])
                 {
                     Touch(b, (kinds & NodeChanges.Text) != 0 && (kinds & NodeChanges.Replaced) == 0);
-                    MarkDirty(b);
+                    MarkOwn(b);
                 }
 
                 layoutAny = true;
@@ -393,7 +429,7 @@ public sealed partial class BoxTree
 
         if (layout)
         {
-            MarkDirty(box);
+            MarkOwn(box);
         }
 
         RefreshAnonymousBelow(box, layout);
@@ -442,7 +478,7 @@ public sealed partial class BoxTree
                     _style[c] = ns.Index;
                     if (layout)
                     {
-                        MarkDirty(c);
+                        MarkOwn(c);
                     }
                 }
 
