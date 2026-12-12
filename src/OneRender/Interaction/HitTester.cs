@@ -799,6 +799,7 @@ public sealed class HitTester
 
     // Tests set this to check every query against the walk that tries each listed entry; a difference throws.
     internal static bool CrossCheck;
+    private HitResult[] _reference = new HitResult[64];
 
     private int CollectCore(double x, double y, Span<HitResult> results)
     {
@@ -809,7 +810,13 @@ public sealed class HitTester
 
         int n = CollectIndexed(x, y, results);
         long tested = TestedFragments;
-        var reference = new HitResult[results.Length];
+        if (_reference.Length < results.Length)
+        {
+            _reference = new HitResult[results.Length];
+        }
+
+        Span<HitResult> reference = _reference;
+        reference = reference[..results.Length];
         DisableIndex = true;
         int m;
         try
@@ -829,6 +836,7 @@ public sealed class HitTester
                 && results[i].LocalX == reference[i].LocalX && results[i].LocalY == reference[i].LocalY && results[i].TextOffset == reference[i].TextOffset;
         }
 
+        reference[..Math.Max(n, m)].Clear();
         return same ? n : throw new InvalidOperationException($"Indexed hit test differs from the full walk at ({x}, {y}): {n} results against {m}.");
     }
 
