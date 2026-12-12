@@ -2103,10 +2103,14 @@ public sealed partial class Painter
             return CullExceeded;
         }
 
-        int changed = 0;
-        for (int k = 0; k < _patchCount; k++)
+        // One scroll that changes and nothing else but scroll bar thumbs: the picture it leaves may be the last one moved (DamageRegion moves). The
+        // thumbs are patched first so what is painted around the content is as the new frame has it when that is decided.
+        int primary = -1;
+        bool alone = damage is not null && damage.IsEmpty;
+        for (int k = 0; k < _patchCount && alone; k++)
         {
-            if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+            byte kind = _patch[k].Kind;
+            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind)
             {
                 continue;
             }
@@ -2117,13 +2121,70 @@ public sealed partial class Painter
                 continue;
             }
 
-            list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
-            _patch[k].LastX = tx;
-            _patch[k].LastY = ty;
-            changed++;
+            if (kind is PatchScrollKind or PatchViewportKind && primary < 0)
+            {
+                primary = k;
+            }
+            else if (kind != PatchThumbKind)
+            {
+                alone = false;
+            }
+        }
+
+        int changed = 0;
+        if (alone && primary >= 0)
+        {
+            for (int k = 0; k < _patchCount; k++)
+            {
+                if (_patch[k].Kind == PatchThumbKind)
+                {
+                    changed += PatchEntryAt(list, k, damage);
+                }
+            }
+
+            ComputeEntry(primary, out float ptx, out float pty);
+            float mdx = ptx - _patch[primary].LastX, mdy = pty - _patch[primary].LastY;
+            RectF dest = default;
+            bool movable = _vw > 0 && _vh > 0 && list.TryScrollMove(new ItemId(_patch[primary].Id), mdx, mdy, new RectF(0f, 0f, (float)_vw, (float)_vh), out dest);
+            // The thumbs' old and new places are in the damage now; the copied area must not meet them.
+            for (int r = 0; movable && r < damage!.Count; r++)
+            {
+                movable = !damage[r].Touches(dest);
+            }
+
+            changed += PatchEntryAt(list, primary, damage);
+            if (movable)
+            {
+                damage!.SetMove(new DamageMove(dest, mdx, mdy));
+            }
+        }
+
+        for (int k = 0; k < _patchCount; k++)
+        {
+            changed += PatchEntryAt(list, k, damage);
         }
 
         return changed;
+    }
+
+    // Brings one entry's transform to where the scroll positions put it; 1 when it moved, 0 when it already stood there or is not a scroll-driven entry.
+    private int PatchEntryAt(DisplayList list, int k, DamageRegion? damage)
+    {
+        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+        {
+            return 0;
+        }
+
+        ComputeEntry(k, out float tx, out float ty);
+        if (tx == _patch[k].LastX && ty == _patch[k].LastY)
+        {
+            return 0;
+        }
+
+        list.PatchTransform(new ItemId(_patch[k].Id), Matrix3x2.CreateTranslation(tx, ty), damage);
+        _patch[k].LastX = tx;
+        _patch[k].LastY = ty;
+        return 1;
     }
 
     // True from TrimMemory until the next paint: the per-fragment arrays are empty, so nothing painted before can be patched.

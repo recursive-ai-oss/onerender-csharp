@@ -132,8 +132,38 @@ public sealed class DamageRegion
         }
     }
 
+    private DamageMove _move;
+    private bool _hasMove;
+
+    /// <summary>
+    /// Number of moves: 0, or 1 when the only thing that changed is a scroll whose content can be copied from the last frame (see <see cref="DamageMove"/>).
+    /// Any later change added to the region drops the move, so a host that finds one may trust it.
+    /// </summary>
+    public int MoveCount => _hasMove ? 1 : 0;
+
+    /// <summary>The move at <paramref name="index"/>.</summary>
+    /// <param name="index">0 to <see cref="MoveCount"/> - 1.</param>
+    /// <returns>The move.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range.</exception>
+    public DamageMove GetMove(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)MoveCount);
+        return _move;
+    }
+
+    // Records that the rectangles just added are a scroll whose destination can be copied. Only valid when the region was empty before them.
+    internal void SetMove(in DamageMove move)
+    {
+        _move = move;
+        _hasMove = true;
+    }
+
     /// <summary>Empties the region.</summary>
-    public void Clear() => _count = 0;
+    public void Clear()
+    {
+        _count = 0;
+        _hasMove = false;
+    }
 
     /// <summary>
     /// Adds a rectangle, merging it with every rectangle it overlaps or touches. Empty rectangles are ignored.
@@ -146,6 +176,8 @@ public sealed class DamageRegion
             return;
         }
 
+        // Something else changed: what the move says about the destination no longer holds.
+        _hasMove = false;
         RectF r = rect;
         bool merged = true;
         while (merged)
@@ -184,9 +216,17 @@ public sealed class DamageRegion
     public void Add(DamageRegion other)
     {
         ArgumentNullException.ThrowIfNull(other);
+        bool carry = _count == 0 && other._hasMove;
         for (int i = 0; i < other._count; i++)
         {
             Add(other._rects[i]);
+        }
+
+        if (carry)
+        {
+            // Nothing was in the region before, so the other region's rectangles are all there is, and its move still holds.
+            _move = other._move;
+            _hasMove = true;
         }
     }
 

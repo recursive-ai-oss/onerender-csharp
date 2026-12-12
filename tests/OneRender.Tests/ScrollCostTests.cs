@@ -74,6 +74,18 @@ public class ScrollCostTests
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb + "\n");
     }
 
+    private static string TableRows(int n)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < n; i++)
+        {
+            sb.Append("<div style='display:flex;height:36px;border-bottom:1px solid #e5e5e5;align-items:center'><div style='width:260px;padding:0 8px;overflow:hidden'>Person ").Append(i)
+                .Append("</div><div style='width:240px;overflow:hidden'>person").Append(i).Append("@example.com</div><div style='width:80px;border-radius:10px;background:#eef;padding:2px 6px'>Design</div></div>");
+        }
+
+        return sb.ToString();
+    }
+
     [Theory]
     [InlineData(1000)]
     [InlineData(20000)]
@@ -85,40 +97,50 @@ public class ScrollCostTests
             return;
         }
 
-        var (page, painter, list, options) = Open(ScrollerHtml(rows));
-        var surface = new RgbaImage(W, H, new byte[W * H * 4]);
+        var (page, painter, list, options) = Open(Doc("<input style='display:block;margin:8px;width:200px'><div id=s style='height:340px;overflow:auto;border:1px solid #ccc;border-radius:6px'>" + TableRows(rows) + "</div>"));
+        var surface = DisplayListRasterizer.Render(list.Current, W, H, new RasterOptions());
+        list.ClearDamage();
         var ro = new RasterOptions();
-        double t = 1000, bestStep = double.MaxValue, bestRaster = double.MaxValue, bestRegion = double.MaxValue;
-        int items = list.Current.Count;
-        var detail = new StringBuilder();
-        for (int i = 0; i < 25; i++)
+        double worstStep = 0, t = 1000, bestStep = double.MaxValue, bestFull = double.MaxValue, bestMoved = double.MaxValue, bestFloor = double.MaxValue;
+        int items = list.Current.Count, moved = 0;
+        for (int i = 0; i < 60; i++)
         {
-            list.Damage.Clear();
             long s = Stopwatch.GetTimestamp();
-            InputOutcome oc = page.HandleWheel(new WheelInput { X = 100, Y = 100, DeltaY = 40, Time = t += 16 });
-            double wheelMs = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
-            page.Advance(t += 16);
-            double advMs = Stopwatch.GetElapsedTime(s).TotalMilliseconds - wheelMs;
-            page.Repaint(painter, list, in options);
-            double step = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
-            RectI region = list.Damage.ToDevicePixels(1f);
-            detail.Append($" [{oc} top {page.Layout.ScrollTop(Ix.Id(page, "s"))} {wheelMs:F2}/{advMs:F2}/{step - wheelMs - advMs:F2} dmg {list.Damage.Count} {region.X},{region.Y} {region.Width}x{region.Height}]");
-            s = Stopwatch.GetTimestamp();
-            DisplayListRasterizer.RenderRegion(list.Current, surface, region, ro);
-            double raster = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
-            s = Stopwatch.GetTimestamp();
-            DisplayListRasterizer.RenderRegion(list.Current, surface, new RectI(0, 0, 2, 2), ro);
-            double floor = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
-            if (i >= 5)
+            InputOutcome oc = page.HandleWheel(new WheelInput { X = 100, Y = 100, DeltaY = 36, Time = t += 16 });
+            if (painter.PatchScroll(list) < 0)
             {
+                page.Repaint(painter, list, in options);
+            }
+
+            double step = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
+            bool hasMove = list.Damage.MoveCount > 0;
+            // The whole damage drawn, as a host that ignores moves does; then the same step with the move.
+            var copy = new RgbaImage(W, H, (byte[])surface.Pixels.Clone());
+            RectI region = list.Damage.ToDevicePixels(1f);
+            s = Stopwatch.GetTimestamp();
+            DisplayListRasterizer.RenderRegion(list.Current, copy, region, ro);
+            double full = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
+            s = Stopwatch.GetTimestamp();
+            DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
+            double mv = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
+            Assert.True(copy.Pixels.AsSpan().SequenceEqual(surface.Pixels), "moved and whole redraw agree");
+            list.ClearDamage();
+            s = Stopwatch.GetTimestamp();
+            DisplayListRasterizer.RenderRegion(list.Current, copy, new RectI(0, 0, 2, 2), ro);
+            double floor = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
+            if (i >= 10)
+            {
+                moved += hasMove ? 1 : 0;
+                worstStep = Math.Max(worstStep, step);
                 bestStep = Math.Min(bestStep, step);
-                bestRaster = Math.Min(bestRaster, raster);
-                bestRegion = Math.Min(bestRegion, floor);
+                bestFull = Math.Min(bestFull, full);
+                bestMoved = Math.Min(bestMoved, mv);
+                bestFloor = Math.Min(bestFloor, floor);
             }
         }
 
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt",
-            $"scroll-step rows={rows} items={items} wheel+repaint {bestStep:F3} ms, region {bestRaster:F3} ms, 2x2 region floor {bestRegion:F3} ms{detail}\n");
+            $"scroll-step rows={rows} items={items} wheel+patch {bestStep:F3} ms (the step that paints the band again {worstStep:F3} ms); raster whole damage {bestFull:F3} ms, with move {bestMoved:F3} ms ({moved} of 50 steps moved); 2x2 region {bestFloor:F3} ms\n");
     }
 
     private static string RegionPage(int rows)
@@ -191,5 +213,211 @@ public class ScrollCostTests
 
         Rasterizer.SkipClippedContent = true;
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb + "\n");
+    }
+
+    private static string VirtualHtml(int visible, int total)
+    {
+        var sb = new StringBuilder("<!DOCTYPE html><body style='margin:0;background:#fff;font:14px sans-serif'><div id=s style='height:400px;overflow:auto;border:1px solid #ccc'><div id=l style='padding-top:0px;height:").Append(total * 36).Append("px;box-sizing:border-box'>");
+        for (int i = 0; i < visible; i++)
+        {
+            sb.Append(VirtualRow(i));
+        }
+
+        return sb.Append("</div></div></body>").ToString();
+    }
+
+    private static string VirtualRow(int i) =>
+        "<div style='display:flex;height:36px;box-sizing:border-box;border-bottom:1px solid #e5e5e5;align-items:center'><div style='width:300px;padding:0 8px'>Person " + i + "</div><div style='width:240px'>person" + i + "@example.com</div></div>";
+
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(100000)]
+    public void VirtualListStepCost(int total)
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is null)
+        {
+            return;
+        }
+
+        HitTester.CrossCheck = false;
+        var fonts = FontProviders.CreateDefault();
+        RecursiveAI.OneHtml.Mutation.MutableDocument doc = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(VirtualHtml(14, total));
+        var page = InteractivePage.Create(doc, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H, Scrollbars = ScrollbarMode.Classic });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(W, H) { Fonts = fonts, Scroll = page.Page.Scroll, Images = new ImageStore(_ => null) };
+        page.Repaint(painter, list, in options);
+        RecursiveAI.OneHtml.Mutation.MutableNode sNode = doc.GetElementById("s");
+        RecursiveAI.OneHtml.Mutation.MutableNode listEl = doc.GetElementById("l");
+        var surface = new RgbaImage(W, H, new byte[W * H * 4]);
+        var ro = new RasterOptions();
+        double t = 1000, bestEdit = double.MaxValue, bestRepaint = double.MaxValue, bestRaster = double.MaxValue;
+        int first = 0, next = 14;
+        string detail = "", detail0 = "";
+        for (int i = 0; i < 40; i++)
+        {
+            list.Damage.Clear();
+            long s0 = Stopwatch.GetTimestamp();
+            page.ScrollBy(sNode, new ScrollToOptions { Top = 36 });
+            painter.PatchScroll(list);
+            listEl.RemoveChild(listEl.FirstChild);
+            listEl.SetAttribute("style", "padding-top:" + (++first * 36) + "px;height:" + (total * 36) + "px;box-sizing:border-box");
+            RecursiveAI.OneHtml.Mutation.MutableNode row = doc.CreateElement("div");
+            row.SetAttribute("style", "display:flex;height:36px;box-sizing:border-box;border-bottom:1px solid #e5e5e5;align-items:center");
+            row.SetInnerHtml("<div style='width:300px;padding:0 8px'>Person " + next + "</div><div style='width:240px'>person" + next + "@example.com</div>");
+            next++;
+            listEl.AppendChild(row);
+            page.Advance(t += 16);
+            double edit = Stopwatch.GetElapsedTime(s0).TotalMilliseconds;
+            long s1 = Stopwatch.GetTimestamp();
+            page.Repaint(painter, list, in options);
+            double rep = Stopwatch.GetElapsedTime(s1).TotalMilliseconds;
+            RectI region = list.Damage.ToDevicePixels(1f);
+            if (i < 3 || (i % 5 == 0))
+            {
+                var fresh = new RetainedDisplayList();
+                new Painter().Paint(page.Page.Fragments, fresh, options);
+                bool same = DisplayListRasterizer.Render(fresh.Current, W, H, ro).Pixels.AsSpan().SequenceEqual(DisplayListRasterizer.Render(list.Current, W, H, ro).Pixels);
+                detail0 += $" [step {i} top {page.Layout.ScrollTop(sNode)}: damage {list.Damage.Count} {list.Damage.Bounds} equal {same} items {list.Current.Count} vs {fresh.Current.Count}]";
+            }
+
+            long s2 = Stopwatch.GetTimestamp();
+            DisplayListRasterizer.RenderRegion(list.Current, surface, region, ro);
+            double ras = Stopwatch.GetElapsedTime(s2).TotalMilliseconds;
+            if (i >= 8)
+            {
+                bestEdit = Math.Min(bestEdit, edit);
+                bestRepaint = Math.Min(bestRepaint, rep);
+                bestRaster = Math.Min(bestRaster, ras);
+            }
+
+            detail = $" last: damage {list.Damage.Count} rects, {region.Width}x{region.Height} at {region.X},{region.Y}, patched {painter.PatchedPaints} unit {painter.UnitRepaints} shifted {painter.ShiftedPaints} (declines: patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}')";
+        }
+
+        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt",
+            $"virtual-step total={total} items={list.Current.Count} scroll+edit {bestEdit:F3} repaint {bestRepaint:F3} raster {bestRaster:F3} ms;{detail0}{detail}\n");
+    }
+
+    [Fact]
+    public void DumpScrollerList()
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP") is null)
+        {
+            return;
+        }
+
+        var (page, painter, list, options) = Open(ScrollerHtml(30, scrollerStyle: "height:200px;overflow:auto;border:3px solid #888;border-radius:6px;box-shadow:0 1px 4px #0004;background:#eef"));
+        var sb = new StringBuilder();
+        for (int i = 0; i < list.Current.Count; i++)
+        {
+            DisplayItem it = list.Current[i];
+            sb.Append($"{i} {it.Kind} parent {it.ParentIndex} match {it.MatchIndex} dev {it.RootBounds.X},{it.RootBounds.Y} {it.RootBounds.Width}x{it.RootBounds.Height}\n");
+        }
+
+        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb.ToString());
+    }
+
+    // ---------------------------------------------------------------- scrolls move pixels
+
+    private static string Rows2(int n, string style = "height:24px;padding:0 6px;border-bottom:1px solid #ddd")
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < n; i++)
+        {
+            sb.Append("<div style='").Append(style).Append("'>Row ").Append(i).Append(" with some text</div>");
+        }
+
+        return sb.ToString();
+    }
+
+    private static string Doc(string body, string head = "") =>
+        "<!DOCTYPE html><style>" + head + "</style><body style='margin:0;background:#fff;font:14px sans-serif'>" + body + "</body>";
+
+    public static TheoryData<string, string> MoveScenes() => new()
+    {
+        { "plain", Doc("<div id=s style='height:300px;overflow:auto'>" + Rows2(200) + "</div>") },
+        { "bordered-rounded", Doc("<div id=s style='margin:10px;height:300px;overflow:auto;border:3px solid #888;border-radius:8px;box-shadow:0 1px 6px #0005;background:#eef'>" + Rows2(200) + "</div>") },
+        { "page-with-bars", Doc(Rows2(400)) },
+        { "gradient-under", Doc("<div id=s style='height:300px;overflow:auto;background:linear-gradient(#fff,#abc)'>" + Rows2(200) + "</div>") },
+        { "nested", Doc("<div id=s style='height:320px;overflow:auto;border:1px solid #999'>" + Rows2(5) + "<div id=in style='height:150px;overflow:auto;margin:8px;border:1px solid #c00'>" + Rows2(60) + "</div>" + Rows2(80) + "</div>") },
+        { "sticky-header", Doc("<div id=s style='height:300px;overflow:auto'><div style='position:sticky;top:0;background:#ffd;height:28px'>Header</div>" + Rows2(200) + "</div>") },
+        { "fixed-bar", Doc("<div style='position:fixed;top:0;left:0;right:0;height:30px;background:#cfc'>Fixed</div><div style='padding-top:30px'>" + Rows2(300) + "</div>") },
+        { "horizontal", Doc("<div id=s style='width:300px;height:120px;overflow:auto;white-space:nowrap'><div style='width:3000px;height:60px;background:repeating-linear-gradient(90deg,#fdd 0 40px,#dfd 40px 80px)'>wide wide wide</div></div>") },
+        { "overlay-over-content", Doc("<div style='position:relative'><div id=s style='height:300px;overflow:auto'>" + Rows2(200) + "</div><div style='position:absolute;left:20px;top:20px;width:120px;height:40px;background:#fc0;opacity:.7'>over</div></div>") },
+        { "images-and-shadows", Doc("<div id=s style='height:300px;overflow:auto'>" + Rows2(100, "height:30px;margin:4px;box-shadow:0 2px 4px #0006;border-radius:6px;background:#fafafa") + "</div>") },
+        { "pill-clip", Doc("<div id=s style='height:300px;overflow:auto;border-radius:40px;background:#f4f4ff'>" + Rows2(200) + "</div>") },
+        { "translated-parent", Doc("<div style='transform:translate(10px,5px)'><div id=s style='height:300px;overflow:auto;border:1px solid #666'>" + Rows2(200) + "</div></div>") },
+        { "rotated-parent", Doc("<div style='transform:rotate(2deg);margin:40px'><div id=s style='height:200px;overflow:auto'>" + Rows2(200) + "</div></div>") },
+        { "opacity-parent", Doc("<div style='opacity:.8'><div id=s style='height:300px;overflow:auto'>" + Rows2(200) + "</div></div>") },
+        { "no-bars", Doc("<div id=s style='height:300px;overflow:auto;scrollbar-width:none'>" + Rows2(200) + "</div>") },
+    };
+
+    private static byte[] FullRaster(DisplayList l, float dpr, int w, int h) =>
+        DisplayListRasterizer.Render(l, (int)(w * dpr), (int)(h * dpr), new RasterOptions { DevicePixelRatio = dpr }).Pixels;
+
+    [Theory]
+    [MemberData(nameof(MoveScenes))]
+    public void AScrollLeavesTheSamePixelsAsAFullPaint(string name, string html)
+    {
+        foreach (float dpr in new[] { 1f, 1.5f, 2f })
+        {
+            var (page, painter, list, options) = Open(html);
+            var ro = new RasterOptions { DevicePixelRatio = dpr };
+            var surface = DisplayListRasterizer.Render(list.Current, (int)(W * dpr), (int)(H * dpr), ro);
+            list.ClearDamage();
+            var rng = new Random(5);
+            int moves = 0, steps = 0;
+            var refusals = new List<string>();
+            double t = 1000;
+            Node s = Ix.Id(page, "s");
+            for (int i = 0; i < 40; i++)
+            {
+                InputOutcome oc;
+                switch (i % 4)
+                {
+                    case 0:
+                        oc = page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaY = rng.Next(1, 3) * 24 * (i % 8 == 4 ? -1 : 1), Time = t += 16 });
+                        break;
+                    case 1:
+                        oc = page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaX = rng.Next(-2, 3) * 20, DeltaY = rng.Next(-60, 90), Time = t += 16 });
+                        break;
+                    case 2:
+                        oc = page.HandleKey(new KeyInput { Key = i % 8 == 2 ? "ArrowDown" : "PageUp", Code = i % 8 == 2 ? "ArrowDown" : "PageUp", Down = true, Time = t += 16 });
+                        break;
+                    default:
+                        oc = (s.IsNull ? page.ScrollViewportBy(new ScrollToOptions { Top = rng.Next(-80, 120) }) : page.ScrollBy(s, new ScrollToOptions { Top = rng.Next(-80, 120) + (i % 12 == 3 ? 0.5 : 0) })) ? InputOutcome.Scrolled : InputOutcome.None;
+                        break;
+                }
+
+                if ((oc & InputOutcome.Scrolled) != 0)
+                {
+                    steps++;
+                    if (painter.PatchScroll(list) < 0)
+                    {
+                        page.Repaint(painter, list, in options);
+                    }
+                }
+
+                if ((oc & (InputOutcome.Relaid | InputOutcome.EditChanged)) != 0)
+                {
+                    page.Repaint(painter, list, in options);
+                }
+
+                moves += list.Damage.MoveCount;
+                if (list.Damage.MoveCount == 0 && (oc & InputOutcome.Scrolled) != 0 && refusals.Count < 3)
+                {
+                    refusals.Add(list.Current.LastMoveRefusal ?? "-");
+                }
+
+                DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
+                list.ClearDamage();
+                Assert.True(FullRaster(list.Current, dpr, W, H).AsSpan().SequenceEqual(surface.Pixels), $"{name} dpr {dpr} step {i} ({oc}) after {moves} moves");
+                var fresh = new RetainedDisplayList();
+                new Painter().Paint(page.Page.Fragments, fresh, options);
+                Assert.True(FullRaster(fresh.Current, dpr, W, H).AsSpan().SequenceEqual(surface.Pixels), $"{name} dpr {dpr} step {i} against a fresh paint");
+            }
+
+            File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", $"moves {name} dpr {dpr}: {moves} of {steps} scroll steps moved pixels (refused: {string.Join("; ", refusals)})\n");
+        }
     }
 }

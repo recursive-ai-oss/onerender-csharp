@@ -125,7 +125,7 @@ public sealed class SurfaceTooLargeException : ArgumentOutOfRangeException
 /// <item>Blurs are clamped to a standard deviation of 256 device pixels.</item>
 /// </list>
 /// </summary>
-public static class DisplayListRasterizer
+public static partial class DisplayListRasterizer
 {
     /// <summary>Largest surface edge in device pixels.</summary>
     public const int MaxDimension = 16384;
