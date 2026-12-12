@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -33,6 +33,12 @@ internal static class SvgSerializer
             }
 
             bool descend = false;
+            if (rootChildFilter is not null && n.Kind == NodeKind.Element && n.Index != root.Index && n.Parent.Index == root.Index && !rootChildFilter(n))
+            {
+                // A piece of the drawing: the root's other children belong to another piece (see HtmlFrontEnd.Foreign.cs).
+                goto advance;
+            }
+
             if (n.Kind == NodeKind.Element)
             {
                 // A CSS shape in clip-path on an SVG element becomes a <clipPath> written ahead of it.

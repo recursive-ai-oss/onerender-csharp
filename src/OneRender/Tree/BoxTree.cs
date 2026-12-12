@@ -115,6 +115,23 @@ public sealed partial class BoxTree : IStyleHolder
     // Layout swaps a box's style for the length of a trial (an anchor fallback option) and puts it back.
     internal void SetStyleRow(int i, StyleId row) => _style[i] = row.Index;
 
+    /// <summary>Where a foreignObject's box sits in its svg's user space (SVG 2 §13.5), in the box's own zoomed pixels.</summary>
+    /// <param name="OriginX">The offset of the user-space origin from the box's left edge: minus the object's x.</param>
+    /// <param name="OriginY">The offset of the user-space origin from the box's top edge: minus the object's y.</param>
+    /// <param name="ViewportWidth">The width of the nearest svg viewport in user space, which <c>view-box</c> references.</param>
+    /// <param name="ViewportHeight">The height of the nearest svg viewport.</param>
+    internal readonly record struct ForeignFrame(double OriginX, double OriginY, double ViewportWidth, double ViewportHeight);
+
+    private readonly Dictionary<int, ForeignFrame> _foreignFrames = [];
+
+    internal void SetForeignFrame(int box, in ForeignFrame frame) => _foreignFrames[box] = frame;
+
+    internal bool TryForeignFrame(int box, out ForeignFrame frame)
+    {
+        frame = default;
+        return _foreignFrames.Count > 0 && _foreignFrames.TryGetValue(box, out frame);
+    }
+
     internal StyledNode NodeOf(int i) => Styled.Make(_node[i]);
 
     internal int ParentOf(int i) => _parent[i];
