@@ -58,10 +58,31 @@ public class EditShapeCostTimingTests
         }
     }
 
+    private static MutableNode FindById(MutableDocument md, string id)
+    {
+        var stack = new Stack<MutableNode>();
+        stack.Push(md.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        throw new InvalidOperationException(id);
+    }
+
     public static TheoryData<string, int, bool> Cases()
     {
         var d = new TheoryData<string, int, bool>();
-        foreach (string c in new[] { "textarea-line", "empty-field", "ime", "select-1000", "spell", "transform-tick", "width-tick-boxed", "width-tick-flow", "fit-content-field", "grow-editor" })
+        foreach (string c in new[] { "textarea-line", "empty-field", "ime", "select-1000", "spell", "transform-tick", "width-tick-boxed", "width-tick-flow", "height-tick", "fit-content-field", "grow-editor" })
         {
             foreach ((int rows, bool sc) in new[] { (1000, false), (20000, false), (100000, false), (100000, true) })
             {
@@ -88,7 +109,10 @@ public class EditShapeCostTimingTests
         }
 
         HitTester.CrossCheck = false;
-        BlockLayoutEngine.ShiftedLayoutEnabled = Environment.GetEnvironmentVariable("ONERENDER_NOSHIFT") != "1";
+        bool shift = Environment.GetEnvironmentVariable("ONERENDER_NOSHIFT") != "1";
+        BlockLayoutEngine.ShiftedLayoutEnabled = shift;
+        HitTester.ShiftEnabled = shift;
+        Painter.ShiftPaintEnabled = shift;
         string top = "", head = "";
         string longText = string.Join("\n", Enumerable.Range(0, 1000).Select(i => "line " + i));
         switch (name)
@@ -100,13 +124,15 @@ public class EditShapeCostTimingTests
             case "spell": top = "<textarea id=f spellcheck=true style='width:200px;height:60px;display:block'>wrongg wordz here and teh rest</textarea>"; break;
             case "transform-tick": top = "<div style='height:30px'><div style='width:30px;height:30px;background:#c33;animation:spin 1s linear infinite'></div></div>"; break;
             case "width-tick-boxed": top = "<div style='width:300px;height:30px;overflow:hidden'><div style='height:30px;background:#c33;animation:grow 1s linear infinite alternate'></div></div>"; break;
+            case "height-tick": top = "<div id=f style='height:30px;background:#c33'></div>"; break;
             case "width-tick-flow": top = "<div style='height:30px;background:#c33;animation:grow 1s linear infinite alternate'></div>"; break;
             case "fit-content-field": top = "<div id=f contenteditable style='width:fit-content;min-width:20px;height:24px'>abc</div>"; break;
             case "grow-editor": top = "<div id=f contenteditable style='width:200px'>abc</div>"; break;
         }
 
         var fonts = FontProviders.CreateDefault();
-        var page = InteractivePage.Create(MutableDocument.Parse(Html(head, top, rows, scroller)), new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
+        MutableDocument doc = MutableDocument.Parse(Html(head, top, rows, scroller));
+        var page = InteractivePage.Create(doc, new HtmlPageOptions(fonts) { ViewportWidth = W, ViewportHeight = H });
         if (name == "spell")
         {
             page.SpellingHost = new Words { Page = page };
@@ -147,6 +173,14 @@ public class EditShapeCostTimingTests
                 steps.Add(("type", () => page.InsertText("q", t += 16)));
                 steps.Add(("backspace", () => page.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 })));
                 break;
+            case "height-tick":
+                {
+                    MutableNode box = FindById(doc, "f");
+                    int tick = 0;
+                    steps.Add(("tick", () => box.SetAttribute("style", "height:" + (tick++ % 2 == 0 ? 55 : 30) + "px;background:#c33")));
+                    break;
+                }
+
             case "fit-content-field":
             case "grow-editor":
                 steps.Add(("type", () => page.InsertText("x", t += 16)));
@@ -180,6 +214,7 @@ public class EditShapeCostTimingTests
 
         var sb = new StringBuilder($"{name} rows={rows} scroller={scroller}");
         int layouts0 = page.Page.Updater!.ContainedLayouts;
+        int patched0 = painter.PatchedPaints, units0 = painter.UnitRepaints, shifted0 = painter.ShiftedPaints, hits0 = page.Hits.RefreshedInPlace, repaints = 0;
         foreach ((string label, Action act) in steps)
         {
             double bestEdit = double.MaxValue, bestAll = double.MaxValue;
@@ -193,6 +228,7 @@ public class EditShapeCostTimingTests
                     double e = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
                     page.Advance(t += 16);
                     page.Repaint(painter, list, in options);
+                    repaints++;
                     double all = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
                     if (l2 == label)
                     {
@@ -205,7 +241,16 @@ public class EditShapeCostTimingTests
             sb.Append($"  {label}: edit {bestEdit:F3} all {bestAll:F3}");
         }
 
-        sb.Append($"  (contained layouts {page.Page.Updater.ContainedLayouts - layouts0})\n");
+        sb.Append("  declines:");
+        foreach ((string label, Action act) in steps)
+        {
+            act();
+            page.Advance(t += 16);
+            page.Repaint(painter, list, in options);
+            sb.Append($" {label}=patch {painter.LastPatchDecline} (fragment {painter.LastReclassifyFragment} kind {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.KindOf(painter.LastReclassifyFragment) : -1)} box {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.BoxOf(painter.LastReclassifyFragment) : -1)}) unit {painter.LastUnitDecline}; hits {page.Hits.LastRefreshWhy}; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail};");
+        }
+
+        sb.Append($"  (shifted layouts {page.Page.Updater.ShiftedLayouts}; contained layouts {page.Page.Updater.ContainedLayouts - layouts0}; of {repaints} repaints: patched {painter.PatchedPaints - patched0}, unit {painter.UnitRepaints - units0}, shifted {painter.ShiftedPaints - shifted0}; hit index refreshed {page.Hits.RefreshedInPlace - hits0})\n");
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb.ToString());
     }
 }

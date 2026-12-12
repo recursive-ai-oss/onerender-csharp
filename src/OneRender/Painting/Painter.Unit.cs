@@ -369,9 +369,19 @@ public sealed partial class Painter
             {
                 _unitEnd[f] = _list.MapIndexEnd(_unitEnd[f]);
             }
+
+            if (_olStart[f] >= 0)
+            {
+                _olStart[f] = _list.MapIndex(_olStart[f]);
+                if (_olStart[f] < 0)
+                {
+                    _olCount[f] = 0;
+                }
+            }
         }
 
         _canvasStart = _list.MapIndex(_canvasStart);
+        _vbStart = _vbStart >= 0 ? _list.MapIndex(_vbStart) : -1;
         _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
         _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
 

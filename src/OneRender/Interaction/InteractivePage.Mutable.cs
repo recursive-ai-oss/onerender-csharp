@@ -613,7 +613,16 @@ public sealed partial class InteractivePage
 
         if (applied)
         {
-            _hits.Rebuild();
+            if (changes.Impact == StyleImpact.Text)
+            {
+                // Typed text: a layout of one box alone leaves the index of everything else as it was.
+                _hits.RebuildAfterSplice();
+            }
+            else
+            {
+                _hits.Rebuild();
+            }
+
             LastMutationRebuildReason = null;
         }
         else

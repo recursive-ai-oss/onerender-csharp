@@ -678,7 +678,7 @@ public sealed partial class InteractivePage : IDisposable
         _motionNow = Math.Max(_motionNow, _lastTime);
         if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryApplyText(sourceIndex, text, ct))
         {
-            _hits.Rebuild();
+            _hits.RebuildAfterSplice();
         }
         else
         {

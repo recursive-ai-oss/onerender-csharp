@@ -17,6 +17,10 @@ public sealed partial class Painter
     // Per-fragment record of the last full paint.
     private int[] _spanStart = new int[64];
     private int[] _spanCount = new int[64];
+
+    // Where the items of a box's outline stand (the outline is painted when its owner is left, not with the box).
+    private int[] _olStart = new int[64];
+    private int[] _olCount = new int[64];
     private byte[] _jflags = new byte[64];
 
     // Where the fragment sits in its paint owner's order: the phase list it is linked into and, for z-ordered entries, its z-index.
@@ -59,6 +63,9 @@ public sealed partial class Painter
     private int _journalItems;
     private long _journalPayload;
     private PaintOptions _journalOptions;
+
+    /// <summary>Why the last <see cref="TryPatch"/> declined before it began (bits), or 100 + a step of the patch itself (a diagnostic for tests).</summary>
+    internal int LastPatchDecline { get; private set; }
 
     /// <summary>How many flushes rewrote the list in place (a diagnostic for tests and benchmarks).</summary>
     internal int PatchedPaints { get; private set; }
@@ -195,10 +202,13 @@ public sealed partial class Painter
     /// <returns>False when the list was left as it was or partly rewritten and the caller must paint it in full (the damage so far stays valid).</returns>
     internal bool TryPatch(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
+        LastPatchDecline = 0;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || fragments.Count != _journalCount || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
             || (layoutRan && (delta is null || !delta.Aligned)))
         {
+            LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (fragments.Count != _journalCount ? 8 : 0)
+                + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && (delta is null || !delta.Aligned) ? 32 : 0);
             return false;
         }
 
@@ -209,6 +219,7 @@ public sealed partial class Painter
             return false;
         }
 
+        _shiftBroken = false;
         _tree = fragments;
         _boxes = boxes;
         _list = list;
@@ -220,8 +231,13 @@ public sealed partial class Painter
                 // Items were rewritten in their own slots, so the list is as sound as before; only the record of what each fragment painted can no longer be
                 // trusted for the next patch. Repainting the control that changed (TryRepaintUnit) can still use it.
                 _journalValid = false;
-                _journalRecoverable = true;
+                _journalRecoverable = !_shiftBroken;
                 return false;
+            }
+
+            if (layoutRan && delta!.ShiftCount > 0)
+            {
+                ShiftedPaints++;
             }
 
             _journalVersion = fragments.Version;
@@ -248,6 +264,17 @@ public sealed partial class Painter
         }
     }
 
+    internal string DebugSpan(int f) => f < 0 || f >= _n ? "-" : $"start {_spanStart[f]} count {_spanCount[f]} jflags {_jflags[f]} flags {_flags[f]} skipBg {_skipBackground} rootBg {_rootPaintsBackground} canvasInRoot {_canvasInRoot}";
+
+    /// <summary>The fragment the last patch could not classify again (a diagnostic for tests).</summary>
+    internal int LastReclassifyFragment { get; private set; } = -1;
+
+    private bool Fail([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        LastPatchDecline = 100000 + line;
+        return false;
+    }
+
     private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options)
     {
         _images = _journalOptions.Images;
@@ -264,7 +291,7 @@ public sealed partial class Painter
             ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
             if (source != _vpSource || _boxes.ViewportBars != _paintedViewportBars)
             {
-                return false;
+                return Fail();
             }
 
             if (_scroll is not null)
@@ -274,10 +301,9 @@ public sealed partial class Painter
                 ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
                 if (!range.Equals(_vpRange))
                 {
-                    if (range.CanScroll != _vpRange.CanScroll || _boxes.ViewportBars != 0)
+                    if (range.CanScroll != _vpRange.CanScroll)
                     {
-                        // The viewport's own scrollbar is sized by the range and is painted outside any fragment's span.
-                        return false;
+                        return Fail();
                     }
 
                     _vpRange = range;
@@ -288,8 +314,21 @@ public sealed partial class Painter
                             _patch[k].Range = range;
                         }
                     }
+
+                    // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
+                    if (_boxes.ViewportBars != 0 && !RewriteViewportBars(retained.Damage))
+                    {
+                        return Fail();
+                    }
                 }
             }
+        }
+
+        if (layoutRan && delta!.ShiftCount > 0 && !ShiftItems(delta, retained.Damage))
+        {
+            _shiftBroken = true;
+            LastPatchDecline = 100000;
+            return Fail();
         }
 
         // The fragments that can paint differently.
@@ -308,7 +347,7 @@ public sealed partial class Painter
             ResolveEditing(in options);
             if (_edit is null || _journalSelFragment >= _n || _journalCaretFragment >= _n)
             {
-                return false;
+                return Fail();
             }
 
             Mark(_journalSelFragment);
@@ -319,7 +358,7 @@ public sealed partial class Painter
             if (scrolled == CullExceeded)
             {
                 // The scroll moved further than the margin the list was painted with: the content now in view was left out.
-                return false;
+                return Fail();
             }
 
             if (scrolled > 0)
@@ -342,6 +381,12 @@ public sealed partial class Painter
                     canvasMoved = true;
                 }
 
+                if (delta.ShiftCount > 0 && (i == 0 || i == _skipBackground) && PaintsNothingOfItsOwn(i) && (dflags & LayoutDelta.Moved) == 0)
+                {
+                    // The root and the body whose background went to the canvas paint nothing of their own; the canvas follows the root's size above.
+                    continue;
+                }
+
                 if (dflags == LayoutDelta.OverflowOnly)
                 {
                     // Only boxes that clip or scroll read their overflow (whether they can scroll decides their scope).
@@ -361,14 +406,14 @@ public sealed partial class Painter
 
                 if (_rCount > limit)
                 {
-                    return false;
+                    return Fail();
                 }
             }
         }
 
         if (canvasMoved && _canvasInRoot)
         {
-            return false; // the canvas is painted inside the root's effect scopes: paint everything again
+            return Fail(); // the canvas is painted inside the root's effect scopes: paint everything again
         }
 
         if (canvasMoved)
@@ -383,14 +428,14 @@ public sealed partial class Painter
                 // A plain colored canvas is one item: it is painted again over its slot with the new extent.
                 if (_canvasCount != 1)
                 {
-                    return false;
+                    return Fail();
                 }
 
                 _list.BeginRewrite(_canvasStart, 1, retained.Damage);
                 PaintCanvas(_journalOptions);
                 if (!_list.EndRewrite())
                 {
-                    return false;
+                    return Fail();
                 }
             }
         }
@@ -402,7 +447,7 @@ public sealed partial class Painter
         {
             if (!MarkHostEditing(ref textTouched))
             {
-                return false;
+                return Fail();
             }
         }
 
@@ -435,7 +480,7 @@ public sealed partial class Painter
 
             if (_rCount > limit)
             {
-                return false;
+                return Fail();
             }
         }
 
@@ -451,7 +496,7 @@ public sealed partial class Painter
 
             if (_rCount > limit)
             {
-                return false;
+                return Fail();
             }
         }
 
@@ -472,7 +517,8 @@ public sealed partial class Painter
                 _rDone[x] = _rStamp;
                 if (!Reclassify(x))
                 {
-                    return false;
+                    LastReclassifyFragment = x;
+                    return Fail();
                 }
             }
         }
@@ -483,7 +529,7 @@ public sealed partial class Painter
         {
             if (!Rewrite(_rList[k], damage))
             {
-                return false;
+                return Fail();
             }
         }
 
@@ -491,6 +537,10 @@ public sealed partial class Painter
         _journalOptions = _journalOptions with { HostEditing = options.HostEditing };
         return true;
     }
+
+    // The root's items are the viewport's scroll transform and the body's (when its background went to the canvas) none: neither reads the box's size.
+    private bool PaintsNothingOfItsOwn(int i) =>
+        _spanCount[i] == 0 || (i == 0 && _spanCount[i] == 1 && _spanStart[i] >= 0 && _list[_spanStart[i]].Kind == ItemKind.PushTransform && (_jflags[i] & ~JUnpatchable) == 0);
 
     private void Mark(int i)
     {
@@ -540,7 +590,7 @@ public sealed partial class Painter
         if ((x == 0 && !_rootPaintsBackground) || x == _skipBackground)
         {
             // The canvas background belongs to the root and body boxes and is painted outside any fragment's span.
-            return false;
+            return Fail();
         }
 
         byte flags = _flags[x];
@@ -549,16 +599,16 @@ public sealed partial class Painter
         VisitCore(x, false);
         if (_flags[x] != flags || _ownerFor[x] != owner || _contextFor[x] != context || _phaseOf[x] != phase)
         {
-            return false;
+            return Fail();
         }
 
         if ((FragmentKind)_tree.KindOf(x) == FragmentKind.Box)
         {
             Box b = _boxes.Make(_tree.BoxOf(x));
             byte now = JournalFlagsOf(b, in b.Values);
-            if (((_jflags[x] | now) & (JUnpatchable | JDecoration | JOutline | JSpecial | JBelow)) != 0)
+            if (((_jflags[x] | now) & (JUnpatchable | JDecoration | JSpecial | JBelow)) != 0 || ((_jflags[x] | now) & JOutline) != 0 && _olStart[x] < 0)
             {
-                return false;
+                return Fail();
             }
         }
 
@@ -572,7 +622,7 @@ public sealed partial class Painter
         if (start < 0)
         {
             // Lines hold no items; a box or text that painted nothing and had no entry cannot start now.
-            return kind == FragmentKind.Line || (kind == FragmentKind.Text && (_flags[x] & FlagIsText) == 0);
+            return (kind == FragmentKind.Line || (kind == FragmentKind.Text && (_flags[x] & FlagIsText) == 0)) && RewriteOutline(x, damage);
         }
 
         _list.BeginRewrite(start, _spanCount[x], damage);
@@ -599,6 +649,29 @@ public sealed partial class Painter
             ok = true;
         }
 
-        return _list.EndRewrite() && ok;
+        if (!(_list.EndRewrite() && ok))
+        {
+            return Fail();
+        }
+
+        return RewriteOutline(x, damage);
+    }
+
+    // The outline follows the box: its items are painted again over the ones the last paint wrote.
+    private bool RewriteOutline(int x, DamageRegion damage)
+    {
+        if ((_jflags[x] & JOutline) == 0)
+        {
+            return true;
+        }
+
+        if (_olStart[x] < 0 || _olCount[x] <= 0)
+        {
+            return Fail();
+        }
+
+        _list.BeginRewrite(_olStart[x], _olCount[x], damage);
+        PaintOutline(x);
+        return _list.EndRewrite() || Fail();
     }
 }

@@ -18,7 +18,38 @@ public sealed partial class FragmentTree
         {
             _y[s] += dy;
         }
+
+        // The runs are kept for what indexes the tree (hit testing, the retained paint): they offset what they hold by range instead of reading the tree again.
+        if (_shRunVersion != _version)
+        {
+            _shRunVersion = _version;
+            _shRunCount = 0;
+        }
+
+        if (_shRunCount == _shRunFirst.Length)
+        {
+            Array.Resize(ref _shRunFirst, _shRunCount * 2);
+            Array.Resize(ref _shRunDy, _shRunCount * 2);
+        }
+
+        _shRunFirst[_shRunCount] = first;
+        _shRunDy[_shRunCount] = dy;
+        _shRunCount++;
     }
+
+    private int[] _shRunFirst = new int[8];
+    private double[] _shRunDy = new double[8];
+    private int _shRunCount;
+    private int _shRunVersion = -1;
+
+    /// <summary>How many runs of siblings the layout that produced the current version moved (0 when it moved none).</summary>
+    internal int ShiftRunCount => _shRunVersion == _version && ShiftVersion == _version ? _shRunCount : 0;
+
+    /// <summary>The first sibling of run <paramref name="i"/>; it and every sibling after it moved with everything below them.</summary>
+    internal int ShiftRunFirst(int i) => _shRunFirst[i];
+
+    /// <summary>How far run <paramref name="i"/> moved along its parent's block axis, in px.</summary>
+    internal double ShiftRunDy(int i) => _shRunDy[i];
 
     /// <summary>Gives the fragment another size, scrollable overflow and baseline; its position, edges and children are not touched.</summary>
     internal void SetOuterResult(int i, double w, double h, Rect overflow, double baseline)

@@ -68,7 +68,7 @@ public sealed partial class BlockLayoutEngine
     private int _chainWhyBox, _chainWhyCondition;
 
     /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up (a diagnostic for tests and tooling).</summary>
-    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition;
+    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition + "; " + AccountDetail;
 
     private bool FlowNo(int n)
     {
@@ -459,7 +459,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         output.SetOuterResult(dst, newBox.Width, newBox.Height, newOv, newBase);
-        Delta.Add(dst, LayoutDelta.Changed | LayoutDelta.Moved);
+        if (newBox.Width != oldBox.Width || newBox.Height != oldBox.Height)
+        {
+            // What lies below it was written by the splice, which noted what differs; the box's own size is what paint reads of it here (a baseline that
+            // moved is noted by the splice too).
+            Delta.Add(dst, LayoutDelta.Changed);
+        }
+        else if (!newOv.Equals(oldOv))
+        {
+            Delta.Add(dst, LayoutDelta.OverflowOnly);
+        }
         for (int i = 0; i < levels; i++)
         {
             ref ShiftLevel lv = ref _levels[i];
@@ -470,8 +479,19 @@ public sealed partial class BlockLayoutEngine
                 Delta.AddShift(lv.Frag, first, lv.Dy);
             }
 
+            // What paint reads of a box above: its size (decoration, clips), and for boxes that clip or scroll their overflow. Its baseline matters to the line it
+            // stands in, which this layout does not change.
+            double levelOldH = output.HeightOf(lv.Frag);
+            bool levelOverflowSame = lv.NewOv.Equals(output.OverflowOf(lv.Frag));
             output.SetOuterResult(lv.Frag, output.WidthOf(lv.Frag), lv.NewH, lv.NewOv, lv.NewBase);
-            Delta.Add(lv.Frag, LayoutDelta.Changed);
+            if (lv.NewH != levelOldH)
+            {
+                Delta.Add(lv.Frag, LayoutDelta.Changed);
+            }
+            else if (!levelOverflowSame)
+            {
+                Delta.Add(lv.Frag, LayoutDelta.OverflowOnly);
+            }
         }
 
         if (levels > 0)

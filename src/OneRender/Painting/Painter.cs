@@ -495,7 +495,11 @@ public sealed partial class Painter
             _list.EndTag();
         }
 
+        _vbStart = _list.Count;
+        _vbEntry = _patchCount;
         PaintViewportScrollbars();
+        _vbCount = _list.Count - _vbStart;
+        _vbEntries = _patchCount - _vbEntry;
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
     }
@@ -538,6 +542,8 @@ public sealed partial class Painter
         _stickyEntryOf = new int[size];
         _spanStart = new int[size];
         _spanCount = new int[size];
+        _olStart = new int[size];
+        _olCount = new int[size];
         _unitEnd = new int[size];
         _jflags = new byte[size];
         _phaseOf = new long[size];
@@ -731,6 +737,8 @@ public sealed partial class Painter
             _jflags[i] = 0;
             _spanStart[i] = -1;
             _spanCount[i] = 0;
+            _olStart[i] = -1;
+            _olCount[i] = 0;
         }
 
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
