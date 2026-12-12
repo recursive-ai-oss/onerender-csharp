@@ -403,4 +403,57 @@ public class StructuralPatchTests
         paints.Sort();
         return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
     }
+
+    /// <summary>A pointer moving over the rows of a long list gives each row a hover background: its range of items changes length. Runs only when ONERENDER_TIMING is set.</summary>
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(20000)]
+    [InlineData(100000)]
+    public void TimeAHover(int rows)
+    {
+        if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is null)
+        {
+            return;
+        }
+
+        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}.r:hover{background:#eee}</style><body style=\"margin:0;font:14px/20px sans-serif\"><ul id=list style=\"margin:0;padding:0;list-style:none\">");
+        for (int i = 0; i < rows; i++)
+        {
+            html.Append(CultureInfo.InvariantCulture, $"<li class=r>row {i}</li>");
+        }
+
+        var fonts = FontProviders.CreateDefault();
+        MutableDocument md = MutableDocument.Parse(html.Append("</ul></body>").ToString());
+        var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = 960, ViewportHeight = 700, Scrollbars = OneRender.Layout.ScrollbarMode.Classic }, null);
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(960, 700) { Fonts = fonts, Scroll = page.Page.Scroll, DevicePixelRatio = 1 };
+        page.Repaint(painter, list, in options);
+        list.ClearDamage();
+        var times = new List<double>();
+        var splices = new List<double>();
+        var replaces = new List<double>();
+        double t = 1000;
+        int patched0 = painter.PatchedPaints;
+        for (int i = 0; i < 18; i++)
+        {
+            long s0 = Stopwatch.GetTimestamp();
+            page.HandlePointer(new PointerInput { Action = PointerAction.Move, X = 100, Y = 30 + (i * 60 % 600), PointerId = 1, Time = t += 16 });
+            page.Flush();
+            page.Repaint(painter, list, in options);
+            if (i >= 3)
+            {
+                times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
+                splices.Add(painter.LastSpliceMs);
+                replaces.Add(list.Current.LastReplaceMs);
+            }
+
+            list.ClearDamage();
+        }
+
+        times.Sort();
+        splices.Sort();
+        replaces.Sort();
+        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", $"hover rows={rows}: flush+repaint median {times[times.Count / 2]:F2} ms; records after splice {splices[splices.Count / 2]:F2} ms; replace range {replaces[replaces.Count / 2]:F2} ms; patched {painter.PatchedPaints - patched0} of 18\n");
+    }
 }

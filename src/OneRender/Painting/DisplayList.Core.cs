@@ -527,24 +527,49 @@ public sealed partial class DisplayList
         return ok;
     }
 
+    /// <summary>How long the last replacement of a range of items took, in ms (a diagnostic for timings).</summary>
+    internal double LastReplaceMs;
+
     /// <summary>
     /// Replaces the items from <paramref name="start"/> to <paramref name="oldEnd"/> (exclusive) by the ones built at the tail since <paramref name="newFirst"/>.
     /// The damage of the old and the new items is added to <paramref name="damage"/>.
     /// </summary>
     internal void ReplaceRange(int start, int oldEnd, int newFirst, DamageRegion damage)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        ReplaceRangeCore(start, oldEnd, newFirst, damage);
+        LastReplaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+    }
+
+    private static bool IsSameItem(ref ItemRecord o, ref ItemRecord n) =>
+        o.Kind == n.Kind && o.ContentHash == n.ContentHash && o.CtxHash == n.CtxHash && o.Device == n.Device;
+
+    private void ReplaceRangeCore(int start, int oldEnd, int newFirst, DamageRegion damage)
+    {
         int newCount = _count - newFirst;
         int oldCount = oldEnd - start;
         int mid = newFirst - oldEnd;
         int d = newCount - oldCount;
-        for (int i = start; i < oldEnd; i++)
+        // An item that comes out as the one it replaces (same place in the range, same content, context and bounds) draws the same pixels: no damage.
+        int same = Math.Min(oldCount, newCount);
+        for (int i = 0; i < oldCount; i++)
         {
-            damage.Add(_items[i].Device);
+            if (i < same && IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                continue;
+            }
+
+            damage.Add(_items[start + i].Device);
         }
 
-        for (int i = newFirst; i < _count; i++)
+        for (int i = 0; i < newCount; i++)
         {
-            damage.Add(_items[i].Device);
+            if (i < same && IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                continue;
+            }
+
+            damage.Add(_items[newFirst + i].Device);
         }
 
         if (_spliceTmp.Length < newCount)

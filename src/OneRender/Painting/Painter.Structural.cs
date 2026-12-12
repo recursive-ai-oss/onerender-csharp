@@ -202,9 +202,62 @@ public sealed partial class Painter
         return -1;
     }
 
+    // Whether every run moves forward (or none moves back) and the other way round: then the records move in place, the runs that stay put cost nothing and the
+    // others are one memory move each.
+    private bool _rnForward, _rnBackward;
+
+    private void ClassifyRuns()
+    {
+        _rnForward = true;
+        _rnBackward = true;
+        for (int k = 0; k < _rnCount; k++)
+        {
+            if (_rnNew[k] < _rnOld[k])
+            {
+                _rnForward = false;
+            }
+
+            if (_rnNew[k] > _rnOld[k])
+            {
+                _rnBackward = false;
+            }
+        }
+    }
+
     private void Remap<T>(ref T[] a, ref T[]? spare, LayoutDelta delta)
         where T : struct
     {
+        if (a.Length == _mapSize && (_rnForward || _rnBackward))
+        {
+            if (_rnForward)
+            {
+                for (int k = _rnCount - 1; k >= 0; k--)
+                {
+                    if (_rnNew[k] != _rnOld[k])
+                    {
+                        Array.Copy(a, _rnOld[k], a, _rnNew[k], _rnLen[k]);
+                    }
+                }
+            }
+            else
+            {
+                for (int k = 0; k < _rnCount; k++)
+                {
+                    if (_rnNew[k] != _rnOld[k])
+                    {
+                        Array.Copy(a, _rnOld[k], a, _rnNew[k], _rnLen[k]);
+                    }
+                }
+            }
+
+            for (int k = 0; k < delta.MapAddedCount; k++)
+            {
+                a[delta.MapAddedAt(k)] = default;
+            }
+
+            return;
+        }
+
         T[] to = spare is not null && spare.Length == _mapSize ? spare : new T[_mapSize];
         for (int k = 0; k < _rnCount; k++)
         {
@@ -377,6 +430,7 @@ public sealed partial class Painter
             _chain = new int[_mapSize];
         }
 
+        ClassifyRuns();
         Remap(ref _flags, ref _spareB, delta);
         Remap(ref _hid, ref _spareB, delta);
         Remap(ref _jflags, ref _spareB, delta);
