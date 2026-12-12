@@ -348,6 +348,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         ResolveAbsolutes();
+        ResolveForeignObjects();
         if (boxes.ViewportGutterLeft > 0 && boxes.Root.Values.Position is PositionKind.Absolute or PositionKind.Fixed && _out.Count > 0)
         {
             // A positioned root sits in the viewport less its gutters, so the start gutter is free for it too (CSS Overflow 4 §3, CSS Position 3 §3.1).

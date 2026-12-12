@@ -1,7 +1,10 @@
+using OneRender.Forms;
 using OneRender.Image;
 
 // Usage: OneRender.Shot <out-dir> <WxH> <page.html>...   writes <out-dir>/<page>.png for each page, with the bundled fonts (classic scrollbars when ONERENDER_SHOT_BARS=1).
 //        OneRender.Shot hyph <lang>:<word>...             prints the letters before each place the built-in hyphenator allows a hyphen.
+//        ONERENDER_SHOT_FOCUS=<id> focuses that element first and writes <page>-<id>.png; ONERENDER_SHOT_THEME=android picks the phone theme.
+//        ONERENDER_SHOT_DPR=2.625 sets the device pixel ratio (Width and Height stay in CSS px); ONERENDER_SHOT_DARK=1 asks for the dark scheme.
 //        OneRender.Shot find <out.png> <WxH> <query> <page.html>   searches the page like a find bar and writes the highlighted page.
 if (args.Length == 5 && args[0] == "find")
 {
@@ -147,7 +150,25 @@ int w = int.Parse(wh[0], System.Globalization.CultureInfo.InvariantCulture), h =
 Directory.CreateDirectory(args[0]);
 for (int i = 2; i < args.Length; i++)
 {
-    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h, Scrollbars = Environment.GetEnvironmentVariable("ONERENDER_SHOT_BARS") == "1" ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden });
+    string? focusId = Environment.GetEnvironmentVariable("ONERENDER_SHOT_FOCUS");
+    if (focusId is { Length: > 0 })
+    {
+        // The page as a host shows it after a script focuses the element (ONERENDER_SHOT_FOCUS=<id>), so focus rings can be compared.
+        FormTheme theme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_THEME") == "android" ? FormTheme.Android : FormTheme.Desktop;
+        float fd = float.TryParse(Environment.GetEnvironmentVariable("ONERENDER_SHOT_DPR"), System.Globalization.CultureInfo.InvariantCulture, out float f0) ? f0 : 1f;
+        var live = OneRender.Interaction.InteractivePage.Create(File.ReadAllText(args[i]),
+            new OneRender.HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, DevicePixelRatio = fd, FormTheme = theme, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1" });
+        live.Focus(live.Page.Document.GetElementById(focusId), OneRender.Interaction.FocusReason.Script);
+        var focusList = new OneRender.Painting.RetainedDisplayList();
+        live.Repaint(new OneRender.Painting.Painter(), focusList, new OneRender.Painting.PaintOptions(w, h) { Fonts = OneRender.Image.FontProviders.CreateDefault(), DevicePixelRatio = fd });
+        string focusPng = Path.Combine(args[0], Path.GetFileNameWithoutExtension(args[i]) + "-" + focusId + ".png");
+        File.WriteAllBytes(focusPng, OneRender.Image.DisplayListRasterizer.Render(focusList.Current, (int)Math.Ceiling(w * fd), (int)Math.Ceiling(h * fd), new OneRender.Image.RasterOptions { DevicePixelRatio = fd }).ToPng());
+        Console.WriteLine(focusPng);
+        continue;
+    }
+
+    float dpr = float.TryParse(Environment.GetEnvironmentVariable("ONERENDER_SHOT_DPR"), System.Globalization.CultureInfo.InvariantCulture, out float d) ? d : 1f;
+    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h, DevicePixelRatio = dpr, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1", FormTheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_THEME") == "android" ? OneRender.Forms.FormTheme.Android : OneRender.Forms.FormTheme.Desktop, Scrollbars = Environment.GetEnvironmentVariable("ONERENDER_SHOT_BARS") == "1" ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden });
     string png = Path.Combine(args[0], Path.GetFileNameWithoutExtension(args[i]) + ".png");
     File.WriteAllBytes(png, img.ToPng());
     Console.WriteLine(png);

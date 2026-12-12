@@ -215,6 +215,88 @@ public class EditLayoutTests
         }
     }
 
+    // The page's hit tester, kept current by the refresh after a contained edit, answers as one built from nothing on the same fragments
+    // (and, with the cross-check the test run turns on, as the full walk).
+    private static void AssertHitsLikeAFreshIndex(InteractivePage p, string what)
+    {
+        HtmlPage hp = p.Page;
+        var fresh = new HitTester(hp.Fragments, hp.Scroll, W, H);
+        for (double y = 0; y < 90; y += 3)
+        {
+            for (double x = 0; x < 260; x += 7)
+            {
+                bool a = p.Hits.HitTest(x, y, out HitResult ra);
+                bool b = fresh.HitTest(x, y, out HitResult rb);
+                Assert.True(a == b, $"{what}: hit at {x},{y}");
+                if (a)
+                {
+                    Assert.True(ra.Element == rb.Element && ra.TextOffset == rb.TextOffset && ra.LocalX == rb.LocalX && ra.LocalY == rb.LocalY && ra.Fragment.Equals(rb.Fragment), $"{what}: result at {x},{y}");
+                }
+            }
+        }
+
+        // Far down the page, where the index has to skip almost everything.
+        for (double y = 100; y < H; y += 41)
+        {
+            Assert.Equal(fresh.HitTest(30, y, out HitResult fa), p.Hits.HitTest(30, y, out HitResult pa));
+            Assert.True(fa.Element == pa.Element, what + ": far hit");
+        }
+    }
+
+    [Theory]
+    [InlineData("<input id=f value='hello world' style='width:120px;height:26px'>")]
+    [InlineData("<div style='padding:6px;position:relative'><input id=f value='hello world' style='width:90px;height:30px;border:1px solid #888;padding:2px 8px'><span style='position:absolute;left:60px;top:2px'>tag</span></div>")]
+    [InlineData("<div style='overflow:auto;width:200px;height:50px'><textarea id=f style='width:160px;height:40px'>one\ntwo</textarea></div>")]
+    [InlineData("<div style='contain:layout;width:200px;height:40px;overflow:hidden'><div id=f style='border:1px solid red' contenteditable=true>abc</div></div>")]
+    public void HitTestingAroundAnEditedBoxAnswersLikeAFreshIndex(string field)
+    {
+        InteractivePage p = Make(field + Rows(900), out MutableDocument md);
+        MutableNode host = Find(md, "f");
+        bool control = host.TagName == "input" || host.TagName == "textarea";
+        double t = 1000;
+        if (control)
+        {
+            Node f = Ix.Id(p, "f");
+            p.Focus(f);
+            p.SetSelection(f, 3, 3);
+        }
+        else
+        {
+            p.Focus(host, FocusReason.Script);
+            p.CollapseSelection(host.FirstChild, 1);
+        }
+
+        AssertHitsLikeAFreshIndex(p, "before");
+        int contained = 0;
+        foreach (char c in "typing and deleting around the field")
+        {
+            int before = Contained(p);
+            if (control)
+            {
+                p.InsertText(c.ToString(), t += 16);
+            }
+            else
+            {
+                p.HandleKey(Ix.Key(c.ToString()));
+            }
+
+            contained += Contained(p) > before ? 1 : 0;
+            AssertHitsLikeAFreshIndex(p, "type " + c);
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            p.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 });
+            AssertHitsLikeAFreshIndex(p, "backspace");
+        }
+
+        Assert.True(contained > 0, "no edit was laid out on the box alone");
+        if (control)
+        {
+            Assert.True(p.Hits.RefreshedInPlace > 0, "the index was always built again in full");
+        }
+    }
+
     private static MutableNode Find(MutableDocument md, string id)
     {
         var stack = new Stack<MutableNode>();

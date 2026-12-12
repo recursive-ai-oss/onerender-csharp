@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:dark}
+body{margin:8px;font:16px Arial}
+.r{margin:6px 0;display:block}
+.r label{display:block;font-size:12px;color:#888}
+</style></head><body>
+<div class="r"><label>text</label><input id="t1" type="text" value="Hello"></div>
+<div class="r"><label>text empty + placeholder</label><input type="text" placeholder="Full name"></div>
+<div class="r"><label>text disabled</label><input type="text" value="Disabled" disabled></div>
+<div class="r"><label>password</label><input type="password" value="secret"></div>
+<div class="r"><label>email</label><input type="email" value="a@b.co"></div>
+<div class="r"><label>search</label><input type="search" value="query"></div>
+<div class="r"><label>number</label><input id="num" type="number" value="42"></div>
+<div class="r"><label>date</label><input id="dt" type="date" value="2026-12-12"></div>
+<div class="r"><label>date empty</label><input type="date"></div>
+<div class="r"><label>time</label><input type="time" value="13:45"></div>
+<div class="r"><label>datetime-local</label><input type="datetime-local" value="2026-12-12T13:45"></div>
+<div class="r"><label>month</label><input type="month" value="2026-12"></div>
+<div class="r"><label>week</label><input type="week" value="2026-W50"></div>
+<div class="r"><label>date disabled</label><input type="date" value="2026-12-12" disabled></div>
+<div class="r"><label>file</label><input id="fl" type="file"></div>
+<div class="r"><label>file disabled</label><input type="file" disabled></div>
+<div class="r"><label>select</label><select id="sel"><option>Free</option><option>Pro</option></select></div>
+<div class="r"><label>select disabled</label><select disabled><option>Free</option><option>Pro</option></select></div>
+<div class="r"><label>checkbox</label><input id="cb" type="checkbox"> <input type="checkbox" checked> <input type="checkbox" disabled> <input type="checkbox" checked disabled> <input type="checkbox" id="ind"></div>
+<div class="r"><label>radio</label><input id="rd" type="radio" name="a"> <input type="radio" name="a" checked> <input type="radio" disabled> <input type="radio" name="b" checked disabled></div>
+<div class="r"><label>range</label><input id="rg" type="range" value="30"> <input type="range" value="70" disabled></div>
+<div class="r"><label>progress / meter</label><progress value="40" max="100"></progress> <progress></progress> <meter value="0.6"></meter></div>
+<div class="r"><label>button</label><button id="btn">Button</button> <button disabled>Disabled</button> <input type="submit" value="Submit"> <input type="reset" value="Reset"></div>
+<div class="r"><label>textarea</label><textarea id="ta" rows="3">Some text</textarea></div>
+<div class="r"><label>textarea disabled</label><textarea rows="2" disabled>Off</textarea></div>
+<div class="r"><label>color</label><input type="color" value="#3366cc"></div>
+<script>document.getElementById('ind').indeterminate=true;</script>
+</body></html>

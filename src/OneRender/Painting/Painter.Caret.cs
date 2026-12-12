@@ -185,7 +185,7 @@ public sealed partial class Painter
         return o.ViewportWidth == j.ViewportWidth && o.ViewportHeight == j.ViewportHeight && ReferenceEquals(o.Scroll, j.Scroll)
             && ReferenceEquals(o.Images, j.Images) && ReferenceEquals(o.Fonts, j.Fonts) && o.DevicePixelRatio == j.DevicePixelRatio
             && !o.Tags && o.HostEditing is null && ReferenceEquals(o.Frames, j.Frames) && ReferenceEquals(o.Spelling, j.Spelling) && ReferenceEquals(o.Form, j.Form)
-            && string.Equals(o.BaseUrl, j.BaseUrl, StringComparison.Ordinal) && o.SmallResizeHandle == j.SmallResizeHandle && o.NoResizeHandle == j.NoResizeHandle
+            && string.Equals(o.BaseUrl, j.BaseUrl, StringComparison.Ordinal) && o.SmallResizeHandle == j.SmallResizeHandle && o.NoResizeHandle == j.NoResizeHandle && o.FormTheme == j.FormTheme
             && o.EmbedderDarkScheme == j.EmbedderDarkScheme;
     }
 }

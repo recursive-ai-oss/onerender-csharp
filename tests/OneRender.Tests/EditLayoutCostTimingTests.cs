@@ -53,6 +53,7 @@ public class EditLayoutCostTimingTests
             return;
         }
 
+        HitTester.CrossCheck = false;
         BlockLayoutEngine.ContainedLayoutEnabled = contained;
         try
         {

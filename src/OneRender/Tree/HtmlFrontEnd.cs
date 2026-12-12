@@ -29,6 +29,9 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal ReferenceTable? References { get; set; }
 
+    /// <summary>How unstyled form controls look (<see cref="HtmlPageOptions.FormTheme"/>).</summary>
+    internal Forms.FormTheme FormTheme { get; set; }
+
     /// <summary>The host's images, to tell a marker image that loads (drawn as an image) from one that does not (the list style type shows instead).</summary>
     internal Painting.IImageSource? Images { get; set; }
 
@@ -164,6 +167,37 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
+            if (f.Foreign is { } foreign)
+            {
+                if (f.ForeignNext >= foreign.Count)
+                {
+                    top--;
+                    continue;
+                }
+
+                Node fo = foreign[f.ForeignNext++];
+                int svgIdx = f.StyledParent;
+                int foDepth = ChildDepth(top, svgIdx);
+                int fi = AddElement(styles, fo, svgIdx, foDepth);
+                if (fi >= 0 && ShouldDescend(fi))
+                {
+                    if (top + 1 == _stack.Length)
+                    {
+                        Array.Resize(ref _stack, _stack.Length * 2);
+                    }
+
+                    if (_eff.Length < _stack.Length)
+                    {
+                        Array.Resize(ref _eff, _stack.Length);
+                    }
+
+                    _stack[++top] = NewFrame(fo, fi);
+                    _eff[top] = foDepth;
+                }
+
+                continue;
+            }
+
             Node child = f.Cursor;
             if (child.IsNull && f.Details >= 0 && !f.PastSummary)
             {
@@ -264,6 +298,23 @@ public sealed partial class HtmlFrontEnd
                         }
                         _eff[top] = childDepth;
                     }
+                    else if (idx >= 0 && _pendingForeign is { } foreignList)
+                    {
+                        // An inline svg: only its foreignObject elements have boxes of their own.
+                        _pendingForeign = null;
+                        if (top + 1 == _stack.Length)
+                        {
+                            Array.Resize(ref _stack, _stack.Length * 2);
+                        }
+
+                        if (_eff.Length < _stack.Length)
+                        {
+                            Array.Resize(ref _eff, _stack.Length);
+                        }
+
+                        _stack[++top] = new Frame(default, idx, child) { Foreign = foreignList };
+                        _eff[top] = childDepth;
+                    }
                     else if (idx >= 0 && _popupParent >= 0)
                     {
                         // An open drop-down: its options go into the popup box.
@@ -311,7 +362,19 @@ public sealed partial class HtmlFrontEnd
             _eff[0] = depth;
             RunFrames(styles, 0, cancellationToken);
         }
+        else if (idx >= 0 && _pendingForeign is { } foreignList)
+        {
+            if (_eff.Length < _stack.Length)
+            {
+                _eff = new int[_stack.Length];
+            }
 
+            _stack[0] = new Frame(default, idx, element) { Foreign = foreignList };
+            _eff[0] = depth;
+            RunFrames(styles, 0, cancellationToken);
+        }
+
+        _pendingForeign = null;
         _popupParent = -1;
         return idx;
     }
@@ -391,6 +454,12 @@ public sealed partial class HtmlFrontEnd
         SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
+        _pendingForeign = markup is null || _tree.Styles[_tree.StyleOf(idx)].Display.IsNone ? null : CollectForeignObjects(styles, element);
+        if (_pendingForeign is not null)
+        {
+            _tree.ReplaceStyle(idx, ForeignHostStyle(_tree.StyleOf(idx)));
+            SetForeignSegments(styles, element, idx, _tree.StyleOf(idx), _pendingForeign, motion);
+        }
     }
 
     // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
@@ -470,6 +539,12 @@ public sealed partial class HtmlFrontEnd
 
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), styleParent < 0 ? default : _tree.StyleOf(styleParent)));
         _tree.SetUnvisitedStyle(idx, _unvisitedStyle);
+        if (parentIdx >= 0 && element.Namespace == ElementNamespace.Svg && _tree.ReplacedOf(parentIdx) == ReplacedKind.Svg && IsForeignObject(element))
+        {
+            _tree.ReplaceStyle(idx, ForeignObjectStyle(element, cs, _tree.StyleOf(idx), _tree.StyleOf(parentIdx)));
+            _tree.MarkForeign(idx);
+        }
+
         if (_running && element.Namespace == ElementNamespace.Html && GeneratedContent.RunningName(cs) is { } runningName)
         {
             // GCPM 3 section 3.1: a running element is taken out of the flow; page-margin boxes show it through element().
@@ -1905,5 +1980,9 @@ public sealed partial class HtmlFrontEnd
 
         // The text that stands in for the element's children, when they were replaced; null when the document's children are used.
         public string? Replacement;
+
+        // An inline svg's foreignObject elements, built in place of the svg's children (see HtmlFrontEnd.Foreign.cs), and how many are done.
+        public List<Node>? Foreign;
+        public int ForeignNext;
     }
 }

@@ -278,6 +278,29 @@ internal sealed class OneHtmlSource : DeclarationSource
         }
     }
 
+    /// <summary>
+    /// Gives a property the value of a presentation attribute (SVG 2 §6.4): it counts only where the cascade declares nothing for the
+    /// property, so any author rule or style attribute wins. Call after <see cref="Reset"/>.
+    /// </summary>
+    public void AddHint(PropertyId id, string text)
+    {
+        ComponentValueList value = CssTree.ParseComponentValueList(text).Values;
+        if (value.IsEmpty)
+        {
+            return;
+        }
+
+        if (!_hasOverride)
+        {
+            Array.Clear(_originOverride);
+            _hasOverride = true;
+        }
+
+        _originOverride[(int)id] = ValueOrigin.Specified;
+        _valueOverride[(int)id] = value;
+        _urlOverride[(int)id] = null;
+    }
+
     // Whether the longhand was declared after the shorthand: 1 yes, -1 before it, 0 when no declaration of it shares the shorthand's block (a
     // rule, or a style attribute), where specificity would decide and the cascade does not hand it over. The block is read rather than the
     // longhand's own source, because a CSS-wide keyword's value reports the declaration it was resolved from, not the one that said it.

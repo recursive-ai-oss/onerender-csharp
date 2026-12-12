@@ -61,9 +61,18 @@ internal static class FormDefaults
         "button:enabled:active,input:is([type=button i],[type=submit i],[type=reset i]):enabled:active{background-color:light-dark(#f5f5f5,#616161);border-color:light-dark(#464646,#616161);}" +
         // Disabled controls. The dark values are what Chrome 156 paints (opaque faces; its computed styles carry translucent ones).
         "input:disabled,textarea:disabled,select:disabled{color:light-dark(#545454,#aaa);}" +
-        "input:disabled:not([type=checkbox i],[type=radio i],[type=range i],[type=button i],[type=submit i],[type=reset i]),textarea:disabled{background-color:light-dark(rgba(239,239,239,.3),#3b3b3b);border-color:light-dark(rgba(118,118,118,.3),#626262);}" +
+        "input:disabled:not([type=checkbox i],[type=radio i],[type=range i],[type=file i],[type=image i],[type=button i],[type=submit i],[type=reset i]),textarea:disabled{background-color:light-dark(rgba(239,239,239,.3),#3b3b3b);border-color:light-dark(rgba(118,118,118,.3),#626262);}" +
         "button:disabled,input:is([type=button i],[type=submit i],[type=reset i]):disabled{color:light-dark(rgba(16,16,16,.35),rgba(255,255,255,.3));background-color:light-dark(#eee,#363636);border-color:light-dark(rgba(118,118,118,.3),#363636);}" +
         "select:disabled{color:light-dark(rgba(16,16,16,.38),rgba(255,255,255,.38));background-color:light-dark(rgba(239,239,239,.3),#2e2e2e);border-color:light-dark(rgba(118,118,118,.3),#4a4a4a);}" +
         // A disabled list box keeps the field face (probe: white, #2e2e2e dark) with a fainter border.
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):disabled{background-color:light-dark(#fff,#2e2e2e);border-color:light-dark(#e2e2e2,#3b3b3b);}";
+
+    /// <summary>
+    /// What Chrome for Android changes in the sheet above, read back from an API 35 emulator: a date, time, month, week or datetime-local input
+    /// has the 1 px frame and field face of a text field (computed as a 1 px border and the button face, painted as the field's), and its text
+    /// is a plain grey when disabled. It follows <see cref="Css"/> as a user-origin sheet.
+    /// </summary>
+    public const string AndroidCss =
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){padding-block:1px;padding-inline:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;}" +
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled{color:#808080;}";
 }

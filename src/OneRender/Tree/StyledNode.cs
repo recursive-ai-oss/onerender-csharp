@@ -195,6 +195,12 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     /// <summary>The address of replaced content (<c>src</c> of an image, <c>data</c> of an object) as written, or null when there is none.</summary>
     public string? ReplacedSource => T.ReplacedSourceOf(Index);
 
+    /// <summary>What an svg draws itself when it holds foreignObject elements: the part of its markup before the first one (see <c>StyledTree.SetPaintSource</c>); null draws <see cref="ReplacedSource"/>.</summary>
+    internal string? PaintSource => T.PaintSourceOf(Index);
+
+    /// <summary>For a foreignObject, the part of its svg's markup that is drawn above it; null when there is none.</summary>
+    internal string? ForeignTail => T.ForeignTailOf(SourceIndex);
+
     /// <summary>The kind of replaced content an element carries, or <see cref="ReplacedKind.None"/>.</summary>
     public ReplacedKind Replaced => T.ReplacedOf(Index);
 
