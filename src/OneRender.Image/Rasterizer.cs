@@ -101,7 +101,11 @@ internal sealed partial class Rasterizer : IDisposable
         public bool IsEmpty { get; }
     }
 
-    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct)
+    /// <summary>
+    /// Creates a rasterizer for a surface. With <paramref name="window"/> the canvas is only that device-pixel rectangle of the surface,
+    /// drawn the way a layer is (an origin offset and a translated matrix), so a small redraw costs the size of the region.
+    /// </summary>
+    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct, RectI? window = null)
     {
         _list = list;
         _options = options;
@@ -110,11 +114,24 @@ internal sealed partial class Rasterizer : IDisposable
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
-        _root = new Canvas(width, height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
+        if (window is RectI w)
+        {
+            _root = new Canvas(w.Width, w.Height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
+            _width = w.Width;
+            _height = w.Height;
+            _off = (w.X, w.Y);
+            _ctm = Matrix3x2.CreateScale(_dpr) * Matrix3x2.CreateTranslation(-w.X, -w.Y);
+            _visible = new RectF(w.X / _dpr, w.Y / _dpr, w.Width / _dpr, w.Height / _dpr);
+        }
+        else
+        {
+            _root = new Canvas(width, height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
+            _ctm = Matrix3x2.CreateScale(_dpr);
+            _visible = new RectF(0, 0, width / _dpr, height / _dpr);
+        }
+
         _target = _root;
-        _ctm = Matrix3x2.CreateScale(_dpr);
         _clip = default;
-        _visible = new RectF(0, 0, width / _dpr, height / _dpr);
     }
 
     public void Dispose()
@@ -130,6 +147,34 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         _root.Dispose();
+    }
+
+    /// <summary>Copies the whole windowed canvas into the same rectangle of the surface's pixels.</summary>
+    public void StoreWindow(RgbaImage surface)
+    {
+        int w = _width, h = _height, stride = surface.Width * 4;
+        byte[] b = surface.Pixels;
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(w);
+        try
+        {
+            for (int y = 0; y < h; y++)
+            {
+                _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(0, y, w, 1));
+                int o = ((_off.Y + y) * surface.Width + _off.X) * 4;
+                for (int x = 0; x < w; x++)
+                {
+                    Rgba32 p = row[x];
+                    b[o++] = p.R;
+                    b[o++] = p.G;
+                    b[o++] = p.B;
+                    b[o++] = p.A;
+                }
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
     }
 
     public void LoadPixels(RgbaImage surface)
@@ -182,7 +227,7 @@ internal sealed partial class Rasterizer : IDisposable
     /// <summary>Draws the list, limited to a device-pixel region (the whole surface for a full render).</summary>
     public void Run(RectI region)
     {
-        bool full = region.X == 0 && region.Y == 0 && region.Width == _surfaceW && region.Height == _surfaceH;
+        bool full = (region.X == 0 && region.Y == 0 && region.Width == _surfaceW && region.Height == _surfaceH) || (_off != (0, 0) || _width != _surfaceW || _height != _surfaceH);
         PaintColor bg = _options.Background;
         Path regionPath = Path.Rectangle(region.X, region.Y, region.Width, region.Height);
         if (full)
