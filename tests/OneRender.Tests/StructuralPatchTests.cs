@@ -7,6 +7,7 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Painting;
+using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
@@ -298,6 +299,9 @@ public class StructuralPatchTests
         foreach (bool follow in new[] { false, true })
         {
             bool wasMap = FragmentTree.MapEnabled, wasFollow = Painter.StructuralPatchEnabled, wasRows = Painter.RowMoveEnabled;
+            bool wasWindow = BoxTree.WindowedRegenerationEnabled, wasStruct = BlockLayoutEngine.StructuralLayoutEnabled;
+            BoxTree.WindowedRegenerationEnabled = follow;
+            BlockLayoutEngine.StructuralLayoutEnabled = follow;
             FragmentTree.MapEnabled = follow;
             Painter.StructuralPatchEnabled = follow;
             Painter.RowMoveEnabled = follow;
@@ -310,6 +314,8 @@ public class StructuralPatchTests
                 FragmentTree.MapEnabled = wasMap;
                 Painter.StructuralPatchEnabled = wasFollow;
                 Painter.RowMoveEnabled = wasRows;
+                BoxTree.WindowedRegenerationEnabled = wasWindow;
+                BlockLayoutEngine.StructuralLayoutEnabled = wasStruct;
             }
         }
 
@@ -354,6 +360,9 @@ public class StructuralPatchTests
         int n = 0, mapped0 = painter.MappedPaints, patched0 = painter.PatchedPaints;
         var times = new List<double>();
         var paints = new List<double>();
+        var cascades = new List<double>();
+        var applies = new List<double>();
+        var hits = new List<double>();
         double area = 0;
         int moves = 0;
         for (int i = 0; i < 16; i++)
@@ -426,6 +435,9 @@ public class StructuralPatchTests
                 area += drawn;
                 times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
                 paints.Add(Stopwatch.GetElapsedTime(s1).TotalMilliseconds);
+                cascades.Add(page.LastCascadeMs + page.LastRebaseMs);
+                applies.Add(page.LastApplyMs);
+                hits.Add(page.LastHitsMs);
             }
 
             list.ClearDamage();
@@ -433,7 +445,11 @@ public class StructuralPatchTests
 
         times.Sort();
         paints.Sort();
-        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
+        cascades.Sort();
+        applies.Sort();
+        hits.Sort();
+        string parts = $"restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
+        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; {parts}patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
     }
 
     /// <summary>A pointer moving over the rows of a long list gives each row a hover background: its range of items changes length. Runs only when ONERENDER_TIMING is set.</summary>

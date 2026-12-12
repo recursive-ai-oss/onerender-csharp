@@ -15,7 +15,7 @@ public sealed partial class BoxTree
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether a few children of a long block container are made again where they stand instead of every child.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; } = Environment.GetEnvironmentVariable("DBG_W") != "0";
+    internal static bool WindowedRegenerationEnabled { get; set; } = true;
 
     private const int MaxWindowEdits = 32;
 

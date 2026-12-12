@@ -19,7 +19,7 @@ public sealed partial class BlockLayoutEngine
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether rows added to and dropped from a long block container are laid out alone and written in place.</summary>
-    internal static bool StructuralLayoutEnabled { get; set; } = Environment.GetEnvironmentVariable("DBG_S") != "0";
+    internal static bool StructuralLayoutEnabled { get; set; } = true;
 
     private const int MaxStructAdded = 8;
 

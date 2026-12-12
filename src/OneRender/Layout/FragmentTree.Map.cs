@@ -98,7 +98,7 @@ internal sealed partial class LayoutDelta
 public sealed partial class FragmentTree
 {
     /// <summary>Whether layouts that cannot align with the one before them pair the two trees (costs a pass over both); a consumer of the pairing turns it on.</summary>
-    internal static bool MapEnabled = Environment.GetEnvironmentVariable("DBG_M") != "0";
+    internal static bool MapEnabled = true;
 
     private int[] _pairStack = new int[64];
     private int[] _pairSeen = new int[64];
