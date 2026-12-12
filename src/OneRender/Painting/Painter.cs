@@ -391,6 +391,7 @@ public sealed partial class Painter
     {
         ArgumentNullException.ThrowIfNull(retained);
         _journalValid = false;
+        _journalRecoverable = false;
         _journalPending = false;
         _caretValid = false;
         _edCaretItem = -1;
@@ -415,8 +416,6 @@ public sealed partial class Painter
             RecordJournal(fragments, retained, in options);
         }
     }
-
-    internal static long LastPrepassTicks, LastExecuteTicks;
 
     private void Run(in PaintOptions options, CancellationToken ct)
     {
@@ -475,9 +474,7 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Prepass(n, ct);
-        LastPrepassTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -492,9 +489,7 @@ public sealed partial class Painter
 
         _canvasCount = _list.Count - _canvasStart;
         LinkSorted();
-        t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         Execute(ct);
-        LastExecuteTicks = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         while (_list.TopIsTag)
         {
             _list.EndTag();
@@ -543,6 +538,7 @@ public sealed partial class Painter
         _stickyEntryOf = new int[size];
         _spanStart = new int[size];
         _spanCount = new int[size];
+        _unitEnd = new int[size];
         _jflags = new byte[size];
         _phaseOf = new long[size];
         _deferOrder = new int[size];
@@ -1310,10 +1306,10 @@ public sealed partial class Painter
 
     // ------------------------------------------------------------------ execution
 
-    private void Execute(CancellationToken ct)
+    private void Execute(CancellationToken ct, int root = 0)
     {
         int sp = 0;
-        PushFrame(ref sp, 0, 0);
+        PushFrame(ref sp, root, 0);
         int steps = 0;
         while (sp > 0)
         {
@@ -1336,7 +1332,9 @@ public sealed partial class Painter
 
             if (_stack[top].Phase >= PhaseCount)
             {
+                int unit = _stack[top].Fragment;
                 Exit(top);
+                _unitEnd[unit] = _list.Count;
                 sp--;
                 continue;
             }

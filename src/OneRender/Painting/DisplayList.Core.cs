@@ -336,6 +336,160 @@ public sealed partial class DisplayList
         return ok;
     }
 
+    // ---------------------------------------------------------------- replacing a range with a different number of items
+    //
+    // A painter that knows which stretch of the list is stale and paints the stretch again can get another number of items (a text area that gained a
+    // line, an IME underline, a longer selection). The new items are built at the tail as usual, with the parent the old stretch had, and are then moved
+    // over the old ones; the items after the stretch move by the difference. Nothing is allocated once the list has warmed up.
+
+    private ItemRecord[] _spliceTmp = new ItemRecord[64];
+    private int _stageSavedTop;
+    private int _stageSavedDepth;
+    private int _stageBaseTop;
+    private int _stageBaseDepth;
+
+    /// <summary>Where the last <see cref="ReplaceRange"/> began, the old end it replaced and where its new items had been built, to map item indices from before it to after.</summary>
+    internal int SpliceStart { get; private set; } = -1;
+
+    internal int SpliceOldEnd { get; private set; }
+
+    internal int SpliceNewFirst { get; private set; }
+
+    internal int SpliceDelta { get; private set; }
+
+    /// <summary>Maps the index of an item before the last <see cref="ReplaceRange"/> to its index after it; -1 for an item the range replaced.</summary>
+    internal int MapIndex(int j)
+    {
+        if (j < SpliceStart)
+        {
+            return j;
+        }
+
+        if (j < SpliceOldEnd)
+        {
+            return -1;
+        }
+
+        return j < SpliceNewFirst ? j + SpliceDelta : j - SpliceNewFirst + SpliceStart;
+    }
+
+    /// <summary>Like <see cref="MapIndex"/> for the exclusive end of a range of items: an end equal to the start of the replaced range stays, one equal to its old end moves with what follows.</summary>
+    internal int MapIndexEnd(int j)
+    {
+        if (j <= SpliceStart)
+        {
+            return j;
+        }
+
+        if (j < SpliceOldEnd)
+        {
+            return SpliceStart;
+        }
+
+        return j <= SpliceNewFirst ? j + SpliceDelta : j - SpliceNewFirst + SpliceStart;
+    }
+
+    /// <summary>Drops the items built since <paramref name="newFirst"/> and returns to the state before <see cref="BeginStage"/>.</summary>
+    internal void AbortStage(int newFirst)
+    {
+        _count = newFirst;
+        _top = _stageSavedTop;
+        _depth = _stageSavedDepth;
+    }
+
+    /// <summary>Gives up the ids of the items from <paramref name="start"/> to <paramref name="end"/>, which a stretch built next replaces, so the new ones may carry the same ids.</summary>
+    internal void RetireRange(int start, int end)
+    {
+        for (int i = start; i < end; i++)
+        {
+            _items[i].Id = 0;
+        }
+    }
+
+    /// <summary>Starts building items that will stand at index <paramref name="at"/>: they get the parent an item there would have.</summary>
+    internal void BeginStage(int at)
+    {
+        _stageSavedTop = _top;
+        _stageSavedDepth = _depth;
+        _top = at == 0 ? -1 : IsPush(_items[at - 1].Kind) ? at - 1 : _items[at - 1].Parent;
+        int depth = 0;
+        for (int p = _top; p >= 0; p = _items[p].Parent)
+        {
+            depth++;
+        }
+
+        _depth = depth;
+        _stageBaseTop = _top;
+        _stageBaseDepth = depth;
+    }
+
+    /// <summary>Ends <see cref="BeginStage"/>; false when the staged items left a push open or closed one they did not open.</summary>
+    internal bool EndStage()
+    {
+        bool ok = _depth == _stageBaseDepth && _top == _stageBaseTop;
+        _top = _stageSavedTop;
+        _depth = _stageSavedDepth;
+        return ok;
+    }
+
+    /// <summary>
+    /// Replaces the items from <paramref name="start"/> to <paramref name="oldEnd"/> (exclusive) by the ones built at the tail since <paramref name="newFirst"/>.
+    /// The damage of the old and the new items is added to <paramref name="damage"/>.
+    /// </summary>
+    internal void ReplaceRange(int start, int oldEnd, int newFirst, DamageRegion damage)
+    {
+        int newCount = _count - newFirst;
+        int oldCount = oldEnd - start;
+        int mid = newFirst - oldEnd;
+        int d = newCount - oldCount;
+        for (int i = start; i < oldEnd; i++)
+        {
+            damage.Add(_items[i].Device);
+        }
+
+        for (int i = newFirst; i < _count; i++)
+        {
+            damage.Add(_items[i].Device);
+        }
+
+        if (_spliceTmp.Length < newCount)
+        {
+            _spliceTmp = new ItemRecord[Math.Max(newCount, _spliceTmp.Length * 2)];
+        }
+
+        Array.Copy(_items, newFirst, _spliceTmp, 0, newCount);
+        Array.Copy(_items, oldEnd, _items, start + newCount, mid);
+        Array.Copy(_spliceTmp, 0, _items, start, newCount);
+        SpliceStart = start;
+        SpliceOldEnd = oldEnd;
+        SpliceNewFirst = newFirst;
+        SpliceDelta = d;
+        _count = newFirst + d;
+        for (int i = 0; i < _count; i++)
+        {
+            ref ItemRecord r = ref _items[i];
+            if (r.Parent >= start)
+            {
+                r.Parent = MapIndex(r.Parent);
+            }
+
+            if (r.Match >= start)
+            {
+                r.Match = MapIndex(r.Match);
+            }
+        }
+
+        // The index of items by id.
+        Array.Clear(_table);
+        for (int i = 0; i < _count; i++)
+        {
+            if (_items[i].Id != 0)
+            {
+                Insert(_items[i].Id, i);
+            }
+        }
+    }
+
     private void BeginStaged(ItemKind kind, ItemId id, in RectF local, int flags, int numReserve)
     {
         Grow(ref _items, _count + 1);
