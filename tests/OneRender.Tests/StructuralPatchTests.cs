@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
@@ -260,7 +261,7 @@ public class StructuralPatchTests
 
     private static MutableDocument TimingPage(int rows)
     {
-        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}</style><body style=\"margin:0;font:14px/20px sans-serif\"><span id=lb>Title</span><ul id=list style=\"margin:0;padding:0;list-style:none\">");
+        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}</style><body style=\"margin:0;font:14px/20px sans-serif\"><span id=lb>Title</span><div id=v style=\"background:#fff;width:300px\">" + string.Concat(Enumerable.Range(0, 30).Select(i => "<div style=\"height:20px\">item number " + i + "</div>")) + "</div><ul id=list style=\"margin:0;padding:0;list-style:none\">");
         for (int i = 0; i < rows; i++)
         {
             html.Append(CultureInfo.InvariantCulture, $"<li class=r>row {i}</li>");
@@ -275,14 +276,17 @@ public class StructuralPatchTests
     [InlineData("rowdel", 1000)]
     [InlineData("swap", 1000)]
     [InlineData("label", 1000)]
+    [InlineData("rebind", 1000)]
     [InlineData("rowadd", 20000)]
     [InlineData("rowdel", 20000)]
     [InlineData("swap", 20000)]
     [InlineData("label", 20000)]
+    [InlineData("rebind", 20000)]
     [InlineData("rowadd", 100000)]
     [InlineData("rowdel", 100000)]
     [InlineData("swap", 100000)]
     [InlineData("label", 100000)]
+    [InlineData("rebind", 100000)]
     public void TimeAnEdit(string edit, int rows)
     {
         if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is null)
@@ -293,9 +297,10 @@ public class StructuralPatchTests
         string o = "";
         foreach (bool follow in new[] { false, true })
         {
-            bool wasMap = FragmentTree.MapEnabled, wasFollow = Painter.StructuralPatchEnabled;
+            bool wasMap = FragmentTree.MapEnabled, wasFollow = Painter.StructuralPatchEnabled, wasRows = Painter.RowMoveEnabled;
             FragmentTree.MapEnabled = follow;
             Painter.StructuralPatchEnabled = follow;
+            Painter.RowMoveEnabled = follow;
             try
             {
                 o += TimeOnce(edit, rows, follow) + "\n";
@@ -304,6 +309,7 @@ public class StructuralPatchTests
             {
                 FragmentTree.MapEnabled = wasMap;
                 Painter.StructuralPatchEnabled = wasFollow;
+                Painter.RowMoveEnabled = wasRows;
             }
         }
 
@@ -348,6 +354,8 @@ public class StructuralPatchTests
         int n = 0, mapped0 = painter.MappedPaints, patched0 = painter.PatchedPaints;
         var times = new List<double>();
         var paints = new List<double>();
+        double area = 0;
+        int moves = 0;
         for (int i = 0; i < 16; i++)
         {
             long s0 = Stopwatch.GetTimestamp();
@@ -362,6 +370,20 @@ public class StructuralPatchTests
                     li.AppendChild(md.CreateTextNode("new " + n++));
                     lst.InsertBefore(li, mid);
                     break;
+                case "rebind":
+                {
+                    // A window onto a long list: every row of the window takes the text of the row after it.
+                    MutableNode row = md.Root.QuerySelector("#v").FirstChild;
+                    for (; !row.IsNull; row = row.NextSibling)
+                    {
+                        MutableNode next = row.NextSibling;
+                        row.SetTextContent(next.IsNull ? "item number " + (30 + n) : next.TextContent);
+                    }
+
+                    n++;
+                    break;
+                }
+
                 case "swap":
                 {
                     // Two rows exchange places: a is put before b's successor, then b before a's old successor.
@@ -392,6 +414,16 @@ public class StructuralPatchTests
             page.Repaint(painter, list, in options);
             if (i >= 3)
             {
+                RectF db = list.Damage.Bounds;
+                double drawn = db.Width * db.Height;
+                if (list.Damage.MoveCount > 0)
+                {
+                    RectF dst = list.Damage.GetMove(0).Destination;
+                    drawn -= dst.Width * dst.Height;
+                    moves++;
+                }
+
+                area += drawn;
                 times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
                 paints.Add(Stopwatch.GetElapsedTime(s1).TotalMilliseconds);
             }
@@ -401,7 +433,7 @@ public class StructuralPatchTests
 
         times.Sort();
         paints.Sort();
-        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
+        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
     }
 
     /// <summary>A pointer moving over the rows of a long list gives each row a hover background: its range of items changes length. Runs only when ONERENDER_TIMING is set.</summary>
