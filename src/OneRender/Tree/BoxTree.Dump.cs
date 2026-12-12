@@ -47,6 +47,65 @@ public sealed partial class BoxTree
         return sb.ToString();
     }
 
+    /// <summary>Checks the child lists, parent links and the free list; null when they are consistent. For tests.</summary>
+    internal string? CheckLinks()
+    {
+        if (_count == 0)
+        {
+            return null;
+        }
+
+        var seen = new bool[_count];
+        var free = new bool[_count];
+        for (int i = 0; i < _freeBoxCount; i++)
+        {
+            int f = _freeBox[i];
+            if ((uint)f >= (uint)_count || free[f])
+            {
+                return "free list holds " + f + " twice or out of range";
+            }
+
+            free[f] = true;
+        }
+
+        var stack = new Stack<int>();
+        stack.Push(0);
+        seen[0] = true;
+        while (stack.Count > 0)
+        {
+            int b = stack.Pop();
+            if (free[b])
+            {
+                return "box " + b + " is linked and on the free list";
+            }
+
+            int prev = -1;
+            for (int c = _first[b]; c >= 0; c = _next[c])
+            {
+                if ((uint)c >= (uint)_count || seen[c])
+                {
+                    return "box " + c + " under " + b + " is out of range or reached twice";
+                }
+
+                seen[c] = true;
+                if (_parent[c] != b || _prev[c] != prev)
+                {
+                    return "box " + c + " has parent " + _parent[c] + " prev " + _prev[c] + ", expected " + b + " and " + prev;
+                }
+
+                prev = c;
+                stack.Push(c);
+            }
+
+            if (_last[b] != prev)
+            {
+                return "box " + b + " last is " + _last[b] + ", expected " + prev;
+            }
+        }
+
+        return null;
+    }
+
     private void DumpBox(StringBuilder sb, int b)
     {
         var kind = (BoxKind)_kind[b];

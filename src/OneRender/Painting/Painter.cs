@@ -643,8 +643,6 @@ public sealed partial class Painter
     {
         int i = 0;
         int visited = 0;
-        int lastVisited = -1;
-        _preorderOk = true;
         while (i >= 0)
         {
             if ((++visited & 511) == 0)
@@ -652,8 +650,6 @@ public sealed partial class Painter
                 ct.ThrowIfCancellationRequested();
             }
 
-            _preorderOk &= i > lastVisited;
-            lastVisited = i;
             Visit(i);
             int c = _tree.FirstChildOf(i);
             if (c >= 0)

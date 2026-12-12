@@ -1,6 +1,5 @@
 namespace OneRender.Layout;
 
-// A minimal producer, to be replaced by the one the structural layout path writes (it should fill the same LayoutDelta members).
 // The pairing of a layout with the one before it when fragments were added, removed or stand at other indices (a row inserted in a long list: every fragment
 // after it is one slot further on). Everything here describes the two trees and nothing about how layout got to the new one, so any layout that writes
 // a tree and a copy map (`_srcOf`) gets it. A consumer that holds per-fragment records for the old tree can move them to the new indices with it.
@@ -99,7 +98,7 @@ internal sealed partial class LayoutDelta
 public sealed partial class FragmentTree
 {
     /// <summary>Whether layouts that cannot align with the one before them pair the two trees (costs a pass over both); a consumer of the pairing turns it on.</summary>
-    internal static bool MapEnabled;
+    internal static bool MapEnabled = Environment.GetEnvironmentVariable("DBG_M") != "0";
 
     private int[] _pairStack = new int[64];
     private int[] _pairSeen = new int[64];
@@ -191,7 +190,7 @@ public sealed partial class FragmentTree
                         ob = oc;
                     }
                 }
-                else if (oc >= 0 && old._kind[oc] == _kind[c] && kind is FragmentKind.Line or FragmentKind.Text && map[c] < 0)
+                else if (oc >= 0 && old._kind[oc] == _kind[c] && kind is FragmentKind.Line or FragmentKind.Text && map[c] < 0 && old._box[oc] == box)
                 {
                     ob = oc;
                 }

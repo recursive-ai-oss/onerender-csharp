@@ -14,8 +14,8 @@ public sealed partial class BoxTree
     // the edit, a box that leaves for another container) is left to the full regeneration.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off by default until its equality cases pass.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; }
+    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child.</summary>
+    internal static bool WindowedRegenerationEnabled { get; set; } = Environment.GetEnvironmentVariable("DBG_W") != "0";
 
     private const int MaxWindowEdits = 32;
 
@@ -73,6 +73,27 @@ public sealed partial class BoxTree
         }
     }
 
+    private bool SeenInWindow(int node)
+    {
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            if (_winNew[i] == node)
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < _winGoneCount; i++)
+        {
+            if (_winGoneNode[i] == node)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool PlainBlockChild(int b)
     {
         const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
@@ -108,12 +129,27 @@ public sealed partial class BoxTree
                 continue;
             }
 
+            if (SeenInWindow(node))
+            {
+                return false;
+            }
+
             bool dead = IsDead(st, node);
             bool mine = !dead && st.ParentOf(node) == x;
             NodeChanges kinds = st.PendingKinds(k);
             bool isNew = mine && _mark[node] == _markStamp;
             int ob = node < _nodeBox.Length ? _nodeBox[node] : -1;
             bool inC = ob >= 0 && _node[ob] == node && _parent[ob] == c;
+            if (ob < 0 && (isNew || dead) && st.KindOf(node) == (byte)StyledNodeKind.Element)
+            {
+                // A node that had no box of its own because it was display: contents has its children's boxes in this container; they would be left behind.
+                StyleId was = (kinds & NodeChanges.Style) != 0 ? st.OldStyleOf(node) : st.StyleOf(node);
+                if ((uint)was.Index < (uint)st.Styles.Count && st.Styles[was].Display.IsContents)
+                {
+                    return false;
+                }
+            }
+
             if (isNew)
             {
                 if (_winNewCount == MaxWindowEdits)
@@ -321,6 +357,12 @@ public sealed partial class BoxTree
                 {
                     _regenFailed = true;
                     return true;
+                }
+
+                if (nb >= _structAddedMark.Length)
+                {
+                    // Boxes made in this pass stand beyond the count read before it.
+                    Array.Resize(ref _structAddedMark, Math.Max(nb + 1, _structAddedMark.Length * 2));
                 }
 
                 _structAdded[_structAddedCount++] = nb;

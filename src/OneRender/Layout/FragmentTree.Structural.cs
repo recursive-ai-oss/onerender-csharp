@@ -191,7 +191,24 @@ public sealed partial class FragmentTree
 
         for (int k = 0; k < _structRemovedTotal; k++)
         {
-            delta.AddMapRemoved(_structRemovedList[k]);
+            // A dropped slot stands for nothing in the new tree, whether or not a fragment that was added took it.
+            int r = _structRemovedList[k];
+            if (r < n)
+            {
+                map[r] = -1;
+            }
+
+            delta.AddMapRemoved(r);
+        }
+
+        // Every slot that waits for reuse stands for nothing, whether it was dropped now or earlier.
+        for (int k = 0; k < _freeCount; k++)
+        {
+            int dead = _free[k];
+            if (dead < n)
+            {
+                map[dead] = -1;
+            }
         }
 
         delta.EndMap();

@@ -68,7 +68,15 @@ public class OuterSizeLayoutTests
         HtmlPage hp = p.Page;
         var fresh = new FragmentTree(hp.Boxes);
         new BlockLayoutEngine().Layout(hp.Boxes, new LayoutInput(W, H, hp.Options.Fonts) { Scrollbars = hp.Options.EffectiveScrollbars }, fresh);
-        Assert.True(null == fresh.FirstDifferenceByWalk(hp.Fragments), what + ": " + fresh.FirstDifferenceByWalk(hp.Fragments));
+        string? dd = fresh.FirstDifferenceByWalk(hp.Fragments);
+        if (dd is not null)
+        {
+            string[] fa = fresh.Dump().Split('\n'), fb = hp.Fragments.Dump().Split('\n');
+            int q = 0;
+            while (q < fa.Length && q < fb.Length && fa[q] == fb[q]) q++;
+            dd += "\nDBG line " + q + "\n fresh: " + string.Join("\n        ", fa.Skip(Math.Max(0, q - 3)).Take(8)) + "\n page:  " + string.Join("\n        ", fb.Skip(Math.Max(0, q - 3)).Take(8)) + "\n" + hp.Boxes.Dump().Split('\n').Length;
+        }
+        Assert.True(null == dd, what + ": " + dd);
         Assert.True(hp.Fragments.BoxChainsAgreeWithTree(), what + ": the fragments of a box are not chained in tree order");
         var freshHits = new HitTester(fresh, hp.Scroll, W, H);
         for (double y = 0; y < H; y += 13)

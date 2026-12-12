@@ -71,6 +71,7 @@ public class StructuralEditEqualityTests
     private static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where)
     {
         p.Flush();
+        Assert.Null(p.Page.Boxes.CheckLinks());
         InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), Options());
         string a = Describe(p), b = Describe(fresh);
         if (!string.Equals(a, b, StringComparison.Ordinal))

@@ -18,8 +18,8 @@ public sealed partial class BlockLayoutEngine
     // from each other and a run moves as a unit. The walk stops after the last edit; the rows after it move without being looked at one by one.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Whether rows added to and dropped from a long block container are laid out alone and written in place. Off by default until its equality cases pass.</summary>
-    internal static bool StructuralLayoutEnabled { get; set; }
+    /// <summary>Whether rows added to and dropped from a long block container are laid out alone and written in place.</summary>
+    internal static bool StructuralLayoutEnabled { get; set; } = Environment.GetEnvironmentVariable("DBG_S") != "0";
 
     private const int MaxStructAdded = 8;
 
@@ -80,6 +80,22 @@ public sealed partial class BlockLayoutEngine
         if (added > MaxStructAdded || gone > _stGoneFrag.Length || added + gone == 0)
         {
             return StructRefuse("rows: too many edits");
+        }
+
+        // Only the container itself and the rows that are new may have changed: a row that stays is copied, so one that was edited is not.
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            int o = boxes.OwnDirtyAt(i);
+            bool inNew = false;
+            for (int q = o; q >= 0 && !inNew; q = boxes.ParentOf(q))
+            {
+                inNew = boxes.IsStructAdded(q);
+            }
+
+            if (o != c && !inNew && !LeftTheTree(boxes, o))
+            {
+                return StructRefuse("rows: a row that stays changed too");
+            }
         }
 
         _viewportHeightForShift = input.AvailableHeight;
