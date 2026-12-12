@@ -132,6 +132,14 @@ public sealed class HitTester
     private const ushort FlagSnap = 1024;
     private const ushort FlagAnchorShift = 2048;
 
+    // The entry's area cannot be bounded cheaply (its own mapping differs from its list's); it is always tried.
+    private const ushort FlagUnbounded = 4096;
+
+    // Lists at least this long get a bounding tree; shorter ones are scanned.
+    private const int TreeThreshold = 32;
+    private const int LeafSize = 8;
+    private const double BoundSlack = 1e-3;
+
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
     private readonly ScrollState? _scroll;
@@ -147,9 +155,33 @@ public sealed class HitTester
     private int[] _effectParent = new int[64];
     private double[] _absX = new double[64];
     private double[] _absY = new double[64];
-    private int[] _head = new int[64 * PhaseCount];
-    private int[] _tail = new int[64 * PhaseCount];
-    private int[] _prev = new int[64];
+    // Each unit's paint lists, one per phase, as runs of one array: slot = unit * PhaseCount + phase covers _items[_slotStart[slot] .. _slotStart[slot + 1]).
+    private int[] _slotStart = new int[(64 * PhaseCount) + 1];
+    private int[] _slotTree = new int[64 * PhaseCount];
+    private int[] _items = new int[64];
+    private int[] _pairSlot = new int[64];
+    private int[] _pairFrag = new int[64];
+    private int _pairCount;
+    private int[] _listOwner = new int[64];
+    private int[] _order = new int[64];
+    private int _orderCount;
+
+    // Where each entry can be hit, in the layout space of the unit that lists it (see BoundOf); empty for unbounded entries.
+    private double[] _bx0 = new double[64];
+    private double[] _by0 = new double[64];
+    private double[] _bx1 = new double[64];
+    private double[] _by1 = new double[64];
+
+    // Bounding trees of the long lists: heap-ordered nodes of four doubles each, leaves holding LeafSize entries.
+    private double[] _tb = Array.Empty<double>();
+    private int _treeUsed;
+    private int[] _bigBase = new int[8];
+    private int[] _bigLeaves = new int[8];
+    private int[] _bigInfStart = new int[8];
+    private int[] _bigInfCount = new int[8];
+    private int _bigCount;
+    private int[] _infPos = new int[64];
+    private int _infUsed;
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
     private int[] _sortFrags = new int[64];
@@ -161,11 +193,36 @@ public sealed class HitTester
     private int[] _unit = new int[32];
     private int[] _unitPhase = new int[32];
     private int[] _unitCur = new int[32];
+    private double[] _unitQx = new double[32];
+    private double[] _unitQy = new double[32];
+    private bool[] _unitQv = new bool[32];
 
     private readonly int[] _chain = new int[MaxEffectChain + 2];
     private readonly double[] _chainDx = new double[MaxEffectChain + 2];
     private readonly double[] _chainDy = new double[MaxEffectChain + 2];
     private readonly HitResult[] _one = new HitResult[1];
+
+    // Tests and measurements: fragments examined by queries, and a switch that visits every listed entry as the walk did before the index.
+    internal long TestedFragments;
+    internal bool DisableIndex;
+
+    internal int UnboundedEntries
+    {
+        get
+        {
+            EnsureBuilt();
+            int n = 0;
+            for (int i = 0; i < _built; i++)
+            {
+                if ((_flags[i] & FlagUnbounded) != 0)
+                {
+                    n++;
+                }
+            }
+
+            return n;
+        }
+    }
 
     /// <summary>Creates a hit tester for a laid-out tree.</summary>
     /// <param name="tree">The fragment tree. Call <see cref="Rebuild"/> again after layout changes it.</param>
@@ -211,15 +268,16 @@ public sealed class HitTester
         }
 
         EnsureCapacity(n);
-        Array.Fill(_head, -1, 0, n * PhaseCount);
-        Array.Fill(_tail, -1, 0, n * PhaseCount);
         _sortCount = 0;
+        _pairCount = 0;
+        _orderCount = 0;
         ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
 
         int i = 0;
         while (i >= 0)
         {
+            _order[_orderCount++] = i;
             Visit(i);
             int c = _tree.FirstChildOf(i);
             if (c >= 0)
@@ -256,6 +314,8 @@ public sealed class HitTester
 
             AddEntry(context, z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive), f);
         }
+
+        BuildIndex(n);
     }
 
     // Frees the index; the next query builds it again.
@@ -265,6 +325,10 @@ public sealed class HitTester
         _built = -1;
         _builtVersion = -1;
         _sortCount = 0;
+        _tb = Array.Empty<double>();
+        _treeUsed = 0;
+        _bigCount = 0;
+        _pairCount = 0;
     }
 
     private void EnsureCapacity(int n)
@@ -286,9 +350,17 @@ public sealed class HitTester
         _effectParent = new int[size];
         _absX = new double[size];
         _absY = new double[size];
-        _head = new int[size * PhaseCount];
-        _tail = new int[size * PhaseCount];
-        _prev = new int[size];
+        _slotStart = new int[(size * PhaseCount) + 1];
+        _slotTree = new int[size * PhaseCount];
+        _items = new int[size];
+        _pairSlot = new int[size];
+        _pairFrag = new int[size];
+        _listOwner = new int[size];
+        _order = new int[size];
+        _bx0 = new double[size];
+        _by0 = new double[size];
+        _bx1 = new double[size];
+        _by1 = new double[size];
         _range = new ScrollRange[size];
         _sortKeys = new long[size];
         _sortFrags = new int[size];
@@ -301,7 +373,7 @@ public sealed class HitTester
         _absX[i] = parent < 0 ? bb.X : _absX[parent] + bb.X;
         _absY[i] = parent < 0 ? bb.Y : _absY[parent] + bb.Y;
         _flags[i] = 0;
-        _prev[i] = -1;
+        _listOwner[i] = -1;
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
         int owner = parent < 0 ? i : _owner[parent];
         int context = parent < 0 ? i : _context[parent];
@@ -561,14 +633,10 @@ public sealed class HitTester
 
     private void AddEntry(int owner, int phase, int fragment)
     {
-        int slot = (owner * PhaseCount) + phase;
-        _prev[fragment] = _tail[slot];
-        if (_tail[slot] < 0)
-        {
-            _head[slot] = fragment;
-        }
-
-        _tail[slot] = fragment;
+        _listOwner[fragment] = owner;
+        _pairSlot[_pairCount] = (owner * PhaseCount) + phase;
+        _pairFrag[_pairCount] = fragment;
+        _pairCount++;
     }
 
     // ------------------------------------------------------------------ queries
@@ -712,7 +780,42 @@ public sealed class HitTester
     /// <returns>The number of results written.</returns>
     public int HitTestAll(double x, double y, Span<HitResult> results) => Collect(x, y, results);
 
+    // Tests set this to check every query against the walk that tries each listed entry; a difference throws.
+    internal static bool CrossCheck;
+
     private int Collect(double x, double y, Span<HitResult> results)
+    {
+        if (!CrossCheck || DisableIndex)
+        {
+            return CollectIndexed(x, y, results);
+        }
+
+        int n = CollectIndexed(x, y, results);
+        long tested = TestedFragments;
+        var reference = new HitResult[results.Length];
+        DisableIndex = true;
+        int m;
+        try
+        {
+            m = CollectIndexed(x, y, reference);
+        }
+        finally
+        {
+            DisableIndex = false;
+            TestedFragments = tested;
+        }
+
+        bool same = n == m;
+        for (int i = 0; same && i < n; i++)
+        {
+            same = results[i].Element.Equals(reference[i].Element) && results[i].Fragment.Equals(reference[i].Fragment)
+                && results[i].LocalX == reference[i].LocalX && results[i].LocalY == reference[i].LocalY && results[i].TextOffset == reference[i].TextOffset;
+        }
+
+        return same ? n : throw new InvalidOperationException($"Indexed hit test differs from the full walk at ({x}, {y}): {n} results against {m}.");
+    }
+
+    private int CollectIndexed(double x, double y, Span<HitResult> results)
     {
         if (results.IsEmpty || double.IsNaN(x) || double.IsNaN(y))
         {
@@ -739,7 +842,7 @@ public sealed class HitTester
 
         int found = 0;
         int sp = 0;
-        PushUnit(ref sp, 0);
+        PushUnit(ref sp, 0, x, y);
         while (sp > 0 && found < results.Length)
         {
             int top = sp - 1;
@@ -753,8 +856,14 @@ public sealed class HitTester
                 continue;
             }
 
+            int slot = (u * PhaseCount) + phase;
             int cur = _unitCur[top];
-            cur = cur == -2 ? _tail[(u * PhaseCount) + phase] : _prev[cur];
+            if (cur == -2)
+            {
+                cur = _slotStart[slot + 1] - _slotStart[slot];
+            }
+
+            cur = PrevCandidate(slot, cur, _unitQx[top], _unitQy[top], _unitQv[top]);
             if (cur < 0)
             {
                 _unitPhase[top] = phase - 1;
@@ -763,13 +872,14 @@ public sealed class HitTester
             }
 
             _unitCur[top] = cur;
-            if ((_flags[cur] & FlagAtomic) != 0 && cur != u)
+            int fragment = _items[_slotStart[slot] + cur];
+            if ((_flags[fragment] & FlagAtomic) != 0 && fragment != u)
             {
-                PushUnit(ref sp, cur);
+                PushUnit(ref sp, fragment, x, y);
             }
             else
             {
-                TestFragment(cur, x, y, results, ref found);
+                TestFragment(fragment, x, y, results, ref found);
             }
         }
 
@@ -786,19 +896,348 @@ public sealed class HitTester
         return found;
     }
 
-    private void PushUnit(ref int sp, int fragment)
+    // Starts a unit's walk. Its list entries are bounded in the space the point has once the unit's own scroll, transform and clip are undone,
+    // which is the space of its parent unit when it has none of its own.
+    private void PushUnit(ref int sp, int fragment, double x, double y)
     {
         if (sp == _unit.Length)
         {
-            Array.Resize(ref _unit, sp * 2);
-            Array.Resize(ref _unitPhase, sp * 2);
-            Array.Resize(ref _unitCur, sp * 2);
+            int size = sp * 2;
+            Array.Resize(ref _unit, size);
+            Array.Resize(ref _unitPhase, size);
+            Array.Resize(ref _unitCur, size);
+            Array.Resize(ref _unitQx, size);
+            Array.Resize(ref _unitQy, size);
+            Array.Resize(ref _unitQv, size);
+        }
+
+        int inner = RefOf(fragment);
+        if (sp > 0 && inner == _effectParent[fragment] && inner == RefOf(_unit[sp - 1]))
+        {
+            _unitQx[sp] = _unitQx[sp - 1];
+            _unitQy[sp] = _unitQy[sp - 1];
+            _unitQv[sp] = _unitQv[sp - 1];
+        }
+        else
+        {
+            _unitQv[sp] = !DisableIndex && MapThrough(inner, x, y, out _unitQx[sp], out _unitQy[sp]);
         }
 
         _unit[sp] = fragment;
         _unitPhase[sp] = PhasePositive;
         _unitCur[sp] = -2;
         sp++;
+    }
+
+    // The effect whose space a unit's list entries live in: the unit itself when it clips, scrolls or transforms, else the one around it.
+    private int RefOf(int unit) => IsEffect(unit) ? unit : _effectParent[unit];
+
+    // The nearest entry before position `limit` in a list that can contain the point, or -1. `valid` is false when the unit's own clip or
+    // transform leaves no point for the entries that share its space; only unbounded entries are then tried.
+    private int PrevCandidate(int slot, int limit, double qx, double qy, bool valid)
+    {
+        int start = _slotStart[slot];
+        if (DisableIndex)
+        {
+            return limit - 1;
+        }
+
+        int big = _slotTree[slot];
+        if (big < 0)
+        {
+            for (int k = limit - 1; k >= 0; k--)
+            {
+                int f = _items[start + k];
+                if ((_flags[f] & FlagUnbounded) != 0 || (valid && qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f]))
+                {
+                    return k;
+                }
+            }
+
+            return -1;
+        }
+
+        int best = -1;
+        if (valid)
+        {
+            int leaves = _bigLeaves[big];
+            best = TreeFind(big, 1, 0, leaves * LeafSize, limit, start, _slotStart[slot + 1] - start, qx, qy);
+        }
+
+        // Unbounded positions are kept in order apart from the tree; the last one before the limit competes with the tree's answer.
+        int lo = _bigInfStart[big], hi = lo + _bigInfCount[big];
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (_infPos[mid] < limit)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        if (lo > _bigInfStart[big] && _infPos[lo - 1] > best)
+        {
+            best = _infPos[lo - 1];
+        }
+
+        return best;
+    }
+
+    private int TreeFind(int big, int node, int lo, int hi, int limit, int start, int count, double qx, double qy)
+    {
+        if (lo >= limit || lo >= count)
+        {
+            return -1;
+        }
+
+        int o = (_bigBase[big] + node) * 4;
+        if (!(qx >= _tb[o] && qx < _tb[o + 2] && qy >= _tb[o + 1] && qy < _tb[o + 3]))
+        {
+            return -1;
+        }
+
+        if (node >= _bigLeaves[big])
+        {
+            int end = Math.Min(Math.Min(hi, limit), count);
+            for (int k = end - 1; k >= lo; k--)
+            {
+                int f = _items[start + k];
+                if (qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f])
+                {
+                    return k;
+                }
+            }
+
+            return -1;
+        }
+
+        int mid = (lo + hi) >>> 1;
+        int r = TreeFind(big, (node * 2) + 1, mid, hi, limit, start, count, qx, qy);
+        return r >= 0 ? r : TreeFind(big, node * 2, lo, mid, limit, start, count, qx, qy);
+    }
+
+    // Lays the entries out as runs per list, bounds each, and builds trees over the long lists.
+    private void BuildIndex(int n)
+    {
+        int slots = n * PhaseCount;
+        Array.Clear(_slotStart, 0, slots + 1);
+        for (int p = 0; p < _pairCount; p++)
+        {
+            _slotStart[_pairSlot[p]]++;
+        }
+
+        for (int s = 1; s < slots; s++)
+        {
+            _slotStart[s] += _slotStart[s - 1];
+        }
+
+        _slotStart[slots] = _pairCount;
+        for (int p = _pairCount - 1; p >= 0; p--)
+        {
+            _items[--_slotStart[_pairSlot[p]]] = _pairFrag[p];
+        }
+
+        // Children come after their parents in tree order, so walking backwards bounds a unit after everything it lists.
+        for (int k = _orderCount - 1; k >= 0; k--)
+        {
+            int f = _order[k];
+            if (_listOwner[f] >= 0)
+            {
+                BoundOf(f);
+            }
+        }
+
+        _treeUsed = 0;
+        _bigCount = 0;
+        _infUsed = 0;
+        Array.Fill(_slotTree, -1, 0, slots);
+        for (int k = 0; k < _orderCount; k++)
+        {
+            int u = _order[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (_slotStart[slot + 1] - _slotStart[slot] >= TreeThreshold)
+                {
+                    BuildTree(slot);
+                }
+            }
+        }
+    }
+
+    private void SetUnbounded(int f)
+    {
+        _flags[f] |= FlagUnbounded;
+        _bx0[f] = _by0[f] = double.PositiveInfinity;
+        _bx1[f] = _by1[f] = double.NegativeInfinity;
+    }
+
+    // Where the entry, and for a unit everything it lists, can be hit, in the space of the list it is in. Anything whose own mapping is not the
+    // list's (a transform, a sticky or anchored shift, a fixed box, one that sits in another effect's space) is left unbounded and always tried.
+    private void BoundOf(int f)
+    {
+        ushort flags = _flags[f];
+        Rect bb = _tree.BorderBoxOf(f);
+        double x0 = _absX[f], y0 = _absY[f], x1 = x0 + bb.Width, y1 = y0 + bb.Height;
+        bool unit = (flags & FlagAtomic) != 0;
+        if ((flags & (FlagTransform | FlagClipPath | FlagSticky | FlagAnchorShift | FlagFixed)) != 0
+            || !SameSpace(f, RefOf(_listOwner[f]))
+            || !double.IsFinite(x0) || !double.IsFinite(y0) || !double.IsFinite(x1) || !double.IsFinite(y1)
+            || (!unit && (flags & (FlagClips | FlagScrollable)) != 0))
+        {
+            SetUnbounded(f);
+            return;
+        }
+
+        if (unit && (flags & FlagClips) != 0)
+        {
+            // What a clipping unit lists is seen only through its clip, which lies within its border box widened by the clip margin.
+            Box box = _boxes.Make(_tree.BoxOf(f));
+            ref readonly ComputedValues v = ref box.Values;
+            if (v.OverflowX == OverflowKind.Visible || v.OverflowY == OverflowKind.Visible)
+            {
+                SetUnbounded(f);
+                return;
+            }
+
+            v.ClipMarginFor(v.OverflowX, out _, out double mx);
+            v.ClipMarginFor(v.OverflowY, out _, out double my);
+            double m = Math.Max(Math.Abs(mx), Math.Abs(my));
+            x0 -= m;
+            y0 -= m;
+            x1 += m;
+            y1 += m;
+        }
+        else if (unit)
+        {
+            int u = f;
+            for (int slot = u * PhaseCount; slot < (u + 1) * PhaseCount; slot++)
+            {
+                for (int k = _slotStart[slot]; k < _slotStart[slot + 1]; k++)
+                {
+                    int e = _items[k];
+                    if ((_flags[e] & FlagUnbounded) != 0)
+                    {
+                        SetUnbounded(f);
+                        return;
+                    }
+
+                    x0 = Math.Min(x0, _bx0[e]);
+                    y0 = Math.Min(y0, _by0[e]);
+                    x1 = Math.Max(x1, _bx1[e]);
+                    y1 = Math.Max(y1, _by1[e]);
+                }
+            }
+        }
+
+        _bx0[f] = x0 - BoundSlack;
+        _by0[f] = y0 - BoundSlack;
+        _bx1[f] = x1 + BoundSlack;
+        _by1[f] = y1 + BoundSlack;
+    }
+
+    // Whether a point reaches the fragment's layout space as it is in the space `inner`: the fragment's effect chain is `inner`'s, or differs
+    // from it only by plain clips, which leave the point where it is (a positioned box inside a clipping box that is not its list's owner).
+    private bool SameSpace(int f, int inner)
+    {
+        int a = _effectParent[f];
+        for (int guard = 0; a != inner; guard++)
+        {
+            if (a <= 0 || guard == 8 || (_flags[a] & (FlagTransform | FlagClipPath | FlagSticky | FlagAnchorShift | FlagFixed | FlagScrollable)) != 0)
+            {
+                return false;
+            }
+
+            a = _effectParent[a];
+        }
+
+        return true;
+    }
+
+    private void BuildTree(int slot)
+    {
+        int start = _slotStart[slot];
+        int count = _slotStart[slot + 1] - start;
+        int blocks = (count + LeafSize - 1) / LeafSize;
+        int leaves = 1;
+        while (leaves < blocks)
+        {
+            leaves <<= 1;
+        }
+
+        int id = _bigCount++;
+        if (id == _bigBase.Length)
+        {
+            int size = id * 2;
+            Array.Resize(ref _bigBase, size);
+            Array.Resize(ref _bigLeaves, size);
+            Array.Resize(ref _bigInfStart, size);
+            Array.Resize(ref _bigInfCount, size);
+        }
+
+        int baseNode = _treeUsed;
+        _treeUsed += leaves * 2;
+        if (_tb.Length < _treeUsed * 4)
+        {
+            Array.Resize(ref _tb, Math.Max(_treeUsed * 4, _tb.Length * 2));
+        }
+
+        _bigBase[id] = baseNode;
+        _bigLeaves[id] = leaves;
+        _slotTree[slot] = id;
+        _bigInfStart[id] = _infUsed;
+        for (int node = 1; node < leaves * 2; node++)
+        {
+            SetNode((baseNode + node) * 4, double.PositiveInfinity, double.PositiveInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        }
+
+        for (int k = 0; k < count; k++)
+        {
+            int f = _items[start + k];
+            if ((_flags[f] & FlagUnbounded) != 0)
+            {
+                if (_infUsed == _infPos.Length)
+                {
+                    Array.Resize(ref _infPos, _infPos.Length * 2);
+                }
+
+                _infPos[_infUsed++] = k;
+                continue;
+            }
+
+            int o = (baseNode + leaves + (k / LeafSize)) * 4;
+            _tb[o] = Math.Min(_tb[o], _bx0[f]);
+            _tb[o + 1] = Math.Min(_tb[o + 1], _by0[f]);
+            _tb[o + 2] = Math.Max(_tb[o + 2], _bx1[f]);
+            _tb[o + 3] = Math.Max(_tb[o + 3], _by1[f]);
+        }
+
+        _bigInfCount[id] = _infUsed - _bigInfStart[id];
+        for (int node = leaves - 1; node >= 1; node--)
+        {
+            int o = (baseNode + node) * 4, l = (baseNode + (node * 2)) * 4, r = l + 4;
+            _tb[o] = Math.Min(_tb[l], _tb[r]);
+            _tb[o + 1] = Math.Min(_tb[l + 1], _tb[r + 1]);
+            _tb[o + 2] = Math.Max(_tb[l + 2], _tb[r + 2]);
+            _tb[o + 3] = Math.Max(_tb[l + 3], _tb[r + 3]);
+        }
+    }
+
+    private void SetNode(int o, double x0, double y0, double x1, double y1)
+    {
+        _tb[o] = x0;
+        _tb[o + 1] = y0;
+        _tb[o + 2] = x1;
+        _tb[o + 3] = y1;
     }
 
     private static bool Contains(Span<HitResult> results, int count, StyledNode element)
@@ -817,6 +1256,7 @@ public sealed class HitTester
     // Tests one fragment's own area and, when it hits, adds it unless the element is already listed.
     private void TestFragment(int f, double px, double py, Span<HitResult> results, ref int found)
     {
+        TestedFragments++;
         FragmentKind kind = (FragmentKind)_tree.KindOf(f);
         int boxIndex = _tree.BoxOf(f);
         if (boxIndex < 0 || _tree.IsHiddenByPosition(f))
@@ -1002,11 +1442,31 @@ public sealed class HitTester
         qx = px;
         qy = py;
         int count = GatherChain(f, out bool selfFirst);
-        if (count < 0)
+        return count >= 0 && MapChain(count, selfFirst, ref qx, ref qy);
+    }
+
+    // The point in the space inside the effect `start` and those around it, as MapToFragment leaves it for a fragment whose nearest effect
+    // ancestor is `start`. A negative start is the page itself.
+    private bool MapThrough(int start, double px, double py, out double qx, out double qy)
+    {
+        qx = px;
+        qy = py;
+        int count = 0;
+        for (int a = start; a >= 0; a = _effectParent[a])
         {
-            return false;
+            if (count >= MaxEffectChain)
+            {
+                return false;
+            }
+
+            _chain[count++] = a;
         }
 
+        return MapChain(count, false, ref qx, ref qy);
+    }
+
+    private bool MapChain(int count, bool selfFirst, ref double qx, ref double qy)
+    {
         ComputeStickyShifts(count);
         for (int k = count - 1; k >= 0; k--)
         {
