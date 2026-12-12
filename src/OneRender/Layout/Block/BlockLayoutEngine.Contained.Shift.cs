@@ -148,11 +148,104 @@ public sealed partial class BlockLayoutEngine
             int budget = 2000;
             if (!BlockMarginsZero(boxes, c.Index, ref budget))
             {
-                return FlowNo(6);
+                // A long list of blocks goes over the budget above, and nonzero margins between its rows are no obstacle: the box can still say how its
+                // children's margins meet its own when no margin reaches its top or bottom edge.
+                int edge = 256;
+                if (EdgeMarginKind(boxes, c.Index, true, ref edge) == EdgeKind.Fail || EdgeMarginKind(boxes, c.Index, false, ref edge) == EdgeKind.Fail)
+                {
+                    return FlowNo(6);
+                }
             }
         }
 
         return true;
+    }
+
+    private enum EdgeKind : byte
+    {
+        // A margin at the edge may collapse with the box's own, or what lies there is not known.
+        Fail,
+
+        // Something with height ends the scan at this edge, and no margin on the way reaches the box's edge.
+        Stop,
+
+        // Nothing in the box has height: its margins are zero and the scan goes on to the box's next sibling.
+        Pass,
+    }
+
+    // What lies at the top (or bottom) edge of a block that is not a formatting context root, and could have its margin collapse with the block's own:
+    // the first (last) in-flow block child, and through it the first of its own, while the boxes on the way have no margin and no height
+    // (CSS2 section 8.3.1). Padding or a border at the edge keeps every margin inside.
+    private EdgeKind EdgeMarginKind(BoxTree boxes, int box, bool top, ref int budget)
+    {
+        Box bx = boxes.Make(box);
+        ref readonly ComputedValues bv = ref bx.Values;
+        if (top ? bv.PaddingTop.Value != 0 || bv.BorderTopWidth != 0 : bv.PaddingBottom.Value != 0 || bv.BorderBottomWidth != 0)
+        {
+            return EdgeKind.Stop;
+        }
+
+        if (boxes.FirstChildOf(box) < 0)
+        {
+            return EdgeKind.Pass;
+        }
+
+        if (boxes.ChildLayoutOf(box) == (byte)ChildLayout.Inline)
+        {
+            // Lines have height when there is text; anything else (an empty inline box) may have none.
+            for (int ch = boxes.FirstChildOf(box); ch >= 0; ch = boxes.NextSiblingOf(ch))
+            {
+                if (boxes.Make(ch).Kind == BoxKind.Text)
+                {
+                    return EdgeKind.Stop;
+                }
+            }
+
+            return EdgeKind.Fail;
+        }
+
+        for (int ch = top ? boxes.FirstChildOf(box) : boxes.LastChildOf(box); ch >= 0; ch = top ? boxes.NextSiblingOf(ch) : boxes.PreviousSiblingOf(ch))
+        {
+            if (--budget < 0)
+            {
+                return EdgeKind.Fail;
+            }
+
+            Box cb = boxes.Make(ch);
+            if ((cb.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                continue;
+            }
+
+            if (cb.Level != BoxLevel.Block || cb.Kind is not (BoxKind.Container or BoxKind.Replaced))
+            {
+                return EdgeKind.Fail;
+            }
+
+            ref readonly ComputedValues cv = ref cb.Values;
+            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+            {
+                return EdgeKind.Fail;
+            }
+
+            if (cb.Kind == BoxKind.Replaced || cb.Context != FormattingContext.Block || EstablishesBfc(cb, in cv, false))
+            {
+                return EdgeKind.Stop;
+            }
+
+            if (cv.Height.Kind != LengthKind.Auto || !(cv.MinHeight.Kind == LengthKind.Auto || (cv.MinHeight.Kind == LengthKind.Px && cv.MinHeight.Value == 0)))
+            {
+                return EdgeKind.Stop;
+            }
+
+            EdgeKind inner = EdgeMarginKind(boxes, ch, top, ref budget);
+            if (inner != EdgeKind.Pass)
+            {
+                return inner;
+            }
+        }
+
+        return EdgeKind.Pass;
     }
 
     // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).

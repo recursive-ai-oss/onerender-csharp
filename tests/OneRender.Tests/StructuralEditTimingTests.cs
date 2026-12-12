@@ -23,16 +23,17 @@ public class StructuralEditTimingTests
 
     private static readonly string[] Sheets =
     [
-        ".r{margin:0;height:20px}",
-        ".r{margin:0;height:20px}.r:nth-child(even){background:#eee}.r+.r{border-top:1px solid #ccc}.r:last-child{color:#c00}",
+        ".r{margin:0;height:20px}.g{margin:0}",
+        ".g{margin:0}.r{margin:0;height:20px}.r:nth-child(even){background:#eee}.r+.r{border-top:1px solid #ccc}.r:last-child{color:#c00}",
     ];
 
     public static TheoryData<string, int, int> Cases()
     {
+        // The sheet argument is the shape too: 0 and 1 are a flat list with a plain and a structural-selector sheet; 2 and 3 the same rows in groups of 1000.
         var d = new TheoryData<string, int, int>();
         foreach (string c in new[] { "insert", "remove", "move", "hide", "details" })
         {
-            foreach (int sheet in new[] { 0, 1 })
+            foreach (int sheet in new[] { 0, 1, 2, 3 })
             {
                 foreach (int rows in new[] { 1000, 20000, 100000 })
                 {
@@ -44,10 +45,11 @@ public class StructuralEditTimingTests
         return d;
     }
 
-    private static MutableNode Row(MutableDocument md, int i)
+    private static MutableNode Row(MutableDocument md, int i) => Row(md.DocumentElement.LastChild, i);
+
+    private static MutableNode Row(MutableNode parent, int i)
     {
-        MutableNode body = md.DocumentElement.LastChild;
-        MutableNode n = body.FirstChild;
+        MutableNode n = parent.FirstChild;
         for (int k = 0; k < i && !n.IsNull; k++)
         {
             n = n.NextSibling;
@@ -71,10 +73,20 @@ public class StructuralEditTimingTests
             return;
         }
 
-        var sb = new StringBuilder("<!DOCTYPE html><style>").Append(Sheets[sheet]).Append("</style><body style='margin:0'>");
+        bool grouped = sheet >= 2;
+        var sb = new StringBuilder("<!DOCTYPE html><style>").Append(Sheets[sheet & 1]).Append("</style><body style='margin:0'>");
         for (int i = 0; i < rows; i++)
         {
+            if (grouped && i % 1000 == 0)
+            {
+                sb.Append("<div class=g>");
+            }
+
             sb.Append("<div class=r id=r").Append(i).Append(">Row ").Append(i).Append("</div>");
+            if (grouped && i % 1000 == 999)
+            {
+                sb.Append("</div>");
+            }
         }
 
         sb.Append("<details id=d><summary>More</summary><p>Hidden text</p></details></body>");
@@ -88,17 +100,36 @@ public class StructuralEditTimingTests
 
         MutableNode body = md.DocumentElement.LastChild;
         int mid = rows / 2;
-        MutableNode target = Row(md, mid), after = target.NextSibling, far = Row(md, mid + 40);
+        MutableNode target, after, far;
+        MutableNode host = body;
+        if (grouped)
+        {
+            host = Row(md, rows / 2000);
+            target = Row(host, 500);
+            far = Row(host, 540);
+        }
+        else
+        {
+            target = Row(body, mid);
+            far = Row(body, mid + 40);
+        }
+
+        after = target.NextSibling;
         MutableNode details = body.LastChild;
+        if (grouped)
+        {
+            // The details element follows the groups.
+        }
+
         MutableNode fresh = md.CreateElement("div");
         fresh.SetAttribute("class", "r");
         fresh.AppendChild(md.CreateTextNode("New row"));
         // Each edit is timed; its undo is flushed outside the timing, so the page returns to its state.
         (Action Edit, Action Undo) steps = name switch
         {
-            "insert" => (() => body.InsertBefore(fresh, target), () => fresh.Remove()),
-            "remove" => (() => target.Remove(), () => body.InsertBefore(target, after)),
-            "move" => (() => body.InsertBefore(target, far), () => body.InsertBefore(target, after)),
+            "insert" => (() => host.InsertBefore(fresh, target), () => fresh.Remove()),
+            "remove" => (() => target.Remove(), () => host.InsertBefore(target, after)),
+            "move" => (() => host.InsertBefore(target, far), () => host.InsertBefore(target, after)),
             "hide" => (() => target.SetAttribute("style", "display:none"), () => target.RemoveAttribute("style")),
             _ => (() => details.SetAttribute("open", ""), () => details.RemoveAttribute("open")),
         };
@@ -114,8 +145,9 @@ public class StructuralEditTimingTests
         }
 
         double bestEdit = double.MaxValue, bestAll = double.MaxValue;
-        double[] ph = new double[9];
-        double[] best = new double[9];
+        string why = "";
+        double[] ph = new double[10];
+        double[] best = new double[10];
         Array.Fill(best, double.MaxValue);
         for (int i = 0; i < 7; i++)
         {
@@ -134,8 +166,11 @@ public class StructuralEditTimingTests
             ph[5] = hp.LastDisplayCheckMs;
             ph[6] = hp.LastBoxesLayoutMs;
             ph[7] = page.LastHitsMs;
+            ph[8] = hp.Updater!.LastBoxesMs;
+            ph[9] = hp.Updater.LastLayoutMs;
             if (e < bestEdit)
             {
+                why = hp.Updater.ContainedRefusal + " " + hp.Updater.ContainedRefusalDetail;
                 bestEdit = e;
                 Array.Copy(ph, best, ph.Length);
             }
@@ -146,7 +181,7 @@ public class StructuralEditTimingTests
             page.Repaint(painter, list, in options);
         }
 
-        string row = $"{name} rows={rows} sheet={sheet}: edit {bestEdit:F2} all {bestAll:F2} | cascade {best[0]:F2} rebase {best[1]:F2} prepare {best[2]:F2} place {best[3]:F2} styled {best[4]:F2} displayCheck {best[5]:F2} boxes+layout {best[6]:F2} hits {best[7]:F2} | rebuilds {page.MutationRebuildCount} reason {page.LastMutationRebuildReason}\n";
+        string row = $"{name} rows={rows} sheet={sheet}: edit {bestEdit:F2} all {bestAll:F2} | cascade {best[0]:F2} rebase {best[1]:F2} prepare {best[2]:F2} place {best[3]:F2} styled {best[4]:F2} displayCheck {best[5]:F2} boxes+layout {best[6]:F2} (boxes {best[8]:F2} layout {best[9]:F2}) hits {best[7]:F2} | rebuilds {page.MutationRebuildCount} reason {page.LastMutationRebuildReason} | layout '{why}'\n";
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", row);
     }
 }

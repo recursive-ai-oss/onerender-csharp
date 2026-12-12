@@ -25,6 +25,7 @@ public class StructuralEditEqualityTests
         "#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:4px}#grid>div{height:20px;background:#99c}#grid>div:last-child{background:#c99}" +
         "#nest div{padding:2px 4px;border:1px solid #888}#nest div:empty{height:8px;background:#fcc}#nest div:has(> .on){background:#ffd}.on{outline:1px solid #a0a}" +
         "#rows>div{height:16px;margin:1px 0}#rows>div:first-child{margin-top:9px}#rows>div+div{border-top:1px solid #ccc}" +
+        "#stack{height:80px;overflow:auto}.z{position:relative;z-index:2;margin-top:-6px;background:#ffc;opacity:.8}#stack>div.t{transform:translateY(3px);margin-top:3px;background:#cff}" +
         "details{margin:3px 0}details>summary{height:20px}details p{margin:2px;height:18px;background:#dfe}" +
         "table{border-collapse:collapse}td,th{border:1px solid #666;padding:2px 6px}tr:nth-child(even) td{background:#eee}" +
         "</style></head><body>";
@@ -35,6 +36,7 @@ public class StructuralEditEqualityTests
         "<div id=grid><div>1</div><div>2</div><div>3</div><div>4</div><div>5</div></div>" +
         "<div id=nest><div id=n1><div id=n2>x</div><div id=n3></div></div><div id=n4>y<div class=on>z</div></div></div>" +
         "<div id=rows><div>r1</div><div>r2</div><div>r3</div><div>r4</div></div>" +
+        "<div id=stack><div class=z>z1</div><div class=z>z2</div><div>plain</div></div>" +
         "<details id=d1><summary>First</summary><p>one</p><p>two</p></details>" +
         "<details id=d2 open><summary>Second</summary><p>three</p></details>" +
         "<table id=tab><tbody><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr><tr><td>e</td><td>f</td></tr></tbody></table>" +
@@ -140,7 +142,7 @@ public class StructuralEditEqualityTests
         return false;
     }
 
-    private static readonly string[] Lists = ["list", "flex", "grid", "n1", "nest", "rows"];
+    private static readonly string[] Lists = ["list", "flex", "grid", "n1", "nest", "rows", "stack"];
 
     private static void Edit(MutableDocument md, Random rng, bool includeDetails)
     {
@@ -158,7 +160,7 @@ public class StructuralEditEqualityTests
 
                 if (rng.Next(4) == 0)
                 {
-                    n.SetAttribute("class", rng.Next(2) == 0 ? "on" : "h");
+                    n.SetAttribute("class", rng.Next(3) switch { 0 => "on", 1 => "h", _ => c.LocalName == "div" && c.GetAttribute("id") == "stack" ? (rng.Next(2) == 0 ? "z" : "t") : "on" });
                 }
 
                 c.InsertBefore(n, Nth(c, rng.Next(Count(c) + 1)));
@@ -292,5 +294,67 @@ public class StructuralEditEqualityTests
         }
 
         Assert.True(p.MutationRebuildCount == 0, "built again: " + string.Join("; ", reasons));
+    }
+
+    // Groups with more rows than a margin scan of the whole group would allow: edits inside one are laid out on the group alone, the groups after it moved.
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(2, 1)]
+    [InlineData(3, 1)]
+    public void EditsInLongGroupsAreLaidOutOnTheGroupAndEqualAFreshPage(int seed, int sheet)
+    {
+        string[] sheets =
+        [
+            ".g{margin:0}.r{margin:0;height:18px}",
+            ".g{margin:0}.r{margin:0;height:18px}.r:nth-child(even){background:#eee}.r+.r{border-top:1px solid #ccc}.r:last-child{color:#c00}.r:first-child{margin-top:0}.r~.r:nth-last-child(2){color:#06c}",
+        ];
+        var sb = new StringBuilder("<!DOCTYPE html><style>html,body{margin:0}body{font:12px Liberation Sans}.h{display:none}" + sheets[sheet] + "</style><body>");
+        for (int g = 0; g < 2; g++)
+        {
+            sb.Append("<div class=g id=g").Append(g).Append('>');
+            for (int i = 0; i < 1100; i++)
+            {
+                sb.Append("<div class=r>Row ").Append(g).Append('.').Append(i).Append("</div>");
+            }
+
+            sb.Append("</div>");
+        }
+
+        sb.Append("<div id=tail>tail</div></body>");
+        MutableDocument md = MutableDocument.Parse(sb.ToString());
+        var p = InteractivePage.Create(md, Options());
+        var rng = new Random(seed);
+        for (int step = 0; step < 24; step++)
+        {
+            MutableNode g = Find(md, rng.Next(2) == 0 ? "g0" : "g1");
+            int count = Count(g);
+            switch (rng.Next(5))
+            {
+                case 0:
+                case 1:
+                {
+                    MutableNode n = md.CreateElement("div");
+                    n.SetAttribute("class", "r");
+                    n.AppendChild(md.CreateTextNode("new " + step));
+                    g.InsertBefore(n, Nth(g, rng.Next(count + 1)));
+                    break;
+                }
+
+                case 2:
+                    g.RemoveChild(Nth(g, rng.Next(count)));
+                    break;
+                case 3:
+                    g.InsertBefore(Nth(g, rng.Next(count)), Nth(g, rng.Next(count + 1)));
+                    break;
+                default:
+                    Nth(g, rng.Next(count)).ToggleClass("h");
+                    break;
+            }
+
+            AssertSameAsFresh(p, md, $"seed {seed} sheet {sheet} step {step}");
+        }
+
+        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.Page.Updater!.ContainedLayouts > 0, "no edit was laid out on the group alone");
     }
 }
