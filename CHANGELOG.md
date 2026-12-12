@@ -118,6 +118,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `ISystemFontProvider.FindFallback(int codePoint, string? language)`, a default interface method that calls the one-argument overload; the shaper passes the text's language and the negative-result memo is keyed by (code point, language).
 - An `IFontFamilyAliases` target that is neither an `@font-face` nor a registered family is looked up among installed fonts.
 - An edit that changes the size of what a scroll container holds (an editor that gains a line inside a scroller) repaints only what it touches, like the same edit in the document: the container's scroll bars are painted again over their own items with the new thumb length, the scroll range the container's entries clamp against follows the content, and the siblings after the edit are shifted. It used to paint the page in full (about 160 ms at 100,000 rows, about 55 ms now).
+- A pointer move that changes a row's hover style repaints in place while a text field or a contenteditable host has focus, as it does without one: the rows' items may change in number around the editing state, which is kept where it stands. At 100,000 rows a hover with a field focused took 112 ms (a full paint) and now takes 12 ms.
 
 ### Changed
 
