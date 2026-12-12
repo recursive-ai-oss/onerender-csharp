@@ -21,6 +21,10 @@ public sealed partial class Painter
     // Where the items of a box's outline stand (the outline is painted when its owner is left, not with the box).
     private int[] _olStart = new int[64];
     private int[] _olCount = new int[64];
+
+    // Where the scroll bars of a scroll container stand: they are painted when the container is left, outside the span of any fragment.
+    private int[] _barStart = new int[64];
+    private int[] _barCount = new int[64];
     private byte[] _jflags = new byte[64];
 
     // Where the fragment sits in its paint owner's order: the phase list it is linked into and, for z-ordered entries, its z-index.
@@ -757,6 +761,15 @@ public sealed partial class Painter
                 if (_olStart[f] < 0)
                 {
                     _olCount[f] = 0;
+                }
+            }
+
+            if (_barStart[f] >= 0)
+            {
+                _barStart[f] = _list.MapIndex(_barStart[f]);
+                if (_barStart[f] < 0)
+                {
+                    _barCount[f] = 0;
                 }
             }
         }
