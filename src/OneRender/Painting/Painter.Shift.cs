@@ -37,6 +37,22 @@ public sealed partial class Painter
     /// </summary>
     private bool ShiftItems(LayoutDelta delta, DamageRegion damage)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            return ShiftItemsCore(delta, damage);
+        }
+        finally
+        {
+            LastShiftMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        }
+    }
+
+    /// <summary>How long the last move of shifted siblings took, in ms (a diagnostic for tests and benchmarks).</summary>
+    internal double LastShiftMs { get; private set; }
+
+    private bool ShiftItemsCore(LayoutDelta delta, DamageRegion damage)
+    {
         if (!ShiftPaintEnabled || _boxes.Styled.Styles.HasVertical || _tree.HasGapRules || _tree.HasTableBorders)
         {
             return false;

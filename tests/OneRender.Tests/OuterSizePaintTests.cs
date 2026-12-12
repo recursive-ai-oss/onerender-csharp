@@ -40,6 +40,7 @@ public class OuterSizePaintTests
         public readonly PaintOptions Options;
         private double _time = 1000;
         public readonly List<string> Outcomes = new();
+        public readonly List<string> Trace = new();
 
         public Surface(string body)
         {
@@ -60,13 +61,29 @@ public class OuterSizePaintTests
         {
             act();
             Page.Advance(Tick());
-            int shiftedBefore = Painter.ShiftedPaints;
+            int shiftedBefore = Painter.ShiftedPaints, reshapedBefore = Painter.ReshapedPaints;
             Page.Repaint(Painter, List, in Options);
-            Outcomes.Add(Painter.ShiftedPaints > shiftedBefore ? "S" : Painter.LastPatchDecline == 0 ? "?" : Painter.LastPatchDecline + ":" + Painter.LastReclassifyFragment + " " + Painter.DebugSpan(Painter.LastReclassifyFragment));
+            Outcomes.Add(Painter.ReshapedPaints > reshapedBefore ? "R" : Painter.ShiftedPaints > shiftedBefore ? "S" : Painter.LastUnitDecline != 0 && Painter.LastPatchDecline != 0 ? Painter.LastPatchDecline + "/u" + Painter.LastUnitDecline : Painter.LastPatchDecline == 0 ? "?" : Painter.LastPatchDecline + ":" + Painter.LastReclassifyFragment + " " + Painter.DebugSpan(Painter.LastReclassifyFragment));
             var fresh = new DisplayList();
             Page.Page.Paint(fresh);
             DisplayList now = List.Current;
-            Assert.True(SameItems(now, fresh, out string why), what + ": the list differs from a paint from nothing: " + why);
+            bool same = SameItems(now, fresh, out string why);
+            var tr = new StringBuilder();
+            for (int q = 0; q < now.Count; q++)
+            {
+                if (now[q].Kind == ItemKind.Border)
+                {
+                    tr.Append(q).Append(':').Append(now[q].LocalBounds.Y).Append('/').Append(now[q].LocalBounds.Height).Append(' ');
+                }
+            }
+
+            Trace.Add(what + " " + Outcomes[^1] + " now " + tr);
+            if (!same && why.StartsWith("item "))
+            {
+                why += " | " + Painter.DebugOwnerOf(int.Parse(why.Split(' ')[1])) + " TRACE " + string.Join(" || ", Trace.TakeLast(4));
+            }
+
+            Assert.True(same, what + " [" + Outcomes[^1] + "; recent " + string.Join(" ", Outcomes.TakeLast(6)) + "]: the list differs from a paint from nothing: " + why);
             byte[] a = DisplayListRasterizer.Render(now, W, H, new RasterOptions()).ToPng();
             byte[] b = DisplayListRasterizer.Render(fresh, W, H, new RasterOptions()).ToPng();
             Assert.True(a.SequenceEqual(b), what + ": the picture differs from a paint from nothing");
@@ -166,6 +183,11 @@ public class OuterSizePaintTests
         foreach ((string name, Action act) in steps)
         {
             s.Step(act, $"step {++n} ({name})");
+        }
+
+        if (around is "plain" or "nested" or "backgrounds" && editor == Editor)
+        {
+            Assert.True(s.Painter.ReshapedPaints >= 8, $"{s.Painter.ReshapedPaints} steps painted the reshaped block alone: " + string.Join(" ", s.Outcomes.GroupBy(o => o).Select(g => g.Count() + "x" + g.Key)));
         }
     }
 

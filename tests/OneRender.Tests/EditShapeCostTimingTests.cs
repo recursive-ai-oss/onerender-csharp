@@ -214,7 +214,7 @@ public class EditShapeCostTimingTests
 
         var sb = new StringBuilder($"{name} rows={rows} scroller={scroller}");
         int layouts0 = page.Page.Updater!.ContainedLayouts;
-        int patched0 = painter.PatchedPaints, units0 = painter.UnitRepaints, shifted0 = painter.ShiftedPaints, hits0 = page.Hits.RefreshedInPlace, repaints = 0;
+        int patched0 = painter.PatchedPaints, units0 = painter.UnitRepaints, shifted0 = painter.ShiftedPaints, reshaped0 = painter.ReshapedPaints, hits0 = page.Hits.RefreshedInPlace, repaints = 0;
         foreach ((string label, Action act) in steps)
         {
             double bestEdit = double.MaxValue, bestAll = double.MaxValue;
@@ -244,13 +244,25 @@ public class EditShapeCostTimingTests
         sb.Append("  declines:");
         foreach ((string label, Action act) in steps)
         {
+            int jc = painter.JournalCount;
+            long th = Stopwatch.GetTimestamp();
             act();
+            double actMs = Stopwatch.GetElapsedTime(th).TotalMilliseconds;
+            th = Stopwatch.GetTimestamp();
             page.Advance(t += 16);
+            double advMs = Stopwatch.GetElapsedTime(th).TotalMilliseconds;
+            sb.Append($" [{label}: journal {jc} tree {page.Page.Fragments.Count} reshape {page.Page.Fragments.ReshapeVersion == page.Page.Fragments.Version} aligned {page.Page.Updater!.LayoutDelta.Aligned} reshapeRoot {page.Page.Updater.LayoutDelta.ReshapeRoot}]");
+            th = Stopwatch.GetTimestamp();
             page.Repaint(painter, list, in options);
-            sb.Append($" {label}=patch {painter.LastPatchDecline} (fragment {painter.LastReclassifyFragment} kind {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.KindOf(painter.LastReclassifyFragment) : -1)} box {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.BoxOf(painter.LastReclassifyFragment) : -1)}) unit {painter.LastUnitDecline}; hits {page.Hits.LastRefreshWhy}; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail};");
+            double repMs = Stopwatch.GetElapsedTime(th).TotalMilliseconds;
+            th = Stopwatch.GetTimestamp();
+            page.Hits.EnsureBuilt();
+            double hitMs = Stopwatch.GetElapsedTime(th).TotalMilliseconds;
+            sb.Append($" act {actMs:F1} advance {advMs:F1} repaint {repMs:F1} hits {hitMs:F1} (index refreshed {page.Hits.LastRefreshWhy});");
+            sb.Append($" {label}=shiftMs {painter.LastShiftMs:F1} patch {painter.LastPatchDecline} (fragment {painter.LastReclassifyFragment} kind {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.KindOf(painter.LastReclassifyFragment) : -1)} box {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.BoxOf(painter.LastReclassifyFragment) : -1)}) unit {painter.LastUnitDecline}; hits {page.Hits.LastRefreshWhy}; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail};");
         }
 
-        sb.Append($"  (shifted layouts {page.Page.Updater.ShiftedLayouts}; contained layouts {page.Page.Updater.ContainedLayouts - layouts0}; of {repaints} repaints: patched {painter.PatchedPaints - patched0}, unit {painter.UnitRepaints - units0}, shifted {painter.ShiftedPaints - shifted0}; hit index refreshed {page.Hits.RefreshedInPlace - hits0})\n");
+        sb.Append($"  (shifted layouts {page.Page.Updater.ShiftedLayouts}; contained layouts {page.Page.Updater.ContainedLayouts - layouts0}; of {repaints} repaints: patched {painter.PatchedPaints - patched0}, unit {painter.UnitRepaints - units0}, shifted {painter.ShiftedPaints - shifted0}, reshaped {painter.ReshapedPaints - reshaped0}; hit index refreshed {page.Hits.RefreshedInPlace - hits0})\n");
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb.ToString());
     }
 }

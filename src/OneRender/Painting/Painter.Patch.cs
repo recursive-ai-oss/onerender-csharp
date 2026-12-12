@@ -70,6 +70,9 @@ public sealed partial class Painter
     /// <summary>How many flushes rewrote the list in place (a diagnostic for tests and benchmarks).</summary>
     internal int PatchedPaints { get; private set; }
 
+    /// <summary>The fragment count the retained list was last painted or patched for (a diagnostic for tests).</summary>
+    internal int JournalCount => _journalCount;
+
     /// <summary>The layout version the retained list was last painted or patched for.</summary>
     internal int JournalVersion => _journalVersion;
 
@@ -275,6 +278,47 @@ public sealed partial class Painter
         return false;
     }
 
+    // The viewport's overflow source and scroll range follow the document's extent after a layout; false when what they decide (which items exist) changed.
+    private bool PatchViewportState(RetainedDisplayList retained)
+    {
+        ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+        if (source != _vpSource || _boxes.ViewportBars != _paintedViewportBars)
+        {
+            return false;
+        }
+
+        if (_scroll is not null)
+        {
+            // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
+            // whether the document scrolls at all decides which items exist, so that cannot change.
+            ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+            if (!range.Equals(_vpRange))
+            {
+                if (range.CanScroll != _vpRange.CanScroll)
+                {
+                    return false;
+                }
+
+                _vpRange = range;
+                for (int k = 0; k < _patchCount; k++)
+                {
+                    if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
+                    {
+                        _patch[k].Range = range;
+                    }
+                }
+
+                // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
+                if (_boxes.ViewportBars != 0 && !RewriteViewportBars(retained.Damage))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options)
     {
         _images = _journalOptions.Images;
@@ -286,42 +330,9 @@ public sealed partial class Painter
         _vw = _journalOptions.ViewportWidth;
         _vh = _journalOptions.ViewportHeight;
         _scopes = 0;
-        if (layoutRan)
+        if (layoutRan && !PatchViewportState(retained))
         {
-            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
-            if (source != _vpSource || _boxes.ViewportBars != _paintedViewportBars)
-            {
-                return Fail();
-            }
-
-            if (_scroll is not null)
-            {
-                // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
-                // whether the document scrolls at all decides which items exist, so that cannot change.
-                ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
-                if (!range.Equals(_vpRange))
-                {
-                    if (range.CanScroll != _vpRange.CanScroll)
-                    {
-                        return Fail();
-                    }
-
-                    _vpRange = range;
-                    for (int k = 0; k < _patchCount; k++)
-                    {
-                        if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
-                        {
-                            _patch[k].Range = range;
-                        }
-                    }
-
-                    // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
-                    if (_boxes.ViewportBars != 0 && !RewriteViewportBars(retained.Damage))
-                    {
-                        return Fail();
-                    }
-                }
-            }
+            return Fail();
         }
 
         if (layoutRan && delta!.ShiftCount > 0 && !ShiftItems(delta, retained.Damage))
