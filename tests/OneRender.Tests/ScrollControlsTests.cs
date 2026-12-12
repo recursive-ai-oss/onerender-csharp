@@ -247,7 +247,7 @@ public class ScrollControlsTests
         return p.HandlePointer(Ix.Up(x, y));
     }
 
-    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as navigation and the markers as links.
+    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as tablist and the markers as tabs.
     [Fact]
     public void ThePartsAreListedForAnAccessibilityTree()
     {
@@ -255,7 +255,7 @@ public class ScrollControlsTests
         Node s = Ix.Id(p, "s");
         Draw(p);
         IReadOnlyList<ScrollControlInfo> parts = p.GetScrollControls(s);
-        Assert.Equal(["button:u:True", "button:d:False", "navigation::False", "link::False", "link::False", "link::False", "link::False"],
+        Assert.Equal(["tablist::False", "tab::False", "tab::False", "tab::False", "tab::False", "button:u:True", "button:d:False"],
             parts.Select(x => x.Role + ":" + x.Name + ":" + x.Disabled).ToArray());
         Assert.Equal([true, false, false, false], parts.Where(x => x.Kind == ScrollControlKind.Marker).Select(x => x.Current).ToArray());
         Assert.All(parts, x => Assert.True(x.Bounds.Width > 0 && x.Bounds.Height > 0));
@@ -263,7 +263,7 @@ public class ScrollControlsTests
 
         Assert.True(p.PerformScrollControl(s, ScrollControlKind.Button, 1)); // d
         Assert.Equal(87, p.Layout.ScrollTop(s));
-        Assert.False(p.GetScrollControls(s)[0].Disabled);
+        Assert.False(p.GetScrollControls(s).First(x => x.Kind == ScrollControlKind.Button).Disabled);
         Assert.False(p.PerformScrollControl(s, ScrollControlKind.Button, 5));
         Assert.True(p.PerformScrollControl(s, ScrollControlKind.Marker, 0));
         Assert.Equal(0, p.Layout.ScrollTop(s));
