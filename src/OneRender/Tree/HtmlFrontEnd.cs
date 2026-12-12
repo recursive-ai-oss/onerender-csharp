@@ -871,6 +871,80 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
+    /// <summary>
+    /// Gives the list items of a list the numbers a build of the page would, by changing the text of their markers where it differs, so that a
+    /// list that gained, lost or moved an item is not built again.
+    /// </summary>
+    /// <returns>False when the list holds something this does not follow (content on a marker, a marker that is not text, items outside the list's own children); the caller builds the list again.</returns>
+    internal bool TryRenumberList(int listIdx)
+    {
+        Document? doc = _tree.SourceDocument;
+        int listSource = _tree.SourceIndexOf(listIdx);
+        if (doc is null || listSource < 0 || (_gcConfigured && _gc!.CountersOn))
+        {
+            return false;
+        }
+
+        Node listEl = doc.GetNode(listSource);
+        if (!listEl.IsElement || listEl.Namespace != ElementNamespace.Html || listEl.LocalName is not ("ol" or "ul" or "menu"))
+        {
+            return false; // other containers of list items (details and its summary, a custom list) are built again
+        }
+
+        _listCounts.Remove(listIdx);
+        var sb = new System.Text.StringBuilder(16);
+        for (int c = _tree.FirstChildOf(listIdx); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if (_tree.KindOf(c) != (byte)StyledNodeKind.Element || !_tree.Styles[_tree.StyleOf(c)].Display.IsListItem)
+            {
+                continue;
+            }
+
+            int source = _tree.SourceIndexOf(c);
+            if (source < 0)
+            {
+                return false;
+            }
+
+            Node el = doc.GetNode(source);
+            if (el.IsNull || el.Parent.IsNull || el.Parent.Index != listSource)
+            {
+                return false;
+            }
+
+            int ordinal = NextListOrdinal(el, listIdx);
+            ref readonly ComputedValues li = ref _tree.Styles[_tree.StyleOf(c)];
+            string type = li.ListStyleType;
+            if (li.ListStyleTypeIsString || li.ListStyleImage.Kind != ImageSourceKind.None || type.Equals("none", StringComparison.OrdinalIgnoreCase) || type.Equals("disc", StringComparison.OrdinalIgnoreCase)
+                || type.Equals("circle", StringComparison.OrdinalIgnoreCase) || type.Equals("square", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type))
+            {
+                continue; // the marker does not show the item's number
+            }
+
+            int m = _tree.FirstChildOf(c);
+            if (m < 0 || _tree.KindOf(m) != (byte)StyledNodeKind.Marker || _tree.Styles[_tree.StyleOf(m)].Content != ContentKind.Normal)
+            {
+                return false;
+            }
+
+            CounterStyles.UserSet? user = _gcConfigured ? _gc!.User : null;
+            int mode = (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            if (user is not null)
+            {
+                user.Mode = mode;
+            }
+
+            sb.Clear();
+            sb.Append(CounterStyles.Prefix(type.ToLowerInvariant(), user)).Append(OrdinalText(ordinal, type.ToLowerInvariant(), mode)).Append(CounterStyles.Suffix(type.ToLowerInvariant(), user));
+            if (!_tree.TextOf(m).SequenceEqual(sb.ToString()))
+            {
+                _tree.SetMarkerText(_tree.Make(m), sb.ToString());
+            }
+        }
+
+        return true;
+    }
+
     private string OrdinalText(int ordinal, string type, int mode)
     {
         var sb = new System.Text.StringBuilder(16);

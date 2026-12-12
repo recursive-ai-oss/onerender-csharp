@@ -515,6 +515,31 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private int[]? _identityMap;
+
+    // A commit that only changed text, attributes or classes: no node came, left or moved, so every index is as it was.
+    private static bool KeepsEveryNodeIndex(DocumentChanges c, WorkingSnapshot from, WorkingSnapshot to) =>
+        !c.IsApproximate && c.Inserted.Count == 0 && c.Removed.Count == 0 && c.Moved.Count == 0 && c.ChildListChanged.Count == 0
+        && c.FlatChildrenChanged.Count == 0 && c.SlotsChanged.Count == 0 && c.ShadowRootsAttached.Count == 0
+        && from.Document.NodeCount == to.Document.NodeCount;
+
+    private int[] IdentityMap(int count)
+    {
+        int[]? m = _identityMap;
+        if (m is null || m.Length != count)
+        {
+            m = new int[count];
+            for (int i = 0; i < m.Length; i++)
+            {
+                m[i] = i;
+            }
+
+            _identityMap = m;
+        }
+
+        return m;
+    }
+
     private InputOutcome FlushMutationCore(CancellationToken ct)
     {
         MutableDocument md = _mutable!;
@@ -548,8 +573,20 @@ public sealed partial class InteractivePage
         RestyleResult rs = oldView.Restyle(changes, from, to, ct);
         LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
-        var oldToNew = new int[from.Document.NodeCount];
-        from.MapTo(to, oldToNew);
+        // A commit of value edits (text, attributes, classes) keeps every node's index: the map is one array shared by such commits, and
+        // nothing that follows walks the document to renumber it.
+        bool identity = KeepsEveryNodeIndex(changes, from, to);
+        int[] oldToNew;
+        if (identity)
+        {
+            oldToNew = IdentityMap(from.Document.NodeCount);
+        }
+        else
+        {
+            oldToNew = new int[from.Document.NodeCount];
+            from.MapTo(to, oldToNew);
+        }
+
 
         // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
         // overrides of nodes that stay move through the node map instead of running the cascade again.

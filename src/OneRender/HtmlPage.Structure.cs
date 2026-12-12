@@ -415,6 +415,7 @@ public sealed partial class HtmlPage
         // list is built again where it stands, which numbers its items from the start as a build of the page does.
         if (st.HasMarkerText)
         {
+            var renumber = new List<int>();
             for (int k = 0; k < st.PendingCount; k++)
             {
                 NodeChanges kinds = st.PendingKinds(k);
@@ -442,7 +443,23 @@ public sealed partial class HtmlPage
 
                 if (listParent > 0)
                 {
-                    (again2 ??= []).Add(listParent);
+                    // A list that only gained, lost or moved items is renumbered where it stands; an item that took another style builds the list again.
+                    if ((kinds & NodeChanges.Style) == 0 && !renumber.Contains(listParent))
+                    {
+                        renumber.Add(listParent);
+                    }
+                    else if ((kinds & NodeChanges.Style) != 0)
+                    {
+                        (again2 ??= []).Add(listParent);
+                    }
+                }
+            }
+
+            foreach (int list in renumber)
+            {
+                if (IsDead(st, list) || !_front.TryRenumberList(list))
+                {
+                    (again2 ??= []).Add(list);
                 }
             }
         }

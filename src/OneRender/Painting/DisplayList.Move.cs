@@ -23,6 +23,7 @@ public sealed partial class DisplayList
     // Scopes besides the scroller's own that may be listed with it, and the scratch for their indices.
     private const int MaxMoveScopes = 4096;
     private int[] _moveRoots = new int[16];
+    private int[] _moveCounters = new int[16];
 
     /// <summary>
     /// Decides whether changing the scroll transform <paramref name="id"/> by (<paramref name="dx"/>, <paramref name="dy"/>) leaves a picture that is the old
@@ -36,7 +37,14 @@ public sealed partial class DisplayList
     /// <paramref name="id"/> (absolutely and relatively positioned boxes inside the scroller are painted apart from it, in the stacking context, under
     /// their own copy of the scroll transform), so everything inside them moves too.
     /// </summary>
-    internal bool TryScrollMove(ItemId id, ReadOnlySpan<ItemId> also, float dx, float dy, RectF viewport, out RectF destination)
+    internal bool TryScrollMove(ItemId id, ReadOnlySpan<ItemId> also, float dx, float dy, RectF viewport, out RectF destination) =>
+        TryScrollMove(id, also, ReadOnlySpan<ItemId>.Empty, dx, dy, viewport, out destination);
+
+    /// <summary>
+    /// As above, with scopes inside the scroll that cancel it: a fixed box or a stuck sticky box carries a transform that is the scroll's negative, so
+    /// what it paints stays where it was. The items in <paramref name="counters"/> are treated as painted outside the scroll.
+    /// </summary>
+    internal bool TryScrollMove(ItemId id, ReadOnlySpan<ItemId> also, ReadOnlySpan<ItemId> counters, float dx, float dy, RectF viewport, out RectF destination)
     {
         destination = RectF.Empty;
         LastMoveRefusal = "scope";
@@ -60,6 +68,32 @@ public sealed partial class DisplayList
 
         int i = roots[0];
         Array.Sort(roots, 0, rootCount);
+        if (counters.Length > MaxMoveScopes)
+        {
+            return false;
+        }
+
+        int[] ctrs = _moveCounters.Length >= counters.Length ? _moveCounters : (_moveCounters = new int[Math.Max(counters.Length, _moveCounters.Length * 2)]);
+        for (int n = 0; n < counters.Length; n++)
+        {
+            int c0 = Find(counters[n].Value);
+            bool inside = false;
+            for (int q = 0; q < rootCount && c0 >= 0; q++)
+            {
+                inside |= c0 > roots[q] && c0 < _items[roots[q]].Match;
+            }
+
+            if (c0 < 0 || _items[c0].Kind != ItemKind.PushTransform || _items[c0].Match <= c0 || !inside)
+            {
+                // A cancelling scope that is not inside a scroll scope is not understood.
+                LastMoveRefusal = "counter";
+                return false;
+            }
+
+            ctrs[n] = c0;
+        }
+
+        Array.Sort(ctrs, 0, counters.Length);
         int parent = _items[i].Parent;
         PushState ps = StateOf(parent);
         LastMoveRefusal = "ctm";
@@ -162,49 +196,32 @@ public sealed partial class DisplayList
 
             if (nextRoot < rootCount && roots[nextRoot] == k)
             {
-                k = _items[k].Match;
+                // Inside a scroll scope the content moves; only the scopes that cancel the scroll are checked as items that stay.
+                int end = _items[k].Match;
+                int ci = Array.BinarySearch(ctrs, 0, counters.Length, k + 1);
+                ci = ci < 0 ? ~ci : ci;
+                for (; ci < counters.Length && ctrs[ci] < end; ci++)
+                {
+                    int cend = _items[ctrs[ci]].Match;
+                    for (int j = ctrs[ci] + 1; j < cend; j++)
+                    {
+                        if (!StaysOutOfMovedArea(j, dx, dy, ref dst, in cin))
+                        {
+                            return false;
+                        }
+                    }
+
+                    while (ci + 1 < counters.Length && ctrs[ci + 1] < cend)
+                    {
+                        ci++;
+                    }
+                }
+
+                k = end;
                 continue;
             }
 
-            ref ItemRecord r = ref _items[k];
-            if (r.Kind is >= ItemKind.PushClipRect and <= ItemKind.EndTag or ItemKind.PushFilter or ItemKind.PopFilter or ItemKind.PushMask or ItemKind.PopMask or ItemKind.PushMaskLayer or ItemKind.PopMaskLayer or ItemKind.PushHostScope or ItemKind.PopHostScope)
-            {
-                continue;
-            }
-
-            // The pixels that are copied and the ones they are copied from.
-            RectF area = RectF.Union(dst, new RectF(dst.X - dx, dst.Y - dy, dst.Width, dst.Height));
-            if (r.Device.IsEmpty || !r.Device.Touches(area))
-            {
-                continue;
-            }
-
-            if (StaticItemKeepsLook(k, in cin))
-            {
-                continue;
-            }
-
-            LastMoveRefusal = "static " + r.Kind + " " + k;
-
-            // Content that is not the same at every height is left out of the destination, as a band of the width (or height) it spans, when the move runs
-            // along the other axis: a bar at the edge, an overlay in a corner.
-            RectF d = r.Device;
-            if (dx == 0f)
-            {
-                float left = d.X - dst.X, right = dst.Right - d.Right;
-                dst = left >= right ? RectF.Intersect(dst, new RectF(dst.X, dst.Y, Math.Max(left, 0f), dst.Height)) : RectF.Intersect(dst, new RectF(d.Right, dst.Y, right, dst.Height));
-            }
-            else if (dy == 0f)
-            {
-                float above = d.Y - dst.Y, below = dst.Bottom - d.Bottom;
-                dst = above >= below ? RectF.Intersect(dst, new RectF(dst.X, dst.Y, dst.Width, Math.Max(above, 0f))) : RectF.Intersect(dst, new RectF(dst.X, d.Bottom, dst.Width, below));
-            }
-            else
-            {
-                return false;
-            }
-
-            if (dst.IsEmpty)
+            if (!StaysOutOfMovedArea(k, dx, dy, ref dst, in cin))
             {
                 return false;
             }
@@ -273,6 +290,74 @@ public sealed partial class DisplayList
 
         LastMoveRefusal = null;
         return true;
+    }
+
+    // One item that is not moved by the scroll. True when the copy can go on, with the destination cut so that neither it nor its source meets
+    // the item unless the item looks the same at every height.
+    private bool StaysOutOfMovedArea(int k, float dx, float dy, ref RectF dst, in RectF cin)
+    {
+        ref ItemRecord r = ref _items[k];
+        if (r.Kind is >= ItemKind.PushClipRect and <= ItemKind.EndTag or ItemKind.PushFilter or ItemKind.PopFilter or ItemKind.PushMask or ItemKind.PopMask or ItemKind.PushMaskLayer or ItemKind.PopMaskLayer or ItemKind.PushHostScope or ItemKind.PopHostScope)
+        {
+            return true;
+        }
+
+        // The pixels that are copied and the ones they are copied from.
+        RectF area = RectF.Union(dst, new RectF(dst.X - dx, dst.Y - dy, dst.Width, dst.Height));
+        if (r.Device.IsEmpty || !r.Device.Touches(area))
+        {
+            return true;
+        }
+
+        if (StaticItemKeepsLook(k, in cin))
+        {
+            return true;
+        }
+
+        LastMoveRefusal = "static " + r.Kind + " " + k;
+
+        // Content that is not the same at every height is left out of the destination, as a band of the width (or height) it spans, when the move runs
+        // along the other axis: a bar at the edge, an overlay in a corner. A bar that spans the whole destination across the move is left out along
+        // the move instead, together with the strip its pixels would be copied into.
+        RectF d = r.Device;
+        RectF cut;
+        if (dx == 0f)
+        {
+            float left = d.X - dst.X, right = dst.Right - d.Right;
+            cut = left >= right ? RectF.Intersect(dst, new RectF(dst.X, dst.Y, Math.Max(left, 0f), dst.Height)) : RectF.Intersect(dst, new RectF(d.Right, dst.Y, right, dst.Height));
+            RectF along = CutAlongMove(dst, d, dy, vertical: true);
+            cut = cut.IsEmpty || along.Width * along.Height > cut.Width * cut.Height ? along : cut;
+        }
+        else if (dy == 0f)
+        {
+            float above = d.Y - dst.Y, below = dst.Bottom - d.Bottom;
+            cut = above >= below ? RectF.Intersect(dst, new RectF(dst.X, dst.Y, dst.Width, Math.Max(above, 0f))) : RectF.Intersect(dst, new RectF(dst.X, d.Bottom, dst.Width, below));
+            RectF along = CutAlongMove(dst, d, dx, vertical: false);
+            cut = cut.IsEmpty || along.Width * along.Height > cut.Width * cut.Height ? along : cut;
+        }
+        else
+        {
+            return false;
+        }
+
+        dst = cut;
+        return !dst.IsEmpty;
+    }
+
+    // What is left of the destination on the larger side of a bar (and of the strip the bar's pixels would be copied into) along the move.
+    private static RectF CutAlongMove(RectF dst, RectF bar, float move, bool vertical)
+    {
+        float lo = vertical ? bar.Y : bar.X, hi = vertical ? bar.Bottom : bar.Right;
+        float from = vertical ? dst.Y : dst.X, to = vertical ? dst.Bottom : dst.Right;
+        float a = Math.Min(lo, lo + move), b = Math.Max(hi, hi + move);
+        float before = a - from, after = to - b;
+        float start = before >= after ? from : b, length = before >= after ? before : after;
+        if (!(length > 0f))
+        {
+            return RectF.Empty;
+        }
+
+        return vertical ? new RectF(dst.X, start, dst.Width, length) : new RectF(start, dst.Y, length, dst.Height);
     }
 
     // The root-space area the content of a clip push can reach: its shape cut by the clips around it. Empty when it is clipped away entirely.

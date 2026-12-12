@@ -262,15 +262,15 @@ public class StructuralPatchTests
         }
     }
 
-    private static MutableDocument TimingPage(int rows)
+    private static MutableDocument TimingPage(int rows, bool ordered = false)
     {
-        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}</style><body style=\"margin:0;font:14px/20px sans-serif\"><span id=lb>Title</span><div id=v style=\"background:#fff;width:300px\">" + string.Concat(Enumerable.Range(0, 30).Select(i => "<div style=\"height:20px\">item number " + i + "</div>")) + "</div><ul id=list style=\"margin:0;padding:0;list-style:none\">");
+        var html = new StringBuilder("<!DOCTYPE html><style>.r{margin:0}</style><body style=\"margin:0;font:14px/20px sans-serif\"><span id=lb>Title</span><div id=v style=\"background:#fff;width:300px\">" + string.Concat(Enumerable.Range(0, 30).Select(i => "<div style=\"height:20px\">item number " + i + "</div>")) + (ordered ? "</div><ol id=list style=\"margin:0;padding:0 0 0 40px\">" : "</div><ul id=list style=\"margin:0;padding:0;list-style:none\">"));
         for (int i = 0; i < rows; i++)
         {
             html.Append(CultureInfo.InvariantCulture, $"<li class=r>row {i}</li>");
         }
 
-        return MutableDocument.Parse(html.Append("</ul></body>").ToString());
+        return MutableDocument.Parse(html.Append(ordered ? "</ol></body>" : "</ul></body>").ToString());
     }
 
     /// <summary>Flush and repaint of one edit to a long list, with and without following fragments in place. Runs only when ONERENDER_TIMING is set.</summary>
@@ -290,6 +290,15 @@ public class StructuralPatchTests
     [InlineData("swap", 100000)]
     [InlineData("label", 100000)]
     [InlineData("rebind", 100000)]
+    [InlineData("class", 1000)]
+    [InlineData("class", 20000)]
+    [InlineData("class", 100000)]
+    [InlineData("olrowadd", 1000)]
+    [InlineData("olrowdel", 1000)]
+    [InlineData("olrowadd", 20000)]
+    [InlineData("olrowdel", 20000)]
+    [InlineData("olrowadd", 100000)]
+    [InlineData("olrowdel", 100000)]
     public void TimeAnEdit(string edit, int rows)
     {
         if (Environment.GetEnvironmentVariable("ONERENDER_TIMING") is null)
@@ -327,7 +336,9 @@ public class StructuralPatchTests
     private static string TimeOnce(string edit, int rows, bool follow)
     {
         var fonts = FontProviders.CreateDefault();
-        MutableDocument md = TimingPage(rows);
+        bool ordered = edit.StartsWith("ol", StringComparison.Ordinal);
+        string kind = ordered ? edit[2..] : edit;
+        MutableDocument md = TimingPage(rows, ordered);
         var page = InteractivePage.Create(md, new HtmlPageOptions(fonts) { ViewportWidth = 960, ViewportHeight = 700, Scrollbars = OneRender.Layout.ScrollbarMode.Classic }, null);
         var painter = new Painter();
         var list = new RetainedDisplayList();
@@ -342,7 +353,7 @@ public class StructuralPatchTests
         }
 
         var added = new List<MutableNode>();
-        if (edit == "rowdel")
+        if (kind == "rowdel")
         {
             for (int i = 0; i < 30; i++)
             {
@@ -370,10 +381,14 @@ public class StructuralPatchTests
         for (int i = 0; i < 16; i++)
         {
             long s0 = Stopwatch.GetTimestamp();
-            switch (edit)
+            switch (kind)
             {
                 case "label":
                     md.Root.QuerySelector("#lb").SetTextContent("Title " + n++);
+                    break;
+                case "class":
+                    // A class toggled on one element near the top of the page (a value-only commit).
+                    md.Root.QuerySelector("#lb").SetAttribute("class", n++ % 2 == 0 ? "on" : "off");
                     break;
                 case "rowadd":
                     MutableNode li = md.CreateElement("li");
@@ -450,7 +465,7 @@ public class StructuralPatchTests
         cascades.Sort();
         applies.Sort();
         hits.Sort();
-        string parts = $"restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
+        string parts = $"prepare {page.Page.LastPrepareMs:F2} place {page.Page.LastPlaceMs:F2} styled {page.Page.LastStyledMs:F2} display {page.Page.LastDisplayCheckMs:F2} boxes+layout {page.Page.LastBoxesLayoutMs:F2} rebase {page.LastRebaseMs:F2}; restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
         return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; {parts}patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
     }
 
