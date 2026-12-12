@@ -624,11 +624,10 @@ public sealed partial class InteractivePage
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (applied)
         {
-            if (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version || _page.Fragments.SpliceVersion == _page.Fragments.Version)
+            if (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version)
             {
-                // Typed text, a box that changed size and kept its place in the flow, or children that came, went or moved inside a box laid out alone:
-                // a layout of one box alone (and the siblings it moved) leaves the index of everything else as it was. The index decides for itself
-                // whether it can be refreshed from that box (it is built in full when it cannot).
+                // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
+                // index of everything else as it was.
                 _hits.RebuildAfterSplice();
             }
             else

@@ -170,7 +170,7 @@ public class StructuralEditTimingTests
             ph[9] = hp.Updater.LastLayoutMs;
             if (e < bestEdit)
             {
-                why = hp.Updater.ContainedRefusal + " " + hp.Updater.ContainedRefusalDetail;
+                why = hp.Updater.ContainedRefusal + " " + hp.Updater.ContainedRefusalDetail + " hits:" + page.Hits.LastRefreshWhy;
                 bestEdit = e;
                 Array.Copy(ph, best, ph.Length);
             }
