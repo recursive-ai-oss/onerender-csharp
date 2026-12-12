@@ -1,0 +1,26 @@
+<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>
+body{margin:0;font:12px/16px Arial,sans-serif}
+.f{display:flex;gap:4px;margin:4px 6px;background:#eee;width:300px}.f>div{background:#fc8;padding:4px 8px}
+.g{display:grid;gap:4px;margin:4px 6px;background:#eee;width:300px}.g>div{background:#8f8;padding:4px}
+</style></head><body>
+<div class="f" style="flex-wrap:wrap"><div style="width:120px">a</div><div style="width:120px">b</div><div style="width:120px">c</div></div>
+<div class="f" style="flex-wrap:wrap-reverse;height:60px;align-content:flex-start"><div style="width:120px">a</div><div style="width:120px">b</div><div style="width:120px">c</div></div>
+<div class="f" style="justify-content:space-between"><div>a</div><div>b</div><div>c</div></div>
+<div class="f" style="justify-content:center"><div>a</div><div>b</div></div>
+<div class="f" style="justify-content:left"><div>a</div><div>b</div></div>
+<div class="f" style="justify-content:right"><div>a</div><div>b</div></div>
+<div class="f"><div style="margin-inline-start:auto">a</div><div>b</div></div>
+<div class="f"><div style="margin-left:auto">a</div><div>b</div></div>
+<div class="f"><div style="order:2">a</div><div style="order:1">b</div></div>
+<div class="f" style="flex-direction:row-reverse;justify-content:flex-start"><div>a</div><div>b</div></div>
+<div class="f" style="flex-direction:column;height:80px;width:300px"><div style="align-self:flex-start">fs</div><div style="align-self:start">st</div><div style="align-self:end">en</div><div style="align-self:self-start">ss</div></div>
+<div class="g" style="grid-template-columns:50px 1fr 80px;justify-content:end"><div>1</div><div>2</div><div>3</div></div>
+<div class="g" style="grid-template-columns:50px 80px;justify-content:start"><div>1</div><div>2</div></div>
+<div class="g" style="grid-template-columns:50px 80px;justify-content:left"><div>1</div><div>2</div></div>
+<div class="g" style="grid-template-columns:repeat(3,60px);justify-items:start"><div>1</div><div>2</div><div>3</div></div>
+<div class="g" style="grid-template-areas:'a a b' 'c d d';grid-template-columns:repeat(3,60px)"><div style="grid-area:a">A</div><div style="grid-area:b">B</div><div style="grid-area:c">C</div><div style="grid-area:d">D</div></div>
+<div class="g" style="grid-template-columns:repeat(3,60px);grid-auto-flow:column dense;grid-template-rows:auto auto"><div>1</div><div>2</div><div>3</div></div>
+<div class="g" style="grid-template-columns:[a] 60px [b] 60px;"><div style="grid-column:b / span 1">B</div><div style="grid-column:-1">last</div></div>
+<div class="g" style="grid-template-columns:100px 100px;position:relative;height:50px"><div style="position:absolute;grid-column:2;inset-inline-start:0;width:30px">abs</div></div>
+<div style="display:flow-root;margin:4px 6px;background:#eee;width:300px"><div style="float:left;background:#f88;width:40px">fl</div><div style="float:right;background:#8f8;width:40px">fr</div><div style="float:inline-start;background:#88f;width:40px">fis</div>text wrapping around floats of several kinds lorem ipsum dolor</div>
+</body></html>

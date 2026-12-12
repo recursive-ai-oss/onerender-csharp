@@ -1,0 +1,29 @@
+<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>
+body{margin:0;font:12px/16px Arial,sans-serif}
+.s{margin:4px 6px;background:#eee}
+.sc{width:180px;height:50px;overflow:auto;margin:4px 6px;border:1px solid #444;display:inline-block;vertical-align:top}
+.sc>div{width:400px;height:100px;background:linear-gradient(90deg,#fcc,#cfc,#ccf)}
+.sc2{width:180px;height:50px;overflow:scroll;margin:4px 6px;border:1px solid #444;display:inline-block;vertical-align:top}
+.sc2>div{width:400px;height:100px;background:linear-gradient(90deg,#fcc,#cfc,#ccf)}
+.sc3{width:180px;height:50px;overflow:auto;margin:4px 6px;border:1px solid #444;display:inline-block;vertical-align:top;direction:ltr}
+.sc3>div{width:400px;height:100px;background:linear-gradient(90deg,#fcc,#cfc,#ccf)}
+.ab{position:relative;height:30px;margin:4px 6px;background:#eee}.ab>span{position:absolute;background:#f88;padding:2px}
+fieldset{margin:4px 6px}
+</style></head><body>
+<div class="sc"><div></div></div><div class="sc2"><div></div></div><div class="sc3"><div></div></div>
+<div class="ab"><span style="inset-inline-start:10px;top:2px">start 10</span><span style="left:10px;bottom:2px">left 10</span><span style="right:10px;top:2px">right 10</span><span style="top:2px">static x</span></div>
+<div class="s"><input value="rtl input" style="width:120px"> <input type="checkbox" checked> <input type="radio" checked> <select><option>one</option></select> <button>btn</button> <textarea style="width:100px;height:30px">area text</textarea></div>
+<div class="s"><input type="range" value="30" style="width:120px"> <progress value="30" max="100"></progress> <meter value="0.6"></meter> <input type="number" value="12" style="width:70px"> <input type="text" placeholder="placeholder" style="width:100px"></div>
+<div class="s"><ul style="margin:0"><li>item</li></ul><ol style="margin:0"><li>item</li></ol></div>
+<fieldset><legend>legend</legend>content</fieldset>
+<details open><summary>summary</summary>details body</details>
+<div class="s" style="text-indent:20px">indented first line of a longer paragraph that wraps to a second line because it is quite long text here, ok more words please</div>
+<div class="s" style="width:200px;margin-inline:auto;text-align-last:end;text-align:justify">justified text with last line end aligned example text of some length</div>
+<div class="s"><span style="margin-left:20px;background:#fc8">ml20</span> <span style="margin-right:20px;background:#8cf">mr20</span> <bdi>bdi</bdi> <span dir="ltr">LTR run</span> <span dir="auto">english auto</span></div>
+<div class="s" style="width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">a long line of text that gets ellipsis</div>
+<div class="s" style="background:linear-gradient(to right,#f00,#00f);height:10px"></div>
+<div class="s" style="background:url(data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10'%3E%3Crect width='10' height='10' fill='red'/%3E%3C/svg%3E) no-repeat;height:12px;background-position:right 5px top 0"></div>
+<div class="s" style="height:40px;position:relative"><div style="position:sticky;inset-inline-start:0;width:30px;background:#fc8;display:inline-block">sticky</div></div>
+<div class="s" style="resize:both;overflow:auto;width:100px;height:30px">resize</div>
+<table style="margin:4px 6px;border:1px solid"><caption style="caption-side:inline-start">cap</caption><tr><td>1</td><td>2</td></tr></table>
+</body></html>

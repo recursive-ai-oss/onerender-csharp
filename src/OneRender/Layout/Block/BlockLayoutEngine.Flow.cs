@@ -200,13 +200,17 @@ public sealed partial class BlockLayoutEngine
         double size = v.FontSize;
         // CSS Lists 3 section 3.1: the marker sits against the start of the item's first line, which a float beside the item shortens (CSS2 9.4.2).
         double lineStart = 0;
+        double lineEnd = f.ContentWidth;
         if (_bsp > 0)
         {
-            ((IExclusionSpace)this).Query(f.BfcTop, PlaceholderInlineLayout.LineHeight(in v), f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out _, out _);
+            ((IExclusionSpace)this).Query(f.BfcTop, PlaceholderInlineLayout.LineHeight(in v), f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out double re, out _);
             lineStart = Math.Max(0, rs - f.BfcLeft);
+            lineEnd = Math.Max(0, re - f.BfcLeft);
         }
 
-        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(lineStart - size, f.ContentTop, size, PlaceholderInlineLayout.LineHeight(in v)));
+        // In a right-to-left item the first line starts at its right edge, so the marker hangs beyond that edge.
+        double markerX = v.Direction == DirectionKind.Rtl ? lineEnd : lineStart - size;
+        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(markerX, f.ContentTop, size, PlaceholderInlineLayout.LineHeight(in v)));
         _ = mf;
     }
 

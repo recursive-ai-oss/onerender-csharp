@@ -226,6 +226,14 @@ public sealed partial class Painter
         }
 
         // Probe: the chevron's arms run at 45 degrees, 4 px across each, and its outer tip is 5.6 px below the top of the strokes.
+        // In a right-to-left drop-down the arrow sits against the left edge, mirrored (Chrome's capture).
+        if (v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            float left = r.X;
+            FillPolyline3(ControlId(f, 2), left + 5f, cy - 2.4f, left + 9f, cy + 1.6f, left + 13f, cy - 2.4f, 2f, c);
+            return;
+        }
+
         FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
     }
 

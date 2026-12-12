@@ -794,10 +794,17 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
-    private string OrdinalText(int ordinal, string type)
+    private string OrdinalText(int ordinal, string type, int mode)
     {
         var sb = new System.Text.StringBuilder(16);
-        CounterStyles.Append(sb, ordinal, type, _gcConfigured ? _gc!.User : null);
+        CounterStyles.UserSet? user = _gcConfigured ? _gc!.User : null;
+        if (user is null && mode != 0 && type.StartsWith("disclosure-", StringComparison.OrdinalIgnoreCase))
+        {
+            // The disclosure styles point by direction and writing mode (CSS Counter Styles 3 section 7.3) even when the document defines no style of its own.
+            user = new CounterStyles.UserSet { Mode = mode };
+        }
+
+        CounterStyles.Append(sb, ordinal, type, user);
         return sb.ToString();
     }
 
@@ -920,7 +927,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
+                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type, (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0))) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
             };
         }
 

@@ -1,0 +1,15 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{margin:0;font:12px/16px Arial,sans-serif}
+.h{display:inline-block;margin:6px;vertical-align:top}
+.x{background:#8cf;padding-inline-start:10px;padding-block-start:4px;margin-inline-start:6px;border-inline-start:5px solid red;border-block-start:3px solid green;inline-size:60px;block-size:50px;min-block-size:20px;margin-block-end:8px;border-start-start-radius:16px;inset-inline-start:0}
+.p{outline:1px solid #888}
+</style></head><body>
+<div class="h p" style="writing-mode:vertical-rl;height:150px;width:150px"><div class="x">vrl ltr</div><div class="x">two</div></div>
+<div class="h p" style="writing-mode:vertical-lr;height:150px;width:150px"><div class="x">vlr ltr</div><div class="x">two</div></div>
+<div class="h p" style="writing-mode:vertical-rl;direction:rtl;height:150px;width:150px"><div class="x">vrl rtl</div><div class="x">two</div></div>
+<div class="h p" style="writing-mode:vertical-lr;direction:rtl;height:150px;width:150px"><div class="x">vlr rtl</div><div class="x">two</div></div>
+<div class="h p" style="writing-mode:sideways-lr;height:150px;width:150px"><div class="x">sw-lr</div></div>
+<div class="h p" style="writing-mode:horizontal-tb;direction:rtl;width:150px"><div class="x">htb rtl</div></div>
+<div style="writing-mode:vertical-rl"><div class="h x" style="position:relative;inset-inline-start:10px;inset-block-start:5px">rel</div></div>
+<div class="h p" style="writing-mode:vertical-rl;height:150px;width:150px;direction:rtl"><div style="text-align:start;background:#eee">start</div><div style="text-align:end;background:#ddd">end</div></div>
+</body></html>
