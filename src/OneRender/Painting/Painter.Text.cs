@@ -343,7 +343,26 @@ public sealed partial class Painter
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
+        if (_selFgFrom >= 0 && !trimmed && SelectedGlyphWindow(in run, first, kept, start, out int selLo, out int selHi))
+        {
+            // Selected text (::selection { color }): the glyphs inside the highlight are drawn in its color instead of the text's, and the rest as usual,
+            // so no glyph is drawn twice and no edge of the text's own color shows around the selected one.
+            PaintColor fill = ToColor(v.Ext.FillColor, color);
+            DrawGlyphWindow(Id(f, 2), in run, f, ox, oy, gridOrigin, first, selLo, start, length, fill);
+            DrawGlyphWindow(Id2(f, 44, 0), in run, f, ox, oy, gridOrigin, selLo, selHi + 1, start, length, _selFg);
+            DrawGlyphWindow(Id2(f, 44, 1), in run, f, ox, oy, gridOrigin, selHi + 1, first + kept, start, length, fill);
+            for (int k = 0; k < kept; k++)
+            {
+                _gx[k] = C(Q4096(_absX[f] + xs[first + k]) - gridOrigin);
+                _gy[k] = C(ys[first + k]);
+                _gc[k] = Math.Clamp(clusters[first + k] - start, 0, length);
+            }
+        }
+        else
+        {
+            DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
+        }
+
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0)
         {
@@ -361,6 +380,70 @@ public sealed partial class Painter
             // The ellipsis follows the last content of the line, so it comes last in the list too.
             DrawEllipsisOnce(f);
         }
+    }
+
+    // The glyphs of the run's window [first, first + kept) whose text the selection colors, as indexes into the run: false when they are not one stretch.
+    private bool SelectedGlyphWindow(in GlyphRun run, int first, int kept, int start, out int lo, out int hi)
+    {
+        ReadOnlySpan<int> clusters = _tree.GlyphClusters(in run);
+        lo = hi = -1;
+        int matches = 0;
+        for (int g = first; g < first + kept; g++)
+        {
+            int c = clusters[g] - start;
+            if (c >= _selFgFrom && c < _selFgTo)
+            {
+                lo = lo < 0 ? g : lo;
+                hi = g;
+                matches++;
+            }
+        }
+
+        return matches > 0 && hi - lo + 1 == matches;
+    }
+
+    // Draws the glyphs g0 to g1 (exclusive) of a run as one item that carries only their part of the text.
+    private void DrawGlyphWindow(ItemId id, in GlyphRun run, int f, float ox, float oy, double gridOrigin, int g0, int g1, int start, int length, PaintColor color)
+    {
+        int n = g1 - g0;
+        if (n <= 0)
+        {
+            return;
+        }
+
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run);
+        ReadOnlySpan<double> ys = _tree.GlyphY(in run);
+        ReadOnlySpan<int> clusters = _tree.GlyphClusters(in run);
+        int tmin = int.MaxValue, tmax = 0;
+        for (int k = 0; k < n; k++)
+        {
+            _gx[k] = C(Q4096(_absX[f] + xs[g0 + k]) - gridOrigin);
+            _gy[k] = C(ys[g0 + k]);
+            int c = Math.Clamp(clusters[g0 + k] - start, 0, length);
+            _gc[k] = c;
+            tmin = Math.Min(tmin, c);
+            tmax = Math.Max(tmax, c);
+        }
+
+        int tend = length;
+        for (int k = 0; k < clusters.Length; k++)
+        {
+            int c = Math.Clamp(clusters[k] - start, 0, length);
+            if (c > tmax && c < tend)
+            {
+                tend = c;
+            }
+        }
+
+        for (int k = 0; k < n; k++)
+        {
+            _gc[k] -= tmin;
+        }
+
+        ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(f)).Text;
+        int s0 = Math.Clamp(start, 0, all.Length);
+        ReadOnlySpan<char> text = all.Slice(s0, Math.Clamp(length, 0, all.Length - s0)).Slice(tmin, Math.Max(0, tend - tmin));
+        DrawRun(id, in run, ox, oy, color, n, text, 0f, g0);
     }
 
     // CSS Text 3 §4.1.1: a control character other than a tab or a segment break is not removed or hidden; it is shown. A face has no

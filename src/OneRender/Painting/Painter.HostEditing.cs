@@ -12,6 +12,9 @@ public sealed partial class Painter
     private const int HostPart = 24;
 
     private HostEditView? _hostEdit;
+
+    // The view carries only the selected range: no caret or preedit whose items have fixed places, so a fragment may paint more or fewer items than before.
+    private bool _hostOnlyRange;
     private int _hostCaretBox = -1;
     private int _hostCaretFragment = -1;
     private int _hostEmptyBox = -1;
@@ -23,9 +26,11 @@ public sealed partial class Painter
     private void ResolveHostEditing(in PaintOptions options)
     {
         _hostEdit = null;
+        _hostOnlyRange = false;
         _hostCaretBox = _hostCaretFragment = _hostEmptyBox = _hostCompBox = -1;
         _hostEmptyDone = false;
         HostEditView? v = options.HostEditing;
+        ResolvePageSelection(v);
         if (v is null)
         {
             return;
@@ -43,12 +48,13 @@ public sealed partial class Painter
         _hostEmptyBox = v.CaretTextSource < 0 && v.CaretElementSource >= 0 ? BoxOfSource(styled, v.CaretElementSource) : -1;
         _hostEmptyNode = _hostEmptyBox >= 0 ? styled.FindBySource(v.CaretElementSource) : default;
         _hostCompBox = v.CompositionTextSource >= 0 ? BoxOfSource(styled, v.CompositionTextSource) : -1;
-        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0)
+        if (segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0 && !_selRange)
         {
             return;
         }
 
         _hostEdit = v;
+        _hostOnlyRange = _selRange && segs == 0 && _hostCaretBox < 0 && _hostEmptyBox < 0 && _hostCompBox < 0;
         if (_hostCaretBox >= 0)
         {
             // The fragment that holds the caret (found in the off phase of the blink too, where it paints a transparent item so that a blink rewrites it in place): the one whose text covers its offset, else the last one that ends there.
@@ -93,6 +99,11 @@ public sealed partial class Painter
         if (_recolor || (FragmentKind)_tree.KindOf(f) != FragmentKind.Text)
         {
             return false;
+        }
+
+        if (_selRange && PaintSelectedText(f))
+        {
+            return true;
         }
 
         int box = _tree.BoxOf(f);
@@ -209,6 +220,7 @@ public sealed partial class Painter
 
     private void SnapshotHostEditing()
     {
+        SnapshotPageSelection();
         _jhCaretFragment = _hostEdit is null ? -1 : _hostCaretFragment;
         _jhEmptyBox = _hostEdit is null ? -1 : _hostEmptyBox;
         _jhCompBox = _hostEdit is null ? -1 : _hostCompBox;
@@ -226,6 +238,11 @@ public sealed partial class Painter
     // by box, so the boxes of text are left for the caller's single scan (it reads _tbMark).
     private bool MarkHostEditing(ref bool textTouched)
     {
+        if (!MarkPageSelection())
+        {
+            return false;
+        }
+
         if (_jhCaretFragment >= 0)
         {
             Mark(_jhCaretFragment);

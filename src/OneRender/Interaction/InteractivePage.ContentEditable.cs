@@ -1071,16 +1071,17 @@ public sealed partial class InteractivePage
             _hostActivity = time;
         }
 
-        if (_mutable is null || _snap is null || _selAnchor.IsNull || Active() is not null)
+        if (_selAnchor.IsNull || Active() is not null)
         {
             DetachHostView();
             return;
         }
 
-        Node host = HostOf(_selFocus);
-        if (host.IsNull || !HostOf(_selAnchor).Equals(host) || !HostAcceptsKeys(host))
+        Node host = _mutable is null || _snap is null ? default : HostOf(_selFocus);
+        if (_mutable is null || _snap is null || host.IsNull || !HostOf(_selAnchor).Equals(host) || !HostAcceptsKeys(host))
         {
-            DetachHostView();
+            // Not an editing host: the selected page text is drawn selected, and there is no caret.
+            ShowPageSelection();
             return;
         }
 
@@ -1130,6 +1131,22 @@ public sealed partial class InteractivePage
         _hostVisible = collapsed && BlinkOn(time);
         v.CaretVisible = _hostVisible;
         _page.Form.HostView = v;
+    }
+
+    // The view for a selection outside editing hosts: the selected range alone.
+    private void ShowPageSelection()
+    {
+        HostEditView v = _hostView;
+        v.Clear();
+        _hostVisible = false;
+        if (SetPageSelectionRange(v))
+        {
+            _page.Form.HostView = v;
+        }
+        else
+        {
+            _page.Form.HostView = null;
+        }
     }
 
     private bool BlinkOn(double now) => Math.Floor(Math.Max(0, now - _hostActivity) / HostBlinkHalfPeriod) % 2 == 0;

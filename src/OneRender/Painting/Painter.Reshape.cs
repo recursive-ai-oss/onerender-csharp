@@ -198,7 +198,7 @@ public sealed partial class Painter
 
         // What the editing view touched before and touches now has to lie in the block: the rest of the page is not painted again.
         ResolveHostEditing(in options);
-        if (_hostEdit is not null || _jhCaretFragment >= 0 || _jhSegCount > 0 || _jhEmptyBox >= 0 || _jhCompBox >= 0)
+        if (_hostEdit is not null || _jsRange || _jhCaretFragment >= 0 || _jhSegCount > 0 || _jhEmptyBox >= 0 || _jhCompBox >= 0)
         {
             if (!HostEditingInside(r, rBox))
             {
@@ -363,6 +363,12 @@ public sealed partial class Painter
 
     private bool HostEditingInside(int r, int rBox)
     {
+        if (_selRange || _jsRange)
+        {
+            // Which text of the block is selected depends on the whole range: the page is painted again.
+            return false;
+        }
+
         if (_jhCaretFragment >= 0 && !_tree.IsDead(_jhCaretFragment) && !InsideFragmentQuiet(_jhCaretFragment, r))
         {
             return false;
