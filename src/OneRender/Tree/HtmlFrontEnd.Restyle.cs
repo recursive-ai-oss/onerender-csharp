@@ -79,6 +79,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             if (!string.Equals(markup, tree.ReplacedSourceOf(node), StringComparison.Ordinal))
             {
                 tree.SetReplacedSource(node, markup);
+                if (tree.FirstChildOf(node) >= 0)
+                {
+                    SetForeignSegments(styles, element, node, resolved, CollectForeignObjects(styles, element), null);
+                }
+
                 tree.NoteReplaced(node);
             }
         }
@@ -117,6 +122,15 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             ApplySvgPercentSize(element, node);
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, prior);
+            if (tree.FirstChildOf(node) >= 0)
+            {
+                resolved = ForeignHostStyle(resolved);
+            }
+        }
+
+        if (parent >= 0 && IsForeignObject(element) && tree.ReplacedOf(parent) == ReplacedKind.Svg)
+        {
+            resolved = ForeignObjectStyle(element, cascaded, resolved, tree.StyleOf(parent));
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Equals("img", StringComparison.Ordinal))

@@ -1620,6 +1620,11 @@ public sealed partial class Painter
             _scopes--;
         }
 
+        if (_boxes.Styled.HasForeign && _boxes.Make(_tree.BoxOf(frag)).Node is { IsNull: false } foreign && foreign.ForeignTail is { } tail)
+        {
+            PaintForeignTail(frag, tail);
+        }
+
         if (_stack[top].ClampClip)
         {
             _list.PopClip();

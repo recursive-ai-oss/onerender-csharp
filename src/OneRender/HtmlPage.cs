@@ -1153,6 +1153,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             (Node node, string path) = stack.Pop();
             if (Fragments.TryGetBorderBox(node, out Rect r))
             {
+                if (Styled.HasForeign && IsInForeignObject(node) && TryForeignObjectBox(node, ref svgHits, out Rect mapped))
+                {
+                    r = mapped;
+                }
+
                 result.Add(new ElementBox(path, node.LocalName, r.X, r.Y, r.Width, r.Height));
             }
             else if (TrySvgElementBox(node, ref svgHits, svgScenes, out Rect sr))
@@ -1188,6 +1193,41 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
 
         return result;
+    }
+
+    private static bool IsInForeignObject(Node node)
+    {
+        for (Node a = node; !a.IsNull && a.IsElement; a = a.Parent)
+        {
+            if (a.Namespace == ElementNamespace.Svg && a.LocalName.Equals("foreignObject", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // SVG 2 §13.5: a foreignObject and what is inside it sit where the svg's user space puts them, not at the viewport-sized box the content is
+    // laid out in. Like the other elements of an svg, they report the box the drawing shows, which is the bounding box of the transformed box.
+    private bool TryForeignObjectBox(Node element, ref HitTester? hits, out Rect rect)
+    {
+        rect = default;
+        StyledNode s = Styled.FindBySource(element.Index);
+        if (s.IsNull)
+        {
+            return false;
+        }
+
+        Fragment first = Fragments.FragmentOf(Fragments.Boxes.PrincipalBox(s));
+        if (first.IsNull)
+        {
+            return false;
+        }
+
+        hits ??= new HitTester(Fragments) { Fonts = Options.Fonts, SvgGeometry = Options.SvgGeometry };
+        rect = hits.ToViewport(first, hits.AbsoluteBox(first.Index));
+        return true;
     }
 
     // An element inside an inline svg has no box of its own: its box is where the svg's drawing puts it (CSSOM View: the bounding box of the

@@ -15,7 +15,7 @@ namespace OneRender.Interaction;
 /// <remarks>
 /// Elements are tested in reverse document order, so the last one drawn is hit first. A <c>use</c> element is the target for what it
 /// instantiates. Text is hit by an estimated box (the advance of every character is taken as half the font size), because the
-/// scene has no font access. Not modeled: dashes in stroke hit regions, markers, clipping by <c>clip-path</c> and masks, and <c>foreignObject</c>.
+/// scene has no font access. Not modeled: dashes in stroke hit regions, markers, and clipping by <c>clip-path</c> and masks. A <c>foreignObject</c> is not a shape here: the scene only records where it goes (<see cref="TryForeign"/>), and its HTML is hit by the page's own boxes.
 /// The build is iterative and bounded by <see cref="MaxItems"/> and <see cref="MaxFrames"/>.
 /// </remarks>
 internal sealed class SvgHitScene
@@ -66,9 +66,10 @@ internal sealed class SvgHitScene
     }
 
     /// <summary>Builds the scene of <paramref name="root"/>, which is drawn into a content box of the given size.</summary>
-    public static SvgHitScene Build(string markup, Node root, double width, double height, IFontProvider? fonts = null, ISvgGeometry? geometry = null)
+    public static SvgHitScene Build(string markup, Node root, double width, double height, IFontProvider? fonts = null, ISvgGeometry? geometry = null, double userScale = 1)
     {
         var s = new SvgHitScene(markup, root.IsNull ? null : root.Document, root.IsNull ? -1 : root.Index);
+        s._userScale = userScale;
         s.Width = width;
         s.Height = height;
         s._fonts = fonts;
@@ -786,6 +787,18 @@ internal sealed class SvgHitScene
         public Node UseTarget;
     }
 
+    /// <summary>Where a <c>foreignObject</c> sits: the transform from its user space (before its x and y) to the content box, and its viewport in that space.</summary>
+    internal readonly record struct ForeignPlacement(M Ctm, double X, double Y, double Width, double Height, double ViewportWidth, double ViewportHeight);
+
+    private Dictionary<int, ForeignPlacement>? _foreign;
+
+    /// <summary>The placement of the <c>foreignObject</c> with the given document element index, once the scene is built.</summary>
+    internal bool TryForeign(int domIndex, out ForeignPlacement placement)
+    {
+        placement = default;
+        return _foreign is not null && _foreign.TryGetValue(domIndex, out placement);
+    }
+
     private void BuildItems(double width, double height)
     {
         int root = 0;
@@ -909,6 +922,15 @@ internal sealed class SvgHitScene
                 return;
             case "image":
                 AddImage(el, target, in ctm, in p, vpW, vpH, f);
+                return;
+            case "foreignObject":
+                // SVG 2 §13.5: the HTML inside is laid out by the page, not drawn from here; only where it goes is recorded. A foreignObject
+                // reached through a use element has no layout box of its own.
+                if (f.UseTarget.IsNull && !_nodes[el].Dom.IsNull)
+                {
+                    (_foreign ??= [])[_nodes[el].Dom.Index] = new ForeignPlacement(ctm, Len(Attr(el, "x"), vpW, 0), Len(Attr(el, "y"), vpH, 0), Math.Max(0, Len(Attr(el, "width"), vpW, 0)), Math.Max(0, Len(Attr(el, "height"), vpH, 0)), vpW, vpH);
+                }
+
                 return;
             case "text":
                 AddText(el, target, in ctm, in p, vpW, vpH, f);
@@ -1110,8 +1132,11 @@ internal sealed class SvgHitScene
             return;
         }
 
-        map = M.Identity;
+        // One user unit is a CSS pixel, which a zoomed svg shows as zoom device pixels.
+        map = _userScale == 1 ? M.Identity : new M(_userScale, 0, 0, _userScale, 0, 0);
     }
+
+    private double _userScale = 1;
 
     private bool TryViewBox(int el, out double x, out double y, out double w, out double h)
     {
