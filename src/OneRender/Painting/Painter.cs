@@ -417,8 +417,20 @@ public sealed partial class Painter
         }
     }
 
+    // Where the last full paint spent its time, for measurements.
+    internal double LastPrepassMs, LastExecuteMs, LastRunMs;
+
+    // The classification a paint of the same tree can start from (see Run). Set only by the paint that follows a scroll past the cull margin.
+    private bool _reuseNext, _prepassNoPatch, _prepassElAny, _prepassClean, _prepassTags;
+    private int _prepassVersion, _prepassCount, _prepassElLine;
+    private FragmentTree? _prepassFor;
+
+    // Whether the last full paint reused the classification, for tests.
+    internal bool LastPaintReused;
+
     private void Run(in PaintOptions options, CancellationToken ct)
     {
+        long tRun = System.Diagnostics.Stopwatch.GetTimestamp();
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
@@ -431,18 +443,38 @@ public sealed partial class Painter
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
-        Array.Fill(_head, -1, 0, n * PhaseCount);
-        Array.Fill(_tail, -1, 0, n * PhaseCount);
-        Array.Fill(_outlineHead, -1, 0, n);
-        Array.Fill(_outlineTail, -1, 0, n);
-        int boxCount = _boxes.Count;
-        if (_boxOrdinal.Length < boxCount)
+        // A paint of the same tree again (a scroll past the margin) finds the classification of the last one still in the working arrays: the
+        // fragments' places in the paint order do not depend on where the scroll containers stand.
+        bool reuse = _reuseNext && !_trimmed && ReferenceEquals(_prepassFor, _tree) && _prepassVersion == _tree.Version && _prepassCount == n && _prepassClean && _prepassTags == options.Tags && _flags.Length >= n;
+        _reuseNext = false;
+        _prepassFor = null;
+        LastPaintReused = reuse;
+        if (!reuse)
         {
-            _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            Array.Fill(_head, -1, 0, n * PhaseCount);
+            Array.Fill(_tail, -1, 0, n * PhaseCount);
+            Array.Fill(_outlineHead, -1, 0, n);
+            Array.Fill(_outlineTail, -1, 0, n);
+            int boxCount = _boxes.Count;
+            if (_boxOrdinal.Length < boxCount)
+            {
+                _boxOrdinal = new int[Math.Max(boxCount, _boxOrdinal.Length * 2)];
+            }
+
+            Array.Clear(_boxOrdinal, 0, boxCount);
+            _sortCount = 0;
+        }
+        else
+        {
+            // What the last paint recorded while it drew: where each fragment's items went, and its scroll and sticky entries.
+            Array.Fill(_spanStart, -1, 0, n);
+            Array.Fill(_scrollEntryOf, -1, 0, n);
+            Array.Fill(_stickyEntryOf, -1, 0, n);
+            _noPatch = _prepassNoPatch;
+            _elAny = _prepassElAny;
+            _elLine = _prepassElLine;
         }
 
-        Array.Clear(_boxOrdinal, 0, boxCount);
-        _sortCount = 0;
         _skipBackground = -1;
         _skipBox = -1;
         _rootPaintsBackground = false;
@@ -474,7 +506,13 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
-        Prepass(n, ct);
+        long tPre = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!reuse)
+        {
+            Prepass(n, ct);
+        }
+
+        LastPrepassMs = System.Diagnostics.Stopwatch.GetElapsedTime(tPre).TotalMilliseconds;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -488,8 +526,22 @@ public sealed partial class Painter
         }
 
         _canvasCount = _list.Count - _canvasStart;
-        LinkSorted();
+        if (!reuse)
+        {
+            LinkSorted();
+        }
+
+        _prepassFor = _tree;
+        _prepassVersion = _tree.Version;
+        _prepassCount = n;
+        _prepassNoPatch = _noPatch;
+        _prepassElAny = _elAny;
+        _prepassElLine = _elLine;
+        _prepassTags = options.Tags;
+        _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        long tEx = System.Diagnostics.Stopwatch.GetTimestamp();
         Execute(ct);
+        LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(tEx).TotalMilliseconds;
         while (_list.TopIsTag)
         {
             _list.EndTag();
@@ -502,6 +554,7 @@ public sealed partial class Painter
         _vbEntries = _patchCount - _vbEntry;
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        LastRunMs = System.Diagnostics.Stopwatch.GetElapsedTime(tRun).TotalMilliseconds;
     }
 
     private void EnsureCapacity(int n)

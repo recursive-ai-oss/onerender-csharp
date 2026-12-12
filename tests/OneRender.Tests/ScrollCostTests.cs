@@ -103,6 +103,7 @@ public class ScrollCostTests
         var ro = new RasterOptions();
         double worstStep = 0, t = 1000, bestStep = double.MaxValue, bestFull = double.MaxValue, bestMoved = double.MaxValue, bestFloor = double.MaxValue;
         int items = list.Current.Count, moved = 0;
+        string split = "";
         for (int i = 0; i < 60; i++)
         {
             long s = Stopwatch.GetTimestamp();
@@ -113,6 +114,11 @@ public class ScrollCostTests
             }
 
             double step = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
+            if (step > 5 && i >= 10)
+            {
+                split = $" (heal{(painter.LastPaintReused ? " reusing the classification" : "")}: run {painter.LastRunMs:F1} = prepass {painter.LastPrepassMs:F1} + execute {painter.LastExecuteMs:F1})";
+            }
+
             bool hasMove = list.Damage.MoveCount > 0;
             // The whole damage drawn, as a host that ignores moves does; then the same step with the move.
             var copy = new RgbaImage(W, H, (byte[])surface.Pixels.Clone());
@@ -140,7 +146,7 @@ public class ScrollCostTests
         }
 
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt",
-            $"scroll-step rows={rows} items={items} wheel+patch {bestStep:F3} ms (the step that paints the band again {worstStep:F3} ms); raster whole damage {bestFull:F3} ms, with move {bestMoved:F3} ms ({moved} of 50 steps moved); 2x2 region {bestFloor:F3} ms\n");
+            $"scroll-step rows={rows} items={items} wheel+patch {bestStep:F3} ms (the step that paints the band again {worstStep:F3} ms); raster whole damage {bestFull:F3} ms, with move {bestMoved:F3} ms ({moved} of 50 steps moved){split}; 2x2 region {bestFloor:F3} ms\n");
     }
 
     private static string RegionPage(int rows)
@@ -366,7 +372,7 @@ public class ScrollCostTests
             var surface = DisplayListRasterizer.Render(list.Current, (int)(W * dpr), (int)(H * dpr), ro);
             list.ClearDamage();
             var rng = new Random(5);
-            int moves = 0, steps = 0;
+            int moves = 0, steps = 0, reused = 0;
             var refusals = new List<string>();
             double t = 1000;
             Node s = Ix.Id(page, "s");
@@ -403,6 +409,23 @@ public class ScrollCostTests
                     page.Repaint(painter, list, in options);
                 }
 
+                if (i % 7 == 3)
+                {
+                    // Two scrolls before the host draws: the first one's move no longer describes what changed.
+                    oc |= page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaY = 48, Time = t += 16 });
+                    if (painter.PatchScroll(list) < 0)
+                    {
+                        page.Repaint(painter, list, in options);
+                    }
+
+                    Assert.Equal(0, list.Damage.MoveCount);
+                }
+
+                if (list.Current.Count > 0 && painter.LastPaintReused)
+                {
+                    reused++;
+                }
+
                 moves += list.Damage.MoveCount;
                 if (list.Damage.MoveCount == 0 && (oc & InputOutcome.Scrolled) != 0 && refusals.Count < 3)
                 {
@@ -418,6 +441,91 @@ public class ScrollCostTests
             }
 
             File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", $"moves {name} dpr {dpr}: {moves} of {steps} scroll steps moved pixels (refused: {string.Join("; ", refusals)})\n");
+        }
+    }
+
+    private static string EditorInScroller(int rows, string editor) =>
+        Doc("<div id=s style='height:300px;overflow:auto'>" + editor + Rows2(rows, "height:20px") + "</div>");
+
+    public static TheoryData<string, int> EditCases()
+    {
+        var d = new TheoryData<string, int>();
+        foreach (string c in new[] { "grow-editor", "textarea", "input" })
+        {
+            foreach (int rows in new[] { 1000, 20000, 100000 })
+            {
+                d.Add(c, rows);
+            }
+        }
+
+        return d;
+    }
+
+    [Theory]
+    [MemberData(nameof(EditCases))]
+    public void EditInAScrollerCost(string name, int rows)
+    {
+        bool timing = Environment.GetEnvironmentVariable("ONERENDER_TIMING") is not null;
+        if (!timing && rows > 1000)
+        {
+            return;
+        }
+
+        string editor = name switch
+        {
+            "grow-editor" => "<div id=f contenteditable style='width:200px'>abc</div>",
+            "textarea" => "<textarea id=f style='display:block;width:200px;height:60px'>one two three</textarea>",
+            _ => "<input id=f style='display:block;width:200px' value='hello world'>",
+        };
+        var (page, painter, list, options) = Open(EditorInScroller(rows, editor));
+        var ro = new RasterOptions();
+        var surface = DisplayListRasterizer.Render(list.Current, W, H, ro);
+        list.ClearDamage();
+        Node f = Ix.Id(page, "f");
+        page.Focus(f);
+        page.SetSelection(f, 0, 0);
+        double t = 1000;
+        var steps = new List<(string Label, Action Act)> { ("type", () => page.InsertText("x", t += 16)) };
+        if (name == "grow-editor")
+        {
+            steps.Add(("enter", () => page.HandleKey(new KeyInput { Key = "Enter", Code = "Enter", Down = true, Time = t += 16 })));
+        }
+
+        steps.Add(("backspace", () => page.HandleKey(new KeyInput { Key = "Backspace", Code = "Backspace", Down = true, Time = t += 16 })));
+        var sb = new StringBuilder($"edit-in-scroller {name} rows={rows}:");
+        double[] best = new double[steps.Count];
+        Array.Fill(best, double.MaxValue);
+        for (int round = 0; round < (timing ? 8 : 3); round++)
+        {
+            for (int k = 0; k < steps.Count; k++)
+            {
+                long s0 = Stopwatch.GetTimestamp();
+                steps[k].Act();
+                page.Advance(t += 16);
+                page.Repaint(painter, list, in options);
+                double ms = Stopwatch.GetElapsedTime(s0).TotalMilliseconds;
+                if (round >= 2)
+                {
+                    best[k] = Math.Min(best[k], ms);
+                }
+
+                DisplayListRasterizer.RenderDamage(list.Current, surface, list.Damage, ro);
+                list.ClearDamage();
+                var fresh = new RetainedDisplayList();
+                new Painter().Paint(page.Page.Fragments, fresh, options);
+                Assert.True(DisplayListRasterizer.Render(fresh.Current, W, H, ro).Pixels.AsSpan().SequenceEqual(surface.Pixels), $"{name} {steps[k].Label} round {round}");
+            }
+        }
+
+        if (timing)
+        {
+            for (int k = 0; k < steps.Count; k++)
+            {
+                sb.Append($" {steps[k].Label} {best[k]:F3} ms;");
+            }
+
+            sb.Append($" patched {painter.PatchedPaints} unit {painter.UnitRepaints} shifted {painter.ShiftedPaints} reshaped {painter.ReshapedPaints}; last declines: patch '{painter.LastPatchDecline}' unit '{painter.LastUnitDecline}'; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail}");
+            File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", sb + "\n");
         }
     }
 }
