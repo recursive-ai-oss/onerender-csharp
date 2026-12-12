@@ -141,7 +141,7 @@ public sealed partial class InteractivePage
         }
 
         ControlKind kind = HtmlFrontEnd.Classify(element);
-        s = new TextEditSession(kind);
+        s = new TextEditSession(kind, _options.FormTheme == Forms.FormTheme.Ios ? '\u25CF' : '\u2022');
         s.Editor.SetValue(HtmlFrontEnd.InitialValue(element, kind));
         s.Initial = s.Editor.Text.ToString();
         s.Editor.Select(0, 0);

@@ -327,6 +327,31 @@ public sealed partial class HtmlFrontEnd
 
         bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
         bool disabledColor = element.Matches(DisabledSelector);
+        if (FormTheme == FormTheme.Ios && !author)
+        {
+            // Safari on iOS: a round 28 px button whose rainbow ring (from the theme's style sheet) holds the chosen color in a white disc.
+            v.BoxSizing = BoxSizingKind.BorderBox;
+            if (v.Width.IsAuto)
+            {
+                v.Width = Length.FromPx(28 * z);
+                v.WidthIsIntrinsic = true;
+            }
+
+            if (v.Height.IsAuto)
+            {
+                v.Height = Length.FromPx(28 * z);
+                v.HeightIsIntrinsic = true;
+            }
+
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
+            v.Cursor = v.Cursor == CursorKind.Text ? CursorKind.Default : v.Cursor;
+            v.Control = ControlKind.ButtonInput;
+            v.NativeFrame = false;
+            v.ControlState = disabledColor ? ControlStates.Disabled : ControlStates.None;
+            return table.Derive(style, in v);
+        }
+
         ComputedStyle? authoredStyle = _current.IsNull ? null : _current.GetStyle(element);
         {
             // The 1 px border is Chrome's own whatever the author did to the background or corners (a styled swatch measured 74 px wide in an 80 px input),
@@ -471,6 +496,12 @@ public sealed partial class HtmlFrontEnd
         ComputedValues w = table[wrapStyle];
         bool plain = table[owner].Appearance == AppearanceKind.Base;
         double z = table[owner].Zoom;
+        if (FormTheme == FormTheme.Ios && !plain)
+        {
+            AddIosColorParts(element, idx, owner);
+            return;
+        }
+
         w.BoxSizing = BoxSizingKind.BorderBox;
         w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4 * z);
         w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2 * z);
@@ -491,6 +522,37 @@ public sealed partial class HtmlFrontEnd
         var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
         s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
         s.BackgroundColor = ColorOfHex(CurrentColor(element));
+        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
+    }
+
+    // The white disc inside the ring of an iOS color input, 2 px clear of the ring, and the swatch in it, 18 px across.
+    private void AddIosColorParts(Node element, int idx, StyleId owner)
+    {
+        StyleTable table = _tree.Styles;
+        double z = table[owner].Zoom;
+        StyleId discStyle = table.GetAnonymous(owner, DisplayType.Block);
+        ComputedValues w = table[discStyle];
+        w.BoxSizing = BoxSizingKind.BorderBox;
+        w.Width = Length.FromPx(22 * z);
+        w.Height = Length.FromPx(22 * z);
+        w.PaddingTop = w.PaddingBottom = w.PaddingLeft = w.PaddingRight = Length.FromPx(2 * z);
+        w.BackgroundColor = SystemColors.Canvas(w.DarkScheme, table.SystemColors);
+        var disc = new CornerRadius(Length.FromPx(11 * z), Length.FromPx(11 * z));
+        w.BorderTopLeftRadius = w.BorderTopRightRadius = w.BorderBottomRightRadius = w.BorderBottomLeftRadius = disc;
+        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(discStyle, in w), -1);
+        if (wrap < 0)
+        {
+            return;
+        }
+
+        StyleId swatchStyle = table.GetAnonymous(_tree.StyleOf(wrap), DisplayType.Block);
+        ComputedValues s = table[swatchStyle];
+        s.BoxSizing = BoxSizingKind.BorderBox;
+        s.Width = Length.FromPx(18 * z);
+        s.Height = Length.FromPx(18 * z);
+        s.BackgroundColor = ColorOfHex(CurrentColor(element));
+        var round = new CornerRadius(Length.FromPx(9 * z), Length.FromPx(9 * z));
+        s.BorderTopLeftRadius = s.BorderTopRightRadius = s.BorderBottomRightRadius = s.BorderBottomLeftRadius = round;
         _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
     }
 
@@ -1710,7 +1772,7 @@ public sealed partial class HtmlFrontEnd
         else
         {
             value = InitialValue(element, kind);
-            shown = kind == ControlKind.Password ? new string('•', value.Length) : value;
+            shown = kind == ControlKind.Password ? new string(FormTheme == FormTheme.Ios ? '\u25CF' : '\u2022', value.Length) : value;
         }
 
         string placeholder = PlaceholderOf(element, kind);

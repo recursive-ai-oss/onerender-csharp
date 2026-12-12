@@ -13,14 +13,19 @@ namespace OneRender.Tests;
 /// </summary>
 public class IosFormThemeTests
 {
-    private static InteractivePage Open(string body, FormTheme theme, bool dark = false) =>
-        InteractivePage.Create("<!doctype html><meta name=color-scheme content='light dark'><body style='margin:0;font:11px Arial'>" + body,
-            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 200, DevicePixelRatio = 1, FormTheme = theme, PrefersDarkColorScheme = dark, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+    private static InteractivePage Open(string body, FormTheme theme, bool dark = false, string bodyStyle = "margin:0;font:11px Arial", string head = "<meta name=color-scheme content='light dark'>")
+    {
+        // Safari on iOS rounds font metrics up; a host that draws as Safari does asks the same of its fonts.
+        var fonts = FontProviders.CreateDefault();
+        fonts.Catalog.RoundLineMetricsUp = theme == FormTheme.Ios;
+        return InteractivePage.Create("<!doctype html>" + head + "<body style='" + bodyStyle + "'>" + body,
+            new HtmlPageOptions(fonts) { ViewportWidth = 400, ViewportHeight = 200, DevicePixelRatio = 1, FormTheme = theme, PrefersDarkColorScheme = dark, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+    }
 
     private static RgbaImage Draw(InteractivePage p)
     {
         var list = new RetainedDisplayList();
-        p.Repaint(new Painter(), list, new PaintOptions(400, 200) { Fonts = FontProviders.CreateDefault(), DevicePixelRatio = 1, FormTheme = p.Page.Options.FormTheme });
+        p.Repaint(new Painter(), list, new PaintOptions(400, 200) { Fonts = p.Page.Options.Fonts, DevicePixelRatio = 1, FormTheme = p.Page.Options.FormTheme });
         return DisplayListRasterizer.Render(list.Current, 400, 200, new RasterOptions { DevicePixelRatio = 1 });
     }
 
@@ -151,5 +156,118 @@ public class IosFormThemeTests
         OneRender.Layout.Rect box = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
         Assert.Equal(40, box.Height, 0.01);
         Near(At(Draw(p), (int)box.X + 1, (int)box.Y + 1), 255, 0, 0);
+    }
+
+    private static double Height(InteractivePage p, string id) => p.Layout.GetBoundingClientRect(Ix.Id(p, id)).Height;
+
+    [Theory]
+    [InlineData("<input id=c type=text value=Hello>", 21.5)]
+    [InlineData("<input id=c type=checkbox>", 22)]
+    [InlineData("<input id=c type=radio>", 22)]
+    [InlineData("<input id=c type=color>", 28)]
+    [InlineData("<button id=c>Go</button>", 21.5)]
+    public void ALineHoldingAControlIsAsTallAsSafarisAt16PxArial(string control, double height)
+    {
+        // Safari: ascent, descent and line gap of Arial round up, so a 16 px line is 20 px (15.5 above the baseline) and a 20 px input on that
+        // baseline (14 px of it above) makes a 21.5 px line. A check box sits 5 px below the baseline, a color input too.
+        InteractivePage p = Open("<div id=l style='font:16px Arial;white-space:nowrap'>" + control + "</div>", FormTheme.Ios, bodyStyle: "margin:0");
+        Assert.Equal(height, Height(p, "l"), 0.01);
+    }
+
+    [Fact]
+    public void ALineOfTextIsTwentyHighAt16PxAndFifteenAt12Px()
+    {
+        InteractivePage p = Open("<div id=a style='font:16px Arial'>Hxg</div><div id=b style='font:12px Arial'>Hxg</div>", FormTheme.Ios, bodyStyle: "margin:0");
+        Assert.Equal(20, Height(p, "a"), 0.01);
+        Assert.Equal(15, Height(p, "b"), 0.01);
+        InteractivePage d = Open("<div id=a style='font:16px Arial'>Hxg</div>", FormTheme.Desktop, bodyStyle: "margin:0");
+        Assert.NotEqual(20, Height(d, "a"), 0.5);
+    }
+
+    [Theory]
+    [InlineData("date", "2026-12-12", 86)]
+    [InlineData("date", "", 86)]
+    [InlineData("time", "13:45", 61)]
+    [InlineData("month", "2026-12", 102)]
+    [InlineData("week", "2026-W50", 94)]
+    [InlineData("datetime-local", "2026-12-12T13:45", 151)]
+    public void ADatePillIsAsWideAsTheWidestValueOfItsKind(string type, string value, double safari)
+    {
+        InteractivePage p = Open($"<input id=i type={type} value='{value}'>", FormTheme.Ios, bodyStyle: "margin:0");
+        // The stand-in font is not Safari's, so the widths agree to within a few pixels, and they do not depend on the value.
+        Assert.InRange(p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Width, safari - 6, safari + 6);
+    }
+
+    [Fact]
+    public void AColorInputIsA28PxRingWithAWhiteDiscAndTheColor()
+    {
+        InteractivePage p = Open("<input id=i type=color value='#3366cc'>", FormTheme.Ios, bodyStyle: "margin:0");
+        OneRender.Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        Assert.Equal(28, r.Width, 0.01);
+        Assert.Equal(28, r.Height, 0.01);
+        RgbaImage img = Draw(p);
+        Near(At(img, (int)(r.X + 14), (int)(r.Y + 14)), 51, 102, 204);
+        Near(At(img, (int)(r.X + 14), (int)(r.Y + 4.5)), 255, 255, 255, 30);
+        Near(At(img, (int)(r.X + 26.5), (int)(r.Y + 14)), 255, 0, 0, 120);
+    }
+
+    [Fact]
+    public void ADisabledColorInputIsFaded()
+    {
+        InteractivePage on = Open("<input id=i type=color value='#3366cc'>", FormTheme.Ios, bodyStyle: "margin:0");
+        InteractivePage off = Open("<input id=i type=color value='#3366cc' disabled>", FormTheme.Ios, bodyStyle: "margin:0");
+        Assert.True(At(Draw(off), 14, 14).R > At(Draw(on), 14, 14).R + 60, "the disabled swatch is lighter");
+    }
+
+    [Fact]
+    public void APasswordShowsBlackCirclesAtSafarisPitch()
+    {
+        // Safari: six dots 7 px apart.
+        InteractivePage p = Open("<input id=i type=password value=secret style='width:100px'>", FormTheme.Ios, bodyStyle: "margin:0");
+        RgbaImage img = Draw(p);
+        OneRender.Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        int y = (int)(r.Y + (r.Height / 2));
+        var starts = new List<int>();
+        bool inDot = false;
+        for (int x = (int)r.X + 2; x < (int)(r.X + r.Width) - 2; x++)
+        {
+            bool dark = At(img, x, y).R < 128;
+            if (dark && !inDot)
+            {
+                starts.Add(x);
+            }
+
+            inDot = dark;
+        }
+
+        Assert.Equal(6, starts.Count);
+        Assert.InRange(starts[1] - starts[0], 6, 8);
+    }
+
+    [Theory]
+    [InlineData(FormTheme.Ios, 0, 0, 0)]
+    [InlineData(FormTheme.Desktop, 18, 18, 18)]
+    [InlineData(FormTheme.Android, 18, 18, 18)]
+    public void ADarkPageHasTheCanvasOfItsBrowser(FormTheme theme, int r, int g, int b)
+    {
+        // Safari paints a page that asks for the dark scheme on black; Chrome, desktop and Android alike, on #121212.
+        InteractivePage p = Open("<p>x</p>", theme, head: "<meta name=color-scheme content=dark>");
+        Near(At(Draw(p), 390, 190), r, g, b, 1);
+    }
+
+    [Fact]
+    public void AFocusedControlHasAThreePixelBlueRingAndASliderHasNone()
+    {
+        InteractivePage p = Open("<button id=b style='margin:10px'>Go</button><input id=r type=range style='margin:10px 40px'>", FormTheme.Ios, bodyStyle: "margin:0");
+        p.Focus(p.Page.Document.GetElementById("b")!, FocusReason.Script);
+        OneRender.Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "b"));
+        RgbaImage img = Draw(p);
+        // Safari: rgb(128, 195, 255) on white, the ring just outside the border edge.
+        Near(At(img, (int)(r.X - 1.5), (int)(r.Y + (r.Height / 2))), 128, 195, 255, 14);
+        Near(At(img, (int)(r.X - 4.5), (int)(r.Y + (r.Height / 2))), 255, 255, 255, 3);
+        InteractivePage s = Open("<input id=r type=range style='margin:10px 40px'>", FormTheme.Ios, bodyStyle: "margin:0");
+        s.Focus(s.Page.Document.GetElementById("r")!, FocusReason.Script);
+        OneRender.Layout.Rect sr = s.Layout.GetBoundingClientRect(Ix.Id(s, "r"));
+        Near(At(Draw(s), (int)(sr.X - 1.5), (int)(sr.Y + (sr.Height / 2))), 255, 255, 255, 3);
     }
 }

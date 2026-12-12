@@ -190,10 +190,8 @@ public sealed partial class HtmlFrontEnd
             v.Cursor = CursorKind.Default;
         }
 
-        TemporalEditor ed = EditorForRender(element, type);
-        string text = IosTemporalText(ed, type);
         double line = FormMetrics.UsedLineHeight(fonts, in v);
-        SetContentWidth(ref v, Math.Ceiling(Measure(fonts, text, in v)), borderBox);
+        SetContentWidth(ref v, Math.Ceiling(IosTemporalWidth(fonts, in v, type)), borderBox);
         SetContentHeight(ref v, line, borderBox, stretchable: true);
         CenterVertically(ref v, line, borderBox);
         SingleLine(ref v);
@@ -205,24 +203,42 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // The text Safari shows for the value, or for no value the text a date of that kind would have (it sizes an empty field the same).
-    private static string IosTemporalText(TemporalEditor ed, TemporalType type)
-    {
-        string text = IosValueText(ed, type);
-        if (text.Length > 0)
-        {
-            return text;
-        }
+    private static readonly string[] ShortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-        return type switch
+    // Safari sizes the pill for the widest text its kind can show, whatever the value (86, 61, 102, 94 and 151 px at 11 px for date, time, month,
+    // week and datetime-local, the same filled or empty): the widest month name or day-first date with the widest digits, a two-digit hour
+    // with the wider of AM and PM.
+    private static double IosTemporalWidth(Layout.IFontProvider? fonts, in ComputedValues v, TemporalType type)
+    {
+        double date = 0, time = Math.Max(Measure(fonts, "00:00\u202fAM", in v), Measure(fonts, "00:00\u202fPM", in v));
+        int dateChars = 0;
+        switch (type)
         {
-            TemporalType.Time => "1:45\u202fPM",
-            TemporalType.DateTimeLocal => "Dec 12, 2026 at 1:45\u202fPM",
-            TemporalType.Month => "December 2026",
-            TemporalType.Week => "Week 50, 2026",
-            _ => "Dec 12, 2026",
-        };
+            case TemporalType.Time:
+                return time + (8 * Spacing(in v));
+            case TemporalType.Month:
+                foreach (string m in MonthNames)
+                {
+                    date = Math.Max(date, Measure(fonts, m + " 0000", in v) + ((m.Length + 5) * Spacing(in v)));
+                }
+
+                return date;
+            case TemporalType.Week:
+                return Measure(fonts, "Week 00, 0000", in v) + (13 * Spacing(in v));
+            default:
+                foreach (string m in ShortMonthNames)
+                {
+                    date = Math.Max(date, Measure(fonts, m + " 00, 0000", in v));
+                }
+
+                dateChars = 12;
+                date += dateChars * Spacing(in v);
+                return type == TemporalType.DateTimeLocal ? date + Measure(fonts, " at ", in v) + (4 * Spacing(in v)) + time + (8 * Spacing(in v)) : date;
+        }
     }
+
+    // The letter spacing of a control, in px (Safari's small text is tracked a little wider than the stand-in font).
+    private static double Spacing(in ComputedValues v) => v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
 
     private static readonly string[] MonthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 

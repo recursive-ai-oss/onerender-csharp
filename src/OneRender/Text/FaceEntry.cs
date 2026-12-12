@@ -201,6 +201,7 @@ internal sealed class FaceEntry
     public float AscentOverride = float.NaN;
     public float DescentOverride = float.NaN;
     public float LineGapOverride = float.NaN;
+    public bool RoundLineMetricsUp;
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
@@ -435,6 +436,13 @@ internal sealed class FaceEntry
         float ascent = float.IsNaN(AscentOverride) ? m.Ascent * scale : AscentOverride * size;
         float descent = float.IsNaN(DescentOverride) ? m.Descent * scale : DescentOverride * size;
         float gap = float.IsNaN(LineGapOverride) ? m.LineGap * scale : LineGapOverride * size;
+        if (RoundLineMetricsUp)
+        {
+            ascent = MathF.Ceiling(ascent);
+            descent = MathF.Ceiling(descent);
+            gap = MathF.Ceiling(gap);
+        }
+
         return new FontMetricsInfo(
             size, ascent, descent, gap,
             m.XHeight * scale, m.CapHeight * scale,

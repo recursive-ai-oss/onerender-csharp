@@ -53,11 +53,11 @@ public sealed partial class Painter
         bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
         float cy = r.Y + (r.Height / 2) - 0.7f;
         float cx = rtl ? r.X + r.Width - 9.6f : r.X + 9.6f, dir = rtl ? -1f : 1f;
-        PaintColor c = v.DarkScheme ? Rgb(235, 235, 245, 0.6f) : Rgb(60, 60, 67, 0.6f);
-        var ring = new RectF(cx - 4.1f, cy - 4.1f, 8.2f, 8.2f);
-        var side = new BorderSide(1.4f, BorderStyle.Solid, c);
-        _list.DrawBorder(ControlId(f, 4), ring, CornerRadii.Uniform(4.1f), side, side, side, side);
-        FillPolyline3(ControlId(f, 5), cx + (dir * 3.2f), cy + 3.2f, cx + (dir * 4.6f), cy + 4.6f, cx + (dir * 5.9f), cy + 5.9f, 1.6f, c);
+        PaintColor c = v.DarkScheme ? Rgb(255, 255, 255) : Rgb(76, 76, 76);
+        var ring = new RectF(cx - 4.9f, cy - 4.9f, 9.8f, 9.8f);
+        var side = new BorderSide(1.5f, BorderStyle.Solid, c);
+        _list.DrawBorder(ControlId(f, 4), ring, CornerRadii.Uniform(4.9f), side, side, side, side);
+        FillPolyline3(ControlId(f, 5), cx + (dir * 3.9f), cy + 3.9f, cx + (dir * 5.3f), cy + 5.3f, cx + (dir * 6.7f), cy + 6.7f, 1.8f, c);
     }
 
     // 16 px, a 1.5 px ring when off, the accent when on with a white tick, or a white bar when mixed.
@@ -154,7 +154,7 @@ public sealed partial class Painter
         _list.FillRoundedRect(ControlId(f, 0), track, CornerRadii.Uniform(4f), IosTrack(v.DarkScheme));
         if ((v.ControlState & ControlStates.Indeterminate) != 0)
         {
-            _list.FillRoundedRect(ControlId(f, 2), new RectF(track.X + (track.Width * 0.24f), track.Y, track.Width * 0.44f, track.Height), CornerRadii.Uniform(4f), accent);
+            _list.FillRoundedRect(ControlId(f, 2), new RectF(track.X + (track.Width * 0.25f), track.Y, track.Width * 0.25f, track.Height), CornerRadii.Uniform(4f), accent);
             return;
         }
 
@@ -176,7 +176,7 @@ public sealed partial class Painter
             return;
         }
 
-        PaintColor c = (v.ControlState & ControlStates.MeterBad) != 0 ? (dark ? Rgb(255, 69, 58) : Rgb(255, 59, 48))
+        PaintColor c = (v.ControlState & ControlStates.MeterBad) != 0 ? (dark ? Rgb(255, 66, 69) : Rgb(255, 56, 60))
             : (v.ControlState & ControlStates.MeterSuboptimum) != 0 ? (dark ? Rgb(255, 214, 10) : Rgb(255, 204, 0))
             : (dark ? Rgb(48, 209, 88) : Rgb(52, 199, 89));
         _list.FillRoundedRect(ControlId(f, 0), track, CornerRadii.Uniform(h / 2), IosTrack(dark));

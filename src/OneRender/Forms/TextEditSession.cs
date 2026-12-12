@@ -46,7 +46,7 @@ internal abstract class EditHost
 internal sealed class TextEditSession
 {
     private const double BlinkHalfPeriod = 500;
-    private const char Bullet = '\u2022';
+    private readonly char _bullet;
 
     private char[] _display = new char[64];
     private int _displayLength;
@@ -56,8 +56,9 @@ internal sealed class TextEditSession
     private double _activity;
     private int _wordAnchorStart, _wordAnchorEnd, _granularity;
 
-    public TextEditSession(ControlKind kind)
+    public TextEditSession(ControlKind kind, char bullet = '\u2022')
     {
+        _bullet = bullet;
         Kind = kind;
         Multiline = kind == ControlKind.TextArea;
         Password = kind == ControlKind.Password;
@@ -135,7 +136,7 @@ internal sealed class TextEditSession
         _displayLength = len;
         if (Password)
         {
-            _display.AsSpan(0, len).Fill(Bullet);
+            _display.AsSpan(0, len).Fill(_bullet);
         }
         else if (!Multiline)
         {

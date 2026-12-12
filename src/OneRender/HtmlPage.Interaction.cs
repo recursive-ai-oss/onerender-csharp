@@ -313,7 +313,7 @@ public sealed partial class HtmlPage
 
         StyleTable table = Styled.Styles;
         table.PrefersDarkScheme = options.DarkScheme;
-        table.SystemColors = options.SystemColors;
+        table.SystemColors = options.EffectiveSystemColors;
         table.ForcedColors = options.ForcedColors;
         _updater.InvalidateBoxes();
         return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
