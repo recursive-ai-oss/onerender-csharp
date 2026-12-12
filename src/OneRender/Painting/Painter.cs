@@ -597,6 +597,8 @@ public sealed partial class Painter
         _spanCount = new int[size];
         _olStart = new int[size];
         _olCount = new int[size];
+        _barStart = new int[size];
+        _barCount = new int[size];
         _unitEnd = new int[size];
         _jflags = new byte[size];
         _phaseOf = new long[size];
@@ -792,6 +794,8 @@ public sealed partial class Painter
             _spanCount[i] = 0;
             _olStart[i] = -1;
             _olCount[i] = 0;
+            _barStart[i] = -1;
+            _barCount[i] = 0;
         }
 
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
@@ -1652,7 +1656,10 @@ public sealed partial class Painter
             // The scrollbars sit above the content, still inside the clip, and stay put while the content scrolls.
             if (_stack[top].Bars)
             {
+                int barsAt = _list.Count;
                 PaintBoxScrollbars(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
+                _barStart[frag] = barsAt;
+                _barCount[frag] = _list.Count - barsAt;
             }
 
             PaintBoxResizer(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);

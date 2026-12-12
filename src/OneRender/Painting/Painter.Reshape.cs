@@ -492,9 +492,9 @@ public sealed partial class Painter
 
             if (flags == LayoutDelta.OverflowOnly)
             {
-                if ((_flags[i] & FlagScroller) != 0)
+                if ((_flags[i] & FlagScroller) != 0 && !RepaintScrollerBars(i, retained.Damage))
                 {
-                    Mark(i);
+                    return Decline(1376);
                 }
 
                 continue;
@@ -561,5 +561,73 @@ public sealed partial class Painter
         }
 
         return true;
+    }
+
+    // A scroll container whose own box stayed but whose content grew or shrank: its scroll range follows the content, and its bars (painted when it was left,
+    // outside every fragment's span) take the new thumb length and place. The bars are painted again over their own items, the entries that drive the scroll
+    // and the thumbs take the new range, and the container's own items stand as they were.
+    internal static bool ScrollerBarsPatchEnabled = true;
+
+    private bool RepaintScrollerBars(int i, DamageRegion damage)
+    {
+        if (!ScrollerBarsPatchEnabled)
+        {
+            return false;
+        }
+
+        int box = _tree.BoxOf(i);
+        if (box < 0 || _scroll is null || (_jflags[i] & (JSpecial | JBelow | JDecoration)) != 0 || (_flags[i] & (FlagSticky | FlagAnchor)) != 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        bool hasBars = _boxes.BarsOf(box) != 0;
+        if (hasBars != (_barCount[i] > 0) || (hasBars && _barStart[i] < 0))
+        {
+            return false;
+        }
+
+        int entry = _scrollEntryOf[i];
+        if (entry < 0 || entry >= _patchCount || _patch[entry].Kind != PatchScrollKind || _patch[entry].Box != box)
+        {
+            return false;
+        }
+
+        ScrollRange range = ScrollRange.Of(_tree, i, in v);
+        _patch[entry].Range = range;
+        if (!hasBars)
+        {
+            return true;
+        }
+
+        int saved = _patchCount;
+        _list.BeginRewrite(_barStart[i], _barCount[i], damage, false);
+        PaintBoxScrollbars(i, in v);
+        bool exact = _list.EndRewrite();
+        bool ok = exact;
+        for (int k = saved; k < _patchCount; k++)
+        {
+            int match = -1;
+            for (int j = 0; j < saved && ok; j++)
+            {
+                if (_patch[j].Kind == PatchThumbKind && _patch[j].Box == box && _patch[j].Id == _patch[k].Id)
+                {
+                    match = j;
+                    break;
+                }
+            }
+
+            if (match < 0)
+            {
+                ok = false;
+                break;
+            }
+
+            _patch[match] = _patch[k];
+        }
+
+        _patchCount = saved;
+        return ok;
     }
 }
