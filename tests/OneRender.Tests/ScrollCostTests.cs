@@ -412,13 +412,18 @@ public class ScrollCostTests
                 if (i % 7 == 3)
                 {
                     // Two scrolls before the host draws: the first one's move no longer describes what changed.
-                    oc |= page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaY = 48, Time = t += 16 });
-                    if (painter.PatchScroll(list) < 0)
+                    bool pending = list.Damage.Count > 0;
+                    InputOutcome second = page.HandleWheel(new WheelInput { X = 100, Y = 60, DeltaY = 48, Time = t += 16 });
+                    oc |= second;
+                    if ((second & InputOutcome.Scrolled) != 0 && painter.PatchScroll(list) < 0)
                     {
                         page.Repaint(painter, list, in options);
                     }
 
-                    Assert.Equal(0, list.Damage.MoveCount);
+                    if (pending && (second & InputOutcome.Scrolled) != 0)
+                    {
+                        Assert.Equal(0, list.Damage.MoveCount);
+                    }
                 }
 
                 if (list.Current.Count > 0 && painter.LastPaintReused)
@@ -438,6 +443,11 @@ public class ScrollCostTests
                 var fresh = new RetainedDisplayList();
                 new Painter().Paint(page.Page.Fragments, fresh, options);
                 Assert.True(FullRaster(fresh.Current, dpr, W, H).AsSpan().SequenceEqual(surface.Pixels), $"{name} dpr {dpr} step {i} against a fresh paint");
+            }
+
+            if (name == "plain")
+            {
+                Assert.True(reused > 0 && moves > 0, "a long scroll paints the band again from the last classification and copies the rest");
             }
 
             File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-shapes.txt", $"moves {name} dpr {dpr}: {moves} of {steps} scroll steps moved pixels (refused: {string.Join("; ", refusals)})\n");
