@@ -44,9 +44,8 @@ public sealed partial class InteractivePage
         if (vpBars != 0 && !boxes.Root.IsNull)
         {
             ref readonly ComputedValues rv = ref boxes.Root.Values;
-            double t = ScrollbarBits.Thickness(in rv);
             range = _hits.ViewportRange;
-            ScrollbarGeometry.Place(vpBars, rv.Direction == DirectionKind.Rtl, t, 0, 0, vw, vh, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction == DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction != DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vv, out ScrollbarAxis vh2);
+            PlaceViewportBars(in rv, vpBars, vw, vh, in range, out ScrollbarAxis vv, out ScrollbarAxis vh2);
             ViewportOffset(out double ox, out double oy);
             if ((vpBars & ScrollbarBits.Vertical) != 0 && PartAt(in vv, px, py, range.MinY, range.MaxY, oy, out part))
             {
@@ -75,12 +74,8 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            ref readonly ComputedValues v = ref box.Values;
-            Rect abs = _hits.AbsoluteBox(f);
-            Insets border = _page.Fragments.Make(f).Border;
-            ScrollbarBits.Gutters(in v, bars, out double gl, out double gr, out double gb);
             range = _hits.RangeOf(f);
-            ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Thickness(in v), abs.X + border.Left, abs.Y + border.Top, Math.Max(0, abs.Width - border.Horizontal), Math.Max(0, abs.Height - border.Vertical), gl, gr, gb, in range, out ScrollbarAxis av, out ScrollbarAxis ah);
+            PlaceBoxBars(f, box, bars, in range, out ScrollbarAxis av, out ScrollbarAxis ah);
             (double cx, double cy) = _page.Scroll.GetOffset(_page.Fragments, box);
             if ((bars & ScrollbarBits.Vertical) != 0 && PartAt(in av, qx, qy, range.MinY, range.MaxY, cy, out part))
             {
@@ -98,6 +93,91 @@ public sealed partial class InteractivePage
 
             // The point is over this container but not on its bars: the containers above it have no bars under it.
             break;
+        }
+
+        return false;
+    }
+
+    private static void PlaceViewportBars(in ComputedValues rv, byte vpBars, double vw, double vh, in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
+    {
+        double t = ScrollbarBits.Thickness(in rv);
+        ScrollbarGeometry.Place(vpBars, rv.Direction == DirectionKind.Rtl, t, 0, 0, vw, vh, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction == DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction != DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out vertical, out horizontal);
+    }
+
+    private void PlaceBoxBars(int f, Box box, byte bars, in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
+    {
+        ref readonly ComputedValues v = ref box.Values;
+        Rect abs = _hits.AbsoluteBox(f);
+        Insets border = _page.Fragments.Make(f).Border;
+        ScrollbarBits.Gutters(in v, bars, out double gl, out double gr, out double gb);
+        ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Thickness(in v), abs.X + border.Left, abs.Y + border.Top, Math.Max(0, abs.Width - border.Horizontal), Math.Max(0, abs.Height - border.Vertical), gl, gr, gb, in range, out vertical, out horizontal);
+    }
+
+    // The square where two bars meet. A press there reaches no bar, but it is not content either.
+    private static bool InCorner(byte bars, in ScrollbarAxis vertical, in ScrollbarAxis horizontal, double x, double y) =>
+        (bars & 3) == 3
+        && x >= vertical.X && x < vertical.X + vertical.Thickness
+        && y >= horizontal.Y && y < horizontal.Y + horizontal.Thickness;
+
+    /// <summary>
+    /// Tells whether a point is on a classic scrollbar part (thumb, track, arrow button or corner) of the viewport or of the scroll
+    /// container under it, at the current scroll offsets and transforms. A host asks before it starts a text selection or another
+    /// drag on a primary press, because a press on a scrollbar scrolls and the page's content does not take it. It is the same lookup a
+    /// primary press runs, so it is false for overlay and hidden scrollbars (<c>scrollbar-width: none</c>) and outside any.
+    /// </summary>
+    /// <param name="x">The horizontal position in viewport CSS px, as pointer input is given.</param>
+    /// <param name="y">The vertical position in viewport CSS px.</param>
+    /// <returns><see langword="true"/> when the point is on a scrollbar.</returns>
+    /// <remarks>Call it on the thread that drives the page. It changes no scroll offset and fires no event.</remarks>
+    public bool HitsScrollbar(double x, double y)
+    {
+        FlushPending();
+        BoxTree boxes = _page.Boxes;
+        byte vpBars = boxes.ViewportBars;
+        if (vpBars != 0 && !boxes.Root.IsNull)
+        {
+            if (FindScrollbar(x, y, -1, out _, out _, out _, out _))
+            {
+                return true;
+            }
+
+            ref readonly ComputedValues rv = ref boxes.Root.Values;
+            ScrollRange vr = _hits.ViewportRange;
+            PlaceViewportBars(in rv, vpBars, _options.ViewportWidth, _options.ViewportHeight, in vr, out ScrollbarAxis vv, out ScrollbarAxis vh);
+            if (InCorner(vpBars, in vv, in vh, x, y))
+            {
+                return true;
+            }
+        }
+
+        if (!_hits.HitTest(x, y, out HitResult hit) || hit.Fragment.IsNull)
+        {
+            return false;
+        }
+
+        if (FindScrollbar(x, y, hit.Fragment.Index, out _, out _, out _, out _))
+        {
+            return true;
+        }
+
+        // The corner of the nearest scroll container the point is over, found the way FindScrollbar walks.
+        for (int f = hit.Fragment.Index; f >= 0; f = _hits.ContainingOf(f))
+        {
+            if (!_hits.IsScrollContainer(f))
+            {
+                continue;
+            }
+
+            Box box = boxes.Make(_page.Fragments.Make(f).Box.Index);
+            byte bars = boxes.BarsOf(box.Index);
+            if (bars == 0 || !_hits.MapPoint(f, x, y, out double qx, out double qy))
+            {
+                continue;
+            }
+
+            ScrollRange range = _hits.RangeOf(f);
+            PlaceBoxBars(f, box, bars, in range, out ScrollbarAxis av, out ScrollbarAxis ah);
+            return InCorner(bars, in av, in ah, qx, qy);
         }
 
         return false;
