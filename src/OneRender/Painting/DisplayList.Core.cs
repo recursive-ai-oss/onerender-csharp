@@ -271,6 +271,11 @@ public sealed partial class DisplayList
     private int _owSlot;
     private bool _owFail;
     private int _owSavedTop;
+    private int _owStart;
+    private bool _owKeep;
+    private bool _owKeepBad;
+    private int _owBaseTop;
+    private int _owBaseDepth;
     private int _owSavedDepth;
     private DamageRegion? _owDamage;
     private int[] _owRewalk = new int[16];
@@ -300,16 +305,46 @@ public sealed partial class DisplayList
     /// <summary>True when a rewrite since the flag was last cleared changed an image item (its handle or where it is drawn). The host's image visibility report depends only on those.</summary>
     internal bool ImagesRewritten { get; set; }
 
+    /// <summary>Drops the items built at the tail past <paramref name="count"/> by a rewrite that gave up.</summary>
+    internal void TruncateTo(int count)
+    {
+        if (_count > count)
+        {
+            _count = count;
+        }
+    }
+
     /// <summary>True while a rewrite is open.</summary>
     internal bool Rewriting => _ow >= 0;
 
     /// <summary>Starts rewriting the items <paramref name="start"/> to <paramref name="start"/> + <paramref name="count"/> - 1.</summary>
-    internal void BeginRewrite(int start, int count, DamageRegion damage)
+    internal void BeginRewrite(int start, int count, DamageRegion damage, bool keepMismatches = false)
     {
+        _owKeep = keepMismatches;
+        _owKeepBad = false;
         _owSavedTop = _top;
         _owSavedDepth = _depth;
         _owFail = start < 0 || count < 0 || start + count > _count;
-        _top = count > 0 && !_owFail ? _items[start].Parent : _top;
+        _owStart = start;
+        if (count > 0 && !_owFail)
+        {
+            _top = _items[start].Parent;
+        }
+        else if (count == 0 && !_owFail)
+        {
+            // Nothing stands there yet: items built for the range take the parent an item at that index has.
+            _top = start == 0 ? -1 : IsPush(_items[start - 1].Kind) ? start - 1 : _items[start - 1].Parent;
+            int depth = 0;
+            for (int q = _top; q >= 0; q = _items[q].Parent)
+            {
+                depth++;
+            }
+
+            _depth = depth;
+        }
+
+        _owBaseTop = _top;
+        _owBaseDepth = _depth;
         _ow = start;
         _owEnd = start + count;
         _owSlot = -1;
@@ -334,6 +369,51 @@ public sealed partial class DisplayList
 
         _owRewalkCount = 0;
         return ok;
+    }
+
+    /// <summary>
+    /// Ends a rewrite whose items may have come out in another number than the range held. The items that matched their old slots stay; when more came out,
+    /// the rest were built at the tail since <paramref name="tail"/> and are moved in after them; when fewer, the old items left over are removed.
+    /// </summary>
+    /// <param name="tail">The list's count when the rewrite began.</param>
+    /// <param name="damage">Receives the damage of the items that moved in or out.</param>
+    /// <param name="spliced">True when the list changed length or order (the <c>Splice</c> properties then describe how indices moved).</param>
+    /// <param name="newCount">The number of items the range holds now.</param>
+    /// <returns>True when the range is up to date (<see cref="SpliceDelta"/> says whether the list changed length); false when the nesting of the items did not come out as it was.</returns>
+    internal bool EndRewriteSplicing(int tail, DamageRegion damage, out bool spliced, out int newCount)
+    {
+        spliced = false;
+        int start = _owStart, oldEnd = _owEnd;
+        newCount = oldEnd - start;
+        bool balanced = _top == _owBaseTop && _depth == _owBaseDepth && !_owKeepBad;
+        if (!balanced || _ow < start || _ow > oldEnd || start < 0)
+        {
+            EndRewrite();
+            return false;
+        }
+
+        if (!_owFail && _ow == oldEnd)
+        {
+            return EndRewrite();
+        }
+
+        // The range is replaced from the first slot that did not match.
+        int from = _ow;
+        int newFirst = _owFail ? tail : _count;
+        int rewalks = _owRewalkCount;
+        _ow = -1;
+        _top = _owSavedTop;
+        _depth = _owSavedDepth;
+        for (int k = 0; k < rewalks; k++)
+        {
+            RewalkDamage(_owRewalk[k], damage);
+        }
+
+        _owRewalkCount = 0;
+        ReplaceRange(from, oldEnd, newFirst, damage);
+        newCount = oldEnd - start + SpliceDelta;
+        spliced = true;
+        return true;
     }
 
     // ---------------------------------------------------------------- replacing a range with a different number of items
@@ -392,9 +472,23 @@ public sealed partial class DisplayList
     /// <summary>Drops the items built since <paramref name="newFirst"/> and returns to the state before <see cref="BeginStage"/>.</summary>
     internal void AbortStage(int newFirst)
     {
+        // The items built since were entered in the index of ids, which must not name slots past the end of the list.
         _count = newFirst;
         _top = _stageSavedTop;
         _depth = _stageSavedDepth;
+        RebuildIdIndex();
+    }
+
+    private void RebuildIdIndex()
+    {
+        Array.Clear(_table);
+        for (int i = 0; i < _count; i++)
+        {
+            if (_items[i].Id != 0)
+            {
+                Insert(_items[i].Id, i);
+            }
+        }
     }
 
     /// <summary>Gives up the ids of the items from <paramref name="start"/> to <paramref name="end"/>, which a stretch built next replaces, so the new ones may carry the same ids.</summary>
@@ -480,14 +574,7 @@ public sealed partial class DisplayList
         }
 
         // The index of items by id.
-        Array.Clear(_table);
-        for (int i = 0; i < _count; i++)
-        {
-            if (_items[i].Id != 0)
-            {
-                Insert(_items[i].Id, i);
-            }
-        }
+        RebuildIdIndex();
     }
 
     private void BeginStaged(ItemKind kind, ItemId id, in RectF local, int flags, int numReserve)
@@ -529,6 +616,14 @@ public sealed partial class DisplayList
     private void CommitStaged(int idx, bool push)
     {
         int slot = _owSlot;
+        if (slot < 0 && _owKeep)
+        {
+            // The item stays at the tail, where the caller moves the tail in over the old items that did not match. A scope that opens
+            // there is not followed through.
+            _owKeepBad |= push;
+            return;
+        }
+
         if (slot >= 0 && !_owFail)
         {
             ref ItemRecord o = ref _items[slot];
@@ -599,6 +694,7 @@ public sealed partial class DisplayList
         if (_owFail || _ow >= _owEnd || top < 0 || FamilyOf(_items[top].Kind) != FamilyOf(pushKind))
         {
             _owFail = true;
+            _owKeepBad |= _owKeep;
             return;
         }
 
@@ -606,6 +702,7 @@ public sealed partial class DisplayList
         if (o.Kind != popKind || o.Match != top)
         {
             _owFail = true;
+            _owKeepBad |= _owKeep;
             return;
         }
 

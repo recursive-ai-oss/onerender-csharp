@@ -164,11 +164,9 @@ public sealed partial class BlockLayoutEngine
         _token = cancellationToken;
         _out = output;
         BeginPositioning(boxes, in input);
-        if (_quirks)
-        {
-            return Refuse("quirks mode");
-        }
-
+        // Quirks mode (Quirks Mode Standard §3.5 and §3.4) needs nothing more here: a percentage height inside a box with a length height
+        // resolves against that box, whatever lies above it, and a box that is a text control lays out its own inner editor whose boxes carry no
+        // percentage height. The strut rule lives in the inline layout, which runs the same below the box as in a full pass.
         // The lowest eligible box that holds every change below it.
         Box b = default;
         int d0 = boxes.OwnDirtyAt(0);

@@ -191,6 +191,14 @@ public sealed partial class Painter
             {
                 return false;
             }
+
+            // A box above that painted another number of items moved what stands after it.
+            u0 = _spanStart[b];
+            u1 = _unitEnd[b];
+            if (u0 < 0 || u1 <= u0)
+            {
+                return Decline(149);
+            }
         }
         else if (layoutRan)
         {

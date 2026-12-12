@@ -626,47 +626,7 @@ public sealed partial class Painter
         return true;
     }
 
-    private bool Rewrite(int x, DamageRegion damage)
-    {
-        FragmentKind kind = (FragmentKind)_tree.KindOf(x);
-        int start = _spanStart[x];
-        if (start < 0)
-        {
-            // Lines hold no items; a box or text that painted nothing and had no entry cannot start now.
-            return (kind == FragmentKind.Line || (kind == FragmentKind.Text && (_flags[x] & FlagIsText) == 0)) && RewriteOutline(x, damage);
-        }
-
-        _list.BeginRewrite(start, _spanCount[x], damage);
-        int entries = _patchCount;
-        bool ok;
-        if ((_flags[x] & FlagAtomic) != 0)
-        {
-            _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
-            Enter(0);
-            ref Frame fr = ref _stack[0];
-            ok = !(fr.Group || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
-        }
-        else
-        {
-            if ((_flags[x] & FlagIsText) != 0)
-            {
-                PaintText(x);
-            }
-            else
-            {
-                PaintBoxDecoration(x);
-            }
-
-            ok = true;
-        }
-
-        if (!(_list.EndRewrite() && ok))
-        {
-            return Fail();
-        }
-
-        return RewriteOutline(x, damage);
-    }
+    private bool Rewrite(int x, DamageRegion damage) => RewriteItems(x, damage) && RewriteOutline(x, damage);
 
     // The outline follows the box: its items are painted again over the ones the last paint wrote.
     private bool RewriteOutline(int x, DamageRegion damage)
@@ -684,5 +644,129 @@ public sealed partial class Painter
         _list.BeginRewrite(_olStart[x], _olCount[x], damage);
         PaintOutline(x);
         return _list.EndRewrite() || Fail();
+    }
+
+    private bool RewriteItems(int x, DamageRegion damage)
+    {
+        FragmentKind kind = (FragmentKind)_tree.KindOf(x);
+        int start = _spanStart[x];
+        if (start < 0)
+        {
+            // Lines hold no items; a box or text that painted nothing and had no entry cannot start now.
+            return kind == FragmentKind.Line || (kind == FragmentKind.Text && (_flags[x] & FlagIsText) == 0);
+        }
+
+        int oldCount = _spanCount[x];
+        int tail = _list.Count;
+        // Whether the items may come out in another number is known only for plain boxes and text; the rest must come out as they were.
+        bool plain = (_flags[x] & FlagAtomic) == 0 && _journalEditView is null && _hostEdit is null && _edit is null;
+        _list.BeginRewrite(start, oldCount, damage, plain);
+        int entries = _patchCount;
+        if ((_flags[x] & FlagAtomic) != 0)
+        {
+            _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
+            Enter(0);
+            ref Frame fr = ref _stack[0];
+            bool ok = !(fr.Group || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
+            return _list.EndRewrite() && ok;
+        }
+
+        if ((_flags[x] & FlagIsText) != 0)
+        {
+            PaintText(x);
+        }
+        else
+        {
+            PaintBoxDecoration(x);
+        }
+
+        // A box or text that now paints more or fewer items than before (a background that comes and goes with :hover) has its range replaced.
+        bool canSplice = plain && _patchCount == entries;
+        if (!canSplice)
+        {
+            bool exact = _list.EndRewrite();
+            _list.TruncateTo(tail);
+            return exact;
+        }
+
+        if (!_list.EndRewriteSplicing(tail, damage, out bool spliced, out int newCount))
+        {
+            _list.TruncateTo(tail);
+            return false;
+        }
+
+        if (spliced)
+        {
+            AfterSplice(x, start, newCount);
+        }
+
+        return true;
+    }
+
+    // The painter's record of where each fragment's items stand, after the range of one fragment was replaced by another number of items. Fragments that
+    // painted nothing at the point where the range begins stand before it or after it in paint order, and a fragment of the same list tells which.
+    private void AfterSplice(int x, int start, int newCount)
+    {
+        int s = _list.SpliceStart, d = _list.SpliceDelta;
+        bool insertion = _list.SpliceOldEnd == s;
+        long phase = _phaseOf[x];
+        bool sameListOrdered = (phase >> 40) is 2 or 3 or 4;
+        for (int f = 0; f < _n; f++)
+        {
+            int j = _spanStart[f];
+            if (j < 0 || f == x)
+            {
+                continue;
+            }
+
+            if (_spanCount[f] == 0 && j == s)
+            {
+                if (insertion)
+                {
+                    if (sameListOrdered && _phaseOf[f] == phase)
+                    {
+                        _spanStart[f] = f < x ? j : j + d;
+                    }
+                    else
+                    {
+                        _spanStart[f] = -1;
+                    }
+                }
+
+                continue;
+            }
+
+            int m = _list.MapIndex(j);
+            _spanStart[f] = m;
+            if (m < 0)
+            {
+                _spanCount[f] = 0;
+            }
+        }
+
+        for (int f = 0; f < _n; f++)
+        {
+            if (_unitEnd[f] > 0)
+            {
+                _unitEnd[f] = _list.MapIndexEnd(_unitEnd[f]);
+            }
+
+            if (_olStart[f] >= 0)
+            {
+                _olStart[f] = _list.MapIndex(_olStart[f]);
+                if (_olStart[f] < 0)
+                {
+                    _olCount[f] = 0;
+                }
+            }
+        }
+
+        _canvasStart = _list.MapIndex(_canvasStart);
+        _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
+        _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
+        _spanStart[x] = start;
+        _spanCount[x] = newCount;
+        _journalItems = _list.Count;
+        _journalPayload = _list.PayloadSize;
     }
 }

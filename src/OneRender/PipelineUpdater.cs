@@ -58,6 +58,9 @@ internal sealed class PipelineUpdater
     /// <summary>How the last layout differs from the one before it; valid right after <see cref="UpdateBoxesAndLayout"/> reported <see cref="FlushWork.Relaid"/>.</summary>
     internal LayoutDelta LayoutDelta => _engine.Delta;
 
+    /// <summary>What the last <see cref="UpdateBoxesAndLayout"/> did.</summary>
+    internal FlushWork LastWork { get; private set; }
+
     public bool NeedsFlush => _dirtyAll || _boxesStale || Styled.HasPending;
 
     public void Resize(double width, double height)
@@ -154,6 +157,7 @@ internal sealed class PipelineUpdater
             throw;
         }
 
+        LastWork = work;
         Styled.ClearPending();
 
         // The one point where no style id is in flight: rows nothing refers to any more are freed for reuse.
