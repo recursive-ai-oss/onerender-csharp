@@ -81,7 +81,7 @@ public class ColumnScrollMarkerTests
     {
         InteractivePage p = Open();
         Assert.Equal(18, Markers(p).Count);
-        Assert.All(Markers(p), m => Assert.Equal("tab", m.Role));
+        Assert.All(Markers(p), m => Assert.Equal("link", m.Role));
 
         // Without scroll-marker-group there is no group, so no markers (the probe of Chrome shows none either).
         InteractivePage none = Open(Html().Replace("scroll-marker-group:after;", string.Empty));
