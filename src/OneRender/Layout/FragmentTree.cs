@@ -81,6 +81,8 @@ public sealed partial class FragmentTree
     {
         _version++;
         _count = 0;
+        _freeCount = 0;
+        ReshapeVersion = -1;
         _edCount = 0;
         _ovCount = 0;
         _copyShifted = false;
@@ -904,6 +906,52 @@ public sealed partial class FragmentTree
         }
     }
 
+    // Gives slot i the state of a fresh fragment and links it as the last child of p (p < 0 for none).
+    private void InitFragment(int i, byte kind, int p, int box, double x, double y, double w, double h)
+    {
+        DropTableBorders(i);
+        DropGapRules(i);
+        DropGridTracks(i);
+        _kind[i] = kind;
+        _srcOf[i] = -1;
+        _traits[i] = 0;
+        _anchorBox[i] = 0;
+        _anchorAxes[i] = 0;
+        _box[i] = box;
+        _parent[i] = p;
+        _first[i] = -1;
+        _last[i] = -1;
+        _next[i] = -1;
+        _prev[i] = -1;
+        _nextOfBox[i] = -1;
+        _textStart[i] = 0;
+        _textLength[i] = 0;
+        _run[i] = -1;
+        _fragmentainer[i] = 0;
+        _x[i] = x;
+        _y[i] = y;
+        _w[i] = w;
+        _h[i] = h;
+        _baseline[i] = 0;
+        _lineEdge[i] = default;
+        _ex[i] = 0;
+        _ox[i] = 0;
+        if (p >= 0)
+        {
+            if (_last[p] >= 0)
+            {
+                _next[_last[p]] = i;
+                _prev[i] = _last[p];
+            }
+            else
+            {
+                _first[p] = i;
+            }
+
+            _last[p] = i;
+        }
+    }
+
     private int Append(FragmentKind kind, Fragment parent, int box, Rect rect)
     {
         int p = -1;
@@ -926,48 +974,7 @@ public sealed partial class FragmentTree
         }
 
         int i = _count++;
-        DropTableBorders(i);
-        DropGapRules(i);
-        DropGridTracks(i);
-        _kind[i] = (byte)kind;
-        _srcOf[i] = -1;
-        _traits[i] = 0;
-        _anchorBox[i] = 0;
-        _anchorAxes[i] = 0;
-        _box[i] = box;
-        _parent[i] = p;
-        _first[i] = -1;
-        _last[i] = -1;
-        _next[i] = -1;
-        _prev[i] = -1;
-        _nextOfBox[i] = -1;
-        _textStart[i] = 0;
-        _textLength[i] = 0;
-        _run[i] = -1;
-        _fragmentainer[i] = 0;
-        _x[i] = rect.X;
-        _y[i] = rect.Y;
-        _w[i] = rect.Width;
-        _h[i] = rect.Height;
-        _baseline[i] = 0;
-        _lineEdge[i] = default;
-        _ex[i] = 0;
-        _ox[i] = 0;
-        if (p >= 0)
-        {
-            if (_last[p] >= 0)
-            {
-                _next[_last[p]] = i;
-                _prev[i] = _last[p];
-            }
-            else
-            {
-                _first[p] = i;
-            }
-
-            _last[p] = i;
-        }
-
+        InitFragment(i, (byte)kind, p, box, rect.X, rect.Y, rect.Width, rect.Height);
         return i;
     }
 

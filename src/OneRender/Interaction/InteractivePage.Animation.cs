@@ -138,7 +138,7 @@ public sealed partial class InteractivePage
         {
             page.Boxes.ApplyAnimatedRows(motion.ChangedNodes, true);
             updater.LayoutAll(ct);
-            _hits.Rebuild();
+            _hits.RebuildAfterSplice();
             _generation++;
             return;
         }

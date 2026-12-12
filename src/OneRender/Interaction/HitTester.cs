@@ -257,16 +257,16 @@ public sealed class HitTester
     }
 
     /// <summary>
-    /// Brings the index up to date after an edit that changed only text: when the last layout rewrote one subtree in place and the index was
+    /// Brings the index up to date after a change that was laid out on one box alone (an edit, an animation tick): when the last layout rewrote one subtree in place and the index was
     /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the whole tree is indexed.
     /// </summary>
-    /// <summary>How many times <see cref="RebuildAfterTextEdit"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
+    /// <summary>How many times <see cref="RebuildAfterSplice"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
     internal int RefreshedInPlace { get; private set; }
 
-    internal void RebuildAfterTextEdit()
+    internal void RebuildAfterSplice()
     {
         int n = _tree.Count;
-        if (n == _built && n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1 && RefreshBelow(_tree.SpliceRoot))
+        if (n == _built && n > 0 && _tree.SpliceVersion == _tree.Version && _tree.ReshapeVersion != _tree.Version && _builtVersion == _tree.Version - 1 && RefreshBelow(_tree.SpliceRoot))
         {
             _builtVersion = _tree.Version;
             RefreshedInPlace++;
@@ -492,6 +492,14 @@ public sealed class HitTester
 
                 i = _tree.ParentOf(i);
             }
+        }
+
+        // Slots no fragment uses carry nothing from an earlier index.
+        for (int k = 0; k < _tree.DeadCount; k++)
+        {
+            int dead = _tree.DeadAt(k);
+            _flags[dead] = 0;
+            _listOwner[dead] = -1;
         }
 
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.

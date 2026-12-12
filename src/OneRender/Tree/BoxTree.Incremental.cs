@@ -104,6 +104,7 @@ public sealed partial class BoxTree
     // The boxes whose own style, text or children changed, as opposed to the ancestors that are dirty only because something below them is.
     private const int MaxOwnDirty = 64;
     private readonly int[] _ownList = new int[MaxOwnDirty];
+    private readonly bool[] _ownChildrenOnly = new bool[MaxOwnDirty];
     private int _ownCount;
     private bool _ownOverflow;
 
@@ -115,13 +116,16 @@ public sealed partial class BoxTree
 
     internal int OwnDirtyAt(int i) => _ownList[i];
 
+    /// <summary>True when the box at this position of the list changed only in which children it has (its own style and size are as they were).</summary>
+    internal bool OwnDirtyIsChildrenOnly(int i) => _ownChildrenOnly[i];
+
     private void MarkOwn(int box)
     {
         MarkOwnOnly(box);
         MarkDirty(box);
     }
 
-    private void MarkOwnOnly(int box)
+    private void MarkOwnOnly(int box, bool childrenOnly = false)
     {
         if (_ownCount == MaxOwnDirty)
         {
@@ -129,6 +133,7 @@ public sealed partial class BoxTree
         }
         else
         {
+            _ownChildrenOnly[_ownCount] = childrenOnly;
             _ownList[_ownCount++] = box;
         }
     }

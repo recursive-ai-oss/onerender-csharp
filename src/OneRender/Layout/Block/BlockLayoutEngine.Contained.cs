@@ -27,6 +27,18 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether a change inside a contained box is laid out on that box alone. Off only to compare timings and results in tests.</summary>
     internal static bool ContainedLayoutEnabled { get; set; } = true;
 
+    /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off only to compare timings in tests.</summary>
+    internal static bool ReshapedSpliceEnabled { get; set; } = true;
+
+    /// <summary>Why the last attempt at laying out a contained subtree gave up (a diagnostic for tests and tooling); null after a success.</summary>
+    internal string? ContainedRefusal { get; private set; }
+
+    private bool Refuse(string why)
+    {
+        ContainedRefusal = why;
+        return false;
+    }
+
     /// <summary>How many layouts were done on one contained subtree instead of the page (a diagnostic for tests and tooling).</summary>
     internal int ContainedLayouts { get; private set; }
 
@@ -38,7 +50,7 @@ public sealed partial class BlockLayoutEngine
     {
         if (!ContainedLayoutEnabled || !input.Reuse || boxes.Root.IsNull || boxes.DirtyCount == 0 || boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow || output.Count == 0)
         {
-            return false;
+            return Refuse("the change is not a change of boxes that changed themselves");
         }
 
         bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
@@ -46,13 +58,13 @@ public sealed partial class BlockLayoutEngine
             && ReferenceEquals(output.Boxes, boxes) && _minContent.Length >= boxes.Count;
         if (!same || (boxes.HazardOf(0) & BoxTree.HazardColumns) != 0 || !DirtyIsAccountedFor(boxes))
         {
-            return false;
+            return Refuse("the layout before it is not the one this change continues, or something else was marked");
         }
 
         if (boxes.EnterFrameViews())
         {
             boxes.ExitFrameViews();
-            return false;
+            return Refuse("frame views");
         }
 
         try
@@ -107,14 +119,14 @@ public sealed partial class BlockLayoutEngine
         BeginPositioning(boxes, in input);
         if (_quirks)
         {
-            return false;
+            return Refuse("quirks mode");
         }
 
         // The lowest eligible box that holds every change below it.
         Box b = default;
         int d0 = boxes.OwnDirtyAt(0);
         int climbed = 0;
-        for (int p = boxes.ParentOf(d0); p > 0 && climbed < 12; p = boxes.ParentOf(p), climbed++)
+        for (int p = boxes.OwnDirtyIsChildrenOnly(0) ? d0 : boxes.ParentOf(d0); p > 0 && climbed < 12; p = boxes.ParentOf(p), climbed++)
         {
             if (!HoldsAllChanges(boxes, p))
             {
@@ -131,17 +143,18 @@ public sealed partial class BlockLayoutEngine
 
         if (b.IsNull)
         {
-            return false;
+            return Refuse("no boundary box holds the change");
         }
 
         int dst = output.FirstFragmentOfBox(b.Index);
         if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index)
         {
-            return false;
+            return Refuse("the boundary has no single fragment");
         }
 
         // What the box measured before; the layout below must reproduce it.
         Rect oldBox = output.BorderBoxOf(dst);
+        bool baselineUnread = SitsOnItsLineByTheBaselineOfItsText(b);
         double oldBaseline = output.BaselineOf(dst);
         // Something may have sized itself from this box's content widths (a flex item's automatic minimum size, a shrink-to-fit parent);
         // they must come out the same as before.
@@ -150,7 +163,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!SubtreeAllowsContainment(boxes, b))
         {
-            return false;
+            return Refuse("the boundary holds an anchor name or a long paragraph record");
         }
 
         _mini ??= new FragmentTree(boxes);
@@ -189,6 +202,7 @@ public sealed partial class BlockLayoutEngine
         LayoutInput icb = ViewportAdjusted(boxes, in input);
         BeginPositioning(boxes, in icb);
         bool ok;
+        bool reshaped = false;
         try
         {
             _absForce = true;
@@ -199,7 +213,21 @@ public sealed partial class BlockLayoutEngine
             Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
             _absForce = false;
             ResolveAbsolutes();
-            ok = !r.IsNull && _mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b)) && output.CanSplice(_mini, dst);
+            ok = !r.IsNull && _mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread);
+            if (!ok)
+            {
+                ContainedRefusal = (r.IsNull || _mini.Count == 0 ? "no result" : null) ?? OuterDifference(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread) ?? "scrollbars or positioned boxes";
+            }
+            else
+            {
+                // The same fragments as before, or other ones (a line more in a text area) that can still be written over the old subtree.
+                reshaped = !output.CanSplice(_mini, dst);
+                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(_mini, dst));
+                if (!ok)
+                {
+                    ContainedRefusal = "the fragments cannot be written over the old ones";
+                }
+            }
         }
         finally
         {
@@ -211,6 +239,10 @@ public sealed partial class BlockLayoutEngine
         {
             _out = output;
             ok = SameIntrinsicSizes(b, oldMin, oldMax, oldInnerMin, oldInnerMax);
+            if (!ok)
+            {
+                ContainedRefusal = "the intrinsic sizes of the box changed";
+            }
         }
 
         if (!ok)
@@ -219,7 +251,15 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        output.Splice(_mini, dst, Delta);
+        if (reshaped)
+        {
+            output.SpliceReshaped(_mini, dst, Delta);
+        }
+        else
+        {
+            output.Splice(_mini, dst, Delta);
+        }
+
         // The records of the boxes below B described the tree before; a later layout that does not lay them out again must not copy from them.
         InvalidateRecordsBelow(boxes, b.Index);
         _hits = 0;
@@ -227,6 +267,7 @@ public sealed partial class BlockLayoutEngine
         _reuse = false;
         _recording = false;
         ContainedLayouts++;
+        ContainedRefusal = null;
         boxes.ClearDirty();
         return true;
     }
@@ -284,8 +325,9 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < boxes.OwnDirtyCount; i++)
         {
             int o = boxes.OwnDirtyAt(i);
-            bool inside = false;
-            for (int x = boxes.ParentOf(o); x >= 0; x = boxes.ParentOf(x))
+            // A box that only gained or lost children is inside itself: the box's own size is what it was.
+            bool inside = o == ancestor && boxes.OwnDirtyIsChildrenOnly(i);
+            for (int x = boxes.ParentOf(o); x >= 0 && !inside; x = boxes.ParentOf(x))
             {
                 if (x == ancestor)
                 {
@@ -302,6 +344,11 @@ public sealed partial class BlockLayoutEngine
 
         return true;
     }
+
+    // An inline-level text control sits on its line by the baseline its text has, empty or not (the inline layout uses that one, not the one stored on its
+    // fragment), so the line, and every box above it, comes out the same when the stored baseline changes with the field gaining its first line.
+    private static bool SitsOnItsLineByTheBaselineOfItsText(Box b) =>
+        IsTextControl(in b.Values) && b.Level == BoxLevel.Inline && !double.IsNaN(b.Values.InnerBaseline);
 
     private static bool IsTextControl(in ComputedValues v) => v.Control is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea;
 
@@ -499,13 +546,32 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The box came out the size it was (width was given), with the baseline, borders, padding and overflow it had.
-    private static bool SameOuterResult(FragmentTree mini, FragmentTree published, int dst, Rect oldBox, double oldBaseline, bool clips)
+    private static bool SameOuterResult(FragmentTree mini, FragmentTree published, int dst, Rect oldBox, double oldBaseline, bool clips, bool baselineUnread) =>
+        OuterDifference(mini, published, dst, oldBox, oldBaseline, clips, baselineUnread) is null;
+
+    private static string? OuterDifference(FragmentTree mini, FragmentTree published, int dst, Rect oldBox, double oldBaseline, bool clips, bool baselineUnread)
     {
         Rect now = mini.BorderBoxOf(0);
-        return (FragmentKind)mini.KindOf(0) == FragmentKind.Box
-            && now.Width == oldBox.Width && now.Height == oldBox.Height
-            && BitConverter.DoubleToInt64Bits(mini.BaselineOf(0)) == BitConverter.DoubleToInt64Bits(oldBaseline)
-            && mini.SameEdgesAs(0, published, dst)
-            && (clips || mini.SameOverflowAs(0, published, dst));
+        if ((FragmentKind)mini.KindOf(0) != FragmentKind.Box)
+        {
+            return "root fragment kind";
+        }
+
+        if (now.Width != oldBox.Width || now.Height != oldBox.Height)
+        {
+            return "size " + oldBox.Width + "x" + oldBox.Height + " to " + now.Width + "x" + now.Height;
+        }
+
+        if (!baselineUnread && BitConverter.DoubleToInt64Bits(mini.BaselineOf(0)) != BitConverter.DoubleToInt64Bits(oldBaseline))
+        {
+            return "baseline " + oldBaseline + " to " + mini.BaselineOf(0);
+        }
+
+        if (!mini.SameEdgesAs(0, published, dst))
+        {
+            return "edges or traits";
+        }
+
+        return clips || mini.SameOverflowAs(0, published, dst) ? null : "overflow";
     }
 }
