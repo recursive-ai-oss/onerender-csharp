@@ -436,6 +436,7 @@ public sealed class EditSession
         }
 
         FlushResult r = Page.Flush();
+        _history[^1] += " [contained " + Page.Updater.ContainedLayouts + " shifted " + Page.Updater.ShiftedLayouts + " refused '" + Page.Updater.ContainedRefusal + "' " + Page.PaintCounters + "]";
         Stats.Count(r);
         if (_fresh)
         {
@@ -523,7 +524,7 @@ public sealed class EditSession
         string a = Snapshot(Page), b = Snapshot(fresh);
         if (!string.Equals(a, b, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException($"Step {_steps} ({_lastEdit}): incremental page differs from a fresh build.\nrecent edits: {string.Join(" | ", _history)}\n{FirstDifference(a, b)}");
+            throw new InvalidOperationException($"Step {_steps} ({_lastEdit}): incremental page differs from a fresh build.\nrecent edits: {string.Join(" | ", _history)}\n{FirstDifference(a, b)}\n{OwnerFragments(Page, a, b)}\nfresh:\n{OwnerFragments(fresh, a, b)}");
         }
     }
 
@@ -591,6 +592,72 @@ public sealed class EditSession
 
         uint canonical = wide ? (owner & ~0x1FFFFFu) | (uint)((rank[box] + 1) & 0x1FFFFF) : (uint)(rank[box] + 1);
         return ((ulong)canonical << 32) | (id.Value & 0xFFFFFFFFUL);
+    }
+
+    private static int PreorderOf(FragmentTree t, int target)
+    {
+        int i = 0, n = 0;
+        while (i >= 0)
+        {
+            if (i == target)
+            {
+                return n;
+            }
+
+            n++;
+            int c = t.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (i >= 0)
+            {
+                int next = t.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = t.ParentOf(i);
+            }
+        }
+
+        return -1;
+    }
+
+    private static string OwnerFragments(LivePage page, string a, string b)
+    {
+        string[] x = a.Split('\n'), y = b.Split('\n');
+        int n = Math.Min(x.Length, y.Length), at = 0;
+        while (at < n && x[at] == y[at])
+        {
+            at++;
+        }
+
+        string[] parts = at < n ? x[at].Split(' ') : [];
+        if (parts.Length < 2 || !ulong.TryParse(parts[1], out ulong v))
+        {
+            return "(no owner)";
+        }
+
+        uint owner = (uint)(v >> 32);
+        int rankWanted = (int)((owner & 0x80000000u) != 0 ? (owner & 0x1FFFFFu) - 1 : owner - 1);
+        int[] rank = BoxRanks(page.Boxes);
+        int box = Array.IndexOf(rank, rankWanted);
+        var sb = new StringBuilder($"owner box rank {rankWanted} index {box}:");
+        FragmentTree t = page.Fragments;
+        for (int f = 0; f < t.Count; f++)
+        {
+            if (t.BoxOf(f) == box)
+            {
+                sb.Append($" [frag {f} ord {page.OrdinalOf(f)} preorder {PreorderOf(t, f)} kind {t.KindOf(f)} parent {t.ParentOf(f)} {t.BorderBoxOf(f)}]");
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static string FirstDifference(string a, string b)

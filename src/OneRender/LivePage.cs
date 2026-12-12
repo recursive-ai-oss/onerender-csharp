@@ -98,6 +98,10 @@ public sealed class LivePage
 {
     private readonly LivePageOptions _options;
     private readonly PipelineUpdater _updater;
+
+    internal PipelineUpdater Updater => _updater;
+
+    internal int OrdinalOf(int fragment) => _painter.OrdinalOf(fragment);
     private readonly Painter _painter = new();
     private int _generation;
 
@@ -363,4 +367,6 @@ public sealed class LivePage
 
     /// <summary>How many flushes rewrote only the changed items of the display list instead of painting all of it.</summary>
     internal int PatchedPaints => _painter.PatchedPaints;
+
+    internal string PaintCounters => $"patched {_painter.PatchedPaints} unit {_painter.UnitRepaints} shifted {_painter.ShiftedPaints} reshaped {_painter.ReshapedPaints}";
 }

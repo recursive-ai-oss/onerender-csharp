@@ -93,10 +93,26 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    // Only text and the children of inline boxes changed: no box has another style or size of its own, so the anonymous block holds the same lines made of other text.
+    private static bool OnlyInlineBoxesChanged(BoxTree boxes)
+    {
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            BoxKind kind = boxes.Make(boxes.OwnDirtyAt(i)).Kind;
+            if (kind != BoxKind.Text && !(kind == BoxKind.Inline && boxes.OwnDirtyIsChildrenOnly(i)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private bool IsFlowBoundary(BoxTree boxes, Box c)
     {
         if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
-            || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || (c.Flags & (BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !OnlyInlineBoxesChanged(boxes)))
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
             return FlowNo(1);
