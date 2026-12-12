@@ -892,10 +892,18 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        bool leafTried = false;
         if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind == BoxKind.Marker && (c.FirstChild.Flags & BoxTraits.OutsideMarker) != 0)
         {
             // The block loop never visits the children of a container with inline content, so the marker is placed here.
             ResolveStrut(); // the item has a line, so its margins stop collapsing through it, and floats beside it are placed
+            // An item whose layout is copied from the one before gets its marker with the rest: the record holds the marker's fragment.
+            leafTried = true;
+            if (MemoLeafOpen(ni, c))
+            {
+                return;
+            }
+
             PlaceOutsideMarker(ni, c.FirstChild);
         }
 
@@ -903,7 +911,7 @@ public sealed partial class BlockLayoutEngine
         {
             // The container has line boxes, so it has content: its margins stop collapsing through it.
             ResolveStrut();
-            if (MemoLeafOpen(ni, c))
+            if (!leafTried && MemoLeafOpen(ni, c))
             {
                 return;
             }

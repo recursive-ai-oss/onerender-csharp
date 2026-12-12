@@ -463,6 +463,9 @@ public sealed partial class InteractivePage
         return false;
     }
 
+    // Milliseconds the latest mutation flush spent in the cascade, the live-style rebase, applying the change to the page and the hit index.
+    internal double LastCascadeMs, LastRebaseMs, LastApplyMs, LastHitsMs;
+
     private InputOutcome FlushMutation(CancellationToken ct)
     {
         // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
@@ -539,15 +542,20 @@ public sealed partial class InteractivePage
         outcome |= FlushStates(ct);
 
         CaptureAnchors();
+        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles oldView = CurrentView();
         LiveDocumentStyles previousLive = EnsureLive();
         RestyleResult rs = oldView.Restyle(changes, from, to, ct);
+        LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         var oldToNew = new int[from.Document.NodeCount];
         from.MapTo(to, oldToNew);
 
         // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
         // overrides of nodes that stay move through the node map instead of running the cascade again.
         LiveDocumentStyles live = LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
+
+        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         // From here the page and its state are numbered by the new snapshot.
         if (_events.Depth == 0 && _holdReplaced == 0)
@@ -600,6 +608,7 @@ public sealed partial class InteractivePage
         }
 
         bool applied = false;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (reason is null)
         {
             HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, rs.PseudoElementsMayDiffer, _motionNow, ct);
@@ -611,6 +620,8 @@ public sealed partial class InteractivePage
             _page.PrepareForRebuild(to, oldToNew);
         }
 
+        LastApplyMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (applied)
         {
             if (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version)
@@ -637,6 +648,7 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
+        LastHitsMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;
