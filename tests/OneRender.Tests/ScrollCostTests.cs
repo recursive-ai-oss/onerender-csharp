@@ -167,7 +167,18 @@ public class ScrollCostTests
     {
         var (page, painter, list, options) = Open(RegionPage(30));
         var ro = new RasterOptions();
-        RgbaImage full = DisplayListRasterizer.Render(list.Current, W, H, ro);
+        Rasterizer.SkipClippedContent = false;
+        RgbaImage full;
+        try
+        {
+            full = DisplayListRasterizer.Render(list.Current, W, H, ro);
+        }
+        finally
+        {
+            Rasterizer.SkipClippedContent = true;
+        }
+
+        Assert.True(Inked(full) > 2000, "the page shows something");
         var rng = new Random(11);
         for (int i = 0; i < 60; i++)
         {
@@ -358,6 +369,49 @@ public class ScrollCostTests
         { "no-bars", Doc("<div id=s style='height:300px;overflow:auto;scrollbar-width:none'>" + Rows2(200) + "</div>") },
     };
 
+    private static int Inked(RgbaImage img)
+    {
+        int n = 0;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            if (img.Pixels[i] != 255 || img.Pixels[i + 1] != 255 || img.Pixels[i + 2] != 255)
+            {
+                n++;
+            }
+        }
+
+        return n;
+    }
+
+    [Theory]
+    [MemberData(nameof(MoveScenes))]
+    public void LeavingOutClippedContentDoesNotChangeAPicture(string name, string html)
+    {
+        var (_, _, list, _) = Open(html);
+        var ro = new RasterOptions();
+        Rasterizer.SkipClippedContent = false;
+        RgbaImage walked;
+        try
+        {
+            walked = DisplayListRasterizer.Render(list.Current, W, H, ro);
+        }
+        finally
+        {
+            Rasterizer.SkipClippedContent = true;
+        }
+
+        Assert.True(Inked(walked) > 500, name + " shows something");
+        Assert.True(walked.Pixels.AsSpan().SequenceEqual(DisplayListRasterizer.Render(list.Current, W, H, ro).Pixels), name);
+        var rng = new Random(3);
+        for (int i = 0; i < 25; i++)
+        {
+            var r = new RectI(rng.Next(0, W - 1), rng.Next(0, H - 1), rng.Next(1, 160), rng.Next(1, 90));
+            var surface = new RgbaImage(W, H, (byte[])walked.Pixels.Clone());
+            DisplayListRasterizer.RenderRegion(list.Current, surface, r, ro);
+            Assert.True(walked.Pixels.AsSpan().SequenceEqual(surface.Pixels), $"{name} region {r}");
+        }
+    }
+
     private static byte[] FullRaster(DisplayList l, float dpr, int w, int h) =>
         DisplayListRasterizer.Render(l, (int)(w * dpr), (int)(h * dpr), new RasterOptions { DevicePixelRatio = dpr }).Pixels;
 
@@ -370,6 +424,7 @@ public class ScrollCostTests
             var (page, painter, list, options) = Open(html);
             var ro = new RasterOptions { DevicePixelRatio = dpr };
             var surface = DisplayListRasterizer.Render(list.Current, (int)(W * dpr), (int)(H * dpr), ro);
+            Assert.True(Inked(surface) > 500, "the page shows something");
             list.ClearDamage();
             var rng = new Random(5);
             int moves = 0, steps = 0, reused = 0;

@@ -158,6 +158,13 @@ public sealed partial class DisplayList
         return true;
     }
 
+    // The root-space area the content of a clip push can reach: its shape cut by the clips around it. Empty when it is clipped away entirely.
+    internal RectF ClipReachOf(int index)
+    {
+        int state = _items[index].State;
+        return state >= 0 ? _states[state].Clip : RectF.Unbounded;
+    }
+
     private static bool IsTranslation(in Matrix3x2 m) => m.M11 == 1f && m.M22 == 1f && m.M12 == 0f && m.M21 == 0f;
 
     private static float MaxRadius(in CornerRadii r) =>

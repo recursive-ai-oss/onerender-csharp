@@ -432,13 +432,19 @@ internal sealed partial class Rasterizer : IDisposable
     // visited. A redraw of a small region of a long list then costs the clips that reach it, not every row's clip and path.
     private bool SkipClipped(in DisplayItem it)
     {
-        if (!SkipClippedContent || Visible(it))
+        if (!SkipClippedContent || _plane || _in3D)
         {
             return false;
         }
 
         int match = it.MatchIndex;
         if (match <= it.Index)
+        {
+            return false;
+        }
+
+        RectF reach = _list.ClipReachOf(it.Index);
+        if (!reach.IsEmpty && !RectF.Intersect(reach, _visible).IsEmpty)
         {
             return false;
         }
