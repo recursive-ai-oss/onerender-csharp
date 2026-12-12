@@ -237,8 +237,8 @@ public sealed partial class BoxTree
         return -1;
     }
 
-    // An inline box whose content is text and other inline boxes, inside a line of text, can have its children made again without its siblings:
-    // nothing it holds is a block that would split it, and no text at its edges has white space that the container's pass would trim.
+    // A plain inline box that holds only text, inside a line of text, can have its text boxes made again without its siblings': nothing in it is a
+    // block that would split it, and no text at its edges has white space that the container's pass would trim.
     private bool InlineContentCanBeMadeAlone(int a, int b)
     {
         StyledTree st = Styled;
@@ -249,64 +249,25 @@ public sealed partial class BoxTree
             return false;
         }
 
-        int budget = 64;
-        EnsureStack(_count + 1);
-        int sp = 0;
-        for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
+        // The element itself is plain, and it holds text only.
+        ref readonly ComputedValues xv = ref st.Styles[st.StyleOf(a)];
+        if (xv.Display.Outside != OuterDisplay.Inline || xv.Display.Inside != InnerDisplay.Flow || xv.Display.IsListItem || xv.Floating != FloatKind.None || xv.Position != PositionKind.Static
+            || xv.HasTransform || xv.CreatesEffectContext || xv.HasPaintContainment || xv.Contain != ContainParts.None)
         {
-            _stack[sp++] = c;
+            return false;
         }
 
-        while (sp > 0)
+        for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
         {
-            int n = _stack[--sp];
-            if (--budget < 0)
+            if (st.KindOf(c) != (byte)StyledNodeKind.Text)
             {
                 return false;
             }
 
-            switch ((StyledNodeKind)st.KindOf(n))
+            ReadOnlySpan<char> text = st.TextOf(c);
+            if (text.IsEmpty || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
             {
-                case StyledNodeKind.Text:
-                {
-                    ReadOnlySpan<char> text = st.TextOf(n);
-                    if (text.IsEmpty || char.IsWhiteSpace(text[0]) || char.IsWhiteSpace(text[^1]))
-                    {
-                        return false;
-                    }
-
-                    break;
-                }
-
-                case StyledNodeKind.Element:
-                {
-                    ref readonly ComputedValues v = ref st.Styles[st.StyleOf(n)];
-                    if (v.Display.IsNone)
-                    {
-                        break;
-                    }
-
-                    if (v.Display.Outside != OuterDisplay.Inline || v.Display.IsContents || v.Display.IsListItem || v.Floating != FloatKind.None
-                        || v.Position is PositionKind.Absolute or PositionKind.Fixed || st.ReplacedOf(n) != ReplacedKind.None)
-                    {
-                        return false;
-                    }
-
-                    if (v.Display.Inside != InnerDisplay.Flow)
-                    {
-                        return false; // an inline-block or inline-flex box is a box of its own kind
-                    }
-
-                    for (int c = st.FirstChildOf(n); c >= 0; c = st.NextSiblingOf(c))
-                    {
-                        _stack[sp++] = c;
-                    }
-
-                    break;
-                }
-
-                default:
-                    return false;
+                return false;
             }
         }
 

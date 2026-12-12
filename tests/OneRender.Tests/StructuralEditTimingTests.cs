@@ -188,9 +188,11 @@ public class StructuralEditTimingTests
     [Theory]
     [InlineData(1000, "li")]
     [InlineData(20000, "li")]
+    [InlineData(100000, "li")]
     
     [InlineData(1000, "div")]
     [InlineData(20000, "div")]
+    [InlineData(100000, "div")]
     
     public void AppPageCost(int rows, string tag)
     {
