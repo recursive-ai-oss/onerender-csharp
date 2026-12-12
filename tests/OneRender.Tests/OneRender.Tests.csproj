@@ -37,6 +37,7 @@
     <Content Include="../../testdata/fonts/variable/**/*" Link="testdata/fonts/variable/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/media/*" Link="testdata/media/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/raster/*" Link="testdata/raster/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/rtl-controls/*" Link="testdata/rtl-controls/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/spelling/*" Link="testdata/spelling/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/bevel/*" Link="testdata/bevel/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/resize/*" Link="testdata/resize/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
