@@ -296,18 +296,24 @@ public sealed partial class InteractivePage
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
             if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
             {
+                // Only a caret and highlight rectangle were rewritten: no image moved, so the host has nothing new to hear.
                 MediaAfterPaint(list);
-                ReportImageVisibility(painter, list);
                 return list.Current.Count;
             }
 
             bool layoutRan = fragments.Version != painter.JournalVersion;
+            list.Current.ImagesRewritten = false;
             if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
                 MediaAfterPaint(list);
-                ReportImageVisibility(painter, list);
+                if (list.Current.ImagesRewritten || _patchCount != 0)
+                {
+                    // The list walk that tells the host which images are in view costs what the page holds, so it runs only when an image item may differ.
+                    ReportImageVisibility(painter, list);
+                }
+
                 return list.Current.Count;
             }
         }
