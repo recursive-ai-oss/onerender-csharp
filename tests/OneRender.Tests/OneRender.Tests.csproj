@@ -24,6 +24,7 @@
     <None Include="../../testdata/interaction/pages/*.html" Link="testdata/interaction/pages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../testdata/interaction/chrome/*.json" Link="testdata/interaction/chrome/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../testdata/env/*.html" Link="testdata/env/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../testdata/flex-nowrap/*" Link="testdata/flex-nowrap/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../testdata/env/chrome/*.json" Link="testdata/env/chrome/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

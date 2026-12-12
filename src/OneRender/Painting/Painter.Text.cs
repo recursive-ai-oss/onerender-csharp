@@ -367,6 +367,22 @@ public sealed partial class Painter
     // glyph worth showing for it, so a hollow box the width of its advance stands for it.
     private void PaintControlCharacters(int f, double fontSize, in GlyphRun run, ReadOnlySpan<char> text, int kept, int first, ReadOnlySpan<double> xs, float ox, float oy, PaintColor color)
     {
+        // Most text has nothing to show: a quick look at the run's text for anything below a space or above DEL saves testing every glyph.
+        bool any = false;
+        foreach (char ch in text)
+        {
+            if (ch < ' ' || ch >= '\u007F')
+            {
+                any = true;
+                break;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
         int index = 0;
         for (int k = 0; k < kept; k++)
         {
