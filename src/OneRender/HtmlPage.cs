@@ -396,9 +396,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// <para>HTML §15.5.5 (The details and summary elements) is not here: the front end builds the <c>::details-content</c> box itself, with
     /// <c>content-visibility: hidden</c> while the details is closed.</para>
     /// </summary>
+    // A list item keeps the text-align it inherits, so `start` follows the item's own direction: the reference browser's capture of an item with
+    // dir=ltr in a right-to-left list puts its text on the left, where the specification's `match-parent` would put it on the right.
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } li { text-align: inherit; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
 
     private const string HiddenElementsSheet = "area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title { display: none }";
 

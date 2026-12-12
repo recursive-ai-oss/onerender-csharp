@@ -409,7 +409,16 @@ public sealed partial class HtmlFrontEnd
         w.Direction = DirectionKind.Ltr;
         double zoom = owner.Zoom;
         w.PaddingTop = w.PaddingBottom = Length.FromPx(zoom);
-        w.PaddingLeft = Length.FromPx(zoom);
+        // The pixel before the fields is padding on the inline start of the control, so it lies on the right in a right-to-left page.
+        if (owner.Direction == DirectionKind.Rtl)
+        {
+            w.PaddingRight = Length.FromPx(zoom);
+        }
+        else
+        {
+            w.PaddingLeft = Length.FromPx(zoom);
+        }
+
         w.AlignItems = AlignKind.Center;
         w.Width = Length.FromPercent(100);
         w.Height = Length.FromPx(icon + (2 * zoom));
@@ -463,7 +472,7 @@ public sealed partial class HtmlFrontEnd
 
         (StyleId indBase, ComputedValues ind) = Start(wrap, DisplayType.Block);
         ind.BoxSizing = BoxSizingKind.BorderBox;
-        double indWidth = type == TemporalType.Time ? icon + (2 * zoom) : IndicatorWidth * zoom;
+        double indWidth = type == TemporalType.Time ? icon + (2 * zoom) : owner.FontSize + (4 * zoom);
         ind.Width = Length.FromPx(indWidth);
         ind.Height = Length.FromPx(Math.Min(icon, type == TemporalType.Time ? icon : 15 * zoom));
         ind.FlexShrink = 0;

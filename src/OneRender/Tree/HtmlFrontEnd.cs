@@ -901,12 +901,17 @@ public sealed partial class HtmlFrontEnd
         "text-decoration-line", "text-emphasis", "text-emphasis-style", "display",
     ];
 
+    // The disclosure styles are drawn as triangles, like the three symbols, unless the document defines a style of that name.
+    private bool IsDisclosureShape(string type) =>
+        CounterStyles.IsDisclosure(type) && !(_gcConfigured && _gc!.User is { } user && user.Map.ContainsKey(type));
+
     private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
     {
         bool rich = false;
         // Symbol markers are painted independently of the bidi properties (CSS Lists 3 section 3.1.1 wording tested by list-marker-symbol-bidi).
         string t0 = _tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleType;
-        bool isSymbol = !_tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleTypeIsString && (t0.Equals("disc", StringComparison.OrdinalIgnoreCase) || t0.Equals("circle", StringComparison.OrdinalIgnoreCase) || t0.Equals("square", StringComparison.OrdinalIgnoreCase));
+        bool isSymbol = !_tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleTypeIsString && (t0.Equals("disc", StringComparison.OrdinalIgnoreCase) || t0.Equals("circle", StringComparison.OrdinalIgnoreCase) || t0.Equals("square", StringComparison.OrdinalIgnoreCase)
+            || IsDisclosureShape(t0));
         foreach (string name in RichMarkerProperties)
         {
             if (isSymbol && Array.IndexOf(SymbolMarkerProperties, name) < 0)
@@ -927,7 +932,7 @@ public sealed partial class HtmlFrontEnd
         // break rules) and its line-height apply (CSS Lists 3 section 3.1). The three symbols stay shapes drawn from the font size, like browsers.
         string type0 = li.ListStyleType;
         bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
-                                                    type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
+                                                    type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type0));
         rich |= !symbol;
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
         // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).

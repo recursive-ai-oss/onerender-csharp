@@ -1313,6 +1313,14 @@ public sealed partial class Painter
             lineBaseline = r.Y + (Math.Floor((rg / 2) * sp) / sp) + symAsc;
         }
 
+        if (v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+        {
+            // With a line height of its own the baseline lies the rounded ascent below half of what the line leaves over the rounded ascent and
+            // descent, rounded down (measured from Chrome's captures of 16 px items in 20 px lines, inside and outside, left to right and not).
+            double rdesc = Math.Round(desc * sp, MidpointRounding.AwayFromZero) / sp;
+            lineBaseline = r.Y + (Math.Floor((r.Height - (symAsc + rdesc)) / 2 * sp) / sp) + symAsc;
+        }
+
         // Chrome 156 sets the symbol's top a quarter of the rounded ascent and three quarters of its size above the baseline, rounded up to a
         // whole pixel (measured at 16, 48 and 120 px in Liberation Sans and at 120 px in Liberation Mono, inside and outside).
         double top = Math.Ceiling((lineBaseline - (symAsc / 4) - (d * 3 / 4)) * sp) / sp;
@@ -1325,15 +1333,41 @@ public sealed partial class Painter
 
         if (type.Equals("circle", StringComparison.OrdinalIgnoreCase))
         {
-            var side = new BorderSide(1f, BorderStyle.Solid, color);
+            // A ring of two circles filled with the even-odd rule: a border box snaps to whole pixels, which put the ring a pixel below
+            // the disc's centre when that centre lies on a half pixel.
             double od = d + 1;
-            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (od / 2)), C(cy - (od / 2)), C(od), C(od)), CornerRadii.Uniform(C(od / 2)), side, side, side, side);
+            const int Steps = 32;
+            Span<byte> ringVerbs = stackalloc byte[(2 * (Steps + 1)) + 0];
+            Span<float> ringCoords = stackalloc float[4 * Steps];
+            int vi = 0;
+            for (int ring = 0; ring < 2; ring++)
+            {
+                double radius = (od / 2) - ring;
+                for (int i = 0; i < Steps; i++)
+                {
+                    double a = 2 * Math.PI * i / Steps;
+                    ringCoords[(ring * 2 * Steps) + (i * 2)] = C(cx + (radius * Math.Cos(a)));
+                    ringCoords[(ring * 2 * Steps) + (i * 2) + 1] = C(cy + (radius * Math.Sin(a)));
+                    ringVerbs[vi++] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
+                }
+
+                ringVerbs[vi++] = (byte)PathVerb.Close;
+            }
+
+            _list.FillPath(Id2(f, 9, 0), ringVerbs.Slice(0, vi), ringCoords, color, FillRule.EvenOdd);
             return;
         }
 
         if (type.Equals("square", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), color);
+            return;
+        }
+
+        CounterStyles.UserSet? authorStyles = _boxes.Styled.AuthorCounterStyles;
+        if (CounterStyles.IsDisclosure(type) && authorStyles?.Map.ContainsKey(type) != true)
+        {
+            PaintDisclosureTriangle(f, in v, r, lineBaseline, outside, type.Equals("disclosure-open", StringComparison.OrdinalIgnoreCase), color);
             return;
         }
 
@@ -1363,6 +1397,84 @@ public sealed partial class Painter
         buf[n++] = ' ';
         DrawMarkerText(f, in v, string.Empty, r, baseline, color, buf.Slice(0, n));
         _ = box;
+    }
+
+    // The disclosure triangle is a shape, not a glyph (measured in Chrome 156 from 16 to 128 px in Liberation Sans): an isosceles triangle whose
+    // base is 0.655 em and whose height is 0.573 em, pointing toward where text goes when closed (right, or left in a right-to-left item, and down
+    // in a vertical mode) and down when open (toward the block end in a vertical mode: left in vertical-rl, right in vertical-lr). Inside, the
+    // triangle starts at the start edge of its box and the text follows 1.05 em in; outside, a closed one starts 8 px plus its base before the
+    // item and an open one ends 9 px before it. CSS Lists 3 section 3.1 leaves the shape to the user agent.
+    private const double DisclosureBase = 0.655, DisclosureHeight = 0.573;
+
+    internal static double DisclosureInsideAdvance(double fontSize) => fontSize * 1.0525;
+
+    private void PaintDisclosureTriangle(int f, in ComputedValues v, RectF r, double baseline, bool outside, bool open, PaintColor color)
+    {
+        double fs = v.FontSize;
+        double bs = fs * DisclosureBase, ht = fs * DisclosureHeight;
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == DirectionKind.Rtl && !vertical;
+        // The arrow's physical direction: 0 right, 1 left, 2 down.
+        int dir = !open ? (vertical ? 2 : rtl ? 1 : 0) : (!vertical ? 2 : v.WritingMode == WritingModeKind.VerticalRl ? 1 : 0);
+        // Along the inline axis the ink spans its height when the arrow points along that axis and its base otherwise.
+        double extent = (vertical ? dir == 2 : dir != 2) ? ht : bs;
+        // The item's start edge, and the ink's span measured from it toward the item's text (negative: before the item).
+        double t0 = outside ? (open ? -9 - extent : -8 - bs) : 0;
+        double edge = vertical ? (outside ? r.Y + r.Height : r.Y) : rtl ? (outside ? r.X : r.Right) : (outside ? r.Right : r.X);
+        double p0 = rtl ? edge - t0 - extent : edge + t0;
+        if (!outside && vertical && dir == 2)
+        {
+            // A closed triangle in a vertical line sits centred in a box as long as the open one's base.
+            p0 += (bs - ht) / 2;
+        }
+
+        double p1 = p0 + extent;
+        // Across the line: the triangle is centred a third of an em above the baseline of a horizontal line, and on the middle of a vertical one.
+        if (outside && !vertical && _fonts is not null)
+        {
+            // An outside marker's box is a stand-in line, so the baseline is the item's first line's: the rounded ascent below half of what the
+            // line height leaves over the rounded ascent and descent, rounded down.
+            FontMetricsInfo mi = _fonts.GetMetrics(in v);
+            double asc = Math.Round(mi.Ascent), desc = Math.Round(mi.Descent);
+            baseline = r.Y + Math.Floor((FormMetrics.UsedLineHeight(_fonts, in v) - (asc + desc)) / 2) + asc;
+        }
+
+        double c = vertical ? r.X + (r.Width / 2) : baseline - ((outside ? 0.3295 : 0.328) * fs);
+        double x0, y0, x1, y1, x2, y2;
+        if (!vertical)
+        {
+            switch (dir)
+            {
+                case 0:
+                    (x0, y0, x1, y1, x2, y2) = (p0, c - (bs / 2), p0, c + (bs / 2), p1, c);
+                    break;
+                case 1:
+                    (x0, y0, x1, y1, x2, y2) = (p1, c - (bs / 2), p1, c + (bs / 2), p0, c);
+                    break;
+                default:
+                    (x0, y0, x1, y1, x2, y2) = (p0, c - (ht / 2), p1, c - (ht / 2), (p0 + p1) / 2, c + (ht / 2));
+                    break;
+            }
+        }
+        else
+        {
+            switch (dir)
+            {
+                case 0:
+                    (x0, y0, x1, y1, x2, y2) = (c - (ht / 2), p0, c - (ht / 2), p1, c + (ht / 2), (p0 + p1) / 2);
+                    break;
+                case 1:
+                    (x0, y0, x1, y1, x2, y2) = (c + (ht / 2), p0, c + (ht / 2), p1, c - (ht / 2), (p0 + p1) / 2);
+                    break;
+                default:
+                    (x0, y0, x1, y1, x2, y2) = (c - (bs / 2), p0, c + (bs / 2), p0, c, p1);
+                    break;
+            }
+        }
+
+        Span<byte> verbs = [(byte)PathVerb.Move, (byte)PathVerb.Line, (byte)PathVerb.Line, (byte)PathVerb.Close];
+        Span<float> coords = [C(x0), C(y0), C(x1), C(y1), C(x2), C(y2)];
+        _list.FillPath(Id2(f, 9, 0), verbs, coords, color, FillRule.NonZero);
     }
 
     private readonly System.Text.StringBuilder _markerText = new();
