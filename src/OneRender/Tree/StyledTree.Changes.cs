@@ -548,10 +548,15 @@ public sealed partial class StyledTree
     /// <param name="node">A text node of this tree.</param>
     /// <param name="text">The new text; see <see cref="AddText"/>.</param>
     /// <exception cref="ArgumentException">The node is not a text node of this tree.</exception>
-    public void SetText(StyledNode node, ReadOnlySpan<char> text)
+    public void SetText(StyledNode node, ReadOnlySpan<char> text) => SetText(node, text, allowMarker: false);
+
+    // The text of a list marker (its number) changes as the item's place in its list does.
+    internal void SetMarkerText(StyledNode node, ReadOnlySpan<char> text) => SetText(node, text, allowMarker: true);
+
+    private void SetText(StyledNode node, ReadOnlySpan<char> text, bool allowMarker)
     {
         CheckNode(node, nameof(node));
-        if (_kind[node.Index] != (byte)StyledNodeKind.Text)
+        if (_kind[node.Index] != (byte)StyledNodeKind.Text && !(allowMarker && _kind[node.Index] == (byte)StyledNodeKind.Marker))
         {
             throw new ArgumentException("Only text nodes have text.", nameof(node));
         }

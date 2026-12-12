@@ -436,4 +436,56 @@ public class StructuralEditEqualityTests
             AssertSameAsFresh(p, md, $"seed {seed} step {step}");
         }
     }
+
+    /// <summary>Items added to, removed from and moved in numbered lists (plain, start, reversed, upper-roman, nested) renumber where they stand and equal a fresh page.</summary>
+    [Theory]
+    [InlineData("<ol id=o>")]
+    [InlineData("<ol id=o start=7>")]
+    [InlineData("<ol id=o class=up>")]
+    [InlineData("<ol id=o style='list-style-type:lower-alpha'>")]
+    public void NumberedListsRenumberInPlace(string open)
+    {
+        var sb = new StringBuilder(Head).Append(open);
+        for (int i = 0; i < 24; i++)
+        {
+            sb.Append(i == 12 ? "<li>n<ol><li>x</li><li>y</li></ol></li>" : "<li>item " + i + "</li>");
+        }
+
+        sb.Append("</ol><div id=tail>t</div></body></html>");
+        MutableDocument md = MutableDocument.Parse(sb.ToString());
+        var p = InteractivePage.Create(md, Options());
+        MutableNode ol = Find(md, "o");
+        var rng = new Random(5);
+        for (int step = 0; step < 30; step++)
+        {
+            switch (rng.Next(4))
+            {
+                case 0:
+                    MutableNode li = md.CreateElement("li");
+                    li.AppendChild(md.CreateTextNode("new " + step));
+                    ol.InsertBefore(li, Nth(ol, rng.Next(Count(ol) + 1)));
+                    break;
+                case 1:
+                    if (Count(ol) > 3)
+                    {
+                        Nth(ol, rng.Next(Count(ol))).Remove();
+                    }
+
+                    break;
+                case 2:
+                    MutableNode a = Nth(ol, rng.Next(Count(ol)));
+                    ol.InsertBefore(a, Nth(ol, rng.Next(Count(ol))));
+                    break;
+                default:
+                    // Another item takes the place of one removed.
+                    MutableNode b = Nth(ol, rng.Next(Count(ol)));
+                    ol.InsertBefore(b, default);
+                    break;
+            }
+
+            int before = p.MutationRebuildCount;
+            AssertSameAsFresh(p, md, $"{open} step {step}");
+            Assert.True(before == p.MutationRebuildCount, $"{open} step {step} built again: {p.LastMutationRebuildReason}");
+        }
+    }
 }
