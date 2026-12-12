@@ -233,12 +233,14 @@ public sealed partial class Painter
     internal bool TryPatch(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
         LastPatchDecline = 0;
+        // Fragments added and removed, with the two trees paired by the layout, are followed too (Painter.Structural.cs).
+        bool mapped = layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
-            || !SameOptions(in options) || fragments.Count != _journalCount || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
-            || (layoutRan && (delta is null || !delta.Aligned)))
+            || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
+            || (layoutRan && !mapped && (delta is null || !delta.Aligned)))
         {
-            LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (fragments.Count != _journalCount ? 8 : 0)
-                + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && (delta is null || !delta.Aligned) ? 32 : 0);
+            LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (!mapped && fragments.Count != _journalCount ? 8 : 0)
+                + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0);
             return false;
         }
 
@@ -255,7 +257,7 @@ public sealed partial class Painter
         _list = list;
         try
         {
-            bool ok = Patch(retained, delta, layoutRan, in options);
+            bool ok = Patch(retained, delta, layoutRan, in options, mapped);
             if (!ok)
             {
                 // Items were rewritten in their own slots, so the list is as sound as before; only the record of what each fragment painted can no longer be
@@ -271,6 +273,12 @@ public sealed partial class Painter
             }
 
             _journalVersion = fragments.Version;
+            _journalCount = fragments.Count;
+            if (mapped)
+            {
+                MappedPaints++;
+            }
+
             if (_journalEditView is not null)
             {
                 // The items are where they were, so the caret's record stands, now for this tree version.
@@ -346,7 +354,7 @@ public sealed partial class Painter
         return true;
     }
 
-    private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options)
+    private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options, bool mapped)
     {
         _images = _journalOptions.Images;
         _form = _journalOptions.Form;
@@ -362,12 +370,27 @@ public sealed partial class Painter
             return Fail();
         }
 
+        long tMap = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (mapped && !MapFragments(delta!, in options))
+        {
+            return false;
+        }
+
+        LastMapFragmentsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
         if (layoutRan && delta!.ShiftCount > 0 && !ShiftItems(delta, retained.Damage))
         {
             _shiftBroken = true;
             LastPatchDecline = 100000;
             return Fail();
         }
+
+        tMap = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (mapped && !MapItems(delta!, retained))
+        {
+            return false;
+        }
+
+        LastMapItemsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
 
         // The fragments that can paint differently.
         if (++_rStamp == int.MaxValue)

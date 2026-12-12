@@ -232,6 +232,12 @@ public sealed partial class Painter
         }
 
         _rsRoot = r;
+        if (delta.AddedCount > 0)
+        {
+            // Fragments in free slots do not stand at their place in tree order.
+            _preorderOk = false;
+        }
+
         for (int k = 0; k < delta.AddedCount; k++)
         {
             _rsMark[delta.AddedAt(k)] = _rsStamp;
