@@ -165,7 +165,11 @@ public sealed partial class BoxTree
         a.MarginTop.Equals(b.MarginTop) && a.MarginRight.Equals(b.MarginRight) && a.MarginBottom.Equals(b.MarginBottom) && a.MarginLeft.Equals(b.MarginLeft)
         && a.Position == b.Position && a.Floating == b.Floating && a.Clear == b.Clear && a.Display == b.Display
         && a.OverflowX == b.OverflowX && a.OverflowY == b.OverflowY && a.Direction == b.Direction && a.WritingMode == b.WritingMode && a.Contain == b.Contain
-        && a.Top.Equals(b.Top) && a.Left.Equals(b.Left) && a.Right.Equals(b.Right) && a.Bottom.Equals(b.Bottom);
+        && a.Top.Equals(b.Top) && a.Left.Equals(b.Left) && a.Right.Equals(b.Right) && a.Bottom.Equals(b.Bottom)
+        // What the hit index is built from, so that a refreshed index is the one a new build would give.
+        && a.ZIndex == b.ZIndex && a.ZIndexAuto == b.ZIndexAuto && a.WillChangeZIndex == b.WillChangeZIndex && a.TopLayerOrder == b.TopLayerOrder && a.HasTransform == b.HasTransform
+        && a.CreatesEffectContext == b.CreatesEffectContext && a.HasPaintContainment == b.HasPaintContainment && a.IsScrollContainer == b.IsScrollContainer
+        && a.ScrollSnapType == b.ScrollSnapType && a.Control == b.Control && a.ClipPath.Equals(b.ClipPath);
 
     private void MarkOwnOnly(int box, bool childrenOnly = false, bool keepsFlow = true)
     {

@@ -263,41 +263,235 @@ public sealed class HitTester
     /// <summary>How many times <see cref="RebuildAfterSplice"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
     internal int RefreshedInPlace { get; private set; }
 
+    /// <summary>Why the last <see cref="RebuildAfterSplice"/> indexed in full (bits: no fragments, the last layout was not of one box, the index was not current before it; 8 when the refresh itself gave up) (a diagnostic for tests).</summary>
+    internal int LastRefreshWhy { get; private set; }
+
     internal void RebuildAfterSplice()
     {
         int n = _tree.Count;
-        if (n > 0 && _tree.SpliceVersion == _tree.Version && _tree.ShiftVersion != _tree.Version && _builtVersion == _tree.Version - 1)
+        LastRefreshWhy = (n > 0 ? 0 : 1) + (_tree.SpliceVersion == _tree.Version ? 0 : 2) + (_builtVersion == _tree.Version - 1 ? 0 : 4);
+        if (n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
         {
-            bool done = _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
+            bool done = _tree.ShiftVersion == _tree.Version ? ShiftEnabled && RefreshShifted(_tree.SpliceRoot)
+                : _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
             if (done)
             {
                 _builtVersion = _tree.Version;
                 RefreshedInPlace++;
                 return;
             }
+
+            if (LastRefreshWhy < 100000)
+            {
+                LastRefreshWhy = 8;
+            }
         }
 
         Rebuild();
     }
 
-    // The unit root (a field, a text area, a scroller) came out with other fragments below it than it had. Nothing below it is a unit of its own, so
-    // everything it lists is the list of its slots: they are made again from its new subtree, and the entries of the slots after them move over by the
-    // difference. False, with the index to be built in full, when anything below the unit is more than a box, a line or text.
-    private bool RefreshReshaped(int root)
+    /// <summary>Tests and timings turn the in-place refresh after a shift off to measure the full rebuild.</summary>
+    internal static bool ShiftEnabled = true;
+
+    // The viewport's scroll range follows the document's extent, which a shift changes. The index only needs the range to say the same about whether
+    // the viewport scrolls (that decides which entries are scrollable); a shift takes the new range.
+    private bool ViewportStays(bool shifted)
+    {
+        ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
+        if (source != _vpSource)
+        {
+            return false;
+        }
+
+        ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        if (shifted)
+        {
+            return range.CanScroll == _vpRange.CanScroll;
+        }
+
+        return range.Equals(_vpRange);
+    }
+
+    private int[] _moved = new int[64];
+    private int _movedCount;
+
+    // The last layout gave a box another outer size: the siblings after it (with everything below them) moved along the block axis and the boxes above it
+    // took the new size. The box itself is refreshed as after any splice; the moved subtrees are read again for their positions and bounds (no entry changes list
+    // or place); the boxes above are bounded again from the top of the change to the root. False, with the index to be built in full, when anything else changed.
+    private bool RefreshFail([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        LastRefreshWhy = 100000 + line;
+        return false;
+    }
+
+    private bool RefreshShifted(int root)
     {
         int count = _tree.Count;
-        if (_built <= 0 || (uint)root >= (uint)_built || (_flags[root] & FlagAtomic) == 0 || count > _flags.Length || _treeUsed > _treeUsedAtBuild + 4096 || _infUsed > _infUsedAtBuild + 4096)
+        bool reshaped = _tree.ReshapeVersion == _tree.Version;
+        if (_built <= 0 || (uint)root >= (uint)_built || (!reshaped && count != _built))
+        {
+            return RefreshFail();
+        }
+
+        bool done = reshaped ? RefreshReshaped(root, shifted: true) : RefreshBelow(root, shifted: true);
+        if (!done)
         {
             return false;
         }
 
         if (_scroll is not null)
         {
-            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
-            if (source != _vpSource || !ScrollState.GetViewportRange(_tree, _vw, _vh).Equals(_vpRange))
+            _vpRange = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        }
+
+        // The moved subtrees in pre-order.
+        _movedCount = 0;
+        for (int r = 0; r < _tree.ShiftRunCount; r++)
+        {
+            for (int s = _tree.ShiftRunFirst(r); s >= 0; s = _tree.NextSiblingOf(s))
             {
-                return false;
+                int i = s;
+                while (i >= 0)
+                {
+                    if ((uint)i >= (uint)_built)
+                    {
+                        return RefreshFail();
+                    }
+
+                    if (_movedCount == _moved.Length)
+                    {
+                        Array.Resize(ref _moved, _movedCount * 2);
+                    }
+
+                    _moved[_movedCount++] = i;
+                    int parent = _tree.ParentOf(i);
+                    Rect bb = _tree.BorderBoxOf(i);
+                    _absX[i] = _absX[parent] + bb.X;
+                    _absY[i] = _absY[parent] + bb.Y;
+                    int c = _tree.FirstChildOf(i);
+                    if (c >= 0)
+                    {
+                        i = c;
+                        continue;
+                    }
+
+                    while (true)
+                    {
+                        if (i == s)
+                        {
+                            i = -1;
+                            break;
+                        }
+
+                        int next = _tree.NextSiblingOf(i);
+                        if (next >= 0)
+                        {
+                            i = next;
+                            break;
+                        }
+
+                        i = _tree.ParentOf(i);
+                    }
+                }
             }
+        }
+
+        // Entries first (children before parents), then the trees over the lists of the units among them. Scroll ranges of what moved are relative to the box and stand.
+        for (int k = _movedCount - 1; k >= 0; k--)
+        {
+            int f = _moved[k];
+            if (_listOwner[f] >= 0)
+            {
+                BoundOf(f);
+            }
+        }
+
+        for (int k = 0; k < _movedCount; k++)
+        {
+            int u = _moved[k];
+            if ((_flags[u] & FlagAtomic) == 0)
+            {
+                continue;
+            }
+
+            for (int phase = 0; phase < PhaseCount; phase++)
+            {
+                int slot = (u * PhaseCount) + phase;
+                if (_slotTree[slot] >= 0 && !BuildTree(slot, inPlace: true))
+                {
+                    return RefreshFail();
+                }
+            }
+        }
+
+        return RefreshChain(root);
+    }
+
+    private bool IsAncestor(int ancestor, int of)
+    {
+        for (int a = _tree.ParentOf(of); a >= 0; a = _tree.ParentOf(a))
+        {
+            if (a == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // From the changed box up to the root: scroll ranges follow the new size, the lists' trees take the new bounds, and the box's own bound (its list's
+    // union for a unit) follows.
+    private bool RefreshChain(int root)
+    {
+        for (int a = _tree.ParentOf(root); a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((_flags[a] & FlagScroller) != 0)
+            {
+                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+                ScrollRange ar = ScrollRange.Of(_tree, a, in av);
+                _range[a] = ar;
+                if (_scroll is not null && ar.CanScroll != ((_flags[a] & FlagScrollable) != 0))
+                {
+                    return RefreshFail();
+                }
+            }
+
+            if ((_flags[a] & FlagAtomic) != 0)
+            {
+                for (int phase = 0; phase < PhaseCount; phase++)
+                {
+                    int slot = (a * PhaseCount) + phase;
+                    if (_slotTree[slot] >= 0 && !BuildTree(slot, inPlace: true))
+                    {
+                        return RefreshFail();
+                    }
+                }
+            }
+
+            if (_listOwner[a] >= 0)
+            {
+                BoundOf(a);
+            }
+        }
+
+        return true;
+    }
+
+    // The unit root (a field, a text area, a scroller) came out with other fragments below it than it had. Nothing below it is a unit of its own, so
+    // everything it lists is the list of its slots: they are made again from its new subtree, and the entries of the slots after them move over by the
+    // difference. False, with the index to be built in full, when anything below the unit is more than a box, a line or text.
+    private bool RefreshReshaped(int root, bool shifted = false)
+    {
+        int count = _tree.Count;
+        if (_built <= 0 || (uint)root >= (uint)_built || (_flags[root] & FlagAtomic) == 0 || count > _flags.Length || _treeUsed > _treeUsedAtBuild + 4096 || _infUsed > _infUsedAtBuild + 4096)
+        {
+            return RefreshFail();
+        }
+
+        if (_scroll is not null && !ViewportStays(shifted))
+        {
+            return RefreshFail();
         }
 
         // What the removed fragments were: plain, or the index is built in full.
@@ -306,7 +500,7 @@ public sealed class HitTester
             int dead = _tree.DeadAt(k);
             if (dead < _built && (_flags[dead] & ~FlagText) != 0)
             {
-                return false;
+                return RefreshFail();
             }
         }
 
@@ -314,7 +508,7 @@ public sealed class HitTester
         _pairCount = 0;
         if (_pairSlot.Length < count)
         {
-            return false;
+            return RefreshFail();
         }
 
         // The new subtree in tree order, visited as the full build visits it.
@@ -323,13 +517,13 @@ public sealed class HitTester
         {
             if (i < _built && (_flags[i] & ~FlagText) != 0)
             {
-                return false;
+                return RefreshFail();
             }
 
             Visit(i);
             if ((_flags[i] & ~FlagText) != 0 || _sortCount != sortBefore || _containing[i] != _tree.ParentOf(i))
             {
-                return false;
+                return RefreshFail();
             }
 
             int c = _tree.FirstChildOf(i);
@@ -365,7 +559,7 @@ public sealed class HitTester
             int slot = _pairSlot[p];
             if (slot < first || slot >= first + PhaseCount)
             {
-                return false;
+                return RefreshFail();
             }
 
             perPhase[slot - first]++;
@@ -378,7 +572,7 @@ public sealed class HitTester
         int delta = m - (s1 - s0);
         if (total + delta > _items.Length)
         {
-            return false;
+            return RefreshFail();
         }
 
         if (delta != 0)
@@ -440,11 +634,11 @@ public sealed class HitTester
             _range[root] = rr;
             if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
             {
-                return false;
+                return RefreshFail();
             }
         }
 
-        return RefreshBounds(root, reshaped: true);
+        return RefreshBounds(root, reshaped: true, shifted);
     }
 
     private readonly int[] _reshapeCounts = new int[PhaseCount];
@@ -454,20 +648,16 @@ public sealed class HitTester
 
     // The fragments below root keep their kinds, boxes and places in the lists; their positions, text and scroll ranges are read again.
     // False when something an entry depends on changed.
-    private bool RefreshBelow(int root)
+    private bool RefreshBelow(int root, bool shifted = false)
     {
         if ((uint)root >= (uint)_built)
         {
-            return false;
+            return RefreshFail();
         }
 
-        if (_scroll is not null)
+        if (_scroll is not null && !ViewportStays(shifted))
         {
-            ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
-            if (source != _vpSource || !ScrollState.GetViewportRange(_tree, _vw, _vh).Equals(_vpRange))
-            {
-                return false;
-            }
+            return RefreshFail();
         }
 
         int i = _tree.FirstChildOf(root);
@@ -481,7 +671,7 @@ public sealed class HitTester
             {
                 if (_tree.GlyphRunOf(i).IsValid != ((_flags[i] & FlagText) != 0))
                 {
-                    return false;
+                    return RefreshFail();
                 }
             }
             else if ((_flags[i] & FlagScroller) != 0)
@@ -491,7 +681,7 @@ public sealed class HitTester
                 _range[i] = r;
                 if (_scroll is not null && r.CanScroll != ((_flags[i] & FlagScrollable) != 0))
                 {
-                    return false;
+                    return RefreshFail();
                 }
             }
 
@@ -528,17 +718,17 @@ public sealed class HitTester
             _range[root] = rr;
             if (_scroll is not null && rr.CanScroll != ((_flags[root] & FlagScrollable) != 0))
             {
-                return false;
+                return RefreshFail();
             }
         }
 
-        return RefreshBounds(root, reshaped: false);
+        return RefreshBounds(root, reshaped: false, shifted);
     }
 
     // The bounds of what the list entries below root cover follow the new positions: entries first (children before parents), then the trees
     // over the lists below root, then root's own bound. When that one differs from before, the lists above it would need new bounds as well
     // (a walk over their whole length), so the caller indexes the page in full.
-    private bool RefreshBounds(int root, bool reshaped)
+    private bool RefreshBounds(int root, bool reshaped, bool shifted = false)
     {
         int sp = 0;
         _refreshStack ??= new int[64];
@@ -563,6 +753,7 @@ public sealed class HitTester
 
         double ox0 = _bx0[root], oy0 = _by0[root], ox1 = _bx1[root], oy1 = _by1[root];
         ushort oldFlags = _flags[root];
+        bool outside = false;
         for (int k = order.Count - 1; k >= 0; k--)
         {
             int f = order[k];
@@ -571,7 +762,8 @@ public sealed class HitTester
                 continue;
             }
 
-            // An entry listed by a unit outside the subtree (a top-layer box) sits in a list whose tree this does not refresh.
+            // An entry listed by a unit outside the subtree sits in a list whose tree this does not refresh: that is the unit above the box when the box is no
+            // unit itself (its text and inline boxes are listed by the unit around it), and the boxes above are then bounded again from the root up.
             int o = f == root ? root : _listOwner[f];
             while (o >= 0 && o != root)
             {
@@ -580,7 +772,12 @@ public sealed class HitTester
 
             if (o < 0)
             {
-                return false;
+                if (!IsAncestor(_listOwner[f], root))
+                {
+                    return RefreshFail();
+                }
+
+                outside = true;
             }
 
             if (f != root)
@@ -614,23 +811,27 @@ public sealed class HitTester
                 {
                     if (!BuildTree(slot, inPlace: true))
                     {
-                        return false;
+                        return RefreshFail();
                     }
                 }
             }
         }
 
+        bool boundSame = true;
         if (_listOwner[root] >= 0)
         {
             BoundOf(root);
-            bool same = _flags[root] == oldFlags && (((_flags[root] & FlagUnbounded) != 0) || (_bx0[root] == ox0 && _by0[root] == oy0 && _bx1[root] == ox1 && _by1[root] == oy1));
-            if (!same)
+            if (_flags[root] != oldFlags)
             {
-                return false;
+                return RefreshFail();
             }
+
+            boundSame = ((_flags[root] & FlagUnbounded) != 0) || (_bx0[root] == ox0 && _by0[root] == oy0 && _bx1[root] == ox1 && _by1[root] == oy1);
         }
 
-        return true;
+        // The lists above hold entries whose bounds changed (the box's own, or the text and inline boxes it lists in the unit around it): their trees and the units'
+        // own bounds are made again from the box up.
+        return outside || shifted || !boundSame ? RefreshChain(root) : true;
     }
 
     private int[]? _refreshStack;

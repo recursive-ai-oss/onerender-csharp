@@ -613,7 +613,17 @@ public sealed partial class InteractivePage
 
         if (applied)
         {
-            _hits.Rebuild();
+            if (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version)
+            {
+                // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
+                // index of everything else as it was.
+                _hits.RebuildAfterSplice();
+            }
+            else
+            {
+                _hits.Rebuild();
+            }
+
             LastMutationRebuildReason = null;
         }
         else

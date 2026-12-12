@@ -11,6 +11,31 @@ public sealed partial class Painter
 {
     private byte _paintedViewportBars;
 
+    // Where the viewport's bars sit in the list (they are painted last) and which patch entries they added, so a document that changed its extent can paint them again in place.
+    private int _vbStart = -1, _vbCount, _vbEntry, _vbEntries;
+
+    private bool RewriteViewportBars(DamageRegion damage)
+    {
+        if (_vbStart < 0 || _vbCount <= 0 || _vbEntry + _vbEntries > _patchCount)
+        {
+            return false;
+        }
+
+        int entries = _patchCount;
+        _patchCount = _vbEntry;
+        _list.BeginRewrite(_vbStart, _vbCount, damage);
+        PaintViewportScrollbars();
+        bool ok = _list.EndRewrite();
+        if (!ok || _patchCount != _vbEntry + _vbEntries)
+        {
+            _patchCount = entries;
+            return false;
+        }
+
+        _patchCount = entries;
+        return true;
+    }
+
     private const int PartScrollbar = 33;
     private const int PartViewportScrollbar = 34;
 

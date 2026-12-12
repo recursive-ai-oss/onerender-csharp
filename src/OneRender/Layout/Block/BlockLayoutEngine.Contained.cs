@@ -56,9 +56,19 @@ public sealed partial class BlockLayoutEngine
         bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
             && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version && _m.Length >= boxes.Count
             && ReferenceEquals(output.Boxes, boxes) && _minContent.Length >= boxes.Count;
-        if (!same || (boxes.HazardOf(0) & BoxTree.HazardColumns) != 0 || !DirtyIsAccountedFor(boxes))
+        if (!same)
         {
-            return Refuse("the layout before it is not the one this change continues, or something else was marked");
+            return Refuse("the layout before it is not the one this change continues");
+        }
+
+        if ((boxes.HazardOf(0) & BoxTree.HazardColumns) != 0)
+        {
+            return Refuse("the page has columns");
+        }
+
+        if (!DirtyIsAccountedFor(boxes))
+        {
+            return Refuse("something else was marked");
         }
 
         if (boxes.EnterFrameViews())
@@ -99,6 +109,8 @@ public sealed partial class BlockLayoutEngine
             {
                 if (!boxes.IsDirty(b))
                 {
+                    _acctMarked = -1;
+                    _acctBox = b;
                     return false;
                 }
 
@@ -107,8 +119,43 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        _acctMarked = marked;
+        _acctDirty = boxes.DirtyCount;
+        if (marked == boxes.DirtyCount)
+        {
+            return true;
+        }
+
+        // A box that was dirty and has since left the tree (the paragraph an edit merged into the one before it) has nothing to lay out.
+        for (int i = 0; i < boxes.DirtyCount; i++)
+        {
+            int b = boxes.DirtyAt(i);
+            if (_cStamp[b] == _cStampNo)
+            {
+                continue;
+            }
+
+            int top = b;
+            for (int guard = 0; boxes.ParentOf(top) >= 0 && guard < 100000; guard++)
+            {
+                top = boxes.ParentOf(top);
+            }
+
+            if (top == 0)
+            {
+                _acctBox = b;
+                return false;
+            }
+
+            marked++;
+        }
+
         return marked == boxes.DirtyCount;
     }
+
+    private int _acctMarked, _acctDirty, _acctBox;
+
+    internal string AccountDetail => "marked " + _acctMarked + " of " + _acctDirty + ", box " + _acctBox;
 
     private bool LayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {

@@ -14,11 +14,11 @@ public sealed partial class Painter
     /// <summary>How many repaints replaced the items of one control (a diagnostic for tests and benchmarks).</summary>
     internal int UnitRepaints { get; private set; }
 
-    private bool SameOptionsForUnit(in PaintOptions o) =>
+    private bool SameOptionsForUnit(in PaintOptions o, bool hostEditing = false) =>
         o.ViewportWidth == _journalOptions.ViewportWidth && o.ViewportHeight == _journalOptions.ViewportHeight
         && ReferenceEquals(o.Scroll, _journalOptions.Scroll) && ReferenceEquals(o.Images, _journalOptions.Images)
         && ReferenceEquals(o.Fonts, _journalOptions.Fonts) && o.DevicePixelRatio == _journalOptions.DevicePixelRatio && o.FormTheme == _journalOptions.FormTheme
-        && !o.Tags && o.HostEditing is null && _journalOptions.HostEditing is null && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
+        && !o.Tags && (hostEditing || (o.HostEditing is null && _journalOptions.HostEditing is null)) && string.Equals(o.BaseUrl, _journalOptions.BaseUrl, StringComparison.Ordinal);
 
     /// <summary>
     /// Brings the retained list up to date when everything that changed lies inside one text control (the one laid out again with other fragments, or the
@@ -29,12 +29,19 @@ public sealed partial class Painter
     internal bool TryRepaintUnit(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options, LayoutDelta? delta, bool layoutRan)
     {
         if (!(_journalValid || _journalRecoverable) || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
-            || !SameOptionsForUnit(in options) || fragments.Count != _journalCount || fragments.Version != _journalVersion + (layoutRan ? 1 : 0))
+            || fragments.Count != _journalCount || fragments.Version != _journalVersion + (layoutRan ? 1 : 0))
         {
             return false;
         }
 
         bool reshaped = layoutRan && delta is not null && delta.ReshapeRoot >= 0;
+        // A block of plain flow that was reshaped may be an editing host, whose caret and selection come from the host's view.
+        bool plain = reshaped && delta!.ReshapeRoot < _n && !fragments.IsDead(delta.ReshapeRoot) && (_flags[delta.ReshapeRoot] & (FlagAtomic | FlagClips | FlagStackingContext)) == 0;
+        if (!SameOptionsForUnit(in options, plain))
+        {
+            return false;
+        }
+
         if (layoutRan && (delta is null || (!delta.Aligned && !reshaped)))
         {
             return false;
@@ -148,6 +155,11 @@ public sealed partial class Painter
             return Decline(136);
         }
 
+        if (reshaped && (_flags[b] & (FlagAtomic | FlagClips | FlagStackingContext)) == 0)
+        {
+            return RepaintReshaped(retained, in options, delta!, b);
+        }
+
         if ((_flags[b] & FlagAtomic) == 0 || (_flags[b] & FlagClips) == 0 || (_flags[b] & FlagStackingContext) != 0 || (_phaseOf[b] >> 40) is not (3 or 4)
             || (_jflags[b] & JBelow) != 0)
         {
@@ -161,8 +173,34 @@ public sealed partial class Painter
             return Decline(148);
         }
 
-        // What changed must lie inside the control.
-        if (layoutRan)
+        // What changed must lie inside the control, or be a box above it that took another size because the control did.
+        if (layoutRan && delta!.ShiftCount > 0)
+        {
+            if (!PatchViewportState(retained))
+            {
+                return Decline(160);
+            }
+
+            if (!ShiftItems(delta, retained.Damage))
+            {
+                _shiftBroken = true;
+                return Decline(161);
+            }
+
+            if (!RewriteAbove(delta, b, retained))
+            {
+                return false;
+            }
+
+            // A box above that painted another number of items moved what stands after it.
+            u0 = _spanStart[b];
+            u1 = _unitEnd[b];
+            if (u0 < 0 || u1 <= u0)
+            {
+                return Decline(149);
+            }
+        }
+        else if (layoutRan)
         {
             for (int k = 0; k < delta!.Count; k++)
             {
@@ -353,7 +391,15 @@ public sealed partial class Painter
         }
 
         _list.ReplaceRange(u0, u1, newFirst, retained.Damage);
-        // Indices into the list from before the replacement.
+        MapSpansAfterReplace();
+
+        FinishRepaint(in options, editsThis, retained);
+        return true;
+    }
+
+    // Indices into the list from before a replacement of a range of items become the ones after it.
+    private void MapSpansAfterReplace()
+    {
         for (int f = 0; f < _n; f++)
         {
             if (_spanStart[f] >= 0)
@@ -369,12 +415,26 @@ public sealed partial class Painter
             {
                 _unitEnd[f] = _list.MapIndexEnd(_unitEnd[f]);
             }
+
+            if (_olStart[f] >= 0)
+            {
+                _olStart[f] = _list.MapIndex(_olStart[f]);
+                if (_olStart[f] < 0)
+                {
+                    _olCount[f] = 0;
+                }
+            }
         }
 
         _canvasStart = _list.MapIndex(_canvasStart);
+        _vbStart = _vbStart >= 0 ? _list.MapIndex(_vbStart) : -1;
         _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
         _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
+    }
 
+    // What the painter keeps of the list it brought up to date.
+    private void FinishRepaint(in PaintOptions options, bool editsThis, RetainedDisplayList retained)
+    {
         _journalVersion = _tree.Version;
         _journalCount = _tree.Count;
         _journalItems = _list.Count;
@@ -399,7 +459,6 @@ public sealed partial class Painter
         }
 
         _list.ReserveHeadroom();
-        return true;
     }
 
     // The entries of spelling marks that differ between the paint on record and this one belong to the control being repainted.

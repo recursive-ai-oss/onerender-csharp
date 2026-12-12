@@ -54,7 +54,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (!inside)
+            if (!inside && !LeftTheTree(boxes, o))
             {
                 return false;
             }
@@ -63,12 +63,25 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // A box that was marked and has since left the tree (the paragraph an edit merged into the one before it) has nothing to lay out; the box that lost it is
+    // marked on its own.
+    private static bool LeftTheTree(BoxTree boxes, int box)
+    {
+        int top = box;
+        for (int guard = 0; boxes.ParentOf(top) >= 0 && guard < 100000; guard++)
+        {
+            top = boxes.ParentOf(top);
+        }
+
+        return top != 0;
+    }
+
     // A block in a plain block flow whose own layout does not depend on anything outside it but the width of its containing block.
     private int _flowWhy;
     private int _chainWhyBox, _chainWhyCondition;
 
     /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up (a diagnostic for tests and tooling).</summary>
-    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition;
+    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition + "; " + AccountDetail;
 
     private bool FlowNo(int n)
     {
@@ -290,8 +303,19 @@ public sealed partial class BlockLayoutEngine
         _chainWhyBox = _chainWhyCondition = 0;
         int dst = -1, depth = 0;
         string? chainWhy = null;
-        int d0 = boxes.OwnDirtyAt(0);
-        bool selfOk = boxes.OwnDirtyIsChildrenOnly(0) || boxes.OwnDirtyKeepsFlow(0);
+        int d0i = 0;
+        while (d0i < boxes.OwnDirtyCount && LeftTheTree(boxes, boxes.OwnDirtyAt(d0i)))
+        {
+            d0i++;
+        }
+
+        if (d0i == boxes.OwnDirtyCount)
+        {
+            return ShiftRefuse("outer size: every box that changed has left the tree");
+        }
+
+        int d0 = boxes.OwnDirtyAt(d0i);
+        bool selfOk = boxes.OwnDirtyIsChildrenOnly(d0i) || boxes.OwnDirtyKeepsFlow(d0i);
         int climbed = 0;
         for (int p = selfOk ? d0 : boxes.ParentOf(d0); p > 0 && p != below && climbed < 12; p = boxes.ParentOf(p), climbed++)
         {
@@ -459,7 +483,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         output.SetOuterResult(dst, newBox.Width, newBox.Height, newOv, newBase);
-        Delta.Add(dst, LayoutDelta.Changed | LayoutDelta.Moved);
+        if (newBox.Width != oldBox.Width || newBox.Height != oldBox.Height)
+        {
+            // What lies below it was written by the splice, which noted what differs; the box's own size is what paint reads of it here (a baseline that
+            // moved is noted by the splice too).
+            Delta.Add(dst, LayoutDelta.Changed);
+        }
+        else if (!newOv.Equals(oldOv))
+        {
+            Delta.Add(dst, LayoutDelta.OverflowOnly);
+        }
         for (int i = 0; i < levels; i++)
         {
             ref ShiftLevel lv = ref _levels[i];
@@ -470,8 +503,19 @@ public sealed partial class BlockLayoutEngine
                 Delta.AddShift(lv.Frag, first, lv.Dy);
             }
 
+            // What paint reads of a box above: its size (decoration, clips), and for boxes that clip or scroll their overflow. Its baseline matters to the line it
+            // stands in, which this layout does not change.
+            double levelOldH = output.HeightOf(lv.Frag);
+            bool levelOverflowSame = lv.NewOv.Equals(output.OverflowOf(lv.Frag));
             output.SetOuterResult(lv.Frag, output.WidthOf(lv.Frag), lv.NewH, lv.NewOv, lv.NewBase);
-            Delta.Add(lv.Frag, LayoutDelta.Changed);
+            if (lv.NewH != levelOldH)
+            {
+                Delta.Add(lv.Frag, LayoutDelta.Changed);
+            }
+            else if (!levelOverflowSame)
+            {
+                Delta.Add(lv.Frag, LayoutDelta.OverflowOnly);
+            }
         }
 
         if (levels > 0)
