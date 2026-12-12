@@ -221,6 +221,12 @@ public sealed partial class Painter
     // Probe: the chevron is 8 px wide and 4.5 px tall with 2 px strokes, its tip 9 px in from the right edge.
     private void PaintSelectArrow(int f, in ComputedValues v, in RectF r, PaintColor cur)
     {
+        if (Ios)
+        {
+            PaintIosSelectArrow(f, in v, r, cur);
+            return;
+        }
+
         // Probe: the chevron sits on a whole pixel row, the one at or above the box's middle (a 19 px box at y 20 and a 26 px box at y 20 give rows 26-32 and 30-36).
         float right = r.X + r.Width, cy = MathF.Floor(r.Y + (r.Height / 2));
         // Chrome for Android draws the strokes two device pixels thick at a ratio of 2.625 (the arms keep their length), not two CSS px.
@@ -395,6 +401,12 @@ public sealed partial class Painter
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
                 Rect tb = _tree.BorderBoxOf(f);
+                if (Ios)
+                {
+                    PaintIosThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), v.DarkScheme, disabled);
+                    break;
+                }
+
                 PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? Pal(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, Pal(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
@@ -506,6 +518,12 @@ public sealed partial class Painter
     // that is white or dark by the accent's contrast (an indeterminate box has a bar instead).
     private void PaintCheckbox(int f, in ComputedValues v, in RectF outer, bool disabled)
     {
+        if (Ios)
+        {
+            PaintIosCheckbox(f, in v, outer, disabled);
+            return;
+        }
+
         FormPalette pal = Pal(v.DarkScheme);
         // Probe: a checkbox stretched by a grid or flex container still draws 13 px square, centered in its box.
         float side13 = Math.Min(outer.Width, outer.Height);
@@ -615,6 +633,12 @@ public sealed partial class Painter
     // dot 7 px across.
     private void PaintRadio(int f, in ComputedValues v, in RectF r, bool disabled)
     {
+        if (Ios)
+        {
+            PaintIosRadio(f, in v, r, disabled);
+            return;
+        }
+
         FormPalette pal = Pal(v.DarkScheme);
         float d = Math.Min(r.Width, r.Height);
         var box = new RectF(r.X + ((r.Width - d) / 2), r.Y + ((r.Height - d) / 2), d, d);
@@ -638,6 +662,12 @@ public sealed partial class Painter
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
     private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
+        if (Ios)
+        {
+            PaintIosRange(f, in v, r, content, disabled, rtl);
+            return;
+        }
+
         FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
@@ -707,6 +737,12 @@ public sealed partial class Painter
     // Probe: like the range track; the filled part reaches the border (the accent over the track, with the border's ring over it), with a square end.
     private void PaintProgress(int f, in ComputedValues v, in RectF r)
     {
+        if (Ios)
+        {
+            PaintIosProgress(f, in v, r);
+            return;
+        }
+
         FormPalette pal = Pal(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
@@ -727,6 +763,12 @@ public sealed partial class Painter
     // red in the even-less-good one (#107c10, #ffb900, #d83b01 light; #74b374, #f2c812, #e98f6d dark).
     private void PaintMeter(int f, in ComputedValues v, in RectF r)
     {
+        if (Ios)
+        {
+            PaintIosMeter(f, in v, r);
+            return;
+        }
+
         FormPalette pal = Pal(v.DarkScheme);
 
         // The bar is half as high as the control and centered, its edges on whole pixels (probed on Chrome 156: 7 px in a 14 px control, 10 in

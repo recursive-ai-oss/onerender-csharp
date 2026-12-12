@@ -552,6 +552,28 @@ public sealed partial class HtmlFrontEnd
         v.Control = ControlKind.ButtonInput;
         v.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
         v.NativeFrame = true;
+        if (FormTheme == FormTheme.Ios)
+        {
+            // Safari on iOS: a grey pill 18 px high inside 1 px of space, with 11 px of room each side and no border; the label after it is lowercase.
+            double lineHeight = FormMetrics.UsedLineHeight(table.Fonts, in v);
+            double room = Math.Max(0, (18 * fz - lineHeight) / 2);
+            v.MarginTop = v.MarginBottom = v.MarginLeft = Length.FromPx(fz);
+            v.NativeFrame = false;
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
+            v.PaddingTop = v.PaddingBottom = Length.FromPx(room);
+            v.PaddingLeft = v.PaddingRight = Length.FromPx(11 * fz);
+            v.MarginRight = Length.FromPx(6 * fz);
+            Length pill = Length.FromPx(9 * fz + lineHeight);
+            v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomRightRadius = v.BorderBottomLeftRadius = new CornerRadius(pill, pill);
+            v.BackgroundColor = disabled
+                ? (dark ? new ColorValue(0x0f / 255f, 0x0f / 255f, 0x10 / 255f, 1) : new ColorValue(0xf6 / 255f, 0xf6 / 255f, 0xf7 / 255f, 1))
+                : (dark ? new ColorValue(0x26 / 255f, 0x26 / 255f, 0x29 / 255f, 1) : new ColorValue(0xe9 / 255f, 0xe9 / 255f, 0xea / 255f, 1));
+            v.Color = disabled
+                ? (dark ? new ColorValue(235 / 255f, 235 / 255f, 245 / 255f, 0.3f) : new ColorValue(60 / 255f, 60 / 255f, 67 / 255f, 0.3f))
+                : (dark ? new ColorValue(1, 1, 1, 1) : new ColorValue(0, 0, 0, 1));
+        }
+
         // CSS Pseudo-Elements 4 section 5: ::file-selector-button styles the button; a background or border the author gives it replaces the native frame.
         if (!_current.IsNull && _current.GetPseudoStyle(element, PseudoElementKind.FileSelectorButton) is { } buttonRules)
         {
@@ -603,7 +625,7 @@ public sealed partial class HtmlFrontEnd
         {
             // HTML §4.10.5.1.18: the control shows the chosen file's name, or the count when several are chosen.
             Interaction.HostFile[] chosen = Form is not null && Form.TryGetFiles(element, out Interaction.HostFile[] f) ? f : [];
-            _tree.SetText(label, chosen.Length == 0 ? "No file chosen"
+            _tree.SetText(label, chosen.Length == 0 ? (FormTheme == FormTheme.Ios ? "no file selected" : "No file chosen")
                 : chosen.Length == 1 ? chosen[0].Name : chosen.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " files");
         }
     }
@@ -977,6 +999,10 @@ public sealed partial class HtmlFrontEnd
         v.ControlFraction = 0;
         switch (kind)
         {
+            case ControlKind.TextField when FormTheme == FormTheme.Ios && string.Equals(element.GetAttribute("type"), "search", StringComparison.OrdinalIgnoreCase):
+                // The painter draws a magnifier at the start of an iOS search field; this marks the field.
+                v.ControlFraction = 1;
+                break;
             case ControlKind.Checkbox:
             case ControlKind.Radio:
                 if (Form is not null && Form.TryGetChecked(element, out bool on) ? on : element.Matches(CheckedSelector))

@@ -77,4 +77,33 @@ internal static class FormDefaults
         "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled{color:#808080;}" +
         // A check box and a radio button are 16 px on a phone, not 13 (computed width and height in Chrome for Android).
         "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;}";
+
+    /// <summary>
+    /// What Safari on iOS changes in the sheet above, read back from the iOS simulator (light and dark): text fields and text areas are 20 px high
+    /// with a half-pixel light border and 6 px corners; a search field, button, drop-down, date, time and file button are grey pills with no
+    /// border; a submit button is blue; a check box and a radio button are 16 px; progress and meter bars are 16 px
+    /// high. It follows <see cref="Css"/> as a user-origin sheet.
+    /// </summary>
+    public const string IosCss =
+        "input,textarea,select,button{font-family:Arial;font-size:11px;}" +
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]){box-sizing:border-box;height:20px;}" +
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]),textarea{padding:2px 5px;border:.5px solid light-dark(#e7e7e8,#2a2a2c);border-radius:6px;background-color:light-dark(#fff,#000);}" +
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]):disabled,textarea:disabled{color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));background-color:light-dark(#fff,#000);border-color:light-dark(#f3f3f3,#151516);}" +
+        "input::placeholder,textarea::placeholder{color:#a9a9a9;}" +
+        "input[type=search i],input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]),select,button,input:is([type=button i],[type=reset i]),input[type=submit i]{box-sizing:border-box;border:1px solid transparent;background-clip:padding-box;border-radius:999px;}" +
+        "input[type=search i]{height:20px;padding:0 5px;text-indent:15px;background-color:light-dark(#eeeeef,#1c1c1e);}" +
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){height:22px;padding:0 5px;background-color:light-dark(#e9e9ea,#262629);}" +
+        "select,button,input:is([type=button i],[type=reset i]),input[type=submit i]{height:20px;}" +
+        "select,button,input:is([type=button i],[type=reset i]){background-color:light-dark(#e9e9ea,#262629);}" +
+        "select{padding:0 3px 0 1px;}" +
+        "button,input:is([type=button i],[type=reset i]),input[type=submit i]{padding:0 11px;}" +
+        "input[type=submit i]{color:#fff;background-color:light-dark(#0088ff,#0091ff);}" +
+        "select:enabled:is(:hover,:active),button:enabled:is(:hover,:active),input:is([type=button i],[type=reset i]):enabled:is(:hover,:active){border-color:transparent;background-color:light-dark(#e9e9ea,#262629);}" +
+        "input[type=submit i]:enabled:is(:hover,:active){border-color:transparent;background-color:light-dark(#0088ff,#0091ff);}" +
+        "input[type=search i]:disabled,input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled,select:disabled,button:disabled,input:is([type=button i],[type=reset i]):disabled{border-color:transparent;color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));background-color:light-dark(#f6f6f7,#0f0f10);}" +
+        "input[type=submit i]:disabled{border-color:transparent;color:#fff;background-color:light-dark(rgba(0,136,255,.5),rgba(0,145,255,.5));}" +
+        "input[type=file i]:disabled{color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));}" +
+        "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;margin:3px 3px 3px 2px;}" +
+        "progress{inline-size:160px;block-size:16px;}" +
+        "meter{inline-size:80px;block-size:16px;}";
 }

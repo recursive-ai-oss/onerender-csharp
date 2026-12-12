@@ -193,7 +193,8 @@ public sealed partial class HtmlFrontEnd
             // Probe (Chrome 156): while the input is native the thumb's own appearance and size are ignored, and so is its paint.
             v.Control = ControlKind.RangeThumb;
             v.Appearance = AppearanceKind.Auto;
-            v.Width = Length.FromPx(16 * v.Zoom);
+            // Safari on iOS draws a pill 24 px wide.
+            v.Width = Length.FromPx((FormTheme == FormTheme.Ios ? 24 : 16) * v.Zoom);
             v.Height = Length.FromPx(16 * v.Zoom);
             v.MinWidth = Length.Auto;
             v.MinHeight = Length.Auto;

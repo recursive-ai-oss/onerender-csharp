@@ -56,7 +56,7 @@ public sealed partial class InteractivePage
     private bool FindResizeHandle(double px, double py, int hitFragment, double size, out int fragment)
     {
         fragment = -1;
-        if (!_options.ResizeHandles)
+        if (!_options.HandlesResize)
         {
             return false;
         }

@@ -71,10 +71,15 @@ public sealed partial class HtmlFrontEnd
     private void AdjustTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
     {
         ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
-        bool phone = FormTheme == FormTheme.Android;
-        if (phone)
+        if (FormTheme == FormTheme.Android)
         {
             AdjustPhoneTemporal(element, ref v, fonts, borderBox, type);
+            return;
+        }
+
+        if (FormTheme == FormTheme.Ios)
+        {
+            AdjustIosTemporal(element, ref v, fonts, borderBox, type);
             return;
         }
 
@@ -175,6 +180,130 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // Safari on iOS (iOS simulator): a date, time, month, week or datetime-local input is a grey pill as wide as its text plus 5 px each side, with
+    // the value as plain text (an empty one is as wide as a date would be) and no chevron; a tap opens the system picker.
+    private void AdjustIosTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
+    {
+        ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
+        if (v.Cursor == CursorKind.Text && (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "cursor")))
+        {
+            v.Cursor = CursorKind.Default;
+        }
+
+        TemporalEditor ed = EditorForRender(element, type);
+        string text = IosTemporalText(ed, type);
+        double line = FormMetrics.UsedLineHeight(fonts, in v);
+        SetContentWidth(ref v, Math.Ceiling(Measure(fonts, text, in v)), borderBox);
+        SetContentHeight(ref v, line, borderBox, stretchable: true);
+        CenterVertically(ref v, line, borderBox);
+        SingleLine(ref v);
+        if (Form?.Picker is { } pk && pk.Index == element.Index)
+        {
+            OpenPopupOwner(ref v);
+            v.OutlineStyle = BorderStyleKind.None;
+            v.OutlineAuto = false;
+        }
+    }
+
+    // The text Safari shows for the value, or for no value the text a date of that kind would have (it sizes an empty field the same).
+    private static string IosTemporalText(TemporalEditor ed, TemporalType type)
+    {
+        string text = IosValueText(ed, type);
+        if (text.Length > 0)
+        {
+            return text;
+        }
+
+        return type switch
+        {
+            TemporalType.Time => "1:45\u202fPM",
+            TemporalType.DateTimeLocal => "Dec 12, 2026 at 1:45\u202fPM",
+            TemporalType.Month => "December 2026",
+            TemporalType.Week => "Week 50, 2026",
+            _ => "Dec 12, 2026",
+        };
+    }
+
+    private static readonly string[] MonthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+    // The value the way Safari writes it ("Dec 12, 2026", "1:45 PM" with a narrow no-break space, "Dec 12, 2026 at 1:45 PM", "December 2026",
+    // "Week 50, 2026"); a value still being typed, with a field unfilled, is shown as the fields have it.
+    private static string IosValueText(TemporalEditor ed, TemporalType type)
+    {
+        if (ed.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        int year = -1, month = -1, day = -1, week = -1, hour = -1, minute = -1;
+        string meridiem = "AM";
+        for (int i = 0; i < ed.FieldCount; i++)
+        {
+            string t = ed.FieldText(i);
+            switch (ed.FieldAt(i))
+            {
+                case TemporalField.Year when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int y):
+                    year = y;
+                    break;
+                case TemporalField.Month when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int m):
+                    month = m;
+                    break;
+                case TemporalField.Day when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int d):
+                    day = d;
+                    break;
+                case TemporalField.Week when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int w):
+                    week = w;
+                    break;
+                case TemporalField.Hour when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int h):
+                    hour = h;
+                    break;
+                case TemporalField.Minute when int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n):
+                    minute = n;
+                    break;
+                case TemporalField.Meridiem:
+                    meridiem = t.StartsWith('P') || t.StartsWith('p') ? "PM" : "AM";
+                    break;
+            }
+        }
+
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string time = hour >= 0 && minute >= 0 ? string.Create(inv, $"{hour}:{minute:00}\u202f{meridiem}") : string.Empty;
+        bool monthOk = month is >= 1 and <= 12;
+        string date = type switch
+        {
+            TemporalType.Month when monthOk && year >= 0 => string.Create(inv, $"{MonthNames[month - 1]} {year}"),
+            TemporalType.Week when week >= 0 && year >= 0 => string.Create(inv, $"Week {week}, {year}"),
+            TemporalType.Date or TemporalType.DateTimeLocal when monthOk && day >= 0 && year >= 0 => string.Create(inv, $"{MonthNames[month - 1].AsSpan(0, 3)} {day}, {year}"),
+            _ => string.Empty,
+        };
+        return type switch
+        {
+            TemporalType.Time => time,
+            TemporalType.DateTimeLocal => date.Length > 0 && time.Length > 0 ? date + " at " + time : string.Empty,
+            _ => date,
+        };
+    }
+
+    // The value inside an iOS pill, on one line; an empty field shows nothing.
+    private void AddIosTemporalText(int idx, TemporalEditor ed, in ComputedValues owner)
+    {
+        double line = FormMetrics.UsedLineHeight(_tree.Styles.Fonts, in owner);
+        (StyleId wrapBase, ComputedValues w) = Start(idx, DisplayType.Block);
+        w.BoxSizing = BoxSizingKind.BorderBox;
+        w.Direction = DirectionKind.Ltr;
+        w.Width = Length.FromPercent(100);
+        w.Height = Length.FromPx(line);
+        w.OverflowX = w.OverflowY = OverflowKind.Hidden;
+        w.LineHeight = Length.FromPx(line);
+        SingleLine(ref w);
+        int wrap = Finish(idx, wrapBase, in w);
+        if (wrap >= 0)
+        {
+            string text = IosValueText(ed, ed.Type);
+            AddText(wrap, text.Length > 0 ? text : PhoneTemporalText(ed));
+        }
+    }
+
     // The value as the phone's field shows it: the fields and the text between them without placeholders, and an hour with no leading zero.
     private static string PhoneTemporalText(TemporalEditor ed)
     {
@@ -261,6 +390,12 @@ public sealed partial class HtmlFrontEnd
         if (FormTheme == FormTheme.Android)
         {
             AddPhoneTemporalText(idx, ed, in owner);
+            return;
+        }
+
+        if (FormTheme == FormTheme.Ios)
+        {
+            AddIosTemporalText(idx, ed, in owner);
             return;
         }
 
