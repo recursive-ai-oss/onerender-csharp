@@ -4,13 +4,19 @@ using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Interaction;
 
-// The dialog element's showModal/close steps, the popover API and the close request (Escape) that ends them, which a script runtime
-// reaches through these calls (HTML §4.11.4 "the dialog element", §6.12 "the popover attribute", "close requests").
+// The dialog element's show/showModal/close steps, the popover API and the close requests (Escape, a host's back button) and light
+// dismissals (a click outside) that end them, which a script runtime reaches through these calls (HTML §4.11.4 "the dialog element",
+// §6.12 "the popover attribute", "close requests and close watchers").
 public sealed partial class InteractivePage
 {
-    private enum PopoverKind : byte { None, Auto, Manual }
+    private enum PopoverKind : byte { None, Auto, Hint, Manual }
 
-    // What is open and can be closed by a close request or light dismissal, oldest first: modal dialogs and auto popovers.
+    // The closedby attribute of a dialog (HTML §4.11.4): what may close it besides its own buttons.
+    private enum ClosedBy : byte { None, CloseRequest, Any }
+
+    // What is open and may answer a close request or a light dismissal, oldest first: dialogs (modal or not) and auto and hint popovers.
+    // One stack for all of them, so the newest thing is the one Escape closes whichever kind it is. A dialog whose closedby says it
+    // takes no close request stays on it (it is still open) and is skipped when one arrives.
     private readonly List<MutableNode> _closeStack = [];
 
     // Where focus was when a modal dialog or popover opened, so closing puts it back.
@@ -86,6 +92,15 @@ public sealed partial class InteractivePage
         _queued.Add(new QueuedEvent(m, false, oldState, newState));
     }
 
+    // The toggle of a dialog that opens goes before those of the popovers it hid while opening (Chrome's order).
+    private void QueueToggleBefore(MutableNode m, string oldState, string newState, int index)
+    {
+        QueueToggle(m, oldState, newState);
+        QueuedEvent last = _queued[^1];
+        _queued.RemoveAt(_queued.Count - 1);
+        _queued.Insert(Math.Min(index, _queued.Count), last);
+    }
+
     // ------------------------------------------------------------------ dialog
 
     /// <summary>
@@ -130,13 +145,22 @@ public sealed partial class InteractivePage
             return FlushStates(cancellationToken);
         }
 
+        // Opening a dialog hides the auto and hint popovers that are not its ancestors (Chrome does it for show() as well as showModal()).
+        int mark = _queued.Count;
+        InputOutcome outcome = HidePopoversForDialog(dialog, cancellationToken);
+        dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || _page.IsRemoved(dialog) || FocusRules.HasAttribute(dialog, "open"))
+        {
+            return outcome | FlushStates(cancellationToken);
+        }
+
         MutableNode previous = _focused.IsNull ? default : _bridge.ToMutable(_focused);
-        InputOutcome outcome = SetAttribute(dialog, "open", string.Empty, cancellationToken);
+        outcome |= SetAttribute(dialog, "open", string.Empty, cancellationToken);
         outcome |= SetModal(_bridge.ToNode(m), true, cancellationToken);
         _closeStack.Add(m);
         _topLayerMoved = true;
         _previousFocus[m] = previous;
-        QueueToggle(m, "closed", "open");
+        QueueToggleBefore(m, "closed", "open", mark);
         outcome |= RunDialogFocusingSteps(m, cancellationToken);
         return outcome | FlushStates(cancellationToken);
     }
@@ -180,11 +204,20 @@ public sealed partial class InteractivePage
             return FlushStates(cancellationToken);
         }
 
+        int mark = _queued.Count;
+        InputOutcome outcome = HidePopoversForDialog(dialog, cancellationToken);
+        dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || _page.IsRemoved(dialog) || FocusRules.HasAttribute(dialog, "open"))
+        {
+            return outcome | FlushStates(cancellationToken);
+        }
+
         MutableNode previous = _focused.IsNull ? default : _bridge.ToMutable(_focused);
-        InputOutcome outcome = SetAttribute(dialog, "open", string.Empty, cancellationToken);
+        outcome |= SetAttribute(dialog, "open", string.Empty, cancellationToken);
+        _closeStack.Add(m);
         _topLayerMoved = true;
         _previousFocus[m] = previous;
-        QueueToggle(m, "closed", "open");
+        QueueToggleBefore(m, "closed", "open", mark);
         outcome |= RunDialogFocusingSteps(m, cancellationToken);
         return outcome | FlushStates(cancellationToken);
     }
@@ -256,6 +289,9 @@ public sealed partial class InteractivePage
     // the opener; close(), Escape and a close request keep the standard order (blur, focusout, focus, focusin).
     private bool _focusInOutAfter;
 
+    // Where the events queued by the close request being handled start; the close event of a dialog it closes goes there.
+    private int _closeRequestMark;
+
     private InputOutcome CloseDialogCore(MutableNode m, string? returnValue, CancellationToken ct, bool fromSubmission = false, bool fromCloseRequest = false)
     {
         Node dialog = _bridge.ToNode(m);
@@ -316,7 +352,8 @@ public sealed partial class InteractivePage
         // comes first then. A toggle still waiting from an earlier change is replaced by this one, so it goes after a close already queued.
         if (fromCloseRequest)
         {
-            _queued.Add(new QueuedEvent(m, true, string.Empty, string.Empty));
+            // A close request's close event goes ahead of the toggle events of what closed with it (a popover above the dialog, say).
+            _queued.Insert(Math.Clamp(_closeRequestMark, 0, _queued.Count), new QueuedEvent(m, true, string.Empty, string.Empty));
             QueueToggle(m, "open", "closed");
         }
         else
@@ -369,8 +406,40 @@ public sealed partial class InteractivePage
             return PopoverKind.None;
         }
 
-        return v.IsEmpty || v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? PopoverKind.Auto : PopoverKind.Manual;
+        if (v.IsEmpty || v.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return PopoverKind.Auto;
+        }
+
+        return v.Equals("hint", StringComparison.OrdinalIgnoreCase) ? PopoverKind.Hint : PopoverKind.Manual;
     }
+
+    // closedby (HTML §4.11.4): none, closerequest and any; a missing or unknown value is auto, which a modal reads as closerequest and a
+    // non-modal dialog as none.
+    private static ClosedBy ClosedByOf(Node dialog, bool modal)
+    {
+        if (FocusRules.TryGetAttribute(dialog, "closedby", out ReadOnlySpan<char> v))
+        {
+            if (v.Equals("any", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClosedBy.Any;
+            }
+
+            if (v.Equals("closerequest", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClosedBy.CloseRequest;
+            }
+
+            if (v.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                return ClosedBy.None;
+            }
+        }
+
+        return modal ? ClosedBy.CloseRequest : ClosedBy.None;
+    }
+
+    private ClosedBy ClosedByOf(MutableNode m, Node dialog) => ClosedByOf(dialog, _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true);
 
     /// <summary>Whether a popover is showing, the state <c>:popover-open</c> matches: set by <see cref="ShowPopover"/>, <see cref="HidePopover"/>, <see cref="TogglePopover"/> or <see cref="SetPopoverOpen"/>.</summary>
     /// <param name="element">An element of this page.</param>
@@ -462,11 +531,27 @@ public sealed partial class InteractivePage
 
         InputOutcome outcome = InputOutcome.None;
         MutableNode previous = _focused.IsNull ? default : _bridge.ToMutable(_focused);
-        if (KindOf(e) == PopoverKind.Auto)
+        PopoverKind kind = KindOf(e);
+        if (kind is PopoverKind.Auto or PopoverKind.Hint)
         {
-            // Popovers shown before it stay when they are its ancestors (it sits inside one, or its invoker does).
+            // Popovers shown before it stay when they are its ancestors (it sits inside one, or its invoker does). A hint closes the hints
+            // before it and leaves the auto popovers; an auto popover closes the hints as well.
             MutableNode keep = TopmostAutoAncestor(e, _bridge.ToNode(invoker), includeSelf: false);
-            outcome |= HideAutoUntil(keep, ct);
+            if (kind == PopoverKind.Hint)
+            {
+                if (!keep.IsNull && KindOf(_bridge.ToNode(keep)) != PopoverKind.Hint)
+                {
+                    keep = default;
+                }
+
+                outcome |= HideAutoUntil(keep, ct, hintsOnly: true);
+            }
+            else
+            {
+                outcome |= HideAutoUntil(default, ct, hintsOnly: true);
+                outcome |= HideAutoUntil(keep, ct);
+            }
+
             e = _bridge.ToNode(m);
             if (e.IsNull)
             {
@@ -510,7 +595,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome outcome = InputOutcome.None;
-        if (KindOf(e) == PopoverKind.Auto)
+        if (KindOf(e) is PopoverKind.Auto or PopoverKind.Hint)
         {
             // What was shown on top of it closes first, newest first.
             outcome |= HideAutoUntil(m, ct);
@@ -548,27 +633,8 @@ public sealed partial class InteractivePage
         return outcome | FlushStates(ct);
     }
 
-    // Closes the newest thing a close request would: a popover hides, a dialog gets the cancel event first.
-    private InputOutcome CloseTop(CancellationToken ct)
-    {
-        MutableNode top = _closeStack[^1];
-        Node e = _bridge.ToNode(top);
-        if (e.IsNull)
-        {
-            _closeStack.RemoveAt(_closeStack.Count - 1);
-            return InputOutcome.None;
-        }
-
-        if (FocusRules.IsHtml(e, "dialog"))
-        {
-            return CloseDialogCore(top, null, ct, fromCloseRequest: true);
-        }
-
-        return HidePopoverCore(top, true, ct);
-    }
-
-    // Hides auto popovers, newest first, until `keep` is the newest (all of them when it is null).
-    private InputOutcome HideAutoUntil(MutableNode keep, CancellationToken ct)
+    // Hides auto and hint popovers (only the hints when asked), newest first, until `keep` is the newest (all of them when it is null).
+    private InputOutcome HideAutoUntil(MutableNode keep, CancellationToken ct, bool hintsOnly = false)
     {
         InputOutcome outcome = InputOutcome.None;
         for (int guard = 0; guard < 64; guard++)
@@ -577,7 +643,7 @@ public sealed partial class InteractivePage
             for (int i = _closeStack.Count - 1; i >= 0; i--)
             {
                 Node n = _bridge.ToNode(_closeStack[i]);
-                if (!n.IsNull && KindOf(n) == PopoverKind.Auto)
+                if (!n.IsNull && KindOf(n) is var k && (hintsOnly ? k == PopoverKind.Hint : k is PopoverKind.Auto or PopoverKind.Hint) && IsPopoverOpen(_closeStack[i]))
                 {
                     top = _closeStack[i];
                     break;
@@ -598,6 +664,10 @@ public sealed partial class InteractivePage
 
         return outcome;
     }
+
+    // Opening a dialog hides the open auto and hint popovers except those the dialog sits inside.
+    private InputOutcome HidePopoversForDialog(Node dialog, CancellationToken ct) =>
+        _closeStack.Count == 0 ? InputOutcome.None : HideAutoUntil(TopmostAutoAncestor(dialog, default, includeSelf: false), ct);
 
     // The newest open auto popover that contains the node, or is opened by an element that contains it (an invoker is part of its popover).
     private MutableNode TopmostAutoAncestor(Node from, Node alsoFrom, bool includeSelf)
@@ -842,27 +912,155 @@ public sealed partial class InteractivePage
     private static bool SubmitsOrResets(Node button) =>
         (IsSubmitter(button) || IsResetter(button)) && button.Parent.IsElement && HasAncestor(button, "form");
 
-    // Light dismissal (HTML §6.12.4): a press and release that both land outside the open auto popovers close them all; ones that land in
-    // (or on the invoker of) a popover close only what was shown above it.
-    private void NotePopoverPress(Node target)
+    // Light dismissal (HTML §6.12.4): a press and release that both land outside the open auto and hint popovers close them all; ones
+    // that land in (or on the invoker of) a popover close only what was shown above it. The newest dialog with closedby=any gets a close
+    // request when both land outside it, as Chrome does: a click in a popover above it counts as outside, and it is handled apart from the
+    // popovers, so one click closes the popovers and that dialog.
+    private void NotePopoverPress(Node target, in PointerInput p)
     {
         _popoverDownTarget = _closeStack.Count == 0 || target.IsNull ? default : TopmostAutoAncestor(target, default, includeSelf: true);
+        _lightDialog = _closeStack.Count == 0 ? default : NewestAnyDialog();
+        _lightDialogPressedInside = !_lightDialog.IsNull && InsideDialog(_lightDialog, target, in p);
     }
 
-    private InputOutcome LightDismiss(Node target, CancellationToken ct)
+    private MutableNode _lightDialog;
+    private bool _lightDialogPressedInside;
+
+    private InputOutcome LightDismiss(Node target, in PointerInput p, CancellationToken ct)
     {
         if (_closeStack.Count == 0 || target.IsNull)
+        {
+            _lightDialog = default;
+            return InputOutcome.None;
+        }
+
+        _closeRequestMark = _queued.Count;
+        MutableNode up = TopmostAutoAncestor(target, default, includeSelf: true);
+        MutableNode down = _popoverDownTarget;
+        _popoverDownTarget = default;
+        InputOutcome outcome = up == down ? HideAutoUntil(up, ct) : InputOutcome.None;
+        MutableNode dialog = _lightDialog;
+        bool pressedInside = _lightDialogPressedInside;
+        _lightDialog = default;
+        if (!dialog.IsNull && !pressedInside && _closeStack.Contains(dialog) && ClosedByOf(dialog) == ClosedBy.Any && !InsideDialog(dialog, target, in p))
+        {
+            outcome |= CloseRequestDialog(dialog, ct);
+        }
+
+        return outcome;
+    }
+
+    private ClosedBy ClosedByOf(MutableNode m)
+    {
+        Node d = _bridge.ToNode(m);
+        return d.IsNull || !FocusRules.HasAttribute(d, "open") ? ClosedBy.None : ClosedByOf(m, d);
+    }
+
+    private MutableNode NewestAnyDialog()
+    {
+        for (int i = _closeStack.Count - 1; i >= 0; i--)
+        {
+            Node n = _bridge.ToNode(_closeStack[i]);
+            if (!n.IsNull && FocusRules.IsHtml(n, "dialog") && ClosedByOf(_closeStack[i]) == ClosedBy.Any)
+            {
+                return _closeStack[i];
+            }
+        }
+
+        return default;
+    }
+
+    // Whether a press or release at p, which hit target, is inside the dialog: in its subtree, and for a modal also within its box (a click
+    // on the backdrop reaches the dialog element itself).
+    private bool InsideDialog(MutableNode m, Node target, in PointerInput p)
+    {
+        Node dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || target.IsNull || !IsInclusiveAncestor(dialog, target))
+        {
+            return false;
+        }
+
+        if (!target.Equals(dialog) || _bridge.Doc.GetFormState(m, FormStateKind.Modal) != true)
+        {
+            return true;
+        }
+
+        var r = _queries.GetBoundingClientRect(dialog);
+        return p.X >= r.X && p.X < r.X + r.Width && p.Y >= r.Y && p.Y < r.Y + r.Height;
+    }
+
+    // A dialog is asked to close as Escape would: a cancelable cancel event first, then it closes unless a listener canceled it.
+    private InputOutcome CloseRequestDialog(MutableNode m, CancellationToken ct)
+    {
+        Node dialog = _bridge.ToNode(m);
+        if (dialog.IsNull || !FocusRules.HasAttribute(dialog, "open"))
         {
             return InputOutcome.None;
         }
 
-        MutableNode up = TopmostAutoAncestor(target, default, includeSelf: true);
-        MutableNode down = _popoverDownTarget;
-        _popoverDownTarget = default;
-        return up == down ? HideAutoUntil(up, ct) : InputOutcome.None;
+        if (!_events.Dispatch(new DomEvent("cancel", false, true), TargetOf(dialog)))
+        {
+            return InputOutcome.DefaultPrevented | FlushStates(ct);
+        }
+
+        return CloseDialogCore(m, null, ct, fromCloseRequest: true);
     }
 
-    // The close request of a keyboard (Escape): the newest modal dialog or auto popover closes. A dialog first gets a cancelable cancel event.
+    // Whether a close request has something to close: an open dialog that takes close requests or an auto or hint popover.
+    private bool IsCloseWatcher(MutableNode m)
+    {
+        Node e = _bridge.ToNode(m);
+        if (e.IsNull)
+        {
+            return false;
+        }
+
+        return FocusRules.IsHtml(e, "dialog")
+            ? FocusRules.HasAttribute(e, "open") && ClosedByOf(m, e) != ClosedBy.None
+            : IsPopoverOpen(m) && KindOf(e) is PopoverKind.Auto or PopoverKind.Hint;
+    }
+
+    private int NewestCloseWatcher()
+    {
+        for (int i = _closeStack.Count - 1; i >= 0; i--)
+        {
+            if (IsCloseWatcher(_closeStack[i]))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Whether a close request has something to close: an open dialog whose <c>closedby</c> lets it answer one, or an open auto or hint popover. A host with a back button asks this before <see cref="RequestClose"/>, to leave the button to the app when nothing would close.</summary>
+    /// <value>True when <see cref="RequestClose"/> would close something or let a <c>cancel</c> listener decide.</value>
+    public bool HasCloseWatcher => NewestCloseWatcher() >= 0;
+
+    /// <summary>
+    /// Sends a close request as Escape does and as a back button or close gesture of the host would (HTML "close requests"): the newest open
+    /// dialog or popover that takes one closes. All kinds share one stack in the order they opened: a modal dialog and a non-modal one with
+    /// <c>closedby</c> of <c>closerequest</c> or <c>any</c> (a modal's default is <c>closerequest</c>; a non-modal dialog's is <c>none</c>, which
+    /// ignores it), and auto and hint popovers. A dialog gets a cancelable <c>cancel</c> event first and stays open when a listener cancels it,
+    /// then <c>close</c> fires, followed by <c>toggle</c>; a popover fires <c>beforetoggle</c> and <c>toggle</c>. Manual popovers never take one.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels a relayout.</param>
+    /// <returns>What changed on the page; <see cref="InputOutcome.None"/> when nothing takes a close request, <see cref="InputOutcome.DefaultPrevented"/> when a listener canceled it.</returns>
+    public InputOutcome RequestClose(CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        int i = NewestCloseWatcher();
+        return i < 0 ? InputOutcome.None : CloseWatcherAt(i, cancellationToken);
+    }
+
+    private InputOutcome CloseWatcherAt(int index, CancellationToken ct)
+    {
+        _closeRequestMark = _queued.Count;
+        MutableNode top = _closeStack[index];
+        return FocusRules.IsHtml(_bridge.ToNode(top), "dialog") ? CloseRequestDialog(top, ct) : HidePopoverCore(top, true, ct);
+    }
+
+    // The close request of a keyboard (Escape).
     private bool TryCloseRequest(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
@@ -871,25 +1069,13 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        MutableNode top = _closeStack[^1];
-        Node e = _bridge.ToNode(top);
-        if (e.IsNull)
+        int i = NewestCloseWatcher();
+        if (i < 0)
         {
-            _closeStack.RemoveAt(_closeStack.Count - 1);
             return false;
         }
 
-        if (FocusRules.IsHtml(e, "dialog"))
-        {
-            var cancel = new DomEvent("cancel", false, true);
-            if (!_events.Dispatch(cancel, TargetOf(e)))
-            {
-                outcome = InputOutcome.DefaultPrevented | FlushStates(ct);
-                return true;
-            }
-        }
-
-        outcome = CloseTop(ct);
+        outcome = CloseWatcherAt(i, ct);
         return true;
     }
 }
