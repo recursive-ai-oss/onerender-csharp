@@ -74,6 +74,7 @@ public sealed partial class HtmlPage
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
+        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
@@ -167,7 +168,9 @@ public sealed partial class HtmlPage
 
             foreach (AttributeDelta d in a.Deltas)
             {
-                if (!AttributeIsStyleOnly(d.LocalName))
+                // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
+                bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
+                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName))
                 {
                     return Fail("attribute " + d.LocalName);
                 }
@@ -202,13 +205,14 @@ public sealed partial class HtmlPage
 
         foreach (int r in removedStyled)
         {
-            if (SubtreeHasSideState(st, r))
+            if (SubtreeHasSideState(st, r, allowDetails: true))
             {
                 return Fail("removed content with table or fieldset state");
             }
 
             if (st.ParentOf(r) >= 0)
             {
+                ForgetDetails(st, r);
                 st.Remove(st.Make(r));
             }
         }
@@ -241,8 +245,9 @@ public sealed partial class HtmlPage
             if (InsideInserted(n, insertedRoot))
             {
                 // Built again with the inserted subtree it moved into.
-                if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !SubtreeHasSideState(st, movedStyled[i]))
+                if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !SubtreeHasSideState(st, movedStyled[i], allowDetails: true))
                 {
+                    ForgetDetails(st, movedStyled[i]);
                     st.Remove(st.Make(movedStyled[i]));
                 }
                 else if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0)
@@ -256,6 +261,8 @@ public sealed partial class HtmlPage
             ops.Add((n.Index, movedStyled[i]));
         }
 
+        LastPrepareMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         ops.Sort(static (a, b) => b.NewIndex.CompareTo(a.NewIndex));
         DocumentStyles view = styles.ToSnapshot();
         foreach ((int newIndex, int existing) in ops)
@@ -338,6 +345,31 @@ public sealed partial class HtmlPage
             }
         }
 
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            Node el = to.ToNode(a.Element);
+            if (el.IsNull || !el.IsElement || el.LocalName != "details" || el.Namespace != ElementNamespace.Html)
+            {
+                continue;
+            }
+
+            StyledNode sn = st.FindBySource(el.Index);
+            if (sn.IsNull)
+            {
+                continue;
+            }
+
+            for (int c = st.FirstChildOf(sn.Index); c >= 0; c = st.NextSiblingOf(c))
+            {
+                if (_front.IsDetailsContent(c))
+                {
+                    st.MarkStyleDirty(c);
+                }
+            }
+        }
+
+        LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (int index in restyled)
         {
             StyledNode sn = st.FindBySource(index);
@@ -352,12 +384,16 @@ public sealed partial class HtmlPage
         }
 
         _updater.Restyle();
+        LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
         {
             _updater.InvalidateBoxes();
         }
 
-        // A display that came or went changes which nodes exist; the nodes are built again.
+        // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a
+        // contents element no box): the element is built again where it stands, as a build of the whole page makes it.
+        List<int>? again2 = null;
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
@@ -370,13 +406,70 @@ public sealed partial class HtmlPage
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
-                return Fail("display changed");
+                // The wrapper of a details element's content has no source node: the details element is built again.
+                (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : node);
             }
         }
 
+        if (again2 is not null)
+        {
+            var set = new HashSet<int>(again2);
+            // Only the outermost: what an element's rebuild makes again is built under the new style, and its old nodes are gone when later ones are met.
+            var outer = new List<int>(again2.Count);
+            foreach (int node in again2)
+            {
+                bool covered = false;
+                for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
+                {
+                    covered = set.Contains(a);
+                }
+
+                if (!covered && !outer.Contains(node))
+                {
+                    outer.Add(node);
+                }
+            }
+
+            foreach (int node in outer)
+            {
+                int parent = st.ParentOf(node), source = st.SourceIndexOf(node);
+                if (parent < 0 || source < 0 || st.KindOf(node) != (byte)StyledNodeKind.Element)
+                {
+                    return Fail($"display changed of a node with no source (parent {parent}, source {source}, kind {st.KindOf(node)})");
+                }
+
+                if (SubtreeHasSideState(st, node, allowDetails: true))
+                {
+                    return Fail("display changed under side state");
+                }
+
+                Node el = doc.GetNode(source);
+                int parentSource = st.SourceIndexOf(parent);
+                if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
+                {
+                    return Fail("display changed in special content");
+                }
+
+                int next = st.NextSiblingOf(node);
+                ForgetDetails(st, node);
+                st.Remove(st.Make(node));
+                int made = _front.BuildSubtree(view, el, parent, cancellationToken);
+                if (made >= 0 && next >= 0)
+                {
+                    st.Move(st.Make(made), st.Make(parent), st.Make(next));
+                }
+            }
+        }
+
+        LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);
+        LastBoxesLayoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         return true;
     }
+
+    // Milliseconds of the latest applied mutation: renumbering and removals, placing nodes, restyling the styled tree, the display check, boxes and layout.
+    internal double LastPrepareMs, LastPlaceMs, LastStyledMs, LastDisplayCheckMs, LastBoxesLayoutMs;
 
     private static void AddFlatChange(SortedSet<int> set, Node node)
     {
@@ -420,14 +513,30 @@ public sealed partial class HtmlPage
         return false;
     }
 
-    private bool SubtreeHasSideState(StyledTree st, int root)
+    // A details wrapper that leaves the tree is forgotten by the front end, so its slot can be reused by another node.
+    private void ForgetDetails(StyledTree st, int root)
     {
         var stack = new Stack<int>();
         stack.Push(root);
         while (stack.Count > 0)
         {
             int n = stack.Pop();
-            if (_front!.HasSideState(n))
+            _front!.ForgetDetailsContent(n);
+            for (int c = st.FirstChildOf(n); c >= 0; c = st.NextSiblingOf(c))
+            {
+                stack.Push(c);
+            }
+        }
+    }
+
+    private bool SubtreeHasSideState(StyledTree st, int root, bool allowDetails = false)
+    {
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (_front!.HasSideState(n, allowDetails))
             {
                 return true;
             }
