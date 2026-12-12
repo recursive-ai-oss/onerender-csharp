@@ -569,9 +569,17 @@ public sealed partial class BlockLayoutEngine
                 {
                     t.OvT = Math.Min(t.OvT, t.InflowStartY - padding.Top);
                 }
-                else if (sb.Values.FlexDirection == FlexDirectionKind.RowReverse && sb.Values.Direction == DirectionKind.Ltr && t.InflowStartX < t.ContentLeft)
+            }
+
+            if (sb.Values.WritingMode == WritingModeKind.HorizontalTb)
+            {
+                ScrollRange.Origin(in sb.Values, sb.Context == FormattingContext.Flex, out bool startsRight, out _);
+                if (startsRight && t.OvL < t.ContentLeft && t.InflowStartX < double.PositiveInfinity)
                 {
-                    t.OvL = Math.Min(t.OvL, t.InflowStartX - padding.Left);
+                    // Overflow 3 §2.2 and CSSOM View §6: where the content starts at the right edge (a right-to-left direction, or a reversed row)
+                    // the end of the scrollable area is its left edge, and the padding there follows the in-flow content as the right padding
+                    // does for a left-to-right box.
+                    t.OvL = t.OvL >= t.InflowStartX ? t.OvL - padding.Left : Math.Min(t.OvL, t.InflowStartX - padding.Left);
                 }
             }
         }
@@ -646,6 +654,7 @@ public sealed partial class BlockLayoutEngine
         if (pi >= 0)
         {
             _frames[pi].InflowEndX = Math.Max(_frames[pi].InflowEndX, x + rdx + wd + (tv.MarginRight.Kind == LengthKind.Px ? tv.MarginRight.Value : 0));
+            _frames[pi].InflowStartX = Math.Min(_frames[pi].InflowStartX, x + rdx - (tv.MarginLeft.Kind == LengthKind.Px ? tv.MarginLeft.Value : 0));
         }
 
         Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);

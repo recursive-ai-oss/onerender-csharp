@@ -574,7 +574,25 @@ public sealed partial class LayoutQueries
         int client = ClientWidth(element);
         if (IsRoot(s))
         {
+            ScrollRange vr = _hits.ViewportRange;
+            if (vr.MinX < 0)
+            {
+                // The page starts at the right edge: the area runs from the viewport's right edge to the furthest reachable point on the left.
+                return Math.Max(client, Round(client - vr.MinX));
+            }
+
             return Math.Max(client, Round(_fragments.OverflowOf(0).Right + _fragments.BorderBoxOf(0).X));
+        }
+
+        if (_hits.IsScrollContainer(f.Index))
+        {
+            ScrollRange.Origin(in f.Box.Values, f.Box.Context == FormattingContext.Flex, out bool startsRight, out _);
+            if (startsRight && f.Box.Values.WritingMode == WritingModeKind.HorizontalTb)
+            {
+                // CSSOM View §6: the scroll origin is the right edge, so what lies past it cannot be reached and only the overflow toward the
+                // left makes the area wider (CSS Overflow 3 §2.2).
+                return Math.Max(client, Round(client - ScrollRange.Of(_fragments, f.Index, in f.Box.Values).MinX / Z(s)));
+            }
         }
 
         // The overflow rect always includes the border box; only content past it extends the padding-edge-based scroll area.
@@ -595,7 +613,7 @@ public sealed partial class LayoutQueries
 
         double zoom = Z(s);
         int width = Math.Max(client, Round((reach - f.Border.Left - leftGutter) / zoom));
-        if ((s.Values.Direction == DirectionKind.Rtl || ReversedFlexAxis(f, vertical: false)) && f.ScrollableOverflow.X < f.Border.Left)
+        if (s.Values.Direction == DirectionKind.Rtl && !_hits.IsScrollContainer(f.Index) && f.ScrollableOverflow.X < f.Border.Left)
         {
             // CSS Overflow 3 §2.2 and CSSOM View: in a right-to-left scroll container the overflow reaches the start (left) edge, and the
             // scrollable area extends that far (the negative scroll offsets).
@@ -622,6 +640,15 @@ public sealed partial class LayoutQueries
             return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom + _fragments.BorderBoxOf(0).Y));
         }
 
+        if (_hits.IsScrollContainer(f.Index))
+        {
+            ScrollRange.Origin(in f.Box.Values, f.Box.Context == FormattingContext.Flex, out _, out bool startsBottom);
+            if (startsBottom)
+            {
+                return Math.Max(client, Round(client - ScrollRange.Of(_fragments, f.Index, in f.Box.Values).MinY / Z(s)));
+            }
+        }
+
         double reach = f.ScrollableOverflow.Bottom;
         if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
         {
@@ -630,24 +657,7 @@ public sealed partial class LayoutQueries
 
         double zoom = Z(s);
         int height = Math.Max(client, Round((reach - f.Border.Top) / zoom));
-        if (ReversedFlexAxis(f, vertical: true) && f.ScrollableOverflow.Y < f.Border.Top)
-        {
-            // Overflow past the start edge (a reversed flex container) is part of the scrollable area; the scroll origin moves to it.
-            height += Round((f.Border.Top - f.ScrollableOverflow.Y) / zoom);
-        }
-
         return height;
-    }
-
-    private bool ReversedFlexAxis(Fragment f, bool vertical)
-    {
-        Box b = f.Box;
-        if (b.Context != FormattingContext.Flex || b.Values.WritingMode != WritingModeKind.HorizontalTb || !_hits.IsScrollContainer(f.Index))
-        {
-            return false;
-        }
-
-        return vertical ? b.Values.FlexDirection == FlexDirectionKind.ColumnReverse : b.Values.FlexDirection == FlexDirectionKind.RowReverse;
     }
 
     // The far edge, in the box's own border-box space, of the border boxes of its box children (through line boxes). The stored overflow area
