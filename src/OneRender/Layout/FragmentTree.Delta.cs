@@ -4,7 +4,7 @@ namespace OneRender.Layout;
 /// What a layout changed compared with the layout before it, when both produced fragments in the same places: the fragments that
 /// layout wrote again (not copied) and whose values differ from the earlier ones. Paint rewrites only these.
 /// </summary>
-internal sealed class LayoutDelta
+internal sealed partial class LayoutDelta
 {
     /// <summary>The fragment is itself different (size, text, edges ...).</summary>
     internal const byte Changed = 1;
@@ -37,6 +37,7 @@ internal sealed class LayoutDelta
         Count = 0;
         ReshapeRoot = -1;
         ShiftCount = 0;
+        Mapped = false;
     }
 
     internal void Add(int index, byte flags)
@@ -158,6 +159,12 @@ public sealed partial class FragmentTree
         {
             delta.Reset(false);
             delta.SetUnaligned(_count != old._count ? 1 : _copyShifted ? 2 : !ReferenceEquals(Boxes, old.Boxes) ? 3 : 4);
+            if (ReferenceEquals(Boxes, old.Boxes))
+            {
+                // Fragments came and went or stand at other indices: say which is which where the two trees can be paired.
+                TryMapAgainst(old, delta);
+            }
+
             return;
         }
 
@@ -206,22 +213,24 @@ public sealed partial class FragmentTree
 
     private static bool BitsDiffer(double a, double b) => BitConverter.DoubleToInt64Bits(a) != BitConverter.DoubleToInt64Bits(b);
 
-    private bool SameValues(FragmentTree o, int i, out bool overflowOnly)
+    private bool SameValues(FragmentTree o, int i, out bool overflowOnly) => SameValues(o, i, i, out overflowOnly);
+
+    private bool SameValues(FragmentTree o, int i, int j, out bool overflowOnly)
     {
         overflowOnly = false;
-        if (_w[i] != o._w[i] || _h[i] != o._h[i] || _traits[i] != o._traits[i] || _anchorBox[i] != o._anchorBox[i] || _anchorAxes[i] != o._anchorAxes[i] || _fragmentainer[i] != o._fragmentainer[i]
-            || _textStart[i] != o._textStart[i] || _textLength[i] != o._textLength[i]
-            || !BorderOf(i).Equals(o.BorderOf(i)) || !PaddingOf(i).Equals(o.PaddingOf(i)))
+        if (_w[i] != o._w[j] || _h[i] != o._h[j] || _traits[i] != o._traits[j] || _anchorBox[i] != o._anchorBox[j] || _anchorAxes[i] != o._anchorAxes[j] || _fragmentainer[i] != o._fragmentainer[j]
+            || _textStart[i] != o._textStart[j] || _textLength[i] != o._textLength[j]
+            || !BorderOf(i).Equals(o.BorderOf(j)) || !PaddingOf(i).Equals(o.PaddingOf(j)))
         {
             return false;
         }
 
-        if (!SameRun(o, i))
+        if (!SameRun(o, i, j))
         {
             return false;
         }
 
-        if (!OverflowOf(i).Equals(o.OverflowOf(i)))
+        if (!OverflowOf(i).Equals(o.OverflowOf(j)))
         {
             overflowOnly = true;
             return false;
@@ -230,9 +239,9 @@ public sealed partial class FragmentTree
         return true;
     }
 
-    private bool SameRun(FragmentTree o, int i)
+    private bool SameRun(FragmentTree o, int i, int j)
     {
-        int ra = _run[i], rb = o._run[i];
+        int ra = _run[i], rb = o._run[j];
         if ((ra < 0) != (rb < 0))
         {
             return false;
