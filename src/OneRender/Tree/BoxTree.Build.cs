@@ -26,6 +26,9 @@ public sealed partial class BoxTree
         _limitReported = false;
         _structMode = false;
         _regenBox = -1;
+        _structContainer = -1;
+        _structAddedCount = 0;
+        _structGoneCount = 0;
         _freeBoxCount = 0;
         _twin.Clear();
         _foreignFrames.Clear();

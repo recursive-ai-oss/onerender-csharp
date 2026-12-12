@@ -383,6 +383,12 @@ public sealed partial class BoxTree
                     continue;
                 }
 
+                if (_tgtCount == 1 && TryRegenerateWindow(x, c, cancellationToken))
+                {
+                    ok = !_regenFailed;
+                    continue;
+                }
+
                 Regenerate(x, c, cancellationToken);
                 ok = !_regenFailed;
             }

@@ -1,0 +1,432 @@
+using OneRender.Style;
+
+namespace OneRender.Tree;
+
+public sealed partial class BoxTree
+{
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Regeneration of a window of a long list.
+    //
+    // A block container whose children are all block-level boxes (a list of rows) gains, loses or moves a few children: the boxes of those children
+    // are made or dropped where they stand, and every other child keeps its box without being visited. Nothing a child does depends on its siblings
+    // when each of them is a block box of its own (no anonymous box wraps a run of inline content, no white space is trimmed between them), so the
+    // result is the one a full regeneration of the container gives. A change that does not fit that (an inline sibling, an anonymous wrapper beside
+    // the edit, a box that leaves for another container) is left to the full regeneration.
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off by default until its equality cases pass.</summary>
+    internal static bool WindowedRegenerationEnabled { get; set; }
+
+    private const int MaxWindowEdits = 32;
+
+    // Insertion point for the next box made as a child of _placeParent: before this box (-1 for the end), or -2 for no placement in force.
+    private int _placeBefore = -2;
+    private int _placeParent = -1;
+
+    private readonly int[] _winNew = new int[MaxWindowEdits];
+    private readonly int[] _winGone = new int[MaxWindowEdits];
+    private readonly int[] _winGoneNode = new int[MaxWindowEdits];
+    private readonly int[] _winEdge = new int[MaxWindowEdits * 3];
+    private int _winNewCount;
+    private int _winGoneCount;
+
+    // What the last windowed regeneration did, for the layout that follows it: the container, the boxes that were added as its children, and the boxes it dropped
+    // (kept intact, unlinked, until the layout has read them: see ReleaseDropped).
+    private int _structContainer = -1;
+    private int[] _structAdded = new int[MaxWindowEdits];
+    private int _structAddedCount;
+    private int[] _structGone = new int[MaxWindowEdits];
+    private int _structGoneCount;
+    private int[] _structAddedMark = [];
+    private int _structAddedStamp;
+
+    /// <summary>The container whose children the last structural change added to and dropped from in place, or -1 when the change was another kind.</summary>
+    internal int StructContainer => _structContainer;
+
+    /// <summary>How many children the last windowed regeneration added.</summary>
+    internal int StructAddedCount => _structAddedCount;
+
+    /// <summary>The <paramref name="i"/>-th child box added by the last windowed regeneration, in the order they were made.</summary>
+    internal int StructAddedAt(int i) => _structAdded[i];
+
+    /// <summary>How many children the last windowed regeneration dropped.</summary>
+    internal int StructGoneCount => _structGoneCount;
+
+    /// <summary>The <paramref name="i"/>-th child box the last windowed regeneration dropped; its subtree is unlinked but intact until <see cref="ClearDirty"/>.</summary>
+    internal int StructGoneAt(int i) => _structGone[i];
+
+    /// <summary>True when box <paramref name="b"/> is one of the children the last windowed regeneration added.</summary>
+    internal bool IsStructAdded(int b) => (uint)b < (uint)_structAddedMark.Length && _structAddedMark[b] == _structAddedStamp;
+
+    private void ForgetStructural()
+    {
+        _structContainer = -1;
+        _structAddedCount = 0;
+        if (_structGoneCount > 0)
+        {
+            for (int i = 0; i < _structGoneCount; i++)
+            {
+                ReleaseSubtree(_structGone[i]);
+            }
+
+            _structGoneCount = 0;
+        }
+    }
+
+    private bool PlainBlockChild(int b)
+    {
+        const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
+        return (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0 && _node[b] >= 0 && _nextPiece[b] < 0
+            && _hazard[b] == 0;
+    }
+
+    /// <summary>
+    /// Brings the children of container <paramref name="c"/> (made from styled node <paramref name="x"/>) up to date by making only the boxes of the nodes that were
+    /// added, moved or removed. False, with nothing changed, when the change does not fit; false after a change has been started means the caller generates everything
+    /// again (<see cref="_regenFailed"/> is set).
+    /// </summary>
+    private bool TryRegenerateWindow(int x, int c, CancellationToken cancellationToken)
+    {
+        StyledTree st = Styled;
+        if (!WindowedRegenerationEnabled || (BoxKind)_kind[c] != BoxKind.Container || _node[c] != x || _childLayout[c] != (byte)ChildLayout.Block || _hazard[c] != 0
+            || (FormattingContext)_ctx[c] is not (FormattingContext.Block or FormattingContext.FlowRoot) || _nextPiece[c] >= 0
+            || (_flags[c] & (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.CombinedText | BoxTraits.RubyOrphans)) != 0
+            || ContentsNotRendered(x) || _twin.Count > 0 || _spanOverride.Count > 0 || _pieceOrigin.Count > 0 || _splitOrigin.Count > 0 || _firstLineBackground.Count > 0)
+        {
+            return false;
+        }
+
+        // Which nodes the change made new in this container, and which boxes of it are gone.
+        _winNewCount = 0;
+        _winGoneCount = 0;
+        int n = st.PendingCount;
+        for (int k = 0; k < n; k++)
+        {
+            int node = st.PendingNode(k);
+            if (node == x)
+            {
+                continue;
+            }
+
+            bool dead = IsDead(st, node);
+            bool mine = !dead && st.ParentOf(node) == x;
+            NodeChanges kinds = st.PendingKinds(k);
+            bool isNew = mine && _mark[node] == _markStamp;
+            int ob = node < _nodeBox.Length ? _nodeBox[node] : -1;
+            bool inC = ob >= 0 && _node[ob] == node && _parent[ob] == c;
+            if (isNew)
+            {
+                if (_winNewCount == MaxWindowEdits)
+                {
+                    return false;
+                }
+
+                _winNew[_winNewCount++] = node;
+            }
+            else if (mine && (kinds & (NodeChanges.Added | NodeChanges.TextStructure)) != 0)
+            {
+                return false;
+            }
+
+            if (inC && (dead || !mine || isNew))
+            {
+                if (_winGoneCount == MaxWindowEdits || !PlainBlockChild(ob))
+                {
+                    return false;
+                }
+
+                _winGone[_winGoneCount] = ob;
+                _winGoneNode[_winGoneCount++] = node;
+            }
+            else if (ob >= 0 && isNew && !inC)
+            {
+                return false;
+            }
+        }
+
+        if (_winNewCount + _winGoneCount == 0)
+        {
+            return false;
+        }
+
+        // A node made again must give exactly one plain block box, or none (display: none, white space between blocks).
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            int s = _winNew[i];
+            var kind = (StyledNodeKind)st.KindOf(s);
+            ref readonly ComputedValues v = ref st.Styles[st.StyleOf(s)];
+            if (kind == StyledNodeKind.Text)
+            {
+                if (!st.TextOf(s).IsWhiteSpace() || v.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse)
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (kind != StyledNodeKind.Element)
+            {
+                return false;
+            }
+
+            DisplayType d = v.Display;
+            if (d.IsNone)
+            {
+                continue;
+            }
+
+            if (d.Outside != OuterDisplay.Block || d.Inside is not (InnerDisplay.Flow or InnerDisplay.FlowRoot or InnerDisplay.Flex or InnerDisplay.Grid) || d.IsContents || d.IsRunIn
+                || v.IsOutOfFlow || st.ReplacedOf(s) != ReplacedKind.None || v.Control != Forms.ControlKind.None || v.WritingMode != WritingModeKind.HorizontalTb
+                || v.TextCombineUpright != TextCombineKind.None || !st.FirstLineOf(s).IsNone || !st.FirstLineBackgroundOf(s).IsNone)
+            {
+                return false;
+            }
+        }
+
+        // Commit. The dropped boxes leave the list now and are released once the layout has read them.
+        ForgetStructural();
+        _structContainer = c;
+        if (_structAddedMark.Length < _count + 1)
+        {
+            _structAddedMark = new int[Math.Max(_count + 1, _structAddedMark.Length * 2) + 16];
+            _structAddedStamp = 0;
+        }
+
+        if (++_structAddedStamp == int.MaxValue)
+        {
+            Array.Clear(_structAddedMark);
+            _structAddedStamp = 1;
+        }
+
+        int edges = 0;
+        for (int i = 0; i < _winGoneCount; i++)
+        {
+            int g = _winGone[i];
+            if (_prev[g] >= 0)
+            {
+                _winEdge[edges++] = _prev[g];
+            }
+
+            if (_next[g] >= 0)
+            {
+                _winEdge[edges++] = _next[g];
+            }
+
+            Unlink(g);
+            _structGone[_structGoneCount++] = g;
+            int gn = _winGoneNode[i];
+            if (_nodeBox[gn] == g)
+            {
+                _nodeBox[gn] = -1;
+            }
+        }
+
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            int s = _winNew[i];
+            if (s < _nodeBox.Length && _nodeBox[s] >= 0 && _parent[_nodeBox[s]] < 0)
+            {
+                _nodeBox[s] = -1;
+            }
+        }
+
+        int createdStart = _createdCount;
+        _regenFailed = false;
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            int s = _winNew[i];
+            var kind = (StyledNodeKind)st.KindOf(s);
+            if (kind == StyledNodeKind.Text || st.Styles[st.StyleOf(s)].Display.IsNone)
+            {
+                continue;
+            }
+
+            // The first following sibling that has a box in this container: the new box goes before it. Siblings without a box are text of white space only,
+            // nodes that are not displayed, and nodes that are still to be made.
+            int before = -1;
+            int hops = 0;
+            for (int p = st.NextSiblingOf(s); p >= 0; p = st.NextSiblingOf(p))
+            {
+                if (++hops > 64)
+                {
+                    _regenFailed = true;
+                    return true;
+                }
+
+                int pb = _nodeBox[p];
+                if (pb >= 0)
+                {
+                    if (_node[pb] != p || _parent[pb] != c)
+                    {
+                        _regenFailed = true;
+                        return true;
+                    }
+
+                    before = pb;
+                    break;
+                }
+
+                if (_mark[p] == _markStamp)
+                {
+                    continue;
+                }
+
+                var pk = (StyledNodeKind)st.KindOf(p);
+                if (pk == StyledNodeKind.Text ? !st.TextOf(p).IsWhiteSpace() || st.Styles[st.StyleOf(p)].WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse
+                    : !(pk == StyledNodeKind.Element && st.Styles[st.StyleOf(p)].Display.IsNone))
+                {
+                    _regenFailed = true;
+                    return true;
+                }
+            }
+
+            _top = -1;
+            _regenBox = -1;
+            PushFrame(x, -1, c, -1);
+            _placeParent = c;
+            _placeBefore = before;
+            Visit(s);
+            _placeBefore = -2;
+            _placeParent = -1;
+            int guard = 0;
+            while (_top >= 1)
+            {
+                if ((++guard & 255) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                int child = _frames[_top].Next;
+                if (child < 0)
+                {
+                    Pop();
+                    continue;
+                }
+
+                _frames[_top].Next = st.NextSiblingOf(child);
+                Visit(child);
+            }
+
+            _top = -1;
+            if (_regenFailed)
+            {
+                return true;
+            }
+
+            int nb = _nodeBox[s];
+            if (nb >= 0)
+            {
+                if (_parent[nb] != c || !PlainBlockChildForNew(nb))
+                {
+                    _regenFailed = true;
+                    return true;
+                }
+
+                _structAdded[_structAddedCount++] = nb;
+                _structAddedMark[nb] = _structAddedStamp;
+                _winEdge[edges++] = nb;
+            }
+        }
+
+        // The boxes next to an edit take part in the flow as blocks of their own, or what stood between them would have wrapped or trimmed differently.
+        if (_first[c] < 0)
+        {
+            _regenFailed = true;
+            return true;
+        }
+
+        for (int i = 0; i < edges; i++)
+        {
+            int e = _winEdge[i];
+            if (_parent[e] != c)
+            {
+                continue;
+            }
+
+            if (!PlainBlockChild(e) && !(_fresh[e] != 0 && PlainBlockChildForNew(e)))
+            {
+                _regenFailed = true;
+                return true;
+            }
+
+            for (int nbr = _prev[e], step = 0; step < 2; nbr = _next[e], step++)
+            {
+                if (nbr >= 0 && !(PlainBlockChild(nbr) || (_fresh[nbr] != 0 && PlainBlockChildForNew(nbr))))
+                {
+                    _regenFailed = true;
+                    return true;
+                }
+            }
+        }
+
+        NoteRegenerated(c);
+        SettleWindow(c, createdStart);
+        return true;
+    }
+
+    // A box made in this pass has no hazard computed yet; what Visit made is judged by its kind, level and flags, and its subtree's hazards afterwards.
+    private bool PlainBlockChildForNew(int b)
+    {
+        const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
+        return (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0 && _node[b] >= 0 && _nextPiece[b] < 0;
+    }
+
+    // The new boxes are dirty and so are the container and its ancestors; the hazards of the new subtrees are computed, and any hazard in them sends the change to the
+    // full regeneration (the container's hazard was zero, so nothing above it changes when they are).
+    private void SettleWindow(int c, int createdStart)
+    {
+        for (int i = createdStart; i < _createdCount; i++)
+        {
+            int b = _created[i];
+            if (_fresh[b] == 1 && _dirty[b] == 0)
+            {
+                _dirty[b] = 1;
+                if (_dirtyCount == _dirtyList.Length)
+                {
+                    Array.Resize(ref _dirtyList, _dirtyList.Length * 2);
+                }
+
+                _dirtyList[_dirtyCount++] = b;
+                MarkOwnOnly(b);
+            }
+        }
+
+        MarkOwnOnly(c, childrenOnly: true);
+        MarkDirty(c);
+        for (int i = 0; i < _structAddedCount; i++)
+        {
+            int root = _structAdded[i];
+            EnsureStack(_count + 1);
+            int sp = 0, n = 0;
+            _stack[sp++] = root;
+            while (sp > 0)
+            {
+                int b = _stack[--sp];
+                _order[n++] = b;
+                for (int ch = _first[b]; ch >= 0; ch = _next[ch])
+                {
+                    _stack[sp++] = ch;
+                }
+            }
+
+            for (int k = n - 1; k >= 0; k--)
+            {
+                int b = _order[k];
+                byte h = OwnHazard(b);
+                for (int ch = _first[b]; ch >= 0; ch = _next[ch])
+                {
+                    h |= _hazard[ch];
+                }
+
+                _hazard[b] = h;
+            }
+
+            if (_hazard[root] != 0)
+            {
+                _regenFailed = true;
+                return;
+            }
+        }
+    }
+}

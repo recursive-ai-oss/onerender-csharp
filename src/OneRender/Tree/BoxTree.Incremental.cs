@@ -128,6 +128,7 @@ public sealed partial class BoxTree
         _dirtyCount = 0;
         _ownCount = 0;
         _ownOverflow = false;
+        ForgetStructural();
     }
 
     // The boxes whose own style, text or children changed, as opposed to the ancestors that are dirty only because something below them is.
@@ -311,6 +312,7 @@ public sealed partial class BoxTree
     internal BoxUpdate ApplyChanges(CancellationToken cancellationToken = default)
     {
         StyledTree st = Styled;
+        ForgetStructural();
         if (_count == 0 || st.PendingOverflowed)
         {
             Build(cancellationToken);

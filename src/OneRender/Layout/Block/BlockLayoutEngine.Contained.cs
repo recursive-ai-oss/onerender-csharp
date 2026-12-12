@@ -79,6 +79,11 @@ public sealed partial class BlockLayoutEngine
 
         try
         {
+            if (boxes.StructContainer >= 0 && TryLayoutStructural(boxes, in input, output))
+            {
+                return true;
+            }
+
             return LayoutContained(boxes, in input, output, cancellationToken);
         }
         finally

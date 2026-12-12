@@ -219,8 +219,31 @@ public sealed partial class BoxTree : IStyleHolder
         _next[i] = -1;
         _prev[i] = -1;
         _nextPiece[i] = -1;
-        if (parent >= 0)
+        if (parent >= 0 && parent == _placeParent && _placeBefore >= 0)
         {
+            // Made in the middle of a list of children (see TryRegenerateWindow).
+            int before = _placeBefore;
+            _placeBefore = -2;
+            int pv = _prev[before];
+            _prev[i] = pv;
+            _next[i] = before;
+            _prev[before] = i;
+            if (pv >= 0)
+            {
+                _next[pv] = i;
+            }
+            else
+            {
+                _first[parent] = i;
+            }
+        }
+        else if (parent >= 0)
+        {
+            if (parent == _placeParent)
+            {
+                _placeBefore = -2;
+            }
+
             _prev[i] = _last[parent];
             if (_last[parent] >= 0)
             {
