@@ -15,6 +15,9 @@ internal sealed class LayoutDelta
     /// <summary>Only the scrollable overflow differs; paint cares only for boxes that scroll or clip.</summary>
     internal const byte OverflowOnly = 4;
 
+    /// <summary>The fragment stands where one did before but belongs to another box (the node was replaced).</summary>
+    internal const byte BoxChanged = 8;
+
     private int[] _index = new int[64];
     private byte[] _flags = new byte[64];
 
@@ -49,7 +52,17 @@ internal sealed class LayoutDelta
         Count++;
     }
 
-    internal void SetUnaligned() => Aligned = false;
+    internal void SetUnaligned(int why = 0, int at = -1)
+    {
+        Aligned = false;
+        Why = why;
+        WhyAt = at;
+    }
+
+    /// <summary>Why the last diff found the trees not aligned (a diagnostic): 1 count, 2 copy moved, 3 box tree, 4 table borders, 5 kind or parent, 6 box.</summary>
+    internal int Why { get; private set; }
+
+    internal int WhyAt { get; private set; }
 
     // ---- siblings that moved because the box before them changed its size ----
 
@@ -144,6 +157,7 @@ public sealed partial class FragmentTree
         if (_count != old._count || _copyShifted || !ReferenceEquals(Boxes, old.Boxes) || _tbCount != 0 || old._tbCount != 0)
         {
             delta.Reset(false);
+            delta.SetUnaligned(_count != old._count ? 1 : _copyShifted ? 2 : !ReferenceEquals(Boxes, old.Boxes) ? 3 : 4);
             return;
         }
 
@@ -155,14 +169,24 @@ public sealed partial class FragmentTree
                 continue;
             }
 
-            if (_kind[i] != old._kind[i] || _box[i] != old._box[i] || _parent[i] != old._parent[i])
+            if (_kind[i] != old._kind[i] || _parent[i] != old._parent[i])
             {
-                delta.SetUnaligned();
+                delta.SetUnaligned(5, i);
                 return;
             }
 
             byte flags = 0;
-            if (_x[i] != old._x[i] || _y[i] != old._y[i] || BitsDiffer(_baseline[i], old._baseline[i]))
+            if (_box[i] != old._box[i])
+            {
+                // An element or text node that was replaced (its content set again) stands in the same place of the same parent under another box: it is a
+                // different fragment to paint, and nothing else about the tree changed.
+                flags = LayoutDelta.Changed | LayoutDelta.BoxChanged;
+                if (_x[i] != old._x[i] || _y[i] != old._y[i] || BitsDiffer(_baseline[i], old._baseline[i]))
+                {
+                    flags |= LayoutDelta.Moved;
+                }
+            }
+            else if (_x[i] != old._x[i] || _y[i] != old._y[i] || BitsDiffer(_baseline[i], old._baseline[i]))
             {
                 flags = LayoutDelta.Changed | LayoutDelta.Moved;
             }

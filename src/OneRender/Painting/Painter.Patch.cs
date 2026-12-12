@@ -229,7 +229,7 @@ public sealed partial class Painter
 
         BoxTree boxes = fragments.Boxes;
         DisplayList list = retained.Current;
-        if (boxes.TouchedOverflow || list.Count != _journalItems || list.PayloadSize > (2 * _journalPayload) + 4096 || list.Rewriting)
+        if ((boxes.TouchedOverflow && !boxes.TouchedOverflowOnlyByRegeneration) || list.Count != _journalItems || list.PayloadSize > (2 * _journalPayload) + 4096 || list.Rewriting)
         {
             return false;
         }
@@ -408,6 +408,12 @@ public sealed partial class Painter
                 {
                     // The root and the body whose background went to the canvas paint nothing of their own; the canvas follows the root's size above.
                     continue;
+                }
+
+                if ((dflags & LayoutDelta.BoxChanged) != 0 && ((_flags[i] & (FlagScroller | FlagSticky | FlagAnchor | FlagAtomic)) != 0 || (_jflags[i] & (JUnpatchable | JSpecial | JBelow | JDecoration | JOutline)) != 0))
+                {
+                    // What the last paint recorded about the box (scroll entries, effects) belongs to the box that was replaced.
+                    return Fail();
                 }
 
                 if (dflags == LayoutDelta.OverflowOnly)
