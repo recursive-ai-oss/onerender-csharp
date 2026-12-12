@@ -287,7 +287,7 @@ public sealed partial class InteractivePage
         }
 
         // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
-        PaintOptions framed = options with { Frames = _page.NestedFrames, Form = _page.Form, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView, Spelling = _page.Form.Spelling, SmallResizeHandle = !_options.HasFinePointer || _options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !_options.ResizeHandles, FormTheme = _options.FormTheme };
+        PaintOptions framed = options with { Frames = _page.NestedFrames, Form = _page.Form, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView, Spelling = _page.Form.Spelling, SmallResizeHandle = !_options.HasFinePointer || _options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !_options.HandlesResize, FormTheme = _options.FormTheme };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);

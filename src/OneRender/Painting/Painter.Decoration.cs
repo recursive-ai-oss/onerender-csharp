@@ -337,6 +337,10 @@ public sealed partial class Painter
             {
                 PaintSelectArrow(f, in v, g.Border, cur);
             }
+            else if (Ios && v.Control == ControlKind.TextField && v.NativeWidget && v.ControlFraction == 1)
+            {
+                PaintIosMagnifier(f, in v, g.Border);
+            }
             else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
             {
                 bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;

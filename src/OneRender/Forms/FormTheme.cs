@@ -16,4 +16,12 @@ public enum FormTheme
     /// device pixel ratio, and resize handles are the small phone glyph. Other controls look as they do on the desktop.
     /// </summary>
     Android = 1,
+
+    /// <summary>
+    /// The look of Safari on iOS (captured in the iOS simulator, light and dark): text fields and text areas have a light 1 px border and rounded
+    /// corners; date, time, file, drop-down and button controls are grey pills, a drop-down with an up and down chevron; a search field is a grey
+    /// pill with a magnifier; check boxes and radio buttons are blue when on; a slider has a white thumb; progress and meter bars are rounded
+    /// and a meter is green. Date and time inputs show their value as plain text, as on Android.
+    /// </summary>
+    Ios = 2,
 }

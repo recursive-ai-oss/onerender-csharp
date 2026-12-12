@@ -79,7 +79,7 @@ public sealed partial class Painter
             Frames = child.NestedFrames,
             EmbedderDarkScheme = child.Options.DarkScheme,
             SmallResizeHandle = !child.Options.HasFinePointer || child.Options.FormTheme == Forms.FormTheme.Android,
-            NoResizeHandle = !child.Options.ResizeHandles,
+            NoResizeHandle = !child.Options.HandlesResize,
             FormTheme = child.Options.FormTheme,
         };
         ulong serial = (ulong)++_list.FrameSerial;
