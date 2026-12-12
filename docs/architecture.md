@@ -388,11 +388,20 @@ are reused, so a relayout of unchanged content allocates nothing.
   outside its containing block's scope (an absolute or relative box deferred to its stacking context) gets a copy of the scroll
   transform of each scroll container on its containing-block chain, so it scrolls with the container but not with ancestors it
   escapes. Items are only emitted when the container can scroll, which depends on layout, never on the offset. Their ids use parts 6 (scroll container), 7 (sticky), 8 (fixed counter-scroll) and 9 (copy of a scroll transform pushed for a deferred box), and `ItemId.Of(0, 6, 0)` for the viewport.
-- **Changing a position never repaints.** `Painter.PatchScroll(retained)` recomputes the translation of every scroll, viewport,
+- **Changing a position barely repaints.** `Painter.PatchScroll(retained)` recomputes the translation of every scroll, viewport,
   fixed and sticky item the last paint emitted and calls `PatchTransform` on those that changed; the damage is the old and new
-  bounds of what moved, clipped by the container, and nothing allocates. The patched list equals a fresh paint (tested by comparing
-  ids, bounds and both hashes). The sequence for a host is: `page.Scroll.SetOffset(box, x, y)`, `painter.PatchScroll(retained)`,
+  bounds of what moved, clipped by the container, and nothing allocates. The patched list draws what a fresh paint draws (tested by
+  comparing pixels). The sequence for a host is: `page.Scroll.SetOffset(box, x, y)`, `painter.PatchScroll(retained)`,
   draw the damage. `PatchScroll` returns -1 when the painter's memory was freed since the last paint (`InteractivePage.TrimMemory`): paint the list again.
+- **Content far from a scroll container's view is left out** (`Painter.Cull.cs`). A paint skips text, plain boxes and atomic boxes
+  with their contents that lie entirely more than one margin (the container's height, at least 256 px) outside the container's
+  padding box; they are outside its clip, so no pixel changes, and painting a 15,000-line textarea or a 20,000-row list costs what
+  is in view. Each scroll entry that had something left out remembers the offset it was painted at; `PatchScroll(retained)` paints the
+  list again from the last layout when that offset has moved by more than the margin (`PatchScroll(DisplayList)` returns -1 instead),
+  and the in-place update refuses a caret scroll that far. Never left out: anything under a transform, effect, opacity, sticky or fixed
+  scope or a deferred clip, positioned boxes, replaced elements, tables, shadows or outlines reaching past half the margin, the first
+  and last fragment of an edited control's text (they hold its selection and caret), and every paint with tags, an observer, host
+  editing, text-overflow or table borders.
 - **Sticky shifts** are `StickyPositioning.Offset(borderBox, margins, containingBlock, scrollport, scroll, insets)`, a pure
   function: on each axis the box is moved inward of the scrollport edge by its inset (the scrollport shifted by the scroll offset,
   in unscrolled coordinates) and then limited so its margin box stays in its containing block (the parent's content box); with
