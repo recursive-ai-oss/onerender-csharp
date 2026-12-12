@@ -1,6 +1,6 @@
 using OneRender.Image;
 
-// Usage: OneRender.Shot <out-dir> <WxH> <page.html>...   writes <out-dir>/<page>.png for each page, with the bundled fonts.
+// Usage: OneRender.Shot <out-dir> <WxH> <page.html>...   writes <out-dir>/<page>.png for each page, with the bundled fonts (classic scrollbars when ONERENDER_SHOT_BARS=1).
 //        OneRender.Shot hyph <lang>:<word>...             prints the letters before each place the built-in hyphenator allows a hyphen.
 //        OneRender.Shot find <out.png> <WxH> <query> <page.html>   searches the page like a find bar and writes the highlighted page.
 if (args.Length == 5 && args[0] == "find")
@@ -104,6 +104,38 @@ if (args.Length > 1 && args[0] == "hyph")
     return 0;
 }
 
+//        OneRender.Shot metrics <WxH> <page.html>   prints the scroll metrics of the root and of every element with an id, as JSON like the browser's, with scrollbars hidden.
+if (args.Length == 3 && args[0] == "metrics")
+{
+    string[] mwh = args[1].Split('x');
+    int mw = int.Parse(mwh[0], System.Globalization.CultureInfo.InvariantCulture), mh = int.Parse(mwh[1], System.Globalization.CultureInfo.InvariantCulture);
+    var mp = OneRender.Interaction.InteractivePage.Create(File.ReadAllText(args[2]),
+        new OneRender.HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = mw, ViewportHeight = mh, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+    var mq = mp.Layout;
+    var parts = new List<string>();
+    void Add(string name, RecursiveAI.OneHtml.Node e)
+    {
+        string m1 = System.FormattableString.Invariant($"\"sw\":{mq.ScrollWidth(e)},\"cw\":{mq.ClientWidth(e)},\"sh\":{mq.ScrollHeight(e)},\"ch\":{mq.ClientHeight(e)},\"sl\":{Math.Round(mq.ScrollLeft(e))},\"st\":{Math.Round(mq.ScrollTop(e))}");
+        // The reachable range: scroll as far as possible each way and read where the position stopped.
+        mp.ScrollTo(e, new OneRender.Interaction.ScrollToOptions { Left = -99999, Top = -99999 });
+        double minL = Math.Round(mq.ScrollLeft(e)), minT = Math.Round(mq.ScrollTop(e));
+        mp.ScrollTo(e, new OneRender.Interaction.ScrollToOptions { Left = 99999, Top = 99999 });
+        double maxL = Math.Round(mq.ScrollLeft(e)), maxT = Math.Round(mq.ScrollTop(e));
+        mp.ScrollTo(e, new OneRender.Interaction.ScrollToOptions { Left = 0, Top = 0 });
+        parts.Add(System.FormattableString.Invariant($"\"{name}\":{{{m1},\"minL\":{minL},\"maxL\":{maxL},\"minT\":{minT},\"maxT\":{maxT}}}"));
+    }
+
+    Add("html", mp.Page.Document.DocumentElement);
+    string source = File.ReadAllText(args[2]);
+    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(source, "\\bid=[\"']?([A-Za-z0-9_-]+)"))
+    {
+        Add(m.Groups[1].Value, mp.Page.Document.GetElementById(m.Groups[1].Value));
+    }
+
+    Console.WriteLine("{" + string.Join(",", parts) + "}");
+    return 0;
+}
+
 if (args.Length < 3)
 {
     Console.Error.WriteLine("usage: OneRender.Shot <out-dir> <WxH> <page.html>...");
@@ -115,7 +147,7 @@ int w = int.Parse(wh[0], System.Globalization.CultureInfo.InvariantCulture), h =
 Directory.CreateDirectory(args[0]);
 for (int i = 2; i < args.Length; i++)
 {
-    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h });
+    RgbaImage img = HtmlRender.ToImage(File.ReadAllText(args[i]), new HtmlRenderOptions { Width = w, Height = h, Scrollbars = Environment.GetEnvironmentVariable("ONERENDER_SHOT_BARS") == "1" ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden });
     string png = Path.Combine(args[0], Path.GetFileNameWithoutExtension(args[i]) + ".png");
     File.WriteAllBytes(png, img.ToPng());
     Console.WriteLine(png);
