@@ -11,7 +11,7 @@ namespace OneRender.Tests;
 /// </summary>
 public class IncrementalEqualityTests
 {
-    private static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
+    internal static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)
     {
         long nothing = 0, paint = 0, patched = 0, rebuilt = 0, reused = 0, repainted = 0;
         var fonts = FontProviders.CreateDefault();

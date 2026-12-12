@@ -21,6 +21,13 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether a contained box may come out another size, with the boxes around it moved and sized without being laid out again. Off only to compare timings and results in tests.</summary>
     internal static bool ShiftedLayoutEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Whether the anonymous block that wraps a run of inline content between blocks is laid out alone when only its text changed (a label renamed
+    /// in a page of 100,000 rows: 0.2 ms of layout, not 100). Off until the painter rewrites the items of such a reshaped block in place: until then
+    /// the page is painted in full after it, which costs what the layout saves.
+    /// </summary>
+    internal static bool AnonymousBlockLayoutEnabled { get; set; }
+
     private struct ShiftLevel
     {
         public int Frag;
@@ -112,7 +119,7 @@ public sealed partial class BlockLayoutEngine
     {
         if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
             || (c.Flags & (BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
-            || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !OnlyInlineBoxesChanged(boxes)))
+            || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !AnonymousBlockLayoutEnabled || !OnlyInlineBoxesChanged(boxes)))
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
             return FlowNo(1);
