@@ -15,6 +15,9 @@ public sealed partial class HtmlPage
 
     internal PipelineUpdater? Updater => _updater;
 
+    /// <summary>Whether the last in-place restyle laid anything out (false: only values paint reads changed, so the fragments are as they were).</summary>
+    internal bool LastRestyleRelaid => _updater is null || (_updater.LastWork & FlushWork.Relaid) != 0;
+
     /// <summary>Whether this page can take a restyle in place (it was made for an interactive page).</summary>
     internal bool CanRestyleInPlace => _updater is not null;
 
