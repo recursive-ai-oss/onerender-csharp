@@ -78,7 +78,7 @@ public sealed partial class Painter
             BaseUrl = child.Options.BaseUrl,
             Frames = child.NestedFrames,
             EmbedderDarkScheme = child.Options.DarkScheme,
-            SmallResizeHandle = !child.Options.HasFinePointer,
+            SmallResizeHandle = !child.Options.HasFinePointer || child.Options.FormTheme == Forms.FormTheme.Android,
             NoResizeHandle = !child.Options.ResizeHandles,
             FormTheme = child.Options.FormTheme,
         };

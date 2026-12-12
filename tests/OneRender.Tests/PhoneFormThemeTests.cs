@@ -163,4 +163,21 @@ public class PhoneFormThemeTests
         int i = (((y * img.Width) + (int)r.X + 1) * 4);
         Assert.True(img.Pixels[i + 2] > 200 && img.Pixels[i] < 60, "the author's blue border is drawn");
     }
+
+    [Fact]
+    public void ThePhoneThemeDrawsTheSmallResizeHandle()
+    {
+        // Chrome for Android's glyph is a ten pixel mark, not the desktop's 7 and 3 pixel strokes.
+        const string area = "<textarea id=t style='width:160px;height:80px'>hi</textarea>";
+        InteractivePage phone = Open(area, FormTheme.Android, Ratio);
+        InteractivePage desktop = Open(area, FormTheme.Desktop, Ratio);
+        RgbaImage a = Draw(phone, Ratio), b = Draw(desktop, Ratio);
+        int differing = 0;
+        for (int i = 0; i < a.Pixels.Length; i++)
+        {
+            differing += a.Pixels[i] != b.Pixels[i] ? 1 : 0;
+        }
+
+        Assert.True(differing > 0, "the corner glyph differs");
+    }
 }
