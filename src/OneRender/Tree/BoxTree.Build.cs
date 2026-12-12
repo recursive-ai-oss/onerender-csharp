@@ -28,6 +28,7 @@ public sealed partial class BoxTree
         _regenBox = -1;
         _freeBoxCount = 0;
         _twin.Clear();
+        _foreignFrames.Clear();
         _twinOrigin.Clear();
         _spanOverride.Clear();
         _rubyBoxes = 0;
@@ -409,6 +410,12 @@ public sealed partial class BoxTree
                 _twinOrigin[bgBox] = b;
             }
         }
+        if (bk == BoxKind.Replaced && replaced == ReplacedKind.Svg && st.FirstChildOf(s) >= 0)
+        {
+            // The foreignObject boxes of an inline svg (SVG 2 §13.5) hang off the svg's box; layout places them once its size is known.
+            PushFrame(s, st.FirstChildOf(s), b, -1);
+        }
+
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;

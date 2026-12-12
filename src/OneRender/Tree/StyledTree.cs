@@ -160,6 +160,7 @@ public sealed partial class StyledTree : IStyleHolder
     public void Clear()
     {
         _plainBr.Clear();
+        _foreign.Clear();
         _firstLine.Clear();
         _firstLineBackground.Clear();
         _lang.Clear();
@@ -337,6 +338,14 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     internal bool TryGetCanvasHandle(int i, out Painting.ImageHandle image) => _canvas.TryGetValue(i, out image);
+
+    // foreignObject elements that have a box inside an inline svg (SVG 2 section 13.5).
+    private readonly HashSet<int> _foreign = [];
+
+    internal void MarkForeign(int i) => _foreign.Add(i);
+
+    /// <summary>True when some foreignObject has a box, so layout looks for the svg boxes that hold them.</summary>
+    internal bool HasForeign => _foreign.Count > 0;
 
     private void CheckParent(StyledNode parent)
     {

@@ -715,6 +715,10 @@ public sealed partial class Painter
             case GeometryBox.FillBox:
                 radii = g.ContentRadii;
                 return g.Content;
+            case GeometryBox.ViewBox when _boxes.TryForeignFrame(_tree.BoxOf(f), out BoxTree.ForeignFrame ff):
+                // SVG 2 §13.5: a foreignObject's view-box is its svg's viewport, which is not its own box.
+                radii = CornerRadii.Zero;
+                return new RectF(C(g.Border.X + ff.OriginX), C(g.Border.Y + ff.OriginY), C(ff.ViewportWidth), C(ff.ViewportHeight));
             case GeometryBox.MarginBox:
                 {
                     int p = _tree.ParentOf(f);
@@ -952,7 +956,15 @@ public sealed partial class Painter
             // userSpaceOnUse on an HTML box: the origin is the box's top-left corner (Masking 1 §5.1).
             // CSS Viewport 1 section 4: its user units are zoomed with the element.
             double zoom = _boxes.Make(_tree.BoxOf(f)).Values.Zoom;
-            ok = PathDataParser.Parse(zoom == 1 ? def.PathData : PathDataParser.Scale(def.PathData, zoom), _fxPath, r.X, r.Y, out _);
+            // A foreignObject's user space starts at the svg's origin, not at the object's own corner (SVG 2 §13.5).
+            float originX = r.X, originY = r.Y;
+            if (_boxes.TryForeignFrame(_tree.BoxOf(f), out BoxTree.ForeignFrame ff))
+            {
+                originX += (float)ff.OriginX;
+                originY += (float)ff.OriginY;
+            }
+
+            ok = PathDataParser.Parse(zoom == 1 ? def.PathData : PathDataParser.Scale(def.PathData, zoom), _fxPath, originX, originY, out _);
         }
 
         if (!ok || _fxPath.VerbCount == 0)
