@@ -1,0 +1,1537 @@
+{
+ "chrome": "Chrome/149.0.7827.155",
+ "scenarios": [
+  {
+   "name": "popover-in-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;position:absolute;left:300px;top:20px\"><button id=p1b>p1b</button></div></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b body d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "popover-in-modal-closedby-any",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1 closedby=any style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;\"><button id=p1b>p1b</button></div></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "body",
+     "open": ""
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "body",
+     "open": ""
+    },
+    {
+     "probe": "at:#c",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b body d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "nested-popovers-in-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;position:absolute;left:300px;top:20px\"><button id=p1b>p1b</button><div id=p2 popover style=\"width:120px;height:60px;margin:0;padding:0;position:absolute;left:130px;top:70px\"><button id=p2b>p2b</button></div></div></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1",
+    "popover:#p2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b",
+    "at:#p2",
+    "at:#p2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b p2b d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p2",
+     "from": "p2",
+     "hover": "p2",
+     "down": "p2",
+     "focus": "d1",
+     "open": "d1 p1 p2"
+    },
+    {
+     "probe": "at:#p2b",
+     "from": "p2b",
+     "hover": "p2 p2b",
+     "down": "p2b",
+     "focus": "p2b",
+     "open": "d1 p1 p2"
+    }
+   ]
+  },
+  {
+   "name": "manual-popover-in-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:absolute;left:300px;top:20px\"><button id=p1b>p1b</button></div></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b body d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "popover-outside-after-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:500px;top:400px\"><button id=p1b>p1b</button></div></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    }
+   ]
+  },
+  {
+   "name": "manual-popover-outside-after-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:500px;top:400px\"><button id=p1b>p1b</button></div></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "manual-popover-then-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:500px;top:400px\"><button id=p1b>p1b</button></div></body></html>",
+   "setup": [
+    "popover:#p1",
+    "modal:#d1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "d1b body d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "modal-from-popover-child",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;width:300px;height:200px;position:fixed;left:100px;top:100px\"><button id=p1b>p1b</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog></div></body></html>",
+   "setup": [
+    "popover:#p1",
+    "modal:#d1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-from-popover-sibling",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:100px;top:100px\"><button id=p1b>p1b</button></div><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog></body></html>",
+   "setup": [
+    "popover:#p1",
+    "modal:#d1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "p1 d1"
+    }
+   ]
+  },
+  {
+   "name": "modal-in-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;width:400px;height:300px\"><button id=d1b>d1b</button><dialog id=d2  style=\"width:240px;height:160px;padding:0;width:120px;height:80px\"><button id=d2b>d2b</button></dialog></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "modal:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "d2b body d2b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d2b",
+     "hover": "d2 d2b",
+     "down": "d2b",
+     "focus": "d2b",
+     "open": "d1 d2"
+    }
+   ]
+  },
+  {
+   "name": "modal-then-sibling-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;margin-left:20px\"><button id=d1b>d1b</button></dialog><dialog id=d2  style=\"width:240px;height:160px;padding:0;margin-left:300px\"><button id=d2b>d2b</button></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "modal:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d2b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d2b",
+     "hover": "d2 d2b",
+     "down": "d2b",
+     "focus": "d2b",
+     "open": "d1 d2"
+    }
+   ]
+  },
+  {
+   "name": "modal-then-nonmodal-inside",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;width:400px;height:300px\"><button id=d1b>d1b</button><dialog id=d2  style=\"width:240px;height:160px;padding:0;width:120px;height:80px;position:absolute;left:100px;top:50px\"><button id=d2b>d2b</button></dialog></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "show:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b d2b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d2",
+     "hover": "d1 d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d2b",
+     "hover": "d1 d2 d2b",
+     "down": "d2b",
+     "focus": "d2b",
+     "open": "d1 d2"
+    }
+   ]
+  },
+  {
+   "name": "modal-then-nonmodal-outside",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;margin-left:20px\"><button id=d1b>d1b</button></dialog><dialog id=d2  style=\"width:240px;height:160px;padding:0;position:fixed;left:400px;top:400px\"><button id=d2b>d2b</button></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "show:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d1b d1b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 d2"
+    }
+   ]
+  },
+  {
+   "name": "nonmodal-then-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;position:fixed;left:50px;top:50px\"><button id=d1b>d1b</button></dialog><dialog id=d2  style=\"width:240px;height:160px;padding:0;margin-left:300px\"><button id=d2b>d2b</button></dialog></body></html>",
+   "setup": [
+    "show:#d1",
+    "modal:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d2b body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d2b",
+     "hover": "d2 d2b",
+     "down": "d2b",
+     "focus": "d2b",
+     "open": "d1 d2"
+    }
+   ]
+  },
+  {
+   "name": "nonmodal-and-popover",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;position:fixed;left:50px;top:50px\"><button id=d1b>d1b</button></dialog><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:100px;top:80px\"><button id=p1b>p1b</button></div></body></html>",
+   "setup": [
+    "show:#d1",
+    "popover:#p1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "html",
+     "hover": "",
+     "down": "html",
+     "focus": "body",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "b",
+     "hover": "b",
+     "down": "b",
+     "focus": "b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "c",
+     "hover": "c",
+     "down": "c",
+     "focus": "c",
+     "open": "d1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b body b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "body",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "popover-then-nonmodal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;position:fixed;left:50px;top:50px\"><button id=d1b>d1b</button></dialog><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:100px;top:80px\"><button id=p1b>p1b</button></div></body></html>",
+   "setup": [
+    "popover:#p1",
+    "show:#d1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "html",
+     "hover": "",
+     "down": "html",
+     "focus": "body",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#b",
+     "from": "b",
+     "hover": "b",
+     "down": "b",
+     "focus": "b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#c",
+     "from": "c",
+     "hover": "c",
+     "down": "c",
+     "focus": "c",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "p1b body b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d1",
+     "hover": "d1",
+     "down": "d1",
+     "focus": "d1",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d1b",
+     "hover": "d1 d1b",
+     "down": "d1b",
+     "focus": "d1b",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p1",
+     "hover": "p1",
+     "down": "p1",
+     "focus": "body",
+     "open": "d1 p1"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "d1 p1"
+    }
+   ]
+  },
+  {
+   "name": "two-popovers-nested-order",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><div id=p1 popover style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:100px;top:80px\"><button id=p1b>p1b</button><div id=p2 popover style=\"width:120px;height:60px;margin:0;padding:0;position:fixed;left:150px;top:100px\"><button id=p2b>p2b</button></div></div></body></html>",
+   "setup": [
+    "popover:#p1",
+    "popover:#p2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#p1",
+    "at:#p1b",
+    "at:#p2",
+    "at:#p2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "html",
+     "hover": "",
+     "down": "html",
+     "focus": "body",
+     "open": ""
+    },
+    {
+     "probe": "at:#b",
+     "from": "b",
+     "hover": "b",
+     "down": "b",
+     "focus": "b",
+     "open": ""
+    },
+    {
+     "probe": "at:#c",
+     "from": "c",
+     "hover": "c",
+     "down": "c",
+     "focus": "c",
+     "open": ""
+    },
+    {
+     "probe": "tab:3",
+     "focus": "b c p1b"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "p2b",
+     "hover": "p2 p2b",
+     "down": "p2b",
+     "focus": "p2b",
+     "open": "p1 p2"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "p1b",
+     "hover": "p1 p1b",
+     "down": "p1b",
+     "focus": "p1b",
+     "open": "p1"
+    },
+    {
+     "probe": "at:#p2",
+     "from": "p2",
+     "hover": "p2",
+     "down": "p2",
+     "focus": "body",
+     "open": "p1 p2"
+    },
+    {
+     "probe": "at:#p2b",
+     "from": "p2b",
+     "hover": "p2 p2b",
+     "down": "p2b",
+     "focus": "p2b",
+     "open": "p1 p2"
+    }
+   ]
+  },
+  {
+   "name": "modal-popover-then-second-modal",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button><div id=p1 popover=manual style=\"width:120px;height:60px;margin:0;padding:0;position:absolute;left:300px;top:20px\"><button id=p1b>p1b</button></div></dialog><dialog id=d2  style=\"width:240px;height:160px;padding:0;margin-left:300px;margin-top:300px\"><button id=d2b>d2b</button></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "popover:#p1",
+    "modal:#d2"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b",
+    "at:#p1",
+    "at:#p1b",
+    "at:#d2",
+    "at:#d2b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#c",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "tab:3",
+     "focus": "body d2b d2b"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#p1",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#p1b",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#d2",
+     "from": "d2",
+     "hover": "d2",
+     "down": "d2",
+     "focus": "d2",
+     "open": "d1 p1 d2"
+    },
+    {
+     "probe": "at:#d2b",
+     "from": "d2b",
+     "hover": "d2 d2b",
+     "down": "d2b",
+     "focus": "d2b",
+     "open": "d1 p1 d2"
+    }
+   ]
+  },
+  {
+   "name": "modal-closed-then-page",
+   "html": "<!doctype html><html><body style=\"margin:0\"><button id=b style=\"position:absolute;left:600px;top:500px\">b</button><button id=c style=\"position:absolute;left:20px;top:20px\">c</button><dialog id=d1  style=\"width:240px;height:160px;padding:0;\"><button id=d1b>d1b</button></dialog></body></html>",
+   "setup": [
+    "modal:#d1",
+    "close:#d1"
+   ],
+   "probes": [
+    "at:5,300",
+    "at:#b",
+    "at:#c",
+    "tab:3",
+    "at:#d1",
+    "at:#d1b"
+   ],
+   "result": [
+    {
+     "probe": "at:5,300",
+     "from": "html",
+     "hover": "",
+     "down": "html",
+     "focus": "body",
+     "open": ""
+    },
+    {
+     "probe": "at:#b",
+     "from": "b",
+     "hover": "b",
+     "down": "b",
+     "focus": "b",
+     "open": ""
+    },
+    {
+     "probe": "at:#c",
+     "from": "c",
+     "hover": "c",
+     "down": "c",
+     "focus": "c",
+     "open": ""
+    },
+    {
+     "probe": "tab:3",
+     "focus": "b c body"
+    },
+    {
+     "probe": "at:#d1",
+     "from": "hidden"
+    },
+    {
+     "probe": "at:#d1b",
+     "from": "hidden"
+    }
+   ]
+  }
+ ]
+}

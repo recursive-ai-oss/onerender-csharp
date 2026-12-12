@@ -85,19 +85,10 @@ public class CloseRequestTests
         p.HandlePointer(Ix.Up(x, y, 3));
     }
 
-    // Scenarios the engine cannot yet replay: a click on a popover inside a modal dialog reaches the dialog, not the popover, so the click
-    // light-dismisses the popover. That is a hit-testing difference unrelated to close requests.
-    private static readonly HashSet<string> HitTestingGap = ["click-popover-in-modal-any"];
-
     [Theory]
     [MemberData(nameof(Names))]
     public void ReplaysWhatChromeDid(string name)
     {
-        if (HitTestingGap.Contains(name))
-        {
-            return;
-        }
-
         JsonElement scenario = default;
         foreach (JsonElement s in Recorded.Value.EnumerateArray())
         {
