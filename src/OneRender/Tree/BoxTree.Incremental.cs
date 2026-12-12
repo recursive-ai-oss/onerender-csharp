@@ -134,6 +134,7 @@ public sealed partial class BoxTree
     private const int MaxOwnDirty = 64;
     private readonly int[] _ownList = new int[MaxOwnDirty];
     private readonly bool[] _ownChildrenOnly = new bool[MaxOwnDirty];
+    private readonly bool[] _ownKeepsFlow = new bool[MaxOwnDirty];
     private int _ownCount;
     private bool _ownOverflow;
 
@@ -148,13 +149,25 @@ public sealed partial class BoxTree
     /// <summary>True when the box at this position of the list changed only in which children it has (its own style and size are as they were).</summary>
     internal bool OwnDirtyIsChildrenOnly(int i) => _ownChildrenOnly[i];
 
-    private void MarkOwn(int box)
+    /// <summary>
+    /// True when the box at this position of the list kept everything that places it among its neighbours (margins, position, float, clear, display, overflow, direction,
+    /// writing mode, containment): what changed in its own style can change its size and what is inside it, but not where it sits or what is laid out around it.
+    /// </summary>
+    internal bool OwnDirtyKeepsFlow(int i) => _ownKeepsFlow[i];
+
+    private void MarkOwn(int box, bool keepsFlow = true)
     {
-        MarkOwnOnly(box);
+        MarkOwnOnly(box, false, keepsFlow);
         MarkDirty(box);
     }
 
-    private void MarkOwnOnly(int box, bool childrenOnly = false)
+    private static bool SameFlowPlacement(in ComputedValues a, in ComputedValues b) =>
+        a.MarginTop.Equals(b.MarginTop) && a.MarginRight.Equals(b.MarginRight) && a.MarginBottom.Equals(b.MarginBottom) && a.MarginLeft.Equals(b.MarginLeft)
+        && a.Position == b.Position && a.Floating == b.Floating && a.Clear == b.Clear && a.Display == b.Display
+        && a.OverflowX == b.OverflowX && a.OverflowY == b.OverflowY && a.Direction == b.Direction && a.WritingMode == b.WritingMode && a.Contain == b.Contain
+        && a.Top.Equals(b.Top) && a.Left.Equals(b.Left) && a.Right.Equals(b.Right) && a.Bottom.Equals(b.Bottom);
+
+    private void MarkOwnOnly(int box, bool childrenOnly = false, bool keepsFlow = true)
     {
         if (_ownCount == MaxOwnDirty)
         {
@@ -163,6 +176,7 @@ public sealed partial class BoxTree
         else
         {
             _ownChildrenOnly[_ownCount] = childrenOnly;
+            _ownKeepsFlow[_ownCount] = keepsFlow;
             _ownList[_ownCount++] = box;
         }
     }
@@ -456,8 +470,10 @@ public sealed partial class BoxTree
     {
         Touch(box);
         TouchTextBelow(box);
+        bool keepsFlow = true;
         if (_style[box] != sid.Index)
         {
+            keepsFlow = SameFlowPlacement(in Styled.Styles[new StyleId(_style[box])], in Styled.Styles[sid]);
             _style[box] = sid.Index;
             byte own = OwnHazard(box);
             UpdateHazard(box, own);
@@ -465,7 +481,7 @@ public sealed partial class BoxTree
 
         if (layout)
         {
-            MarkOwn(box);
+            MarkOwn(box, keepsFlow);
         }
 
         RefreshAnonymousBelow(box, layout);

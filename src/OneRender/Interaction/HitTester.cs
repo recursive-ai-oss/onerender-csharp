@@ -266,7 +266,7 @@ public sealed class HitTester
     internal void RebuildAfterSplice()
     {
         int n = _tree.Count;
-        if (n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
+        if (n > 0 && _tree.SpliceVersion == _tree.Version && _tree.ShiftVersion != _tree.Version && _builtVersion == _tree.Version - 1)
         {
             bool done = _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
             if (done)

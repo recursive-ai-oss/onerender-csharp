@@ -1,0 +1,715 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+public sealed partial class BlockLayoutEngine
+{
+    // ---------------------------------------------------------------------------------------------------------------------
+    // A contained layout that changes the outer size of its box.
+    //
+    // The box (an editor that gained a line, a field that grew with its text, a box whose width is animated) is laid out on its own at the width its
+    // containing block gives it, as a block in a plain block flow gets it. Where it came out another size, the boxes around it are not laid out again:
+    //   - the siblings after it, and theirs below them, move by the change of its height (their positions are relative to their parent, so only the
+    //     siblings themselves are written);
+    //   - each ancestor takes the height (when it is auto), scrollable overflow and baseline its children now give it, and the same is done one level up
+    //     while anything about it changed.
+    // Every figure an ancestor takes is checked against the same rule applied to the layout before: where the rule does not give the figure the old
+    // layout has, something else decides it (padding at the end of a scroll container, a floor of the client size) and the layout is done as a whole.
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether a contained box may come out another size, with the boxes around it moved and sized without being laid out again. Off only to compare timings and results in tests.</summary>
+    internal static bool ShiftedLayoutEnabled { get; set; } = true;
+
+    private struct ShiftLevel
+    {
+        public int Frag;
+        public int Child;
+        public double Dy;
+        public double NewH;
+        public Rect NewOv;
+        public double NewBase;
+    }
+
+    private ShiftLevel[] _levels = new ShiftLevel[16];
+
+    private bool ShiftRefuse(string why)
+    {
+        // The text is a constant: a refusal costs no allocation. The numbers that tell which condition it was are kept apart (ContainedRefusalDetail).
+        ContainedRefusal = why;
+        return false;
+    }
+
+    private static bool HoldsAllChangesShifted(BoxTree boxes, int ancestor)
+    {
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            int o = boxes.OwnDirtyAt(i);
+            bool inside = o == ancestor && (boxes.OwnDirtyIsChildrenOnly(i) || boxes.OwnDirtyKeepsFlow(i));
+            for (int x = boxes.ParentOf(o); x >= 0 && !inside; x = boxes.ParentOf(x))
+            {
+                if (x == ancestor)
+                {
+                    inside = true;
+                }
+            }
+
+            if (!inside)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // A block in a plain block flow whose own layout does not depend on anything outside it but the width of its containing block.
+    private int _flowWhy;
+    private int _chainWhyBox, _chainWhyCondition;
+
+    /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up (a diagnostic for tests and tooling).</summary>
+    internal string ContainedRefusalDetail => "block condition " + _flowWhy + ", chain box " + _chainWhyBox + " condition " + _chainWhyCondition;
+
+    private bool FlowNo(int n)
+    {
+        if (_flowWhy == 0)
+        {
+            _flowWhy = n;
+        }
+
+        return false;
+    }
+
+    private bool IsFlowBoundary(BoxTree boxes, Box c)
+    {
+        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
+            || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || !c.NextPiece.IsNull || c.Index == _vpSource)
+        {
+            return FlowNo(1);
+        }
+
+        ref readonly ComputedValues v = ref c.Values;
+        if (v.OwnFrame != FlowFrame.HorizontalTb || v.Frame != v.OwnFrame || v.IsMulticol || IsLineClamp(c, in v) || v.Direction != DirectionKind.Ltr)
+        {
+            return FlowNo(21);
+        }
+
+        if (v.Ext.TextBoxTrim != 0 || MarginTrimApplies(c, in v) || v.ContentVisibility != ContentVisibilityKind.Visible || v.AnchorData is not null)
+        {
+            return FlowNo(22);
+        }
+
+        if (v.Position is PositionKind.Absolute or PositionKind.Fixed or PositionKind.Sticky || v.Floating != FloatKind.None || v.Display.IsListItem)
+        {
+            return FlowNo(23);
+        }
+
+        if (v.Contain != ContainParts.None || v.Ext.BlockStepSize > 0 || (v.AlignContent != AlignKind.Normal && !IsTextControl(in v)) || v.AspectRatio > 0)
+        {
+            return FlowNo(v.Contain != ContainParts.None ? 24 : v.Ext.BlockStepSize > 0 ? 25 : v.AlignContent != AlignKind.Normal ? 26 : 27);
+        }
+
+        if (v.PaddingTop.Kind is not LengthKind.Px || v.PaddingRight.Kind is not LengthKind.Px || v.PaddingBottom.Kind is not LengthKind.Px || v.PaddingLeft.Kind is not LengthKind.Px
+            || !PlainLength(v.MinWidth) || !PlainLength(v.MaxWidth) || !PlainLength(v.MinHeight) || !PlainLength(v.MaxHeight)
+            || v.Height.Kind is not (LengthKind.Auto or LengthKind.Px))
+        {
+            return FlowNo(3);
+        }
+
+        if (v.MarginTop.Kind is not LengthKind.Px || v.MarginBottom.Kind is not LengthKind.Px || v.MarginTop.Value < 0 || v.MarginBottom.Value < 0)
+        {
+            return FlowNo(4);
+        }
+
+        Box parent = c.Parent;
+        if (parent.IsNull || parent.Kind != BoxKind.Container || parent.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        {
+            return FlowNo(5);
+        }
+
+        // A block that is not a formatting context root has its children's margins collapse with its own; laid out alone it could not say how. With only inline
+        // content, as a text control, or with block children that have no vertical margins down to the last block, there is nothing that collapses.
+        if (!IsTextControl(in v) && !EstablishesBfc(c, in v, false))
+        {
+            int budget = 2000;
+            if (!BlockMarginsZero(boxes, c.Index, ref budget))
+            {
+                return FlowNo(6);
+            }
+        }
+
+        return true;
+    }
+
+    // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).
+    private bool BlockMarginsZero(BoxTree boxes, int box, ref int budget)
+    {
+        for (int ch = boxes.FirstChildOf(box); ch >= 0; ch = boxes.NextSiblingOf(ch))
+        {
+            if (--budget < 0)
+            {
+                return false;
+            }
+
+            Box cb = boxes.Make(ch);
+            if ((cb.Flags & BoxTraits.OutOfFlow) != 0 || cb.Level != BoxLevel.Block || cb.Kind is not (BoxKind.Container or BoxKind.Replaced))
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues cv = ref cb.Values;
+            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+            {
+                return false;
+            }
+
+            if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false) && !BlockMarginsZero(boxes, ch, ref budget))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // An ancestor whose height, overflow and baseline follow its children in a way this layout can reproduce.
+    private static bool ShiftAncestorOk(Box a, out int why)
+    {
+        why = 0;
+        if (a.Kind != BoxKind.Container || a.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || (a.Level != BoxLevel.Block && a.Index != 0)
+            || (a.Flags & (BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.Continuation | BoxTraits.UnsplitBlockInInline | BoxTraits.OutsideMarker)) != 0 || !a.NextPiece.IsNull)
+        {
+            why = 1;
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref a.Values;
+        if (v.OwnFrame != FlowFrame.HorizontalTb || v.Frame != v.OwnFrame || v.IsMulticol || IsLineClamp(a, in v) || v.Direction != DirectionKind.Ltr
+            || v.Ext.TextBoxTrim != 0 || MarginTrimApplies(a, in v) || v.ContentVisibility != ContentVisibilityKind.Visible || v.AnchorData is not null
+            || v.Position is PositionKind.Absolute or PositionKind.Fixed or PositionKind.Sticky || v.Floating != FloatKind.None || v.Display.IsListItem
+            || v.Contain != ContainParts.None || v.Ext.BlockStepSize > 0 || v.AlignContent != AlignKind.Normal || v.AspectRatio > 0 || v.IsQueryContainer)
+        {
+            why = 2;
+            return false;
+        }
+
+        if (v.Width.Kind is not (LengthKind.Auto or LengthKind.Px or LengthKind.Percent) || v.Height.Kind is not (LengthKind.Auto or LengthKind.Px))
+        {
+            why = 3;
+            return false;
+        }
+
+        if (v.Height.Kind == LengthKind.Auto
+            && (!(v.MinHeight.Kind == LengthKind.Auto || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value == 0)) || v.MaxHeight.Kind is not (LengthKind.None or LengthKind.Auto)))
+        {
+            why = 4;
+            return false;
+        }
+
+        return true;
+    }
+
+    // The block's fragment and the boxes above it: one fragment each, in a plain block flow, with nothing out of flow beside the chain.
+    private static bool ShiftChain(BoxTree boxes, FragmentTree output, Box b, out int dst, out int depth, out string? why, out int chainBox, out int chainCondition)
+    {
+        why = null;
+        chainBox = chainCondition = 0;
+        depth = 0;
+        dst = output.FirstFragmentOfBox(b.Index);
+        if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index || output.ParentOf(dst) < 0)
+        {
+            why = "outer size: the block has no single fragment";
+            return false;
+        }
+
+        for (int c = dst; ; )
+        {
+            int p = output.ParentOf(c);
+            if (p < 0)
+            {
+                break;
+            }
+
+            int pbi = output.BoxOf(p);
+            if ((FragmentKind)output.KindOf(p) != FragmentKind.Box || pbi < 0 || output.NextOfBoxOf(p) >= 0 || output.FirstFragmentOfBox(pbi) != p || boxes.ParentOf(output.BoxOf(c)) != pbi)
+            {
+                why = "outer size: a box above the block has no single fragment or is not its parent";
+                return false;
+            }
+
+            if (!ShiftAncestorOk(boxes.Make(pbi), out int awhy))
+            {
+                why = "outer size: a box above the block is not in a plain block flow";
+                chainBox = pbi;
+                chainCondition = awhy;
+                return false;
+            }
+
+            depth++;
+            c = p;
+        }
+
+        for (int c = dst; ; )
+        {
+            int p = output.ParentOf(c);
+            if (p < 0)
+            {
+                break;
+            }
+
+            int pbi = output.BoxOf(p);
+            int cb = output.BoxOf(c);
+            for (int s = boxes.FirstChildOf(pbi); s >= 0; s = boxes.NextSiblingOf(s))
+            {
+                if (s != cb && boxes.HazardOf(s) != 0)
+                {
+                    why = "outer size: something out of flow beside the chain";
+                    return false;
+                }
+            }
+
+            c = p;
+        }
+
+        return true;
+    }
+
+    private bool TryLayoutShifted(BoxTree boxes, in LayoutInput input, FragmentTree output, int below = -1)
+    {
+        if (!ShiftedLayoutEnabled)
+        {
+            return false;
+        }
+
+        _viewportHeightForShift = input.AvailableHeight;
+
+        // The lowest block that holds every change, can be laid out alone and sits in a chain of plain blocks.
+        Box b = default;
+        _flowWhy = 0;
+        _chainWhyBox = _chainWhyCondition = 0;
+        int dst = -1, depth = 0;
+        string? chainWhy = null;
+        int d0 = boxes.OwnDirtyAt(0);
+        bool selfOk = boxes.OwnDirtyIsChildrenOnly(0) || boxes.OwnDirtyKeepsFlow(0);
+        int climbed = 0;
+        for (int p = selfOk ? d0 : boxes.ParentOf(d0); p > 0 && p != below && climbed < 12; p = boxes.ParentOf(p), climbed++)
+        {
+            if (!HoldsAllChangesShifted(boxes, p))
+            {
+                continue;
+            }
+
+            Box candidate = boxes.Make(p);
+            if (!IsFlowBoundary(boxes, candidate))
+            {
+                continue;
+            }
+
+            if (ShiftChain(boxes, output, candidate, out dst, out depth, out chainWhy, out int cwBox, out int cwCond))
+            {
+                b = candidate;
+                break;
+            }
+
+            _chainWhyBox = cwBox;
+            _chainWhyCondition = cwCond;
+        }
+
+        if (b.IsNull)
+        {
+            return below >= 0 ? false : ShiftRefuse(chainWhy ?? "outer size: no block holds the change");
+        }
+
+        if (!SubtreeAllowsContainment(boxes, b))
+        {
+            return ShiftRefuse("outer size: anchors or paragraph records below the block");
+        }
+
+        // What the box measured before; the layout below gives the new figures.
+        Rect oldBox = output.BorderBoxOf(dst);
+        Rect oldOv = output.OverflowOf(dst);
+        double oldBase = output.BaselineOf(dst);
+        int parentFrag = output.ParentOf(dst);
+        int parentBox = output.BoxOf(parentFrag);
+        ref readonly ComputedValues bv = ref b.Values;
+
+        // The width of the containing block: the parent's content box, less the scroll bar it has itself.
+        Insets pBorder = output.BorderOf(parentFrag), pPad = output.PaddingOf(parentFrag);
+        double cbw = output.WidthOf(parentFrag) - pBorder.Left - pBorder.Right - pPad.Left - pPad.Right;
+        ref readonly ComputedValues ppv = ref boxes.Make(parentBox).Values;
+        if (ppv.IsScrollContainer && parentBox != _vpSource)
+        {
+            if (ppv.ScrollbarGutter != ScrollbarGutterKind.Auto)
+            {
+                return ShiftRefuse("outer size: the parent reserves a scroll bar gutter");
+            }
+
+            if ((boxes.BarsOf(parentBox) & ScrollbarBits.Vertical) != 0)
+            {
+                cbw -= ScrollbarBits.Thickness(in ppv);
+            }
+        }
+
+        FragmentTree mini = BeginMiniRun(boxes, in input, 0);
+        Insets margins;
+        bool ok;
+        try
+        {
+            _absForce = false;
+            Fragment r = RunIndependent(b, default, cbw, double.NaN, out margins);
+            ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0;
+        }
+        finally
+        {
+            _absForce = false;
+            _out = output;
+        }
+
+        if (!ok)
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: the block did not lay out alone");
+        }
+
+        Rect newBox = mini.BorderBoxOf(0);
+        Rect newOv = mini.OverflowOf(0);
+        double newBase = mini.BaselineOf(0);
+        double oldMl = oldBox.X - pBorder.Left - pPad.Left;
+        if (Math.Abs(margins.Left - oldMl) > 1e-9 || !mini.SameEdgesAs(0, output, dst) || (FragmentKind)mini.KindOf(0) != FragmentKind.Box)
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: the block would sit elsewhere or have other edges");
+        }
+
+        double dh = newBox.Height - oldBox.Height;
+        if (dh != 0 && !(oldBox.Height > 0 && newBox.Height > 0))
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: the block's margins may collapse through it");
+        }
+
+        bool reshaped = !output.CanSplice(mini, dst);
+        if (reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)))
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: the fragments cannot be written over the old ones");
+        }
+
+        // Phase one: what every box above takes, from the layout as it is. Nothing is written yet.
+        if (_levels.Length < depth)
+        {
+            _levels = new ShiftLevel[Math.Max(depth, _levels.Length * 2)];
+        }
+
+        int levels = 0;
+        Rect cOldRect = oldBox, cNewRect = new Rect(oldBox.X, oldBox.Y, newBox.Width, newBox.Height);
+        Rect cOldOv = oldOv, cNewOv = newOv;
+        double cOldBase = oldBase, cNewBase = newBase;
+        bool changed = !cNewRect.Equals(cOldRect) || !cNewOv.Equals(cOldOv) || BitsDiffer(cNewBase, cOldBase);
+        int chainChild = dst;
+        string? why = null;
+        while (changed)
+        {
+            int p = output.ParentOf(chainChild);
+            if (p < 0)
+            {
+                break;
+            }
+
+            ref readonly ComputedValues pv = ref boxes.Make(output.BoxOf(p)).Values;
+            double dy = cNewRect.Height - cOldRect.Height;
+            double pw = output.WidthOf(p), pOldH = output.HeightOf(p);
+            double pNewH = dy != 0 && pv.Height.Kind == LengthKind.Auto ? pOldH + dy : pOldH;
+            Rect pOldOv = output.OverflowOf(p);
+            double pOldBase = output.BaselineOf(p);
+            if (!ShiftedFigures(boxes, output, p, chainChild, in cOldRect, in cNewRect, in cOldOv, in cNewOv, cOldBase, cNewBase, dy, pw, pOldH, pNewH, in pv, boxes.BarsOf(output.BoxOf(p)),
+                out Rect pNewOv, out double pNewBase, out why))
+            {
+                RevertBars(boxes);
+                return ShiftRefuse(why!);
+            }
+
+            ref ShiftLevel lv = ref _levels[levels++];
+            lv.Frag = p;
+            lv.Child = chainChild;
+            lv.Dy = dy;
+            lv.NewH = pNewH;
+            lv.NewOv = pNewOv;
+            lv.NewBase = pNewBase;
+            Rect pRect = output.BorderBoxOf(p);
+            cOldRect = pRect;
+            cNewRect = new Rect(pRect.X, pRect.Y, pRect.Width, pNewH);
+            cOldOv = pOldOv;
+            cNewOv = pNewOv;
+            cOldBase = pOldBase;
+            cNewBase = pNewBase;
+            chainChild = p;
+            changed = pNewH != pOldH || !pNewOv.Equals(pOldOv) || BitsDiffer(pNewBase, pOldBase);
+        }
+
+        // Phase two: write.
+        if (reshaped)
+        {
+            output.SpliceReshaped(mini, dst, Delta);
+        }
+        else
+        {
+            output.Splice(mini, dst, Delta);
+        }
+
+        output.SetOuterResult(dst, newBox.Width, newBox.Height, newOv, newBase);
+        Delta.Add(dst, LayoutDelta.Changed | LayoutDelta.Moved);
+        for (int i = 0; i < levels; i++)
+        {
+            ref ShiftLevel lv = ref _levels[i];
+            int first = output.NextSiblingOf(lv.Child);
+            if (lv.Dy != 0 && first >= 0)
+            {
+                output.ShiftSiblingsFrom(first, lv.Dy);
+                Delta.AddShift(lv.Frag, first, lv.Dy);
+            }
+
+            output.SetOuterResult(lv.Frag, output.WidthOf(lv.Frag), lv.NewH, lv.NewOv, lv.NewBase);
+            Delta.Add(lv.Frag, LayoutDelta.Changed);
+        }
+
+        if (levels > 0)
+        {
+            output.MarkShifted();
+        }
+
+        // Records of the boxes laid out here or above describe the layout before; the boxes above are the dirty ones.
+        InvalidateRecordsBelow(boxes, b.Index);
+        for (int i = 0; i < boxes.DirtyCount; i++)
+        {
+            _m[boxes.DirtyAt(i)].Valid = false;
+        }
+
+        _hits = 0;
+        _stores = 0;
+        _reuse = false;
+        _recording = false;
+        ContainedLayouts++;
+        ShiftedLayouts++;
+        ContainedRefusal = null;
+        boxes.ClearDirty();
+        return true;
+    }
+
+    /// <summary>How many contained layouts changed the outer size of their box (a diagnostic for tests and tooling).</summary>
+    internal int ShiftedLayouts { get; private set; }
+
+    private static bool BitsDiffer(double a, double b) => BitConverter.DoubleToInt64Bits(a) != BitConverter.DoubleToInt64Bits(b);
+
+    // The scrollable overflow a child adds to its parent, in the parent's coordinates, as Attach adds it.
+    private void Contribution(BoxTree boxes, FragmentTree t, int s, double x, double y, double w, double h, in Rect ov, ref double l, ref double tp, ref double r, ref double bt)
+    {
+        double ovL = ov.X, ovT = ov.Y, ovR = ov.Right, ovB = ov.Bottom;
+        if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
+        {
+            int bi = t.BoxOf(s);
+            if ((FragmentKind)t.KindOf(s) == FragmentKind.Box && bi >= 0 && bi != _vpSource)
+            {
+                ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
+                if (cv.OverflowX != OverflowKind.Visible || cv.HasPaintContainment)
+                {
+                    ovL = 0;
+                    ovR = w;
+                }
+
+                if (cv.OverflowY != OverflowKind.Visible || cv.HasPaintContainment)
+                {
+                    ovT = 0;
+                    ovB = h;
+                }
+            }
+        }
+
+        l = Math.Min(l, x + ovL);
+        tp = Math.Min(tp, y + ovT);
+        r = Math.Max(r, x + ovR);
+        bt = Math.Max(bt, y + ovB);
+    }
+
+    // The figures parent p takes when its child `child` goes from the old to the new figures and the siblings after it move by dy. False, with why, when this layout
+    // cannot say.
+    private bool ShiftedFigures(BoxTree boxes, FragmentTree t, int p, int child, in Rect cOldRect, in Rect cNewRect, in Rect cOldOv, in Rect cNewOv, double cOldBase, double cNewBase, double dy,
+        double pw, double pOldH, double pNewH, in ComputedValues pv, byte bars, out Rect newOv, out double newBase, out string? why)
+    {
+        why = null;
+        Rect ovOld = t.OverflowOf(p);
+        newOv = ovOld;
+        newBase = t.BaselineOf(p);
+        bool scroll = pv.IsScrollContainer || bars != 0;
+        // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
+        double ol = 0, ot = 0, orr = pw, ob = pOldH, nl = 0, nt = 0, nr = pw, nb = pNewH;
+        // The child's old and new contributions first: when the box has nothing but the box itself and the new one stays inside what it had, nothing else is read.
+        double cl = double.PositiveInfinity, ct = double.PositiveInfinity, cr = double.NegativeInfinity, cb = double.NegativeInfinity;
+        double nl2 = double.PositiveInfinity, nt2 = double.PositiveInfinity, nr2 = double.NegativeInfinity, nb2 = double.NegativeInfinity;
+        Contribution(boxes, t, child, cOldRect.X, cOldRect.Y, cOldRect.Width, cOldRect.Height, in cOldOv, ref cl, ref ct, ref cr, ref cb);
+        Contribution(boxes, t, child, cNewRect.X, cNewRect.Y, cNewRect.Width, cNewRect.Height, in cNewOv, ref nl2, ref nt2, ref nr2, ref nb2);
+        bool boxOnlyOld = ovOld.X == 0 && ovOld.Y == 0 && ovOld.Right == pw && ovOld.Bottom == pOldH;
+        if (!scroll && dy == 0 && pNewH == pOldH && boxOnlyOld && nl2 >= 0 && nt2 >= 0 && nr2 <= pw && nb2 <= pOldH)
+        {
+            // The box is all there is to the overflow and the child stays inside it.
+            return BaselineFigures(t, p, child, in cOldRect, in cNewRect, cOldBase, cNewBase, dy, out newBase, out why);
+        }
+
+        if (!scroll && dy == 0 && pNewH == pOldH && !boxOnlyOld)
+        {
+            bool insideOld = nl2 >= ovOld.X && nt2 >= ovOld.Y && nr2 <= ovOld.Right && nb2 <= ovOld.Bottom;
+            bool oldTouches = cl <= ovOld.X || ct <= ovOld.Y || cr >= ovOld.Right || cb >= ovOld.Bottom;
+            if (insideOld && !oldTouches)
+            {
+                return BaselineFigures(t, p, child, in cOldRect, in cNewRect, cOldBase, cNewBase, dy, out newBase, out why);
+            }
+        }
+
+        // Every child's contribution, before and after.
+        bool after = false;
+        for (int s = t.FirstChildOf(p); s >= 0; s = t.NextSiblingOf(s))
+        {
+            Rect r = t.BorderBoxOf(s);
+            Rect ov = t.OverflowOf(s);
+            Contribution(boxes, t, s, r.X, r.Y, r.Width, r.Height, in ov, ref ol, ref ot, ref orr, ref ob);
+            double nx = r.X, ny = r.Y, nw = r.Width, nh = r.Height;
+            Rect nov = ov;
+            if (s == child)
+            {
+                nw = cNewRect.Width;
+                nh = cNewRect.Height;
+                nov = cNewOv;
+                after = true;
+            }
+            else if (after)
+            {
+                ny += dy;
+            }
+
+            Contribution(boxes, t, s, nx, ny, nw, nh, in nov, ref nl, ref nt, ref nr, ref nb);
+        }
+
+        newOv = new Rect(Edge(ovOld.X, ol, nl, 0, 0, true, scroll, out bool okL), Edge(ovOld.Y, ot, nt, 0, 0, true, scroll, out bool okT), 0, 0);
+        double eR = Edge(ovOld.Right, orr, nr, pw, pw, false, scroll, out bool okR);
+        double eB = Edge(ovOld.Bottom, ob, nb, pOldH, pNewH, false, scroll, out bool okB);
+        if (!(okL && okT && okR && okB))
+        {
+            why = "outer size: the scrollable overflow of a box above does not follow its children";
+            return false;
+        }
+
+        newOv = new Rect(newOv.X, newOv.Y, eR - newOv.X, eB - newOv.Y);
+
+        // A box with scroll bars that may come or go decides its own width; leave that to the whole layout.
+        if (scroll && dy != 0)
+        {
+            double pad = ovOld.Height, nad = newOv.Height;
+            double client = pOldH - t.BorderOf(p).Top - t.BorderOf(p).Bottom;
+            if (!SameSide(pad, nad, client))
+            {
+                why = "outer size: scroll bars of a box above may come or go";
+                return false;
+            }
+        }
+
+        if (p == 0 && dy != 0)
+        {
+            double vh = _viewportHeightForShift;
+            if (vh > 0 && !SameSide(ovOld.Height, newOv.Height, vh))
+            {
+                why = "outer size: the viewport's scroll bars may come or go";
+                return false;
+            }
+        }
+
+        return BaselineFigures(t, p, child, in cOldRect, in cNewRect, cOldBase, cNewBase, dy, out newBase, out why);
+    }
+
+    private double _viewportHeightForShift;
+
+    private static bool SameSide(double a, double b, double threshold)
+    {
+        const double Band = 24;
+        int sa = a < threshold - Band ? -1 : a > threshold + Band ? 1 : 0;
+        int sb = b < threshold - Band ? -1 : b > threshold + Band ? 1 : 0;
+        return sa == sb && sa != 0;
+    }
+
+    // One edge of the overflow: min or max of the contributions and the box, plus what the old layout had beyond that rule when it was the content that decided it.
+    private static double Edge(double stored, double ruleOld, double ruleNew, double boxOld, double boxNew, bool low, bool extrasAllowed, out bool ok)
+    {
+        ok = true;
+        if (BitsDiffer(ruleNew, ruleOld))
+        {
+            if (!BitsDiffer(stored, ruleOld))
+            {
+                return ruleNew;
+            }
+
+            bool oldContent = low ? ruleOld < boxOld : ruleOld > boxOld;
+            bool newContent = low ? ruleNew < boxNew : ruleNew > boxNew;
+            if (extrasAllowed && oldContent && newContent)
+            {
+                return ruleNew + (stored - ruleOld);
+            }
+
+            ok = false;
+            return stored;
+        }
+
+        return stored;
+    }
+
+    // The first baseline of a box is the first of its in-flow children that has one, placed where that child is.
+    private static bool BaselineFigures(FragmentTree t, int p, int child, in Rect cOldRect, in Rect cNewRect, double cOldBase, double cNewBase, double dy, out double newBase, out string? why)
+    {
+        why = null;
+        double stored = t.BaselineOf(p);
+        double oldF = double.NaN, newF = double.NaN;
+        bool after = false;
+        bool haveOld = false, haveNew = false;
+        for (int s = t.FirstChildOf(p); s >= 0 && !(haveOld && haveNew); s = t.NextSiblingOf(s))
+        {
+            Rect r = t.BorderBoxOf(s);
+            double ob = t.BaselineOf(s), nbb = ob;
+            double ny = r.Y;
+            if (s == child)
+            {
+                nbb = cNewBase;
+                after = true;
+            }
+            else if (after)
+            {
+                ny += dy;
+            }
+
+            if (!haveOld && !double.IsNaN(ob))
+            {
+                oldF = r.Y + ob;
+                haveOld = true;
+            }
+
+            if (!haveNew && !double.IsNaN(nbb))
+            {
+                newF = ny + nbb;
+                haveNew = true;
+            }
+        }
+
+        newBase = stored;
+        if (!BitsDiffer(oldF, newF))
+        {
+            return true;
+        }
+
+        if (!BitsDiffer(oldF, stored) || (double.IsNaN(oldF) && double.IsNaN(stored)))
+        {
+            newBase = newF;
+            return true;
+        }
+
+        why = "outer size: the baseline of a box above does not follow its first child";
+        return false;
+    }
+}

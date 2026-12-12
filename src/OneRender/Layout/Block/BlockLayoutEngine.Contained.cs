@@ -143,7 +143,14 @@ public sealed partial class BlockLayoutEngine
 
         if (b.IsNull)
         {
-            return Refuse("no boundary box holds the change");
+            string why = "no boundary box holds the change";
+            return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : why);
+        }
+
+        // A block inside the boundary that can take another size on its own is laid out alone, with what lies around it moved, instead of the boundary.
+        if (ShiftedLayoutEnabled && TryLayoutShifted(boxes, in input, output, b.Index))
+        {
+            return true;
         }
 
         int dst = output.FirstFragmentOfBox(b.Index);
@@ -166,41 +173,7 @@ public sealed partial class BlockLayoutEngine
             return Refuse("the boundary holds an anchor name or a long paragraph record");
         }
 
-        _mini ??= new FragmentTree(boxes);
-        if (!ReferenceEquals(_mini.Boxes, boxes))
-        {
-            _mini = new FragmentTree(boxes);
-        }
-
-        // The state of an ordinary layout pass, for a pass that only writes into the spare tree below one box.
-        _recording = false;
-        _reuse = true;
-        _prevTree = null;
-        _counter = 0;
-        _depth = 0;
-        _depthReported = false;
-        _sp = 0;
-        _pos = _neg = 0;
-        _bsp = 0;
-        _floatCount = 0;
-        _shapeCount = 0;
-        _shapeRows = 0;
-        _liveCount = 0;
-        _defCount = 0;
-        _shrinkNext = false;
-        _gridDepth = 0;
-        _gridIntrinsicMode = 0;
-        _tableDepth = 0;
-        _tableDepthReported = false;
-        _tcActive = false;
-        ScrollbarsBegin(boxes, in input);
-        ScrollbarsBeginPass(boxes, 0);
-        PrepareFlex(boxes.Count);
-        InvalidateIntrinsicBelow(boxes, b.Index);
-        _out = _mini;
-        _mini.Clear();
-        LayoutInput icb = ViewportAdjusted(boxes, in input);
-        BeginPositioning(boxes, in icb);
+        FragmentTree mini = BeginMiniRun(boxes, in input, b.Index);
         bool ok;
         bool reshaped = false;
         try
@@ -213,16 +186,16 @@ public sealed partial class BlockLayoutEngine
             Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
             _absForce = false;
             ResolveAbsolutes();
-            ok = !r.IsNull && _mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread);
+            ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread);
             if (!ok)
             {
-                ContainedRefusal = (r.IsNull || _mini.Count == 0 ? "no result" : null) ?? OuterDifference(_mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread) ?? "scrollbars or positioned boxes";
+                ContainedRefusal = (r.IsNull || mini.Count == 0 ? "no result" : null) ?? OuterDifference(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread) ?? "scrollbars or positioned boxes";
             }
             else
             {
                 // The same fragments as before, or other ones (a line more in a text area) that can still be written over the old subtree.
-                reshaped = !output.CanSplice(_mini, dst);
-                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(_mini, dst));
+                reshaped = !output.CanSplice(mini, dst);
+                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst));
                 if (!ok)
                 {
                     ContainedRefusal = "the fragments cannot be written over the old ones";
@@ -248,16 +221,17 @@ public sealed partial class BlockLayoutEngine
         if (!ok)
         {
             RevertBars(boxes);
-            return false;
+            string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
+            return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : earlier);
         }
 
         if (reshaped)
         {
-            output.SpliceReshaped(_mini, dst, Delta);
+            output.SpliceReshaped(mini, dst, Delta);
         }
         else
         {
-            output.Splice(_mini, dst, Delta);
+            output.Splice(mini, dst, Delta);
         }
 
         // The records of the boxes below B described the tree before; a later layout that does not lay them out again must not copy from them.
@@ -270,6 +244,46 @@ public sealed partial class BlockLayoutEngine
         ContainedRefusal = null;
         boxes.ClearDirty();
         return true;
+    }
+
+    // The state of an ordinary layout pass, for a pass that only writes into the spare tree below one box.
+    private FragmentTree BeginMiniRun(BoxTree boxes, in LayoutInput input, int root)
+    {
+        _mini ??= new FragmentTree(boxes);
+        if (!ReferenceEquals(_mini.Boxes, boxes))
+        {
+            _mini = new FragmentTree(boxes);
+        }
+
+        _recording = false;
+        _reuse = true;
+        _prevTree = null;
+        _counter = 0;
+        _depth = 0;
+        _depthReported = false;
+        _sp = 0;
+        _pos = _neg = 0;
+        _bsp = 0;
+        _floatCount = 0;
+        _shapeCount = 0;
+        _shapeRows = 0;
+        _liveCount = 0;
+        _defCount = 0;
+        _shrinkNext = false;
+        _gridDepth = 0;
+        _gridIntrinsicMode = 0;
+        _tableDepth = 0;
+        _tableDepthReported = false;
+        _tcActive = false;
+        ScrollbarsBegin(boxes, in input);
+        ScrollbarsBeginPass(boxes, 0);
+        PrepareFlex(boxes.Count);
+        InvalidateIntrinsicBelow(boxes, root);
+        _out = _mini;
+        _mini.Clear();
+        LayoutInput icb = ViewportAdjusted(boxes, in input);
+        BeginPositioning(boxes, in icb);
+        return _mini;
     }
 
     // Measures the box again where something had measured it before, and says whether it came out the same.
