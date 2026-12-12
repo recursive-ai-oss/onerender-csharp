@@ -247,7 +247,7 @@ public class ScrollControlsTests
         return p.HandlePointer(Ix.Up(x, y));
     }
 
-    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as tablist and the markers as tabs.
+    // Chrome exposes buttons as button (named by their content, disabled at the limit), the group as navigation and the markers as links (links mode, the default; tabs mode: ScrollControlsModeTests).
     [Fact]
     public void ThePartsAreListedForAnAccessibilityTree()
     {
@@ -255,7 +255,7 @@ public class ScrollControlsTests
         Node s = Ix.Id(p, "s");
         Draw(p);
         IReadOnlyList<ScrollControlInfo> parts = p.GetScrollControls(s);
-        Assert.Equal(["tablist::False", "tab::False", "tab::False", "tab::False", "tab::False", "button:u:True", "button:d:False"],
+        Assert.Equal(["navigation::False", "link::False", "link::False", "link::False", "link::False", "button:u:True", "button:d:False"],
             parts.Select(x => x.Role + ":" + x.Name + ":" + x.Disabled).ToArray());
         Assert.Equal([true, false, false, false], parts.Where(x => x.Kind == ScrollControlKind.Marker).Select(x => x.Current).ToArray());
         Assert.All(parts, x => Assert.True(x.Bounds.Width > 0 && x.Bounds.Height > 0));
