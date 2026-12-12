@@ -525,6 +525,7 @@ public sealed partial class Painter
     {
         // The patch entries and the fragment positions they read were freed with the arrays; only a paint rebuilds them.
         _trimmed = true;
+        _caretValid = false;
         _journalValid = false;
         _journalPending = false;
         _journalTree = null;
@@ -1950,12 +1951,12 @@ public sealed partial class Painter
     /// Call it after changing a position on the <see cref="ScrollState"/> the last paint used, with the list that paint produced.
     /// </summary>
     /// <param name="retained">The retained list holding the last painted frame.</param>
-    /// <returns>The number of items that changed.</returns>
+    /// <returns>The number of items that changed, or -1 when the painter's memory was freed since the last paint (<c>InteractivePage.TrimMemory</c>) and the list must be painted again.</returns>
     public int PatchScroll(RetainedDisplayList retained)
     {
         ArgumentNullException.ThrowIfNull(retained);
         int changed = PatchScroll(retained.Current, retained.Damage);
-        if (_journalValid && ReferenceEquals(_journalRetained, retained))
+        if (changed >= 0 && _journalValid && ReferenceEquals(_journalRetained, retained))
         {
             // What scrolled into view or out of it decides which animated images play.
             ReportImages(retained.Current, _journalOptions.Images, _journalOptions.ViewportWidth, _journalOptions.ViewportHeight);
@@ -1984,10 +1985,16 @@ public sealed partial class Painter
     /// <summary>The same as <see cref="PatchScroll(RetainedDisplayList)"/> for a plain list.</summary>
     /// <param name="list">The list the last paint produced.</param>
     /// <param name="damage">Receives the changed areas; may be null.</param>
-    /// <returns>The number of items that changed.</returns>
+    /// <returns>The number of items that changed, or -1 when the painter's memory was freed since the last paint and the list must be painted again.</returns>
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
     {
         ArgumentNullException.ThrowIfNull(list);
+        if (_trimmed && _patchCount > 0)
+        {
+            // The fragment positions the scroll entries read were freed with the painter's arrays; a paint rebuilds them.
+            return -1;
+        }
+
         // Default scroll shifts read the fragment tree of the last paint, which was released when that paint ended.
         if (_tree is null && _lastTree is not null)
         {

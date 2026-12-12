@@ -53,6 +53,8 @@ public class AnimatedPatchTests
         return row;
     }
 
+    private const string Body = "<body><div id=sc style='height:80px;width:200px;overflow:auto'><div style='height:400px;background:linear-gradient(#eee,#999)'>tall</div></div><textarea id=ta style='width:200px;height:50px'></textarea><input id=in style='width:200px'><div id=app></div></body>";
+
     private static readonly string[] Kinds = ["ring", "bar", "skel", "plain"];
 
     private static void AssertSame(DisplayList fresh, DisplayList patched, string where)
@@ -68,7 +70,7 @@ public class AnimatedPatchTests
     [Fact]
     public void SpinnerSweepAndPulseTogetherPatchLikeAFreshPaint()
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head><body><div id=app></div></body></html>");
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head>" + Body + "</html>");
         MutableNode app = Find(doc.Root, "app");
         for (int i = 0; i < 100; i++)
         {
@@ -85,7 +87,7 @@ public class AnimatedPatchTests
     [Fact]
     public void FreeingTheWorkingMemoryWhileTwoTransformsRunAsksForAPaintInsteadOfThrowing()
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head><body><div id=app></div></body></html>");
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head>" + Body + "</html>");
         MutableNode app = Find(doc.Root, "app");
         for (int i = 0; i < 100; i++)
         {
@@ -116,7 +118,7 @@ public class AnimatedPatchTests
     [Fact]
     public void ARunningTransformAnimationKeepsTheIdleTrimAway()
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head><body><div id=app></div></body></html>");
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head>" + Body + "</html>");
         MutableNode app = Find(doc.Root, "app");
         for (int i = 0; i < 100; i++)
         {
@@ -141,6 +143,20 @@ public class AnimatedPatchTests
         AssertSame(fresh, list.Current, "after two seconds of frames");
     }
 
+    /// <summary>Focusing a field right after the memory was freed scrolls it into view from the rebuilt scroll index; it used to loop on the freed one.</summary>
+    [Fact]
+    public void FocusRightAfterTheMemoryWasFreedFindsItsScrollContainers()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head>" + Body + "</html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 }, new InteractionOptions { AnimationStartTime = 0 });
+        page.Advance(0);
+        page.TrimMemory();
+        var worker = new System.Threading.Thread(() => page.Focus(page.FindElement("in"), FocusReason.Script, true));
+        worker.IsBackground = true;
+        worker.Start();
+        Assert.True(worker.Join(10000), "focus returned");
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -152,7 +168,7 @@ public class AnimatedPatchTests
     [InlineData(8)]
     public void RandomAnimationsStartStopAndMoveWhileThePageIsLaidOutAgain(int seed)
     {
-        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head><body><div id=app></div></body></html>");
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Css + "</style></head>" + Body + "</html>");
         MutableNode app = Find(doc.Root, "app");
         var rnd = new Random(seed);
         for (int i = 0; i < 30; i++)
@@ -197,6 +213,7 @@ public class AnimatedPatchTests
         for (int step = 0; step < 60 + edits; step++)
         {
             bool edited = false;
+            bool scrolled = false;
             if (step >= 20 && step - 20 < edits)
             {
                 // An edit between frames: a row appears or goes, an element's animation starts or stops, the container resizes.
@@ -278,7 +295,32 @@ public class AnimatedPatchTests
                 edited = true;
             }
 
-            bool trimmed = rnd.Next(12) == 0;
+            bool caretEdit = false;
+            if (rnd.Next(3) == 0 && edits > 0)
+            {
+                // The host's own edits: a scroll of the scroller, or text and selection in a focused field.
+                int act = rnd.Next(4);
+                switch (act)
+                {
+                    case 0:
+                        scrolled = page.ScrollTo(page.FindElement("sc"), new ScrollToOptions { Top = rnd.Next(300) });
+                        break;
+                    case 1:
+                        page.Focus(page.FindElement(rnd.Next(2) == 0 ? "ta" : "in"), FocusReason.Script);
+                        caretEdit = true;
+                        break;
+                    case 2:
+                        page.InsertText("ab c", t);
+                        caretEdit = true;
+                        break;
+                    default:
+                        page.SelectAll();
+                        caretEdit = true;
+                        break;
+                }
+            }
+
+                        bool trimmed = rnd.Next(12) == 0;
             if (trimmed)
             {
                 page.TrimMemory();
@@ -286,8 +328,14 @@ public class AnimatedPatchTests
 
             t += 16;
             InputOutcome o = page.Advance(t);
-            string where = "step " + step + (edited ? " (edited)" : "") + (trimmed ? " (trimmed)" : "");
-            if ((o & InputOutcome.Relaid) != 0 || edited)
+            string where = "step " + step + (edited ? " (edited)" : "") + (scrolled ? " (scrolled)" : "") + (caretEdit ? " (caret)" : "") + (trimmed ? " (trimmed)" : "");
+            bool repaint = (o & (InputOutcome.Relaid | InputOutcome.EditChanged)) != 0 || edited || caretEdit;
+            if (scrolled && !repaint && painter.PatchScroll(list) < 0)
+            {
+                repaint = true;
+            }
+
+            if (repaint)
             {
                 page.Repaint(painter, list, paint);
             }
@@ -304,7 +352,7 @@ public class AnimatedPatchTests
             }
 
             var fresh = new DisplayList();
-            new Painter().Paint(page.Page.Fragments, fresh, paint);
+            new Painter().Paint(page.Page.Fragments, fresh, paint with { Form = page.Page.Form, Editing = page.Page.Form.ActiveView, HostEditing = page.Page.Form.HostView, Frames = page.Page.NestedFrames, Spelling = page.Page.Form.Spelling });
             AssertSame(fresh, list.Current, where);
         }
 

@@ -2344,7 +2344,11 @@ public sealed class HitTester
     // ------------------------------------------------------------------ scrolling support
 
     /// <summary>The fragment whose clip and scroll offset apply to <paramref name="fragment"/>: its containing block (the parent, or the positioned ancestor for absolutely positioned boxes); -1 for the viewport.</summary>
-    internal int ContainingOf(int fragment) => _containing[fragment];
+    internal int ContainingOf(int fragment)
+    {
+        EnsureBuilt();
+        return _containing[fragment];
+    }
 
     /// <summary>A viewport point in a fragment's own layout space (undoing the scrolls and transforms above it); false when a clip above excludes it.</summary>
     internal bool MapPoint(int fragment, double x, double y, out double qx, out double qy)
@@ -2354,19 +2358,43 @@ public sealed class HitTester
     }
 
     /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
-    internal bool IsSnapContainer(int fragment) => (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
+    internal bool IsSnapContainer(int fragment)
+    {
+        EnsureBuilt();
+        return (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
+    }
 
-    internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
+    internal bool IsScrollContainer(int fragment)
+    {
+        EnsureBuilt();
+        return (_flags[fragment] & FlagScroller) != 0;
+    }
 
     /// <summary>Whether the fragment's box clips its content (an <c>overflow</c> other than visible, not propagated to the viewport).</summary>
-    internal bool ClipsContent(int fragment) => (_flags[fragment] & FlagClips) != 0;
+    internal bool ClipsContent(int fragment)
+    {
+        EnsureBuilt();
+        return (_flags[fragment] & FlagClips) != 0;
+    }
 
-    internal ScrollRange RangeOf(int fragment) => _range[fragment];
+    internal ScrollRange RangeOf(int fragment)
+    {
+        EnsureBuilt();
+        return _range[fragment];
+    }
 
-    internal ScrollRange ViewportRange => _vpRange;
+    internal ScrollRange ViewportRange
+    {
+        get
+        {
+            EnsureBuilt();
+            return _vpRange;
+        }
+    }
 
     internal Rect AbsoluteBox(int fragment)
     {
+        EnsureBuilt();
         Rect bb = _tree.BorderBoxOf(fragment);
         return new Rect(_absX[fragment], _absY[fragment], bb.Width, bb.Height);
     }
