@@ -396,6 +396,7 @@ public sealed partial class Painter
             return Fail();
         }
 
+        _ordBoxCount = 0;
         long tMap = System.Diagnostics.Stopwatch.GetTimestamp();
         if (mapped && !MapFragments(delta!, in options))
         {
@@ -456,7 +457,6 @@ public sealed partial class Painter
 
         int limit = _n / 2;
         bool canvasMoved = false;
-        _ordBoxCount = 0;
         if (layoutRan)
         {
             for (int k = 0; k < delta!.Count; k++)
@@ -665,6 +665,11 @@ public sealed partial class Painter
             return;
         }
 
+        NoteOrdinalBox(box);
+    }
+
+    private void NoteOrdinalBox(int box)
+    {
         if (_ordBoxCount == _ordBoxes.Length)
         {
             Array.Resize(ref _ordBoxes, _ordBoxCount * 2);
