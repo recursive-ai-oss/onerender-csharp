@@ -384,7 +384,8 @@ public class WheelAndKeyScrollTests
         Assert.Equal(220 - (80 * 0.875), p.Layout.ScrollTop(Ix.Id(p, "inner")), 0.01);
         p.Blur();
         p.HandleKey(Ix.Key(" "));
-        Assert.Equal(150 * 0.875, p.Scroll.ViewportY, 0.01);
+        // 131.25 cut down to a whole pixel, as a browser's page step is.
+        Assert.Equal(131, p.Scroll.ViewportY, 0.01);
         p.HandleKey(Ix.Key(" ", m: KeyModifiers.Shift));
         Assert.Equal(0, p.Scroll.ViewportY);
     }

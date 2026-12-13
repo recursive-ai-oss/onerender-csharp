@@ -3051,6 +3051,18 @@ public sealed class HitTester
                 }
             }
 
+            if (!inside)
+            {
+                // A child whose own box misses the point may still hold text under it: an absolutely positioned block, or content that
+                // overflows a box with no height. The point then belongs to that text's block, not to the next one.
+                int over = PickByTextExtent(f, ax, ay);
+                if (over >= 0)
+                {
+                    f = over;
+                    continue;
+                }
+            }
+
             if (pick < 0)
             {
                 return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
@@ -3065,6 +3077,72 @@ public sealed class HitTester
         }
 
         return false;
+    }
+
+    // Among the block children of a fragment, the one whose text covers the point vertically (the nearest horizontally when several do), or -1.
+    private int PickByTextExtent(int f, double ax, double ay)
+    {
+        int pick = -1;
+        double bestGap = double.PositiveInfinity;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) is not (FragmentKind.Box or FragmentKind.Column))
+            {
+                continue;
+            }
+
+            double top = double.PositiveInfinity, bottom = double.NegativeInfinity, left = double.PositiveInfinity, right = double.NegativeInfinity;
+            int i = _tree.FirstChildOf(c);
+            while (i >= 0)
+            {
+                if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+                {
+                    Rect tb = _tree.BorderBoxOf(i);
+                    top = Math.Min(top, _absY[i]);
+                    bottom = Math.Max(bottom, _absY[i] + tb.Height);
+                    left = Math.Min(left, _absX[i]);
+                    right = Math.Max(right, _absX[i] + tb.Width);
+                }
+
+                int d = _tree.FirstChildOf(i);
+                if (d >= 0)
+                {
+                    i = d;
+                    continue;
+                }
+
+                while (i >= 0 && i != c)
+                {
+                    int n = _tree.NextSiblingOf(i);
+                    if (n >= 0)
+                    {
+                        i = n;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == c)
+                {
+                    break;
+                }
+            }
+
+            if (ay < top || ay >= bottom)
+            {
+                continue;
+            }
+
+            double gap = ax < left ? left - ax : ax >= right ? ax - right : 0;
+            if (gap < bestGap)
+            {
+                pick = c;
+                bestGap = gap;
+            }
+        }
+
+        return pick;
     }
 
     // The first or last text fragment with glyphs under a fragment, or -1.
