@@ -79,24 +79,30 @@ internal static class FormDefaults
         "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;}";
 
     /// <summary>
-    /// What Safari on iOS changes in the sheet above, read back from the iOS simulator (light and dark): text fields and text areas are 20 px high
-    /// with a half-pixel light border and 6 px corners; a search field, button, drop-down, date, time and file button are grey pills with no
-    /// border; a submit button is blue; a check box and a radio button are 16 px; progress and meter bars are 16 px
-    /// high. It follows <see cref="Css"/> as a user-origin sheet.
+    /// What Safari on iOS changes in the sheet above, read back from the iOS simulator (light and dark) at font sizes from 9 to 32 px: text
+    /// fields and text areas have a light border half a pixel wide and 6 px corners, with the padding the front end sets from the font size
+    /// (a quarter of the size above and below and half of it at the sides, rounded down); a search field, button, drop-down, date, time and file button are grey
+    /// pills with no border whose height is 20/11 of the font size (a drop-down and a button rounded down, a date field two pixels more); a
+    /// submit button is blue; a check box and a radio button are 16 px; progress and meter bars are as high as the font size is.
+    /// It follows <see cref="Css"/> as a user-origin sheet.
     /// </summary>
     public const string IosCss =
         "input,textarea,select,button{font-family:system-ui;font-size:11px;letter-spacing:.03em;}" +
-        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]){box-sizing:border-box;height:20px;}" +
-        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]),textarea{padding:2px 5px;border:.5px solid light-dark(#e7e7e8,#2a2a2c);border-radius:6px;background-color:light-dark(#fff,#000);}" +
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]){box-sizing:border-box;}" +
+        "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]),textarea{box-sizing:border-box;border:.5px solid light-dark(#e7e7e8,#2a2a2c);border-radius:6px;background-color:light-dark(#fff,#000);}" +
         "input:is(:not([type]),[type=text i],[type=password i],[type=email i],[type=number i],[type=url i],[type=tel i]):disabled,textarea:disabled{color:light-dark(rgba(60,60,67,.3),rgba(235,235,245,.3));background-color:light-dark(#fff,#000);border-color:light-dark(#f3f3f3,#151516);}" +
         "input::placeholder,textarea::placeholder{color:#a9a9a9;}" +
         "input[type=search i],input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]),select,button,input:is([type=button i],[type=reset i]),input[type=submit i]{box-sizing:border-box;border:1px solid transparent;background-clip:padding-box;border-radius:999px;}" +
-        "input[type=search i]{height:20px;padding:0 5px;text-indent:15px;background-color:light-dark(#eeeeef,#1c1c1e);}" +
-        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){height:22px;padding:0 5px;background-color:light-dark(#e9e9ea,#262629);}" +
-        "select,button,input:is([type=button i],[type=reset i]),input[type=submit i]{height:20px;}" +
+        "input[type=search i]{text-indent:15px;background-color:light-dark(#eeeeef,#1c1c1e);}" +
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){height:calc(round(down,calc(20em / 11),1px) + 2px);padding:0 calc(round(down,.5em,1px));background-color:light-dark(#e9e9ea,#262629);}" +
+        "select{height:round(down,calc(20em / 11),1px);}" +
+        // A list box (multiple, or a size above one) is the same pill: Safari on iOS opens the system list from it.
+        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])),select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):enabled:hover{background-color:light-dark(#e9e9ea,#262629);vertical-align:.5px;}" +
+        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):disabled{border-color:transparent;background-color:light-dark(#f6f6f7,#0f0f10);}" +
+        "button,input:is([type=button i],[type=reset i]),input[type=submit i]{height:calc(20em / 11);}" +
         "select,button,input:is([type=button i],[type=reset i]){background-color:light-dark(#e9e9ea,#262629);}" +
-        "select{padding:0 3px 0 1px;}" +
-        "button,input:is([type=button i],[type=reset i]),input[type=submit i]{padding:0 11px;}" +
+        "select{padding:0 calc(round(down,.5em,1px) - 2px) 0 calc(round(down,.5em,1px) - 4px);}" +
+        "button,input:is([type=button i],[type=reset i]),input[type=submit i]{padding:0 1em;}" +
         "input[type=submit i]{color:#fff;background-color:light-dark(#0088ff,#0091ff);}" +
         "select:enabled:is(:hover,:active),button:enabled:is(:hover,:active),input:is([type=button i],[type=reset i]):enabled:is(:hover,:active){border-color:transparent;background-color:light-dark(#e9e9ea,#262629);}" +
         "input[type=submit i]:enabled:is(:hover,:active){border-color:transparent;background-color:light-dark(#0088ff,#0091ff);}" +
@@ -112,7 +118,5 @@ internal static class FormDefaults
         + "input[type=color i]:disabled{opacity:.4;}" +
         // The focus ring: the system blue at half strength, 3 px wide, hugging the control's border edge and its corners; a slider and a color input show none.
         "input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid light-dark(rgba(0,136,255,.5),rgba(0,145,255,.5));outline-offset:0;}" +
-        "input:is([type=color i],[type=range i]):focus-visible{outline:none;}" +
-        "progress{inline-size:160px;block-size:16px;}" +
-        "meter{inline-size:80px;block-size:16px;}";
+        "input:is([type=color i],[type=range i]):focus-visible{outline:none;}";
 }

@@ -37,14 +37,28 @@ public sealed partial class Painter
         return disabled ? WithAlpha(c, 0.5f) : c;
     }
 
-    // Two chevrons, 6 px wide and 2.4 px high with a 3 px gap, 8 px in from the end (the end being the left edge of a right-to-left drop-down).
+    // Two chevrons (three dots for a multiple drop-down), 6 px wide and 2.4 px high with a 3 px gap, 8 px in from the end (the end being the left edge of a right-to-left drop-down), at an
+    // 11 px font; they grow with the font (Safari draws them 14 px wide at 24 px).
     private void PaintIosSelectArrow(int f, in ComputedValues v, in RectF r, PaintColor cur)
     {
         bool rtl = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
-        float cx = rtl ? r.X + 8f : r.X + r.Width - 8f, cy = r.Y + (r.Height / 2);
+        float k = Math.Max(0.5f, (float)v.FontSize / 11f);
+        float cx = rtl ? r.X + (8f * k) : r.X + r.Width - (8f * k), cy = r.Y + (r.Height / 2);
         PaintColor c = ToColor(v.Color, cur);
-        FillPolyline3(ControlId(f, 2), cx - 3f, cy - 1.5f, cx, cy - 3.9f, cx + 3f, cy - 1.5f, 1.4f, c);
-        FillPolyline3(ControlId(f, 3), cx - 3f, cy + 1.5f, cx, cy + 3.9f, cx + 3f, cy + 1.5f, 1.4f, c);
+        if (v.ControlFraction >= 1)
+        {
+            // A multiple drop-down ends in three dots, not chevrons.
+            float dot = 1.3f * k, gap = 1.9f * k;
+            for (int i = -1; i <= 1; i++)
+            {
+                _list.FillRoundedRect(ControlId(f, 2 + (i + 1)), new RectF(cx + (i * (dot + gap)) - (dot / 2), cy - (dot / 2), dot, dot), CornerRadii.Uniform(dot / 2), c);
+            }
+
+            return;
+        }
+
+        FillPolyline3(ControlId(f, 2), cx - (3f * k), cy - (1.5f * k), cx, cy - (3.9f * k), cx + (3f * k), cy - (1.5f * k), 1.4f * k, c);
+        FillPolyline3(ControlId(f, 3), cx - (3f * k), cy + (1.5f * k), cx, cy + (3.9f * k), cx + (3f * k), cy + (1.5f * k), 1.4f * k, c);
     }
 
     // A ring with a short handle, 5.5 px in from the start of the field.

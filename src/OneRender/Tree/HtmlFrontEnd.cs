@@ -530,7 +530,7 @@ public sealed partial class HtmlFrontEnd
             _tree.SetPlainBr(idx, _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow } && AppearanceDisabling.IsAuthorDeclared(cs, "display")); // HTML rendering section 15.3.1: br's newline display is the user agent's; an author display replaces it
         }
 
-        ControlKind control = Classify(element);
+        ControlKind control = ClassifyHere(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         int styleParent = parentIdx;
         // A legend inside display: contents elements takes its fieldset's padding as its gap: the nearest styled ancestor that is not one of them.
