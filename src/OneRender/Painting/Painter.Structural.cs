@@ -850,7 +850,9 @@ public sealed partial class Painter
                 continue;
             }
 
-            if (_spanStart[g] < 0 || _hid[g] != 0 || ListKeyOf(g, false) != list)
+            // A fragment with no items stands nowhere in particular: where its empty span sits among the items of its neighbours is only as exact as the ties the
+            // earlier patches broke, so the items follow the nearest fragment before this one that has items of its own.
+            if (_spanStart[g] < 0 || _spanCount[g] == 0 || _hid[g] != 0 || ListKeyOf(g, false) != list)
             {
                 continue;
             }
