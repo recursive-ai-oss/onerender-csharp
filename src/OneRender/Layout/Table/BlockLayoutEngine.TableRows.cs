@@ -306,7 +306,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         // What changed: rows that are new, rows that went, rows that stay but changed inside.
-        int added = boxes.StructAddedCount, gone = structural ? boxes.StructGoneCount : 0, repl = 0;
+        int added = structural ? boxes.StructAddedCount : 0, gone = structural ? boxes.StructGoneCount : 0, repl = 0;
         for (int i = 0; i < boxes.OwnDirtyCount; i++)
         {
             int o = boxes.OwnDirtyAt(i);
@@ -329,7 +329,8 @@ public sealed partial class BlockLayoutEngine
             bool inNew = false;
             for (int q = o; q >= 0; q = boxes.ParentOf(q))
             {
-                if (boxes.IsStructAdded(q))
+                // The added marks mean something only in a pass that was handed a structural edit; otherwise they are left from an earlier one.
+                if (structural && boxes.IsStructAdded(q))
                 {
                     inNew = true;
                     break;
@@ -440,7 +441,7 @@ public sealed partial class BlockLayoutEngine
                     break;
                 }
 
-                bool nbAdded = nbx >= 0 && boxes.IsStructAdded(nbx);
+                bool nbAdded = structural && nbx >= 0 && boxes.IsStructAdded(nbx);
                 int replAt = -1;
                 if (!nbAdded && nbx >= 0 && of >= 0 && output.BoxOf(of) == nbx)
                 {
@@ -976,6 +977,8 @@ public sealed partial class BlockLayoutEngine
         _mini = mini;
         _stMiniRan = true;
         BeginMiniRun(boxes, in input, 0);
+        // A row that stays but changed inside may hold records of what it laid out to before (the cell above an edited text): none of them may answer for it.
+        InvalidateRecordsBelow(boxes, rowIndex);
         TableLevel? L = AcquireTable();
         if (L is null)
         {

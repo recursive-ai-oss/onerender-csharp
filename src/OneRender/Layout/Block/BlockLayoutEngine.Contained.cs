@@ -84,6 +84,12 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
+            // Rows that the table's own path did not take are laid out with the table: as blocks they would miss the column widths, the borders and the spacing.
+            if (boxes.StructContainer >= 0 && boxes.Make(boxes.StructContainer).Context is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                return false;
+            }
+
             if (boxes.StructContainer >= 0 && TryLayoutStructural(boxes, in input, output))
             {
                 _layoutSerial++;
