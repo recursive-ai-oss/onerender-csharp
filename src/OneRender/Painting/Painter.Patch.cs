@@ -456,6 +456,7 @@ public sealed partial class Painter
 
         int limit = _n / 2;
         bool canvasMoved = false;
+        _ordBoxCount = 0;
         if (layoutRan)
         {
             for (int k = 0; k < delta!.Count; k++)
@@ -508,9 +509,9 @@ public sealed partial class Painter
                 }
             }
 
-            if (_ordBoxCount > 0)
+            if (_ordBoxCount > 0 && !RenumberPieces(limit))
             {
-                RenumberPieces();
+                return Fail();
             }
         }
 
@@ -673,7 +674,7 @@ public sealed partial class Painter
     }
 
     // Numbers the fragments of the boxes noted above in tree order, as a full paint does, and marks the ones whose number changed to be painted again.
-    private void RenumberPieces()
+    private bool RenumberPieces(int limit)
     {
         int boxCount = _boxes.Count;
         if (_boxOrdinal.Length < boxCount)
@@ -713,6 +714,10 @@ public sealed partial class Painter
                 {
                     _ordinal[f] = expected;
                     Mark(f);
+                    if (_rCount > limit)
+                    {
+                        return false;
+                    }
                 }
             }
 
@@ -735,6 +740,8 @@ public sealed partial class Painter
                 f = _tree.ParentOf(f);
             }
         }
+
+        return true;
     }
 
     private int[] _ordMark = new int[64];
