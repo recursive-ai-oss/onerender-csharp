@@ -36,6 +36,9 @@ public sealed partial class BoxTree
     private readonly int[] _winGone = new int[MaxWindowEdits];
     private readonly int[] _winGoneNode = new int[MaxWindowEdits];
     private readonly int[] _winEdge = new int[MaxWindowEdits * 3];
+    private readonly int[] _winGonePrev = new int[MaxWindowEdits];
+    private readonly int[] _winGoneNext = new int[MaxWindowEdits];
+    private readonly int[] _winNewOldBox = new int[MaxWindowEdits];
     private int _winNewCount;
     private int _winGoneCount;
 
@@ -110,6 +113,111 @@ public sealed partial class BoxTree
     {
         WindowDecline = line;
         return false;
+    }
+
+    // The windowed regeneration found, after it began to change the tree, that the change does not fit. Everything it did is taken back, so the box tree and every
+    // table beside it stand as they did before the attempt, and the caller makes the container again in full (false, like a refusal before the first change).
+    // Boxes it dropped go back where they were, in reverse order of their removal; boxes it made are unlinked and released.
+    private bool WinUndo(int c, int createdStart, byte savedChildLayout, ushort savedFlags, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        _top = -1;
+        _placeBefore = -2;
+        _placeParent = -1;
+        _regenFailed = false;
+        for (int i = createdStart; i < _createdCount; i++)
+        {
+            int b = _created[i];
+            if (_parent[b] == c)
+            {
+                Unlink(b);
+            }
+        }
+
+        for (int i = createdStart; i < _createdCount; i++)
+        {
+            int b = _created[i];
+            if (_parent[b] < 0 && _node[b] >= -1 && _fresh[b] != 0)
+            {
+                ReleaseSubtree(b);
+            }
+        }
+
+        _createdCount = createdStart;
+        for (int i = _winGoneCount - 1; i >= 0; i--)
+        {
+            int g = _winGone[i], p = _winGonePrev[i], n = _winGoneNext[i];
+            _parent[g] = c;
+            _prev[g] = p;
+            _next[g] = n;
+            if (p >= 0)
+            {
+                _next[p] = g;
+            }
+            else
+            {
+                _first[c] = g;
+            }
+
+            if (n >= 0)
+            {
+                _prev[n] = g;
+            }
+            else
+            {
+                _last[c] = g;
+            }
+        }
+
+        // The nodes of the dropped boxes point at their boxes again (the boxes made in their place were released above).
+        for (int i = 0; i < _winGoneCount; i++)
+        {
+            int sp = 0;
+            Ensure(ref _rel, 1);
+            _rel[sp++] = _winGone[i];
+            while (sp > 0)
+            {
+                int b = _rel[--sp];
+                int node = _node[b];
+                if (node >= 0 && node < _nodeBox.Length)
+                {
+                    _nodeBox[node] = b;
+                }
+
+                for (int ch = _first[b]; ch >= 0; ch = _next[ch])
+                {
+                    Ensure(ref _rel, sp + 1);
+                    _rel[sp++] = ch;
+                }
+            }
+        }
+
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            int s = _winNew[i];
+            if (s < _nodeBox.Length)
+            {
+                _nodeBox[s] = _winNewOldBox[i];
+            }
+        }
+
+        _childLayout[c] = savedChildLayout;
+        _flags[c] = savedFlags;
+        _structContainer = -1;
+        _structAddedCount = 0;
+        _structGoneCount = 0;
+        ForgetAddedMarks();
+        WindowDecline = -line;
+        return false;
+    }
+
+    // No box counts as added by a windowed regeneration any more (the marks are read through the stamp).
+    private void ForgetAddedMarks()
+    {
+        if (++_structAddedStamp == int.MaxValue)
+        {
+            Array.Clear(_structAddedMark);
+            _structAddedStamp = 1;
+        }
     }
 
     private bool WinFail([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
@@ -258,8 +366,8 @@ public sealed partial class BoxTree
 
     /// <summary>
     /// Brings the children of container <paramref name="c"/> (made from styled node <paramref name="x"/>) up to date by making only the boxes of the nodes that were
-    /// added, moved or removed. False, with nothing changed, when the change does not fit; false after a change has been started means the caller generates everything
-    /// again (<see cref="_regenFailed"/> is set).
+    /// added, moved or removed. False, with nothing changed, when the change does not fit (a refusal after the first change takes it all back, see WinUndo), so the caller generates the container
+    /// again.
     /// </summary>
     private bool TryRegenerateWindow(int x, int c, CancellationToken cancellationToken)
     {
@@ -447,10 +555,21 @@ public sealed partial class BoxTree
             _structAddedStamp = 1;
         }
 
+        int createdStart = _createdCount;
+        byte savedChildLayout = _childLayout[c];
+        ushort savedFlags = _flags[c];
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            int sn = _winNew[i];
+            _winNewOldBox[i] = sn < _nodeBox.Length ? _nodeBox[sn] : -1;
+        }
+
         int edges = 0;
         for (int i = 0; i < _winGoneCount; i++)
         {
             int g = _winGone[i];
+            _winGonePrev[i] = _prev[g];
+            _winGoneNext[i] = _next[g];
             if (_prev[g] >= 0)
             {
                 _winEdge[edges++] = _prev[g];
@@ -479,7 +598,6 @@ public sealed partial class BoxTree
             }
         }
 
-        int createdStart = _createdCount;
         _regenFailed = false;
         for (int i = 0; i < _winNewCount; i++)
         {
@@ -498,8 +616,7 @@ public sealed partial class BoxTree
             {
                 if (++hops > 64)
                 {
-                    _regenFailed = true;
-                    return WinFail();
+                    return WinUndo(c, createdStart, savedChildLayout, savedFlags);
                 }
 
                 int pb = _nodeBox[p];
@@ -507,8 +624,7 @@ public sealed partial class BoxTree
                 {
                     if (_node[pb] != p || _parent[pb] != c)
                     {
-                        _regenFailed = true;
-                        return WinFail();
+                        return WinUndo(c, createdStart, savedChildLayout, savedFlags);
                     }
 
                     before = pb;
@@ -524,8 +640,7 @@ public sealed partial class BoxTree
                 if (pk == StyledNodeKind.Text ? !st.TextOf(p).IsWhiteSpace() || st.Styles[st.StyleOf(p)].WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse
                     : !(pk == StyledNodeKind.Element && st.Styles[st.StyleOf(p)].Display.IsNone))
                 {
-                    _regenFailed = true;
-                    return WinFail();
+                    return WinUndo(c, createdStart, savedChildLayout, savedFlags);
                 }
             }
 
@@ -559,7 +674,7 @@ public sealed partial class BoxTree
             _top = -1;
             if (_regenFailed)
             {
-                return true;
+                return WinUndo(c, createdStart, savedChildLayout, savedFlags);
             }
 
             int nb = _nodeBox[s];
@@ -567,8 +682,7 @@ public sealed partial class BoxTree
             {
                 if (_parent[nb] != c || !PlainBlockChildForNew(nb))
                 {
-                    _regenFailed = true;
-                    return WinFail();
+                    return WinUndo(c, createdStart, savedChildLayout, savedFlags);
                 }
 
                 if (nb >= _structAddedMark.Length)
@@ -586,8 +700,7 @@ public sealed partial class BoxTree
         // The boxes next to an edit take part in the flow as blocks of their own, or what stood between them would have wrapped or trimmed differently.
         if (_first[c] < 0)
         {
-            _regenFailed = true;
-            return WinFail();
+            return WinUndo(c, createdStart, savedChildLayout, savedFlags);
         }
 
         for (int i = 0; i < edges; i++)
@@ -600,22 +713,24 @@ public sealed partial class BoxTree
 
             if (!PlainBlockChild(e) && !(_fresh[e] != 0 && PlainBlockChildForNew(e)))
             {
-                _regenFailed = true;
-                return WinFail();
+                return WinUndo(c, createdStart, savedChildLayout, savedFlags);
             }
 
             for (int nbr = _prev[e], step = 0; step < 2; nbr = _next[e], step++)
             {
                 if (nbr >= 0 && !(PlainBlockChild(nbr) || (_fresh[nbr] != 0 && PlainBlockChildForNew(nbr))))
                 {
-                    _regenFailed = true;
-                    return WinFail();
+                    return WinUndo(c, createdStart, savedChildLayout, savedFlags);
                 }
             }
         }
 
+        if (!SettleWindow(c, createdStart))
+        {
+            return WinUndo(c, createdStart, savedChildLayout, savedFlags);
+        }
+
         NoteRegenerated(c);
-        SettleWindow(c, createdStart);
         return true;
     }
 
@@ -634,26 +749,9 @@ public sealed partial class BoxTree
 
     // The new boxes are dirty and so are the container and its ancestors; the hazards of the new subtrees are computed, and any hazard in them sends the change to the
     // full regeneration (the container's hazard was zero, so nothing above it changes when they are).
-    private void SettleWindow(int c, int createdStart)
+    private bool SettleWindow(int c, int createdStart)
     {
-        for (int i = createdStart; i < _createdCount; i++)
-        {
-            int b = _created[i];
-            if (_fresh[b] == 1 && _dirty[b] == 0)
-            {
-                _dirty[b] = 1;
-                if (_dirtyCount == _dirtyList.Length)
-                {
-                    Array.Resize(ref _dirtyList, _dirtyList.Length * 2);
-                }
-
-                _dirtyList[_dirtyCount++] = b;
-                MarkOwnOnly(b);
-            }
-        }
-
-        MarkOwnOnly(c, childrenOnly: true);
-        MarkDirty(c);
+        // What can refuse comes first: nothing is marked until the hazards of the new subtrees are known to allow it.
         for (int i = 0; i < _structAddedCount; i++)
         {
             int root = _structAdded[i];
@@ -684,9 +782,28 @@ public sealed partial class BoxTree
 
             if ((_winGroup ? _hazard[root] & ~HazardTable : _hazard[root]) != 0)
             {
-                _regenFailed = true;
-                return;
+                return false;
             }
         }
+
+        for (int i = createdStart; i < _createdCount; i++)
+        {
+            int b = _created[i];
+            if (_fresh[b] == 1 && _dirty[b] == 0)
+            {
+                _dirty[b] = 1;
+                if (_dirtyCount == _dirtyList.Length)
+                {
+                    Array.Resize(ref _dirtyList, _dirtyList.Length * 2);
+                }
+
+                _dirtyList[_dirtyCount++] = b;
+                MarkOwnOnly(b);
+            }
+        }
+
+        MarkOwnOnly(c, childrenOnly: true);
+        MarkDirty(c);
+        return true;
     }
 }
