@@ -284,6 +284,13 @@ public sealed partial class StyledTree
     {
         _gen[n]++;
         ClearName(n);
+        // The lookup from a source node must not keep naming the slot once it is free (it is handed out again for another kind of node).
+        int src = _kind[n] == (byte)StyledNodeKind.Text ? _tsrc[n] : _source[n];
+        if (src >= 0 && src < _sourceToNode.Length && _sourceToNode[src] == n)
+        {
+            _sourceToNode[src] = -1;
+        }
+
         _kind[n] = FreeKind;
         _parent[n] = -1;
         _first[n] = -1;

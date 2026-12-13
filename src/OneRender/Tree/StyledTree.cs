@@ -688,7 +688,8 @@ public sealed partial class StyledTree : IStyleHolder
                 _source[i] = moved;
             }
 
-            if (moved >= 0 && moved < _sourceToNode.Length)
+            // A node that was removed and awaits reclaiming has left the tree: the element built again in its place owns the source.
+            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0))
             {
                 _sourceToNode[moved] = i;
             }
@@ -711,7 +712,7 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The styled node made from the OneHtml node with the given <c>Node.Index</c>, or the null handle.</summary>
     /// <param name="sourceIndex">A <c>RecursiveAI.OneHtml.Node.Index</c> of <see cref="SourceDocument"/>.</param>
     public StyledNode FindBySource(int sourceIndex) =>
-        (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 ? Make(_sourceToNode[sourceIndex]) : default;
+        (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 && _sourceToNode[sourceIndex] is var i and >= 0 && _kind[i] != FreeKind ? Make(i) : default;
 
     internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex)
     {
