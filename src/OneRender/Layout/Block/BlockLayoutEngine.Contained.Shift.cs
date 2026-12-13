@@ -573,6 +573,14 @@ public sealed partial class BlockLayoutEngine
             return ShiftRefuse("outer size: the block's margins may collapse through it");
         }
 
+        // Something that reaches below the block's own box (a float that sticks out of it) can be what the height of a box above is made of, a box that
+        // contains its floats. The figures above are worked out from the block's size, so when that reach changes they cannot say what it amounts to.
+        if (oldOv.Bottom != newOv.Bottom && (oldOv.Bottom > oldBox.Height || newOv.Bottom > newBox.Height))
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: what reaches below the block changed");
+        }
+
         bool reshaped = !output.CanSplice(mini, dst);
         if (reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)))
         {
