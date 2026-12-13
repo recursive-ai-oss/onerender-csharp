@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A text change inside the anonymous block that wraps inline content between blocks (a label above a long list renamed) is laid out in that block alone: 100,000 rows, label rename 130 ms to 31 ms flush and repaint.
 - A scroll of the document, and of a scroller whose rows are layers of their own (`will-change`, `opacity`, `transform`), leaves a `DamageMove` when copying the old picture and drawing the strip equals a full render: fixed boxes and stuck sticky boxes cancel the scroll and stay out of the copied area, and a bar across the whole width or height leaves out the part of the area its pixels would reach (equal to a full render at scale 1, 1.5 and 2 for wheel, keyboard and `scrollTo`).
 - A numbered list (`ol`, `ul`, `menu`) that gains, loses or moves an item is renumbered where it stands, by changing the text of the markers whose number changed, instead of being built again.
 - The old-to-new node map of a commit that changed only values (text, attributes, classes) is one shared array, not walked and allocated per flush.

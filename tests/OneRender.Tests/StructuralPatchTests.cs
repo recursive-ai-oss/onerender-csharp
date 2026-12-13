@@ -306,6 +306,11 @@ public class StructuralPatchTests
             return;
         }
 
+        if (Environment.GetEnvironmentVariable("ONERENDER_EDITS") is { } only && !only.Split(',').Contains(edit))
+        {
+            return;
+        }
+
         string o = "";
         foreach (bool follow in new[] { false, true })
         {
@@ -376,6 +381,7 @@ public class StructuralPatchTests
         var cascades = new List<double>();
         var applies = new List<double>();
         var hits = new List<double>();
+        var commits = new List<double>();
         double area = 0;
         int moves = 0;
         for (int i = 0; i < 16; i++)
@@ -435,11 +441,16 @@ public class StructuralPatchTests
                     break;
             }
 
+            long c0 = Stopwatch.GetTimestamp();
+            md.Commit();
+            _ = md.Snapshot();
+            double commitMs = Stopwatch.GetElapsedTime(c0).TotalMilliseconds;
             page.Flush();
             long s1 = Stopwatch.GetTimestamp();
             page.Repaint(painter, list, in options);
             if (i >= 3)
             {
+                commits.Add(commitMs);
                 RectF db = list.Damage.Bounds;
                 double drawn = db.Width * db.Height;
                 if (list.Damage.MoveCount > 0)
@@ -465,7 +476,8 @@ public class StructuralPatchTests
         cascades.Sort();
         applies.Sort();
         hits.Sort();
-        string parts = $"prepare {page.Page.LastPrepareMs:F2} place {page.Page.LastPlaceMs:F2} styled {page.Page.LastStyledMs:F2} display {page.Page.LastDisplayCheckMs:F2} boxes+layout {page.Page.LastBoxesLayoutMs:F2} rebase {page.LastRebaseMs:F2}; restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
+        commits.Sort();
+        string parts = $"onehtml commit+snapshot {commits[commits.Count / 2]:F2}; prepare {page.Page.LastPrepareMs:F2} place {page.Page.LastPlaceMs:F2} styled {page.Page.LastStyledMs:F2} display {page.Page.LastDisplayCheckMs:F2} boxes+layout {page.Page.LastBoxesLayoutMs:F2} rebase {page.LastRebaseMs:F2}; restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
         return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; {parts}patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
     }
 

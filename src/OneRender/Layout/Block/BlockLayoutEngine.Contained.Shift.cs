@@ -23,10 +23,9 @@ public sealed partial class BlockLayoutEngine
 
     /// <summary>
     /// Whether the anonymous block that wraps a run of inline content between blocks is laid out alone when only its text changed (a label renamed
-    /// in a page of 100,000 rows: 0.2 ms of layout, not 100). Off until the painter rewrites the items of such a reshaped block in place: until then
-    /// the page is painted in full after it, which costs what the layout saves.
+    /// in a page of 100,000 rows: 0.2 ms of layout, not 100). On; tests turn it off to compare with a layout of the whole page.
     /// </summary>
-    internal static bool AnonymousBlockLayoutEnabled { get; set; }
+    internal static bool AnonymousBlockLayoutEnabled { get; set; } = true;
 
     private struct ShiftLevel
     {
