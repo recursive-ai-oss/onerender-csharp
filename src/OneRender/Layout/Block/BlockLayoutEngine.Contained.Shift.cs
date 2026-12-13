@@ -802,9 +802,12 @@ public sealed partial class BlockLayoutEngine
             Contribution(boxes, t, s, nx, ny, nw, nh, in nov, ref nl, ref nt, ref nr, ref nb);
         }
 
-        newOv = new Rect(Edge(ovOld.X, ol, nl, 0, 0, true, scroll, out bool okL), Edge(ovOld.Y, ot, nt, 0, 0, true, scroll, out bool okT), 0, 0);
-        double eR = Edge(ovOld.Right, orr, nr, pw, pw, false, scroll, out bool okR);
-        double eB = Edge(ovOld.Bottom, ob, nb, pOldH, pNewH, false, scroll, out bool okB);
+        // What a box's overflow holds beyond what its children's figures give (extras) may come from the child that changed; where that child's figure on an edge
+        // changed, the extras cannot be carried over.
+        bool moved = dy != 0;
+        newOv = new Rect(Edge(ovOld.X, ol, nl, 0, 0, true, scroll, BitsDiffer(cl, nl2), out bool okL), Edge(ovOld.Y, ot, nt, 0, 0, true, scroll, moved || BitsDiffer(ct, nt2), out bool okT), 0, 0);
+        double eR = Edge(ovOld.Right, orr, nr, pw, pw, false, scroll, BitsDiffer(cr, nr2), out bool okR);
+        double eB = Edge(ovOld.Bottom, ob, nb, pOldH, pNewH, false, scroll, moved || BitsDiffer(cb, nb2), out bool okB);
         if (!(okL && okT && okR && okB))
         {
             why = "outer size: the scrollable overflow of a box above does not follow its children";
@@ -849,9 +852,15 @@ public sealed partial class BlockLayoutEngine
     }
 
     // One edge of the overflow: min or max of the contributions and the box, plus what the old layout had beyond that rule when it was the content that decided it.
-    private static double Edge(double stored, double ruleOld, double ruleNew, double boxOld, double boxNew, bool low, bool extrasAllowed, out bool ok)
+    private static double Edge(double stored, double ruleOld, double ruleNew, double boxOld, double boxNew, bool low, bool extrasAllowed, bool childChanged, out bool ok)
     {
         ok = true;
+        if (childChanged && BitsDiffer(stored, ruleOld) && !BitsDiffer(ruleNew, ruleOld))
+        {
+            ok = false;
+            return stored;
+        }
+
         if (BitsDiffer(ruleNew, ruleOld))
         {
             if (!BitsDiffer(stored, ruleOld))
