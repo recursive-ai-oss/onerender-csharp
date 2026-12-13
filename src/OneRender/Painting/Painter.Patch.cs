@@ -861,6 +861,11 @@ public sealed partial class Painter
         }
 
         int oldCount = _spanCount[x];
+        if (oldCount == 0 && !EmptySpanFollowsItsPredecessor(x, start))
+        {
+            return false;
+        }
+
         int tail = _list.Count;
         // Whether the items may come out in another number is known only for plain boxes and text; the rest must come out as they were.
         bool plain = (_flags[x] & FlagAtomic) == 0 && !PaintsEditingState(x);
@@ -902,6 +907,31 @@ public sealed partial class Painter
         if (spliced)
         {
             AfterSplice(x, start, newCount);
+        }
+
+        return true;
+    }
+
+    // A fragment that painted nothing stands nowhere in particular among the items of its neighbours, and earlier patches may have left its place before the
+    // items of the fragment ahead of it. When it now paints items they go where the fragment before it that has items ends, as a full paint puts them; if the
+    // record says another place, the page is painted in full. Anything unusual in between (another paint list, a scope of its own) is not judged here.
+    private bool EmptySpanFollowsItsPredecessor(int x, int start)
+    {
+        long list = ListKeyOf(x, false);
+        int g = PreviousInOrder(x);
+        for (int steps = 0; g >= 0 && steps < 64; g = PreviousInOrder(g), steps++)
+        {
+            if (_spanStart[g] < 0 || _spanCount[g] == 0 || _hid[g] != 0)
+            {
+                continue;
+            }
+
+            if (list < 0 || ListKeyOf(g, false) != list || (_flags[g] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 || !PlainJ((byte)(_jflags[g] & ~JOutline)))
+            {
+                return true;
+            }
+
+            return start == _spanStart[g] + _spanCount[g];
         }
 
         return true;
