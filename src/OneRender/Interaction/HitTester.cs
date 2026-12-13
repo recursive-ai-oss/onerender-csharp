@@ -3010,9 +3010,12 @@ public sealed class HitTester
                 return CaretInLines(f, ax, ay, out result);
             }
 
-            // Block children that hold text: the first whose bottom is below the point (the point is in it or in the gap before it).
+            // Block children that hold text. Children laid out side by side (flex and grid items, floats) share a vertical band, so a point
+            // inside one child's box takes that child; otherwise the first child whose bottom is below the point (the point is in it or in the gap
+            // before it), and among those sharing that band the one nearest the point horizontally.
             int pick = -1, last = -1;
             bool inside = false;
+            double bestGap = double.PositiveInfinity;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
             {
                 FragmentKind k = (FragmentKind)_tree.KindOf(c);
@@ -3023,11 +3026,28 @@ public sealed class HitTester
 
                 last = c;
                 Rect b = _tree.BorderBoxOf(c);
-                if (ay < _absY[c] + b.Height)
+                double top = _absY[c];
+                if (ay >= top + b.Height)
+                {
+                    continue;
+                }
+
+                double left = _absX[c];
+                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
+                if (pick < 0)
                 {
                     pick = c;
-                    inside = ay >= _absY[c];
-                    break;
+                    inside = ay >= top;
+                    bestGap = gap;
+                    if (!inside)
+                    {
+                        break;
+                    }
+                }
+                else if (ay >= top && gap < bestGap)
+                {
+                    pick = c;
+                    bestGap = gap;
                 }
             }
 
