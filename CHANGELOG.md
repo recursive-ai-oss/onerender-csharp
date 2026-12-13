@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-13
+
 ### Added
 
 - Variable fonts with an `opsz` axis are measured as they are drawn: a text field's or textarea's `size` and `cols` width and the line a text decoration follows use the instance the font size chooses (`font-optical-sizing: auto` sets `opsz` to the size in CSS px; `none` and `font-variation-settings` still decide), where they were measured from the font's default instance. `FormTheme.Ios` sizes a text field as Safari on iOS does, from 20 zeros of the font at its optical size plus 2 px (`size=20` at 11, 16, 24 and 48 px: 141.875, 197.3, 296.5 and 591.2 px in Safari), and a textarea as `cols` zeros rounded up with no room for a scrollbar (Safari's overlay the text; the 15 px Chrome reserves made a default textarea 14 px too wide), where it used the OS/2 average width and widest glyph.

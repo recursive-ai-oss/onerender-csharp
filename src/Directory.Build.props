@@ -21,7 +21,7 @@
        to the previous release after each release. -->
   <PropertyGroup>
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion>1.7.1</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.7.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>
