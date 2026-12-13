@@ -214,6 +214,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             throw new ArgumentException("The fragment tree belongs to another box tree.", nameof(output));
         }
 
+        _layoutSerial++;
         // Scrollbars take space that decides how content wraps, and whether a box needs one depends on that content, so a layout that
         // finds a scroll container whose bars changed is run again from scratch with the new bars (at most a few times: each pass only
         // adds or removes bars on boxes whose content moved).
@@ -279,6 +280,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private void LayoutPassCore(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
         _out = output;
+        _inMiniRun = false;
         _recording = false;
         _boxes = boxes;
         _fonts = input.Fonts;

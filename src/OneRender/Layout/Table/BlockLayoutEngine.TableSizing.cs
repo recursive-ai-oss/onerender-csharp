@@ -48,6 +48,70 @@ public sealed partial class BlockLayoutEngine
     private static bool IsFixedLayout(in ComputedValues v) =>
         v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is not (LengthKind.Auto or LengthKind.MaxContent);
 
+    // What one cell asks of its column: its smallest and largest width, and a width of its own when it has one (CSS2 §17.5.2). A cell
+    // that spans columns is handled by the caller; a table row edited alone gets the same figures for its cells.
+    private void CellInputs(ref TableCell cell, in ComputedValues cv, bool fixedLayout)
+    {
+        // CSS2 §17.5.5 and CSS Tables 3 §3.6: collapsed rows and columns still count while the column widths are worked out;
+        // the collapsed columns are taken out afterwards, so a cell that spans one is not forced to its full width.
+        cell.Skip = false;
+        cell.Fixed = double.NaN;
+        cell.Percent = double.NaN;
+        // A percentage padding adds nothing to the column's min and max contribution: it needs the table's width, which is not known yet.
+        double ph = Pad(cv.PaddingLeft, double.NaN) + Pad(cv.PaddingRight, double.NaN) + cell.Bl + cell.Br;
+        cell.Extra = ph;
+        double imin = 0, imax = 0;
+        if (!fixedLayout)
+        {
+            GetIntrinsic(_boxes.Make(cell.Box), out imin, out imax);
+        }
+
+        cell.Min = imin + ph;
+        cell.Max = imax + ph;
+        if (cv.Width.Kind == LengthKind.Px)
+        {
+            double outer = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.Width.Value : cv.Width.Value + ph;
+            cell.Fixed = Math.Max(outer, ph);
+            cell.Max = Math.Max(cell.Min, cell.Fixed);
+            if (fixedLayout)
+            {
+                cell.Min = cell.Fixed;
+            }
+        }
+        else if (cv.Width.Kind == LengthKind.Percent)
+        {
+            cell.Percent = cv.Width.Value;
+        }
+        else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
+        {
+            // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the
+            // result acts as a specified length, like a px width.
+            CalcSizePair(cv.Width.CalcSize!, imin, imax, ph, cv.BoxSizing == BoxSizingKind.BorderBox, out _, out double calcW);
+            cell.Fixed = calcW + ph;
+            cell.Max = Math.Max(cell.Min, cell.Fixed);
+        }
+
+        if (cv.MinWidth.Kind == LengthKind.Px)
+        {
+            double mo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MinWidth.Value : cv.MinWidth.Value + ph;
+            cell.Min = Math.Max(cell.Min, mo);
+            cell.Max = Math.Max(cell.Max, cell.Min);
+        }
+
+        if (!fixedLayout && cv.MaxWidth.Kind == LengthKind.Px)
+        {
+            // A cell's max-width caps both of its contributions, whatever they are (the table model leaves this open; browsers apply it).
+            double xo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MaxWidth.Value : cv.MaxWidth.Value + ph;
+            xo = Math.Max(xo, ph);
+            cell.Min = Math.Min(cell.Min, xo);
+            cell.Max = Math.Max(cell.Min, Math.Min(cell.Max, xo));
+            if (!double.IsNaN(cell.Fixed))
+            {
+                cell.Fixed = Math.Min(cell.Fixed, xo);
+            }
+        }
+    }
+
     /// <summary>
     /// Computes the min-content and max-content width of every column (CSS Tables 3 §3.6 / CSS2 §17.5.2.2) and the table grid's own
     /// min and max (<see cref="TableLevel.GridMin"/>, <see cref="TableLevel.GridMax"/>, content-box, spacing included).
@@ -89,64 +153,7 @@ public sealed partial class BlockLayoutEngine
 
             ref TableCell cell = ref L.Cells[i];
             ref readonly ComputedValues cv = ref _boxes.Make(cell.Box).Values;
-            // CSS2 §17.5.5 and CSS Tables 3 §3.6: collapsed rows and columns still count while the column widths are worked out;
-            // the collapsed columns are taken out afterwards, so a cell that spans one is not forced to its full width.
-            cell.Skip = false;
-            cell.Fixed = double.NaN;
-            cell.Percent = double.NaN;
-            // A percentage padding adds nothing to the column's min and max contribution: it needs the table's width, which is not known yet.
-            double ph = Pad(cv.PaddingLeft, double.NaN) + Pad(cv.PaddingRight, double.NaN) + cell.Bl + cell.Br;
-            cell.Extra = ph;
-            double imin = 0, imax = 0;
-            if (!fixedLayout)
-            {
-                GetIntrinsic(_boxes.Make(cell.Box), out imin, out imax);
-            }
-
-            cell.Min = imin + ph;
-            cell.Max = imax + ph;
-            if (cv.Width.Kind == LengthKind.Px)
-            {
-                double outer = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.Width.Value : cv.Width.Value + ph;
-                cell.Fixed = Math.Max(outer, ph);
-                cell.Max = Math.Max(cell.Min, cell.Fixed);
-                if (fixedLayout)
-                {
-                    cell.Min = cell.Fixed;
-                }
-            }
-            else if (cv.Width.Kind == LengthKind.Percent)
-            {
-                cell.Percent = cv.Width.Value;
-            }
-            else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
-            {
-                // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the
-                // result acts as a specified length, like a px width.
-                CalcSizePair(cv.Width.CalcSize!, imin, imax, ph, cv.BoxSizing == BoxSizingKind.BorderBox, out _, out double calcW);
-                cell.Fixed = calcW + ph;
-                cell.Max = Math.Max(cell.Min, cell.Fixed);
-            }
-
-            if (cv.MinWidth.Kind == LengthKind.Px)
-            {
-                double mo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MinWidth.Value : cv.MinWidth.Value + ph;
-                cell.Min = Math.Max(cell.Min, mo);
-                cell.Max = Math.Max(cell.Max, cell.Min);
-            }
-
-            if (!fixedLayout && cv.MaxWidth.Kind == LengthKind.Px)
-            {
-                // A cell's max-width caps both of its contributions, whatever they are (the table model leaves this open; browsers apply it).
-                double xo = cv.BoxSizing == BoxSizingKind.BorderBox ? cv.MaxWidth.Value : cv.MaxWidth.Value + ph;
-                xo = Math.Max(xo, ph);
-                cell.Min = Math.Min(cell.Min, xo);
-                cell.Max = Math.Max(cell.Min, Math.Min(cell.Max, xo));
-                if (!double.IsNaN(cell.Fixed))
-                {
-                    cell.Fixed = Math.Min(cell.Fixed, xo);
-                }
-            }
+            CellInputs(ref cell, in cv, fixedLayout);
 
             if (cell.ColSpan == 1)
             {

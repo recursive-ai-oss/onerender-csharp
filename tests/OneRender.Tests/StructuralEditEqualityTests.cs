@@ -43,9 +43,9 @@ public class StructuralEditEqualityTests
         "<table id=tab><tbody><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr><tr><td>e</td><td>f</td></tr></tbody></table>" +
         "<div id=tail>tail</div></body></html>";
 
-    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 700 };
+    internal static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 700 };
 
-    private static MutableNode Find(MutableDocument md, string id)
+    internal static MutableNode Find(MutableDocument md, string id)
     {
         var stack = new Stack<MutableNode>();
         stack.Push(md.Root);
@@ -68,7 +68,7 @@ public class StructuralEditEqualityTests
 
     private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
 
-    private static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where)
+    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where)
     {
         p.Flush();
         Assert.Null(p.Page.Boxes.CheckLinks());

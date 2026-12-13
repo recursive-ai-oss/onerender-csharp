@@ -79,12 +79,24 @@ public sealed partial class BlockLayoutEngine
 
         try
         {
-            if (boxes.StructContainer >= 0 && TryLayoutStructural(boxes, in input, output))
+            if (TryLayoutTableRows(boxes, in input, output))
             {
                 return true;
             }
 
-            return LayoutContained(boxes, in input, output, cancellationToken);
+            if (boxes.StructContainer >= 0 && TryLayoutStructural(boxes, in input, output))
+            {
+                _layoutSerial++;
+                return true;
+            }
+
+            bool laid = LayoutContained(boxes, in input, output, cancellationToken);
+            if (laid)
+            {
+                _layoutSerial++;
+            }
+
+            return laid;
         }
         finally
         {
@@ -305,6 +317,7 @@ public sealed partial class BlockLayoutEngine
             _mini = new FragmentTree(boxes);
         }
 
+        _inMiniRun = true;
         _recording = false;
         _reuse = true;
         _prevTree = null;

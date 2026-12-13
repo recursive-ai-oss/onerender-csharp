@@ -594,6 +594,7 @@ public sealed partial class BlockLayoutEngine
         f.OvT = Math.Min(f.OvT, ovT);
         f.OvR = Math.Max(f.OvR, ovR);
         f.OvB = Math.Max(f.OvB, ovB);
+        RememberTable(table, L, fixedLayout, redone, specH, minH, contentW, rowX, rowW, borderW);
     }
 
     private TableBorderPaint CollapsedPaint(in TableEdge top, in TableEdge right, in TableEdge bottom, in TableEdge left)
