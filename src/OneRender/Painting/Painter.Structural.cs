@@ -856,6 +856,13 @@ public sealed partial class Painter
                 continue;
             }
 
+            // A box that paints its content as one unit (an inline-block, a scroll container, a sticky or anchored box) keeps its items together in a span of its own
+            // or elsewhere; passing it on the way back, whatever its span says, would put the new items before what it painted.
+            if ((_flags[g] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 && !IsAncestorOf(g, f))
+            {
+                return MFail();
+            }
+
             // A fragment with no items stands nowhere in particular: where its empty span sits among the items of its neighbours is only as exact as the ties the
             // earlier patches broke, so the items follow the nearest fragment before this one that has items of its own.
             if (_spanStart[g] < 0 || _spanCount[g] == 0 || _hid[g] != 0 || ListKeyOf(g, false) != list)
@@ -884,6 +891,19 @@ public sealed partial class Painter
 
         _adds[_addCount++] = new AddRecord { Fragment = f, Stretch = stretch, Pred = pred, Pos = _spanStart[pred] + _spanCount[pred], Rank = rank, Seq = seq, List = list };
         return true;
+    }
+
+    private bool IsAncestorOf(int a, int f)
+    {
+        for (int p = _tree.ParentOf(f), guard = 0; p >= 0 && guard < 4096; p = _tree.ParentOf(p), guard++)
+        {
+            if (p == a)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Step 2 and 3 of the file comment for the items. Run after the siblings that moved were shifted.
