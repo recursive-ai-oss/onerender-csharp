@@ -109,5 +109,7 @@ public class OpticalSizingTests
         double zero = own.GetAdvance(own.GetGlyphIndex('0')) * size / own.UnitsPerEm;
         Assert.Equal((20 * zero) + 2, FormMetrics.TextFieldWidth(fonts, in v, 20, safari: true), 0.01);
         Assert.Equal(Math.Ceiling(20 * zero), FormMetrics.TextAreaWidth(fonts, in v, 20, scrollbar: false, safari: true), 0.01);
+        // Safari's scrollbars overlay the text, so a textarea that can scroll is no wider for them.
+        Assert.Equal(Math.Ceiling(20 * zero), FormMetrics.TextAreaWidth(fonts, in v, 20, scrollbar: true, safari: true), 0.01);
     }
 }

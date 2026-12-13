@@ -118,7 +118,7 @@ internal static class FormMetrics
 
     /// <summary>The content width of a textarea with <paramref name="cols"/> columns, with room for a vertical scrollbar when <paramref name="scrollbar"/> is true.</summary>
     public static double TextAreaWidth(IFontProvider? fonts, in ComputedValues v, int cols, bool scrollbar, bool safari = false) =>
-        (safari ? Math.Ceiling(cols * ZeroWidth(fonts, in v)) : Round(cols * AverageCharWidth(fonts, in v))) + (scrollbar ? ScrollbarWidth : 0);
+        safari ? Math.Ceiling(cols * ZeroWidth(fonts, in v)) : Round(cols * AverageCharWidth(fonts, in v)) + (scrollbar ? ScrollbarWidth : 0);
 
     /// <summary>
     /// The advance of "0" in the instance of the primary face the style's size chooses (a variable font's optical size follows it), unrounded.
