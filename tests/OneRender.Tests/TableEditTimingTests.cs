@@ -131,7 +131,7 @@ public class TableEditTimingTests
         flush.Sort();
         paint.Sort();
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-table.txt",
-            $"{edit} {layout} rows={rows}: flush median {flush[flush.Count / 2]:F2} ms, repaint median {paint[paint.Count / 2]:F2} ms; table row layouts {page.Page.Updater!.TableRowLayouts}; patched {painter.PatchedPaints} mapped {painter.MappedPaints} patch '{painter.LastPatchDecline}'; window {page.Page.Updater.WindowDecline}; table: {page.Page.Updater.TableRefusal} (memo: {page.Page.Updater.TableMemoWhy}); last refusal {why}\n");
+            $"{edit} {layout} rows={rows}: flush median {flush[flush.Count / 2]:F2} ms, repaint median {paint[paint.Count / 2]:F2} ms; table row layouts {page.Page.Updater!.TableRowLayouts}; patched {painter.PatchedPaints} mapped {painter.MappedPaints} patch '{painter.LastPatchDecline}'; window {page.Page.Updater.WindowDecline}; table: {page.Page.Updater.TableRefusal}; last refusal {why}\n");
     }
 
     private static MutableNode NewRow(MutableDocument md, string text)

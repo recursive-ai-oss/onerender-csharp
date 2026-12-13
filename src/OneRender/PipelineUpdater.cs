@@ -47,7 +47,6 @@ internal sealed class PipelineUpdater
     internal int ShiftedLayouts => _engine.ShiftedLayouts;
 
     /// <summary>Why the last table laid out was not remembered for row edits.</summary>
-    internal string? TableMemoWhy => _engine.TableMemoWhy;
 
     /// <summary>Where the last windowed regeneration of boxes gave up.</summary>
     internal int WindowDecline => Boxes.WindowDecline;

@@ -98,7 +98,6 @@ public sealed partial class BlockLayoutEngine
 
         if (!ok)
         {
-            TableMemoWhy = $"collapse {L.Collapse} rtl {L.Rtl} redone {redone} rows {R} columns {C} specH {specH} minH {minH} mini {_inMiniRun}";
             _tableMemos.Remove(t);
             return;
         }
@@ -200,7 +199,6 @@ public sealed partial class BlockLayoutEngine
     internal string? TableRefusal { get; private set; }
 
     /// <summary>Why the last table laid out was not remembered for row edits (a diagnostic for tests and tooling).</summary>
-    internal string? TableMemoWhy { get; private set; }
 
     private bool TableRefuse(string why)
     {
