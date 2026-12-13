@@ -158,6 +158,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A text node or box moved or replaced so that its fragments now belong to a box that already had others made the ids of the display items follow the old numbering of the fragments of that box until the page was painted in full; a patched paint now numbers them as a full paint does.
 - Focus moving on in the same turn that the page which held it stops being rendered (a router hiding the old page, then focusing the new one) threw "The node is not an element" from `InteractivePage.Focus`: the styled tree kept naming the slot of a removed element after it was freed and handed out again. `StyledTree.FindBySource` answers the null handle for a node that is not rendered.
 - A press on blank space past the end of a line puts the caret at the end of that line when the block holding it is not the last one and sits in a parent that has no height of its own (an absolutely positioned column of stacked blocks): the caret went to the start of the next block. Blocks are now also chosen by where their text lies, as Chrome does.
 - A page step by key (`PageDown`, `PageUp`, space) in a scroller or the document moves by the scrollport's page fraction cut down to whole device pixels, so a 500 px scroller moves 437 px, not 437.5, and its content stays on the pixel grid it was painted on.

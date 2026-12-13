@@ -497,10 +497,20 @@ public sealed partial class Painter
                     MarkSubtree(i);
                 }
 
+                if ((dflags & LayoutDelta.BoxChanged) != 0)
+                {
+                    NoteBoxChanged(i);
+                }
+
                 if (_rCount > limit)
                 {
                     return Fail();
                 }
+            }
+
+            if (_ordBoxCount > 0)
+            {
+                RenumberPieces();
             }
         }
 
@@ -639,6 +649,96 @@ public sealed partial class Painter
     // The root's items are the viewport's scroll transform and the body's (when its background went to the canvas) none: neither reads the box's size.
     private bool PaintsNothingOfItsOwn(int i) =>
         _spanCount[i] == 0 || (i == 0 && _spanCount[i] == 1 && _spanStart[i] >= 0 && _list[_spanStart[i]].Kind == ItemKind.PushTransform && (_jflags[i] & ~JUnpatchable) == 0);
+
+    // The ids of a box's fragments carry the number of the fragment among those of its box, in tree order. A fragment that came to stand for another box (a node
+    // was replaced or moved) changes the numbers of the fragments its new box already had, which stay where they were in an aligned layout.
+    private int[] _ordBoxes = new int[8];
+    private int _ordBoxCount;
+
+    private void NoteBoxChanged(int i)
+    {
+        FragmentKind kind = (FragmentKind)_tree.KindOf(i);
+        int box = _tree.BoxOf(i);
+        if (box < 0 || kind is not (FragmentKind.Box or FragmentKind.Text))
+        {
+            return;
+        }
+
+        if (_ordBoxCount == _ordBoxes.Length)
+        {
+            Array.Resize(ref _ordBoxes, _ordBoxCount * 2);
+        }
+
+        _ordBoxes[_ordBoxCount++] = box;
+    }
+
+    // Numbers the fragments of the boxes noted above in tree order, as a full paint does, and marks the ones whose number changed to be painted again.
+    private void RenumberPieces()
+    {
+        int boxCount = _boxes.Count;
+        if (_boxOrdinal.Length < boxCount)
+        {
+            Array.Resize(ref _boxOrdinal, Math.Max(boxCount, _boxOrdinal.Length * 2));
+        }
+
+        // _boxOrdinal counts the noted boxes; -1 marks the ones that are not.
+        for (int k = 0; k < _ordBoxCount; k++)
+        {
+            _boxOrdinal[_ordBoxes[k]] = 0;
+        }
+
+        int[] noted = _ordBoxes;
+        int notedCount = _ordBoxCount;
+        _ordBoxCount = 0;
+        if (_ordMark.Length < boxCount)
+        {
+            _ordMark = new int[Math.Max(boxCount, _ordMark.Length * 2)];
+        }
+
+        _ordStamp++;
+        for (int k = 0; k < notedCount; k++)
+        {
+            _ordMark[noted[k]] = _ordStamp;
+        }
+
+        int f = 0;
+        while (f >= 0)
+        {
+            FragmentKind kind = (FragmentKind)_tree.KindOf(f);
+            int box = _tree.BoxOf(f);
+            if (box >= 0 && kind is FragmentKind.Box or FragmentKind.Text && _ordMark[box] == _ordStamp)
+            {
+                int expected = _boxOrdinal[box]++;
+                if (_ordinal[f] != expected)
+                {
+                    _ordinal[f] = expected;
+                    Mark(f);
+                }
+            }
+
+            int c = _tree.FirstChildOf(f);
+            if (c >= 0)
+            {
+                f = c;
+                continue;
+            }
+
+            while (f >= 0)
+            {
+                int next = _tree.NextSiblingOf(f);
+                if (next >= 0)
+                {
+                    f = next;
+                    break;
+                }
+
+                f = _tree.ParentOf(f);
+            }
+        }
+    }
+
+    private int[] _ordMark = new int[64];
+    private int _ordStamp;
 
     private void Mark(int i)
     {
