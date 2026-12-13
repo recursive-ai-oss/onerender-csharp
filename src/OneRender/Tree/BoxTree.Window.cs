@@ -220,6 +220,40 @@ public sealed partial class BoxTree
             return WinNo();
         }
 
+        // A node that is gone and whose box is somewhere in this container must be in one of the boxes dropped: a box inside an anonymous wrapper or another kept
+        // child would stay behind.
+        for (int k = 0; k < n; k++)
+        {
+            int node = st.PendingNode(k);
+            int ob = node < _nodeBox.Length ? _nodeBox[node] : -1;
+            if (node == x || ob < 0 || _node[ob] != node || !IsDead(st, node))
+            {
+                continue;
+            }
+
+            int top = ob;
+            for (int guard = 0; _parent[top] >= 0 && _parent[top] != c && guard < 100000; guard++)
+            {
+                top = _parent[top];
+            }
+
+            if (_parent[top] != c)
+            {
+                continue; // not in this container: the box was already dropped with an ancestor, or belongs to another one
+            }
+
+            bool dropped = false;
+            for (int i = 0; i < _winGoneCount && !dropped; i++)
+            {
+                dropped = _winGone[i] == top;
+            }
+
+            if (!dropped)
+            {
+                return WinNo();
+            }
+        }
+
         // A node made again must give exactly one plain block box, or none (display: none, white space between blocks).
         for (int i = 0; i < _winNewCount; i++)
         {
