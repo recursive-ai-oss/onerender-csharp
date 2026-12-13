@@ -434,6 +434,12 @@ public sealed partial class Painter
                 return MFail();
             }
 
+            // The ids of the fragments the box still has carry their number among its fragments, which the removed one may have been ahead of.
+            if (_fragBox[f] >= 0 && _fragBox[f] < _boxes.Count)
+            {
+                NoteOrdinalBox(_fragBox[f]);
+            }
+
             if (_spanStart[f] >= 0 && _spanCount[f] > 0)
             {
                 int s = _spanStart[f], e = s + _spanCount[f];
@@ -1240,47 +1246,69 @@ public sealed partial class Painter
         _journalPayload = _list.PayloadSize;
     }
 
-    // An empty span at the place of an insertion that built items belongs before them when its fragment comes before the one they follow, after them otherwise.
+    // An empty span stands between the items of the fragments before it and those after it, and nothing else says where. When items are inserted at the place
+    // it stands, or the range of removed items that follows that place (every item between is gone), its place among the new items is the one its fragment has
+    // among the added fragments in tree order: after the items of the added fragments before it, before those of the ones after it. Two inserts that could
+    // both claim it, or an insert of another paint list, leave the place unknown (-1): a later rewrite that needs the place then paints the page again.
     // start is where it stands now, or -1 when that cannot be told.
     private bool TiesWithInsert(int f, int j, out int start)
     {
         start = 0;
-        long key = 0;
-        bool keyed = false;
-        int before = 0;
-        bool any = false;
+        int match = -1;
         for (int k = 0; k < _itemOpCount; k++)
         {
             ref ItemOp op = ref _itemOps[k];
-            if (op.Start != j || op.End != j || op.Built == 0)
+            if (op.End != op.Start || op.Built == 0)
             {
                 continue;
             }
 
-            if (!keyed)
+            int reach = op.Start;
+            for (int m = k + 1; m < _itemOpCount && _itemOps[m].Start == op.Start; m++)
             {
-                key = ListKeyOf(f, false);
-                keyed = true;
+                if (_itemOps[m].End > _itemOps[m].Start)
+                {
+                    reach = _itemOps[m].End;
+                }
             }
 
-            any = true;
-            if (key != op.List)
+            if (j < op.Start || j > reach)
+            {
+                continue;
+            }
+
+            if (match >= 0)
             {
                 start = -1;
                 return true;
             }
 
-            if (TreeOrdinal(f) <= TreeOrdinal(op.Pred))
+            match = k;
+        }
+
+        if (match < 0)
+        {
+            return false;
+        }
+
+        ref ItemOp hit = ref _itemOps[match];
+        if (ListKeyOf(f, false) != hit.List)
+        {
+            start = -1;
+            return true;
+        }
+
+        int ordinal = TreeOrdinal(f);
+        int before = 0;
+        for (int r = hit.First; r < hit.First + hit.Records; r++)
+        {
+            if (TreeOrdinal(_adds[r].Fragment) < ordinal)
             {
-                before += op.Built;
+                before += _spanCount[_adds[r].Fragment];
             }
         }
 
-        if (any)
-        {
-            start = MapItemStart(j) - before;
-        }
-
-        return any;
+        start = hit.Start + hit.Prefix + before;
+        return true;
     }
 }
