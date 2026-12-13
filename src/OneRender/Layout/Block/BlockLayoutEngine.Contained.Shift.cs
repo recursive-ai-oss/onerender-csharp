@@ -463,6 +463,17 @@ public sealed partial class BlockLayoutEngine
             return ShiftRefuse("outer size: every box that changed has left the tree");
         }
 
+        // A block that left the tree (an anonymous block the edit dissolved, a paragraph it merged) leaves its fragments and the heights that came from them
+        // in the old layout: the blocks above it were sized with them, and the block laid out alone does not say what they now amount to.
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
+        {
+            int gone = boxes.OwnDirtyAt(i);
+            if (boxes.Make(gone).Kind == BoxKind.Container && LeftTheTree(boxes, gone))
+            {
+                return ShiftRefuse("outer size: a block left the tree");
+            }
+        }
+
         int d0 = boxes.OwnDirtyAt(d0i);
         bool selfOk = boxes.OwnDirtyIsChildrenOnly(d0i) || boxes.OwnDirtyKeepsFlow(d0i);
         int climbed = 0;
