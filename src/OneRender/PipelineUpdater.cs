@@ -46,6 +46,17 @@ internal sealed class PipelineUpdater
     /// <summary>How many of those gave their box another outer size, with the boxes around it moved and resized without a layout of their own.</summary>
     internal int ShiftedLayouts => _engine.ShiftedLayouts;
 
+    /// <summary>Why the last table laid out was not remembered for row edits.</summary>
+
+    /// <summary>Where the last windowed regeneration of boxes gave up.</summary>
+    internal int WindowDecline => Boxes.WindowDecline;
+
+    /// <summary>Why the last attempt at laying out rows of a table alone gave up.</summary>
+    internal string? TableRefusal => _engine.TableRefusal;
+
+    /// <summary>How many layouts wrote rows of a long table in place.</summary>
+    internal int TableRowLayouts => _engine.TableRowLayouts;
+
     /// <summary>Why the last attempt at laying out one contained subtree gave up.</summary>
     internal string? ContainedRefusal => _engine.ContainedRefusal;
 

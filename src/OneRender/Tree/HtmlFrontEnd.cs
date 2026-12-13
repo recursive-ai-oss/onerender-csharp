@@ -398,7 +398,9 @@ public sealed partial class HtmlFrontEnd
             return 0;
         }
 
-        return element.LocalName is "table" or "thead" or "tbody" or "tfoot" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
+        // The row groups take rows and anything else a table's content model lets through like any other parent: what the table's attributes give its cells (cellpadding,
+        // border) is read from the nearest table when a cell is made, so a row made later gets it too.
+        return element.LocalName is "table" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
     }
 
     /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>

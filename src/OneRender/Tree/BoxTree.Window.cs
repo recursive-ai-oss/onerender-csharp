@@ -17,7 +17,16 @@ public sealed partial class BoxTree
     /// <summary>Whether a few children of a long block container are made again where they stand instead of every child.</summary>
     internal static bool WindowedRegenerationEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Whether the rows of a long table body (or header or footer group) are made and dropped one by one where they stand. The rows are the group's only children and
+    /// each is a table row of its own, so what one row's boxes are never depends on the rows beside it (CSS2 §17.2.1).
+    /// </summary>
+    internal static bool TableRowWindowEnabled { get; set; } = true;
+
     private const int MaxWindowEdits = 32;
+
+    // True while the container of the window being regenerated is a row group: its children are table rows, not blocks.
+    private bool _winGroup;
 
     // Insertion point for the next box made as a child of _placeParent: before this box (-1 for the end), or -2 for no placement in force.
     private int _placeBefore = -2;
@@ -94,9 +103,31 @@ public sealed partial class BoxTree
         return false;
     }
 
+    /// <summary>The source line of <c>BoxTree.Window.cs</c> where the last windowed regeneration gave up (a diagnostic for tests); negative when the generation had to start over.</summary>
+    internal int WindowDecline { get; private set; }
+
+    private bool WinNo([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        WindowDecline = line;
+        return false;
+    }
+
+    private bool WinFail([System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        WindowDecline = -line;
+        return true;
+    }
+
     private bool PlainBlockChild(int b)
     {
         const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
+        if (_winGroup)
+        {
+            // A table row: the only table-part hazard in it is its own.
+            return (BoxKind)_kind[b] == BoxKind.Container && (FormattingContext)_ctx[b] == FormattingContext.TableRow && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0
+                && _node[b] >= 0 && _nextPiece[b] < 0 && (_hazard[b] & ~HazardTable) == 0;
+        }
+
         return (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0 && _node[b] >= 0 && _nextPiece[b] < 0
             && _hazard[b] == 0;
     }
@@ -109,15 +140,19 @@ public sealed partial class BoxTree
     private bool TryRegenerateWindow(int x, int c, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
-        if (!WindowedRegenerationEnabled || (BoxKind)_kind[c] != BoxKind.Container || _node[c] != x || _childLayout[c] != (byte)ChildLayout.Block || _hazard[c] != 0
-            || (FormattingContext)_ctx[c] is not (FormattingContext.Block or FormattingContext.FlowRoot) || _nextPiece[c] >= 0
+        var cctx = (FormattingContext)_ctx[c];
+        bool group = TableRowWindowEnabled && cctx is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup;
+        if (!WindowedRegenerationEnabled || (BoxKind)_kind[c] != BoxKind.Container || _node[c] != x || _childLayout[c] != (byte)ChildLayout.Block
+            || (group ? (_hazard[c] & ~HazardTable) != 0 : _hazard[c] != 0)
+            || (!group && cctx is not (FormattingContext.Block or FormattingContext.FlowRoot)) || _nextPiece[c] >= 0
             || (_flags[c] & (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.CombinedText | BoxTraits.RubyOrphans)) != 0
             || ContentsNotRendered(x) || _twin.Count > 0 || _spanOverride.Count > 0 || _pieceOrigin.Count > 0 || _splitOrigin.Count > 0 || _firstLineBackground.Count > 0)
         {
-            return false;
+            return WinNo();
         }
 
         // Which nodes the change made new in this container, and which boxes of it are gone.
+        _winGroup = group;
         _winNewCount = 0;
         _winGoneCount = 0;
         int n = st.PendingCount;
@@ -131,7 +166,7 @@ public sealed partial class BoxTree
 
             if (SeenInWindow(node))
             {
-                return false;
+                return WinNo();
             }
 
             bool dead = IsDead(st, node);
@@ -146,7 +181,7 @@ public sealed partial class BoxTree
                 StyleId was = (kinds & NodeChanges.Style) != 0 ? st.OldStyleOf(node) : st.StyleOf(node);
                 if ((uint)was.Index < (uint)st.Styles.Count && st.Styles[was].Display.IsContents)
                 {
-                    return false;
+                    return WinNo();
                 }
             }
 
@@ -154,21 +189,21 @@ public sealed partial class BoxTree
             {
                 if (_winNewCount == MaxWindowEdits)
                 {
-                    return false;
+                    return WinNo();
                 }
 
                 _winNew[_winNewCount++] = node;
             }
             else if (mine && (kinds & (NodeChanges.Added | NodeChanges.TextStructure)) != 0)
             {
-                return false;
+                return WinNo();
             }
 
             if (inC && (dead || !mine || isNew))
             {
                 if (_winGoneCount == MaxWindowEdits || !PlainBlockChild(ob))
                 {
-                    return false;
+                    return WinNo();
                 }
 
                 _winGone[_winGoneCount] = ob;
@@ -176,13 +211,13 @@ public sealed partial class BoxTree
             }
             else if (ob >= 0 && isNew && !inC)
             {
-                return false;
+                return WinNo();
             }
         }
 
         if (_winNewCount + _winGoneCount == 0)
         {
-            return false;
+            return WinNo();
         }
 
         // A node made again must give exactly one plain block box, or none (display: none, white space between blocks).
@@ -195,7 +230,7 @@ public sealed partial class BoxTree
             {
                 if (!st.TextOf(s).IsWhiteSpace() || v.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse)
                 {
-                    return false;
+                    return WinNo();
                 }
 
                 continue;
@@ -203,7 +238,7 @@ public sealed partial class BoxTree
 
             if (kind != StyledNodeKind.Element)
             {
-                return false;
+                return WinNo();
             }
 
             DisplayType d = v.Display;
@@ -212,11 +247,23 @@ public sealed partial class BoxTree
                 continue;
             }
 
+            if (group)
+            {
+                // Only a table row stands alone among the children of a row group; anything else is wrapped in an anonymous row by the full pass.
+                if (d.Outside != OuterDisplay.TableInternal || d.Inside != InnerDisplay.TableRow || v.IsOutOfFlow || v.Control != Forms.ControlKind.None || v.WritingMode != WritingModeKind.HorizontalTb
+                    || v.Position != PositionKind.Static)
+                {
+                    return WinNo();
+                }
+
+                continue;
+            }
+
             if (d.Outside != OuterDisplay.Block || d.Inside is not (InnerDisplay.Flow or InnerDisplay.FlowRoot or InnerDisplay.Flex or InnerDisplay.Grid) || d.IsContents || d.IsRunIn
                 || v.IsOutOfFlow || st.ReplacedOf(s) != ReplacedKind.None || v.Control != Forms.ControlKind.None || v.WritingMode != WritingModeKind.HorizontalTb
                 || v.TextCombineUpright != TextCombineKind.None || !st.FirstLineOf(s).IsNone || !st.FirstLineBackgroundOf(s).IsNone)
             {
-                return false;
+                return WinNo();
             }
         }
 
@@ -287,7 +334,7 @@ public sealed partial class BoxTree
                 if (++hops > 64)
                 {
                     _regenFailed = true;
-                    return true;
+                    return WinFail();
                 }
 
                 int pb = _nodeBox[p];
@@ -296,7 +343,7 @@ public sealed partial class BoxTree
                     if (_node[pb] != p || _parent[pb] != c)
                     {
                         _regenFailed = true;
-                        return true;
+                        return WinFail();
                     }
 
                     before = pb;
@@ -313,7 +360,7 @@ public sealed partial class BoxTree
                     : !(pk == StyledNodeKind.Element && st.Styles[st.StyleOf(p)].Display.IsNone))
                 {
                     _regenFailed = true;
-                    return true;
+                    return WinFail();
                 }
             }
 
@@ -356,7 +403,7 @@ public sealed partial class BoxTree
                 if (_parent[nb] != c || !PlainBlockChildForNew(nb))
                 {
                     _regenFailed = true;
-                    return true;
+                    return WinFail();
                 }
 
                 if (nb >= _structAddedMark.Length)
@@ -375,7 +422,7 @@ public sealed partial class BoxTree
         if (_first[c] < 0)
         {
             _regenFailed = true;
-            return true;
+            return WinFail();
         }
 
         for (int i = 0; i < edges; i++)
@@ -389,7 +436,7 @@ public sealed partial class BoxTree
             if (!PlainBlockChild(e) && !(_fresh[e] != 0 && PlainBlockChildForNew(e)))
             {
                 _regenFailed = true;
-                return true;
+                return WinFail();
             }
 
             for (int nbr = _prev[e], step = 0; step < 2; nbr = _next[e], step++)
@@ -397,7 +444,7 @@ public sealed partial class BoxTree
                 if (nbr >= 0 && !(PlainBlockChild(nbr) || (_fresh[nbr] != 0 && PlainBlockChildForNew(nbr))))
                 {
                     _regenFailed = true;
-                    return true;
+                    return WinFail();
                 }
             }
         }
@@ -411,6 +458,12 @@ public sealed partial class BoxTree
     private bool PlainBlockChildForNew(int b)
     {
         const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
+        if (_winGroup)
+        {
+            return (BoxKind)_kind[b] == BoxKind.Container && (FormattingContext)_ctx[b] == FormattingContext.TableRow && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0
+                && _node[b] >= 0 && _nextPiece[b] < 0;
+        }
+
         return (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _level[b] == (byte)BoxLevel.Block && (_flags[b] & Bad) == 0 && _node[b] >= 0 && _nextPiece[b] < 0;
     }
 
@@ -464,7 +517,7 @@ public sealed partial class BoxTree
                 _hazard[b] = h;
             }
 
-            if (_hazard[root] != 0)
+            if ((_winGroup ? _hazard[root] & ~HazardTable : _hazard[root]) != 0)
             {
                 _regenFailed = true;
                 return;

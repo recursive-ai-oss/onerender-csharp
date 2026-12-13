@@ -112,17 +112,43 @@ public sealed partial class Painter
             }
         }
 
-        if (v.IsMulticol || b.Context is FormattingContext.Table or FormattingContext.TableCell || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
+        // A table whose rows paint only themselves (no column, no row group with a background laid under its cells) is patched like any block.
+        bool tableAlone = b.Context == FormattingContext.Table && !TablePaintsRowsAlone(b);
+        if (v.IsMulticol || tableAlone || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
         {
             f |= JSpecial;
-            if (v.IsMulticol || b.Context is FormattingContext.Table or FormattingContext.TableCell || v.Position == PositionKind.Sticky)
+            if (v.IsMulticol || tableAlone || v.Position == PositionKind.Sticky)
             {
-                // Their paint (column rules, collapsed borders, sticky offsets) reads other fragments or is cached outside the list.
+                // Their paint (column rules, backgrounds under the cells, sticky offsets) reads other fragments or is cached outside the list.
                 _noPatch = true;
             }
         }
 
         return f;
+    }
+
+    // CSS2 §17.5.1: the background of a column, column group or row group shows under their cells, so it is painted from the cells and a row added or dropped
+    // changes it; a row's is painted from its own cells and goes with the row. Separate borders only (collapsed ones are declined before this).
+    private static bool TablePaintsRowsAlone(Box table)
+    {
+        for (Box c = table.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+            {
+                return false;
+            }
+
+            if (c.Context is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                ref readonly ComputedValues gv = ref c.Values;
+                if (gv.BackgroundColor.A != 0 || gv.Background.HasImages)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private void RecordEnter(int top, int start, int entriesBefore)
