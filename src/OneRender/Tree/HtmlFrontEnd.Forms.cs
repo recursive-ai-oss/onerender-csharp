@@ -888,12 +888,12 @@ public sealed partial class HtmlFrontEnd
 
                 IosFieldPadding(element, ref v);
                 double line = FormMetrics.UsedLineHeight(fonts, in v);
-                double fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, size);
+                double fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, size, FormTheme == FormTheme.Ios);
                 if (kind == ControlKind.TextField && string.Equals(element.GetAttribute("type"), "number", StringComparison.OrdinalIgnoreCase)
                     && FormValues.NumberFieldCharacters(element.GetAttribute("min"), element.GetAttribute("max"), element.GetAttribute("step")) is int chars and > 0)
                 {
                     // A number input with a range is sized for the widest bound plus its spin button (15 px), not for 20 characters (measured from Chrome).
-                    fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, chars) + 15;
+                    fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, chars, FormTheme == FormTheme.Ios) + 15;
                 }
 
                 SetContentWidth(ref v, fieldWidth, borderBox);
@@ -1010,7 +1010,7 @@ public sealed partial class HtmlFrontEnd
                 v.ResizeNone |= !_current.IsNull && _current.GetStyle(element) is { } cs && cs.IsDeclared("resize") && string.Equals(cs.GetComputedValue("resize"), "none", StringComparison.Ordinal);
                 bool bar = v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll;
                 IosFieldPadding(element, ref v);
-                SetContentWidth(ref v, FormMetrics.TextAreaWidth(fonts, in v, cols, bar), borderBox);
+                SetContentWidth(ref v, FormMetrics.TextAreaWidth(fonts, in v, cols, bar, FormTheme == FormTheme.Ios), borderBox);
                 SetContentHeight(ref v, rows * FormMetrics.UsedLineHeight(fonts, in v), borderBox, stretchable: true);
                 break;
             }
