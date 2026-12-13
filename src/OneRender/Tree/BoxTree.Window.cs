@@ -118,6 +118,81 @@ public sealed partial class BoxTree
         return true;
     }
 
+    // Whether the nearest sibling of node s on one side that is not white space or undisplayed is a block box of container c (or already known to become one),
+    // or there is none.
+    private bool BlockSide(int s, bool before, int c)
+    {
+        StyledTree st = Styled;
+        int q = -1;
+        if (before)
+        {
+            // The styled tree links forward only: the nearest significant sibling before s is found from the first child (a short walk, or a decline).
+            int hops = 0;
+            for (int p = st.FirstChildOf(st.ParentOf(s)); p >= 0 && p != s; p = st.NextSiblingOf(p))
+            {
+                if (++hops > 64)
+                {
+                    return false;
+                }
+
+                if (!Insignificant(p))
+                {
+                    q = p;
+                }
+            }
+        }
+        else
+        {
+            int hops = 0;
+            for (int p = st.NextSiblingOf(s); p >= 0; p = st.NextSiblingOf(p))
+            {
+                if (++hops > 64)
+                {
+                    return false;
+                }
+
+                if (!Insignificant(p))
+                {
+                    q = p;
+                    break;
+                }
+            }
+        }
+
+        if (q < 0)
+        {
+            return true;
+        }
+
+        if ((StyledNodeKind)st.KindOf(q) != StyledNodeKind.Element)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues qv = ref st.Styles[st.StyleOf(q)];
+        if (_mark[q] == _markStamp)
+        {
+            return qv.Display.Outside == OuterDisplay.Block && !qv.Display.IsContents && !qv.IsOutOfFlow;
+        }
+
+        int qb = _nodeBox[q];
+        return qb >= 0 && _node[qb] == q && _parent[qb] == c && PlainBlockChild(qb);
+    }
+
+    // White space that collapses, and what is not displayed, leave no box between blocks.
+    private bool Insignificant(int q)
+    {
+        StyledTree st = Styled;
+        ref readonly ComputedValues qv = ref st.Styles[st.StyleOf(q)];
+        var qk = (StyledNodeKind)st.KindOf(q);
+        if (qk == StyledNodeKind.Text)
+        {
+            return st.TextOf(q).IsWhiteSpace() && qv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
+        }
+
+        return qk == StyledNodeKind.Element && qv.Display.IsNone;
+    }
+
     private bool PlainBlockChild(int b)
     {
         const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
@@ -262,7 +337,9 @@ public sealed partial class BoxTree
             ref readonly ComputedValues v = ref st.Styles[st.StyleOf(s)];
             if (kind == StyledNodeKind.Text)
             {
-                if (!st.TextOf(s).IsWhiteSpace() || v.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse)
+                // White space makes no box between blocks. Beside inline content it is part of a line (and of the anonymous box that wraps it), which only the
+                // full pass makes.
+                if (!st.TextOf(s).IsWhiteSpace() || v.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse || !BlockSide(s, true, c) || !BlockSide(s, false, c))
                 {
                     return WinNo();
                 }
