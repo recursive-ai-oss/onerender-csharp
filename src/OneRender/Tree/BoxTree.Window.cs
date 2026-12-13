@@ -14,8 +14,8 @@ public sealed partial class BoxTree
     // the edit, a box that leaves for another container) is left to the full regeneration.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; } = true;
+    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off by default: every change makes the container's children again. Tests that measure it turn it on.</summary>
+    internal static bool WindowedRegenerationEnabled { get; set; }
 
     /// <summary>
     /// Whether the rows of a long table body (or header or footer group) are made and dropped one by one where they stand. The rows are the group's only children and

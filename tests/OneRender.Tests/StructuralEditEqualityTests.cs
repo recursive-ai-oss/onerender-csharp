@@ -15,6 +15,8 @@ namespace OneRender.Tests;
 /// document exactly as a page built from the same document is: styles, boxes, layout, painted items and what hit testing answers. The
 /// selectors that reach siblings (adjacent and general sibling, :nth-child, :first/last-child, :only-child, :empty, :has) are in the sheet.
 /// </summary>
+[Collection("ContainedLayoutSwitch")]
+[WindowedRegeneration]
 public class StructuralEditEqualityTests
 {
     private const string Head =

@@ -16,6 +16,7 @@ namespace OneRender.Tests;
 /// Runs only when ONERENDER_TIMING is set; the figures are appended to ONERENDER_TIMING_OUT.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
+[WindowedRegeneration]
 public class TableEditTimingTests
 {
     [Theory]
