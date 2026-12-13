@@ -9,6 +9,7 @@ namespace OneRender.Tests;
 /// Random edit sequences on random pages: after every edit the incrementally updated page must equal a page built from scratch
 /// from the same content (styles, boxes, fragments, display list with ids).
 /// </summary>
+[Collection("ContainedLayoutSwitch")]
 public class IncrementalEqualityTests
 {
     internal static string Run(int firstSeed, int sessions, int steps, int size, bool calm = false, bool churn = false, bool fresh = false)

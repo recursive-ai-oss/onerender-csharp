@@ -13,6 +13,8 @@ namespace OneRender.Tests;
 /// A text field or text area whose paint changes in how many items it has (a line more, a first character, an IME underline, spelling marks, a selection of many
 /// lines) is painted again alone, over its old items, and the picture equals a full paint of the same page after every step.
 /// </summary>
+[Collection("ContainedLayoutSwitch")]
+[ReshapedSplice]
 public class EditUnitPaintTests
 {
     private const int W = 600, H = 400;

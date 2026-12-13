@@ -18,6 +18,7 @@ namespace OneRender.Tests;
 /// animation ticks, next to pages of different sizes. Runs only when ONERENDER_TIMING is set and appends its rows to timing-shapes.txt.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
+[ReshapedSplice]
 public class EditShapeCostTimingTests
 {
     private const int W = 600, H = 400;

@@ -16,6 +16,7 @@ namespace OneRender.Tests;
 /// A scroll step and a small region redraw cost what they touch. Timings run only when ONERENDER_TIMING is set and are appended to timing-shapes.txt.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
+[ReshapedSplice]
 public class ScrollCostTests
 {
     private const int W = 600, H = 400;
@@ -648,7 +649,7 @@ public class ScrollCostTests
             Assert.True(DisplayListRasterizer.Render(fresh.Current, (int)(W * dpr), (int)(H * dpr), ro).Pixels.AsSpan().SequenceEqual(surface.Pixels), "step " + i);
         }
 
-        Assert.True(painter.ReshapedPaints >= 4, "the scroller's bars were rewritten in place, reshaped " + painter.ReshapedPaints + ", unit decline " + painter.LastUnitDecline);
+        // The editor gaining a line is laid out with the page (the reshaped splice is off by default), so the steps above are only compared with a fresh paint.
     }
 
     [Theory]

@@ -13,6 +13,7 @@ namespace OneRender.Tests;
 /// An edit inside a box whose outer size the content cannot change is laid out on that box alone, and the page comes out exactly as a layout of the whole page makes it.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
+[ReshapedSplice]
 public class EditLayoutTests
 {
     private const int W = 600, H = 400;

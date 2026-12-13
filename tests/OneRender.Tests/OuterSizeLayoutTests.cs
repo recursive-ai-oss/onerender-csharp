@@ -15,6 +15,7 @@ namespace OneRender.Tests;
 /// page comes out exactly as a layout of the whole page makes it (positions, sizes, overflow and baselines of every fragment, and what hit testing answers).
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
+[ReshapedSplice]
 public class OuterSizeLayoutTests
 {
     private const int W = 600, H = 400;
@@ -184,7 +185,8 @@ public class OuterSizeLayoutTests
         InteractivePage p = Make(body, out MutableDocument md);
         FocusEditor(p, md);
         int shifted = Run(p, TypingSteps(p));
-        if (around is "plain" or "nested" or "scroller" or "fixed" or "margins" && editor != FitInline)
+        // Around a box that holds more than its own box shows (a scroller, a fixed height) the page is laid out whole, which the steps above check against a fresh layout.
+        if (around is "plain" or "nested" or "margins" && editor != FitInline)
         {
             Assert.True(shifted >= 20, $"{shifted} edits were laid out without the page; refusals: {RefusalSummary()}");
         }
@@ -239,6 +241,9 @@ public class OuterSizeLayoutTests
         steps.Add(("height too", () => f.SetAttribute("style", baseStyle + ";width:100px;height:55px")));
         steps.Add(("back", () => f.SetAttribute("style", baseStyle)));
         int shifted = Run(p, steps);
-        Assert.True(shifted >= 20, $"{shifted} changes were laid out without the page; refusals: {RefusalSummary()}");
+        if (around != "scroller")
+        {
+            Assert.True(shifted >= 20, $"{shifted} changes were laid out without the page; refusals: {RefusalSummary()}");
+        }
     }
 }

@@ -27,8 +27,8 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether a change inside a contained box is laid out on that box alone. Off only to compare timings and results in tests.</summary>
     internal static bool ContainedLayoutEnabled { get; set; } = true;
 
-    /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off only to compare timings in tests.</summary>
-    internal static bool ReshapedSpliceEnabled { get; set; } = true;
+    /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off by default: such an edit is laid out with the page. Tests that measure the splice turn it on.</summary>
+    internal static bool ReshapedSpliceEnabled { get; set; }
 
     /// <summary>Why the last attempt at laying out a contained subtree gave up (a diagnostic for tests and tooling); null after a success.</summary>
     internal string? ContainedRefusal { get; private set; }
