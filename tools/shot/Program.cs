@@ -107,6 +107,38 @@ if (args.Length > 1 && args[0] == "hyph")
     return 0;
 }
 
+//        OneRender.Shot boxes <WxH> <page.html>    prints the box of every element with a data-n attribute as JSON (x, y, w, h in css px), laid out with the iOS theme at
+//        the device pixel ratio of ONERENDER_SHOT_DPR (default 3) and the rounded line metrics Safari on iOS uses, to set beside what Safari reports for the same page.
+if (args.Length == 3 && args[0] == "boxes")
+{
+    string[] bwh = args[1].Split('x');
+    var bfonts = OneRender.Image.FontProviders.CreateDefault();
+    bfonts.Catalog.RoundLineMetricsUp = true;
+    float bdpr = float.TryParse(Environment.GetEnvironmentVariable("ONERENDER_SHOT_DPR"), System.Globalization.CultureInfo.InvariantCulture, out float b0) ? b0 : 3f;
+    string bsource = File.ReadAllText(args[2]);
+    var bp = OneRender.Interaction.InteractivePage.Create(bsource,
+        new OneRender.HtmlPageOptions(bfonts) { ViewportWidth = int.Parse(bwh[0], System.Globalization.CultureInfo.InvariantCulture), ViewportHeight = int.Parse(bwh[1], System.Globalization.CultureInfo.InvariantCulture),
+            DevicePixelRatio = bdpr, FormTheme = OneRender.Forms.FormTheme.Ios, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden, PrefersDarkColorScheme = Environment.GetEnvironmentVariable("ONERENDER_SHOT_DARK") == "1" });
+    var items = new List<string>();
+    void Walk(RecursiveAI.OneHtml.Node n)
+    {
+        for (RecursiveAI.OneHtml.Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.GetAttribute("data-n") is { Length: > 0 } name)
+            {
+                OneRender.Layout.Rect r = bp.Layout.GetBoundingClientRect(c);
+                items.Add(System.FormattableString.Invariant($"\"{name}\":{{\"x\":{r.X:0.##},\"y\":{r.Y:0.##},\"w\":{r.Width:0.##},\"h\":{r.Height:0.##}}}"));
+            }
+
+            Walk(c);
+        }
+    }
+
+    Walk(bp.Page.Document.DocumentElement);
+    Console.WriteLine("{\"items\":{" + string.Join(",", items) + "}}");
+    return 0;
+}
+
 //        OneRender.Shot metrics <WxH> <page.html>   prints the scroll metrics of the root and of every element with an id, as JSON like the browser's, with scrollbars hidden.
 if (args.Length == 3 && args[0] == "metrics")
 {
