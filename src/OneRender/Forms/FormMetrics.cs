@@ -29,7 +29,8 @@ internal static class FormMetrics
 
         try
         {
-            return fonts.Resolve(in v).PrimaryFace?.Face;
+            // The instance the style's size, weight and optical size choose, so a variable font is measured as it is drawn.
+            return fonts.Resolve(in v).PrimaryFace?.At((float)v.FontSize).Face;
         }
         catch (InvalidOperationException)
         {
@@ -104,15 +105,37 @@ internal static class FormMetrics
     /// The content width of a single-line text field with <paramref name="size"/> characters: (size − 1) average widths plus the
     /// widest glyph. Probe (Liberation Sans 13.33 px): size 1, 2, 10, 20, 40 give 25, 33, 97, 177, 337 px.
     /// </summary>
-    public static double TextFieldWidth(IFontProvider? fonts, in ComputedValues v, int size)
+    public static double TextFieldWidth(IFontProvider? fonts, in ComputedValues v, int size, bool safari = false)
     {
+        if (safari)
+        {
+            return (size * ZeroWidth(fonts, in v)) + 2;
+        }
+
         double a = AverageCharWidth(fonts, in v);
         return Math.Floor(((size - 1) * a) + MaxCharWidth(fonts, in v) + 0.75);
     }
 
     /// <summary>The content width of a textarea with <paramref name="cols"/> columns, with room for a vertical scrollbar when <paramref name="scrollbar"/> is true.</summary>
-    public static double TextAreaWidth(IFontProvider? fonts, in ComputedValues v, int cols, bool scrollbar) =>
-        Round(cols * AverageCharWidth(fonts, in v)) + (scrollbar ? ScrollbarWidth : 0);
+    public static double TextAreaWidth(IFontProvider? fonts, in ComputedValues v, int cols, bool scrollbar, bool safari = false) =>
+        (safari ? Math.Ceiling(cols * ZeroWidth(fonts, in v)) : Round(cols * AverageCharWidth(fonts, in v))) + (scrollbar ? ScrollbarWidth : 0);
+
+    /// <summary>
+    /// The advance of "0" in the instance of the primary face the style's size chooses (a variable font's optical size follows it), unrounded.
+    /// Probe (Safari on iOS, system-ui, <c>size=20</c>, no padding or border): the field is 20 zeros plus 2 px wide at 11, 16, 24 and 48 px
+    /// (141.875, 197.3125, 296.5469, 591.2188 px), and a textarea of 20 columns is that many zeros rounded up.
+    /// </summary>
+    public static double ZeroWidth(IFontProvider? fonts, in ComputedValues v)
+    {
+        FontFace? face = PrimaryFace(fonts, in v);
+        int g = face is null ? 0 : face.GetGlyphIndex('0');
+        if (face is null || face.UnitsPerEm <= 0 || g == 0)
+        {
+            return 0.5 * v.FontSize;
+        }
+
+        return face.GetAdvance(g) * v.FontSize / face.UnitsPerEm;
+    }
 
     /// <summary>The used line height of a style in px: its <c>line-height</c> when that is not <c>normal</c>, otherwise the rounded line spacing of the face.</summary>
     public static double UsedLineHeight(IFontProvider? fonts, in ComputedValues v)
