@@ -437,6 +437,21 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // True when the box of fragment f and each box above it hold no scrollable overflow beyond their border box.
+    private static bool OverflowIsBox(FragmentTree t, int f)
+    {
+        for (int c = f; c >= 0; c = t.ParentOf(c))
+        {
+            Rect r = t.BorderBoxOf(c), o = t.OverflowOf(c);
+            if (o.X != 0 || o.Y != 0 || o.Width != r.Width || o.Height != r.Height)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private bool TryLayoutShifted(BoxTree boxes, in LayoutInput input, FragmentTree output, int below = -1)
     {
         if (!ShiftedLayoutEnabled)
@@ -468,7 +483,7 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < boxes.OwnDirtyCount; i++)
         {
             int gone = boxes.OwnDirtyAt(i);
-            if (boxes.Make(gone).Kind == BoxKind.Container && LeftTheTree(boxes, gone))
+            if (LeftTheTree(boxes, gone))
             {
                 return ShiftRefuse("outer size: a block left the tree");
             }
@@ -508,6 +523,14 @@ public sealed partial class BlockLayoutEngine
         if (!SubtreeAllowsContainment(boxes, b))
         {
             return ShiftRefuse("outer size: anchors or paragraph records below the block");
+        }
+
+        // The allowed edit: a block of plain flow (no float, positioned or out-of-flow box, column or table inside it) whose box, and every box above it up to the
+        // root, has no scrollable overflow beyond its own border box. Then the figures of the boxes above follow from the block's size alone (a height that
+        // moves what lies below it), and nothing that sticks out can be what a figure was made from. Anything else is laid out whole.
+        if (boxes.HazardOf(b.Index) != 0 || !OverflowIsBox(output, dst))
+        {
+            return ShiftRefuse("outer size: something sticks out of the block or the boxes above it, or floats or is positioned inside");
         }
 
         // What the box measured before; the layout below gives the new figures.
@@ -558,6 +581,11 @@ public sealed partial class BlockLayoutEngine
 
         Rect newBox = mini.BorderBoxOf(0);
         Rect newOv = mini.OverflowOf(0);
+        if (newOv.X != 0 || newOv.Y != 0 || newOv.Width != newBox.Width || newOv.Height != newBox.Height)
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: the block's own overflow reaches beyond its box");
+        }
         double newBase = mini.BaselineOf(0);
         double oldMl = oldBox.X - pBorder.Left - pPad.Left;
         if (Math.Abs(margins.Left - oldMl) > 1e-9 || !mini.SameEdgesAs(0, output, dst) || (FragmentKind)mini.KindOf(0) != FragmentKind.Box)

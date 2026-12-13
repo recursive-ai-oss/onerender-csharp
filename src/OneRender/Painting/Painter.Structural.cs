@@ -785,6 +785,13 @@ public sealed partial class Painter
         _spanStart[f] = -1;
         _spanCount[f] = 0;
         Visit(f);
+        // The allowed fragments: plain text, lines and boxes with no stacking, clip, atomic, scroll, sticky, anchor, decoration or outline of their own. What
+        // their items are and where they go then follows from the tree order alone.
+        if ((_flags[f] & ~FlagIsText) != 0 || _jflags[f] != 0)
+        {
+            return MFail();
+        }
+
         if (_noPatch || _sortCount != sortBefore || _hid[f] != 0 || (_flags[f] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 || _scrollerFor[f] >= 0 || _stickyAbove[f] >= 0
             || _contentLater[f] || _bordersLater[f] || (_phaseOf[f] >> 40) is 1 or 2 || kind == FragmentKind.Box && !PlainJ(_jflags[f]))
         {
@@ -856,9 +863,9 @@ public sealed partial class Painter
                 continue;
             }
 
-            // A box that paints its content as one unit (an inline-block, a scroll container, a sticky or anchored box) keeps its items together in a span of its own
-            // or elsewhere; passing it on the way back, whatever its span says, would put the new items before what it painted.
-            if ((_flags[g] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 && !IsAncestorOf(g, f))
+            // Allowed to stand between the added fragment and the one its items follow: an ancestor (checked on its own), or a plain fragment, which has no scope,
+            // clip, effect or box of its own to paint inside. Anything else could put its items anywhere among the ones that are added.
+            if (!IsAncestorOf(g, f) && ((_flags[g] & ~FlagIsText) != 0 || _jflags[g] != 0))
             {
                 return MFail();
             }

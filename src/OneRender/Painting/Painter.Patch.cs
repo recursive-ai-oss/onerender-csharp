@@ -272,6 +272,11 @@ public sealed partial class Painter
 
         BoxTree boxes = fragments.Boxes;
         DisplayList list = retained.Current;
+        if (boxes.TouchedExotic)
+        {
+            return false;
+        }
+
         if ((boxes.TouchedOverflow && !boxes.TouchedOverflowOnlyByRegeneration) || list.Count != _journalItems || list.PayloadSize > (2 * _journalPayload) + 4096 || list.Rewriting)
         {
             return false;

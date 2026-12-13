@@ -41,6 +41,11 @@ public sealed partial class BoxTree
     /// <summary>How many boxes had their style or text patched since <see cref="ClearTouched"/> (a box can appear twice).</summary>
     internal int TouchedCount => _touchedCount;
 
+    private bool _touchedExotic;
+
+    /// <summary>True when a style change since the touched list was cleared involved a transform or an effect on either side.</summary>
+    internal bool TouchedExotic => _touchedExotic;
+
     internal int TouchedAt(int i) => _touched[i];
 
     /// <summary>True when the box at this position of the touched list was touched only because its text changed, not its style: the fragments that look different are the ones layout changed.</summary>
@@ -49,6 +54,7 @@ public sealed partial class BoxTree
     /// <summary>Forgets the touched boxes once paint has used them; the list is trusted again from here.</summary>
     internal void ClearTouched()
     {
+        _touchedExotic = false;
         _touchedCount = 0;
         _touchedOverflow = false;
         _otherOverflow = false;
@@ -381,6 +387,15 @@ public sealed partial class BoxTree
             {
                 StyleId sid = st.StyleOf(node);
                 bool layout = !ComputedValues.DiffersOnlyInPaint(in st.Styles[st.OldStyleOf(node)], in st.Styles[sid]);
+                // A style on either side that makes a transform or an effect (blend, filter, opacity below one, clip, mask) changes which scopes the box paints inside,
+                // which only a full paint writes: the painter patches in place only paint changes of plain boxes.
+                ref readonly ComputedValues was = ref st.Styles[st.OldStyleOf(node)];
+                ref readonly ComputedValues now = ref st.Styles[sid];
+                if (was.HasTransform || now.HasTransform || was.CreatesEffectContext || now.CreatesEffectContext)
+                {
+                    _touchedExotic = true;
+                }
+
                 for (int b = principal; b >= 0; b = _nextPiece[b])
                 {
                     PatchStyle(b, sid, layout);

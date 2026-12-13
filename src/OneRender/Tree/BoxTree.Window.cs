@@ -193,6 +193,55 @@ public sealed partial class BoxTree
         return qk == StyledNodeKind.Element && qv.Display.IsNone;
     }
 
+    // The allowed new row: its whole subtree is plain flow (blocks, inlines, text, table parts), with no float, position, transform, effect, overflow clip,
+    // list item, form control, replaced content, contents or multi-column box. Then the boxes it makes depend on nothing outside it and its paint is its own.
+    private bool PlainSubtree(int root)
+    {
+        StyledTree st = Styled;
+        int visited = 0;
+        int a = root;
+        while (a >= 0)
+        {
+            if (++visited > 512)
+            {
+                return false;
+            }
+
+            if (st.KindOf(a) == (byte)StyledNodeKind.Element)
+            {
+                ref readonly ComputedValues v = ref st.Styles[st.StyleOf(a)];
+                DisplayType d = v.Display;
+                if (!d.IsNone)
+                {
+                    bool flow = d.Inside == InnerDisplay.Flow || d.Outside == OuterDisplay.TableInternal;
+                    if (!flow || d.IsContents || d.IsRunIn || d.IsListItem || v.IsOutOfFlow || v.Floating != FloatKind.None || v.Position != PositionKind.Static || v.HasTransform
+                        || v.CreatesEffectContext || v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment || v.IsMulticol
+                        || v.Control != Forms.ControlKind.None || st.ReplacedOf(a) != ReplacedKind.None || v.WritingMode != WritingModeKind.HorizontalTb || v.TextDecorationLine != TextDecorationLines.None
+                        || v.HasOutline || v.TextCombineUpright != TextCombineKind.None || v.Contain != ContainParts.None)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            int c = st.FirstChildOf(a);
+            if (c >= 0)
+            {
+                a = c;
+                continue;
+            }
+
+            while (a >= 0 && a != root && st.NextSiblingOf(a) < 0)
+            {
+                a = st.ParentOf(a);
+            }
+
+            a = a == root ? -1 : st.NextSiblingOf(a);
+        }
+
+        return true;
+    }
+
     private bool PlainBlockChild(int b)
     {
         const ushort Bad = (ushort)(BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.OutOfFlow | BoxTraits.OutsideMarker | BoxTraits.CombinedText | BoxTraits.RubyOrphans);
@@ -356,6 +405,11 @@ public sealed partial class BoxTree
             if (d.IsNone)
             {
                 continue;
+            }
+
+            if (!PlainSubtree(s))
+            {
+                return WinNo();
             }
 
             if (group)
