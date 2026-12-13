@@ -114,11 +114,45 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // An inline-block, a form control, a float or a positioned box among the inline content paints items of its own, in the middle of the block's: the painter
+    // cannot swap the block's items for new ones around it, so it would paint the whole page. The page is laid out whole instead, which it patches in place.
+    private static bool HoldsBoxWithContext(BoxTree boxes, int box)
+    {
+        int ch = boxes.FirstChildOf(box);
+        while (ch >= 0)
+        {
+            if (boxes.Make(ch).Kind == BoxKind.Container)
+            {
+                return true;
+            }
+
+            int next = boxes.FirstChildOf(ch);
+            while (next < 0)
+            {
+                next = boxes.NextSiblingOf(ch);
+                if (next >= 0)
+                {
+                    break;
+                }
+
+                ch = boxes.ParentOf(ch);
+                if (ch < 0 || ch == box)
+                {
+                    return false;
+                }
+            }
+
+            ch = next;
+        }
+
+        return false;
+    }
+
     private bool IsFlowBoundary(BoxTree boxes, Box c)
     {
         if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
             || (c.Flags & (BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
-            || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !AnonymousBlockLayoutEnabled || !OnlyInlineBoxesChanged(boxes)))
+            || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !AnonymousBlockLayoutEnabled || !OnlyInlineBoxesChanged(boxes) || HoldsBoxWithContext(boxes, c.Index)))
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
             return FlowNo(1);
