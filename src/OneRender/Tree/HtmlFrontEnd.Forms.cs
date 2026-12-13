@@ -56,6 +56,14 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // The control an element is on this page: with the iOS theme a list box is a drop-down too, since Safari on iOS shows `multiple` and `size` as a
+    // pill that opens the system's list (the listing of options is not drawn).
+    private ControlKind ClassifyHere(Node element)
+    {
+        ControlKind kind = Classify(element);
+        return kind == ControlKind.SelectList && FormTheme == FormTheme.Ios ? ControlKind.SelectMenu : kind;
+    }
+
     // The type attribute is compared as a span so that restyling a control (a hover, a ticked box) allocates nothing.
     internal static ControlKind ClassifyInput(ReadOnlySpan<char> type)
     {
@@ -277,7 +285,8 @@ public sealed partial class HtmlFrontEnd
         }
 
         // A stand-in for auto: an absolutely positioned input with both insets still stretches (CSS Position 3 §5.3, semi-replaced elements).
-        SetContentWidth(ref v, Math.Round(v.FontSize * 18.96, MidpointRounding.AwayFromZero), borderBox: false);
+        // Safari on iOS: about 23.5 em, whatever the label (222 px at 9 px, 372 at 16, 753 at 32, iOS simulator).
+        SetContentWidth(ref v, Math.Round(v.FontSize * (FormTheme == FormTheme.Ios ? 23.5 : 18.96), MidpointRounding.AwayFromZero), borderBox: false);
 
         if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
         {
@@ -780,7 +789,7 @@ public sealed partial class HtmlFrontEnd
             style = _tree.Styles.Derive(style, in uv);
         }
 
-        ControlKind kind = Classify(element);
+        ControlKind kind = ClassifyHere(element);
         if (kind == ControlKind.None)
         {
             if (IsHtmlTag(element, "option"))
@@ -877,6 +886,7 @@ public sealed partial class HtmlFrontEnd
                     size = n;
                 }
 
+                IosFieldPadding(element, ref v);
                 double line = FormMetrics.UsedLineHeight(fonts, in v);
                 double fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, size);
                 if (kind == ControlKind.TextField && string.Equals(element.GetAttribute("type"), "number", StringComparison.OrdinalIgnoreCase)
@@ -999,6 +1009,7 @@ public sealed partial class HtmlFrontEnd
                 // CSS UI 4 §6.1: with resize: none the textarea has no resize handle. A textarea nobody declared resize for keeps its default handle.
                 v.ResizeNone |= !_current.IsNull && _current.GetStyle(element) is { } cs && cs.IsDeclared("resize") && string.Equals(cs.GetComputedValue("resize"), "none", StringComparison.Ordinal);
                 bool bar = v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll;
+                IosFieldPadding(element, ref v);
                 SetContentWidth(ref v, FormMetrics.TextAreaWidth(fonts, in v, cols, bar), borderBox);
                 SetContentHeight(ref v, rows * FormMetrics.UsedLineHeight(fonts, in v), borderBox, stretchable: true);
                 break;
@@ -1063,6 +1074,10 @@ public sealed partial class HtmlFrontEnd
         {
             case ControlKind.TextField when FormTheme == FormTheme.Ios && string.Equals(element.GetAttribute("type"), "search", StringComparison.OrdinalIgnoreCase):
                 // The painter draws a magnifier at the start of an iOS search field; this marks the field.
+                v.ControlFraction = 1;
+                break;
+            case ControlKind.SelectMenu when FormTheme == FormTheme.Ios && element.HasAttribute("multiple"):
+                // The painter draws three dots in place of the chevrons of a multiple drop-down.
                 v.ControlFraction = 1;
                 break;
             case ControlKind.Checkbox:
@@ -1276,7 +1291,7 @@ public sealed partial class HtmlFrontEnd
     internal void RefreshContent(Node element, int idx)
     {
         element = DocumentSnapshots.Current(element);
-        ControlKind kind = Classify(element);
+        ControlKind kind = ClassifyHere(element);
         if (kind != ControlKind.SelectMenu)
         {
             return;
@@ -1422,7 +1437,7 @@ public sealed partial class HtmlFrontEnd
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text
     // rounded up plus those 20 px. The height is the rounded ascent and descent plus 2 px of padding inside the borders.
-    private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
+    private void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
         // CSS Containment 2 §3.1: with size containment the options give no size, so the select is as wide as an empty one.
@@ -1436,12 +1451,14 @@ public sealed partial class HtmlFrontEnd
                 {
                     // Probe: an option inside an optgroup is indented 15 px in the list, and the select is as wide as the list.
                     double indent = !o.Parent.Equals(select) && IsHtmlTag(o.Parent, "optgroup") ? 15 : 0;
-                    widest = Math.Max(widest, fonts.Shape(label, in v).Width + indent);
+                    // The letter spacing of the theme's small text is part of the width Safari on iOS gives the drop-down; the shaper leaves it out.
+                    double spacing = FormTheme == FormTheme.Ios && v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value * label.Length : 0;
+                    widest = Math.Max(widest, fonts.Shape(label, in v).Width + indent + spacing);
                 }
             }
         }
 
-        if (fonts is not null && select.HasAttribute("multiple"))
+        if (fonts is not null && select.HasAttribute("multiple") && FormTheme != FormTheme.Ios)
         {
             // HTML §15.5.14: a multiple drop-down is wide enough for its "N selected" text.
             widest = Math.Max(widest, fonts.Shape("1 selected", in v).Width);
@@ -1455,8 +1472,10 @@ public sealed partial class HtmlFrontEnd
             v.ControlInnerPadding = 20 * v.Zoom;
             // The arrow sits at the end of the line, so a right-to-left drop-down keeps the room for it on the left (the painter puts it there).
             bool arrowLeft = v.Direction == DirectionKind.Rtl && v.WritingMode == WritingModeKind.HorizontalTb;
-            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + ((arrowLeft ? 16 : 4) * v.Zoom));
-            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + ((arrowLeft ? 4 : 16) * v.Zoom));
+            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + (arrowLeft ? (FormTheme == FormTheme.Ios ? 7.6 + (0.76 * v.FontSize) : 16 * v.Zoom) : 4 * v.Zoom));
+            // Safari on iOS leaves room for the chevrons that grows with the text: 14 px at 11 px, 30 at 32 (iOS simulator).
+            double room = FormTheme == FormTheme.Ios ? 7.6 + (0.76 * v.FontSize) : 16 * v.Zoom;
+            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + (arrowLeft ? 4 * v.Zoom : room));
             v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + v.Zoom);
             v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + v.Zoom);
         }
@@ -1477,6 +1496,41 @@ public sealed partial class HtmlFrontEnd
         SetContentHeight(ref v, line, borderBox, stretchable: true);
         SingleLine(ref v);
         CenterVertically(ref v, line, borderBox);
+    }
+
+    // Safari on iOS pads a text field or text area by a quarter of the font size above and below and half of it at the sides, rounded down to whole
+    // pixels (9 to 32 px measured in the iOS simulator), inside a border that takes one pixel of layout and paints half of one. The border here is
+    // as wide as a whole device pixel, so the padding makes up what it lacks and the box is the size Safari's is at any device pixel ratio.
+    // An author's padding or border replaces all of it.
+    private void IosFieldPadding(Node element, ref ComputedValues v)
+    {
+        if (FormTheme != FormTheme.Ios || v.AppearanceDisabled)
+        {
+            return;
+        }
+
+        ComputedStyle? authored = _current.IsNull ? null : _current.GetStyle(element);
+        double em = v.FontSize;
+        double across = Math.Floor(0.5 * em), along = Math.Floor(0.25 * em);
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-top"))
+        {
+            v.PaddingTop = Length.FromPx(Math.Max(0, along + 1 - v.BorderTopWidth));
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-bottom"))
+        {
+            v.PaddingBottom = Length.FromPx(Math.Max(0, along + 1 - v.BorderBottomWidth));
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-left"))
+        {
+            v.PaddingLeft = Length.FromPx(Math.Max(0, across + 1 - v.BorderLeftWidth));
+        }
+
+        if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-right"))
+        {
+            v.PaddingRight = Length.FromPx(Math.Max(0, across + 1 - v.BorderRightWidth));
+        }
     }
 
     // The inner text of a text field, button or drop-down is centered in the content box when the box is taller than the text (UA rule
@@ -1674,7 +1728,8 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        return chosen.IsNull ? first : chosen;
+        // A list shown as a pill (iOS) has no first-option fallback: nothing selected shows nothing.
+        return chosen.IsNull && !IsListbox(select) ? first : chosen;
     }
 
     // ---- the text a control shows ----
