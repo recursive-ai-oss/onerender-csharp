@@ -113,6 +113,25 @@ public class ScrollCullTests
     }
 
     [Fact]
+    public void AScrollPastTheMarginOfAPaintThatLeftNothingOutStillShowsAFreshPaint()
+    {
+        // A positioned scroller whose positioned child overflows it: nothing is far enough away at position 0 to be left out, and at the end
+        // of its range the first line is. The patched list keeps it (clipped away); the pixels are those of a fresh paint (found by the fuzzer).
+        HtmlPage page = HtmlPage.Create("<v id=v style='position:absolute;overflow:auto'><div style=position:absolute>$$$$$$$$$$$$$$$$$<v></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = W, ViewportHeight = H });
+        var options = new PaintOptions(W, H) { Scroll = page.Scroll };
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        painter.Paint(page.Fragments, retained, options);
+        foreach (double y in new[] { 94.0, 192, 290, 0 })
+        {
+            page.Scroll.SetOffset(BoxOf(page, "v"), 0, y);
+            Assert.True(painter.PatchScroll(retained) >= 0);
+            Assert.Equal(Pixels(Reference(page, options)), Pixels(retained.Current));
+        }
+    }
+
+    [Fact]
     public void AScrollInsideTheMarginOnlyMovesTheContent()
     {
         HtmlPage page = HtmlPage.Create(RowsPage(3000), new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = W, ViewportHeight = H });

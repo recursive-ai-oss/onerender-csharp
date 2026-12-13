@@ -286,6 +286,22 @@ internal static class Targets
         var options = new PaintOptions(400, 300) { Scroll = scroll };
         var painter = new Painter();
         var retained = new RetainedDisplayList();
+        // Item for item equality holds for paints that leave nothing out: a paint leaves out what a scroll container cannot show, around the
+        // position it was made at, so a list moved by a patch and one painted at the new position differ in what they leave out, not in pixels
+        // (ScrollCullTests compare pixels).
+        Painter.DisableCulling = true;
+        try
+        {
+            PositioningScrollPatches(frags, boxes, scroll, options, painter, retained, salt);
+        }
+        finally
+        {
+            Painter.DisableCulling = false;
+        }
+    }
+
+    private static void PositioningScrollPatches(FragmentTree frags, BoxTree boxes, ScrollState scroll, PaintOptions options, Painter painter, RetainedDisplayList retained, byte salt)
+    {
         painter.Paint(frags, retained, options);
         for (int k = 0; k < 3 && boxes.Count > 0; k++)
         {
