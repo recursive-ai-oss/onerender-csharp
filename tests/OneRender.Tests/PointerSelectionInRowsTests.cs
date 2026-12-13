@@ -87,3 +87,21 @@ public class PointerSelectionInRowsTests
         Assert.Equal("Person 0person0@example.com", got.Replace("\n", string.Empty, StringComparison.Ordinal));
     }
 }
+
+/// <summary>A press past the end of a line in a block that is not the last puts the caret at the end of that line, not in the next block.</summary>
+public class CaretPastTheEndOfStackedBlocksTests
+{
+    private const string Stacked =
+        "<div id=col style='position:absolute;left:68px;top:20px;width:352px;font:14px/20px sans-serif'>" +
+        "<div id=name style='font-weight:500'>Person 0</div><div id=mail>person0@example.com</div></div>";
+
+    [Fact]
+    public void ABlankPressInTheFirstBlockStaysInTheFirstBlock()
+    {
+        InteractivePage p = Ix.Page(Stacked, 440, 120);
+        var r = p.Layout.GetBoundingClientRect(Ix.Id(p, "name"));
+        Assert.True(p.CaretPositionFromPoint(r.X + r.Width / 2, r.Y + r.Height / 2, out Node text, out int off));
+        Assert.Equal("name", Ix.IdOf(text.Parent));
+        Assert.Equal(8, off);
+    }
+}

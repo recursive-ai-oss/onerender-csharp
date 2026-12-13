@@ -493,6 +493,14 @@ public sealed partial class InteractivePage
     /// (CSS Overflow 3: only <c>auto</c> and <c>scroll</c> are user-scrollable), then the viewport. A container already at its limit in
     /// the direction of a delta passes that delta on.
     /// </summary>
+    // A page step is a fraction of the scrollport, cut down to whole device pixels: scroll positions of a key press land on device pixels, so
+    // the content stays on the pixel grid it was painted on (CSS Overflow 3 leaves the amount to the user agent).
+    private double PageStep(double extent)
+    {
+        double d = _options.DevicePixelRatio > 0 ? _options.DevicePixelRatio : 1;
+        return Math.Max(_io.LineScrollPixels, Math.Floor(extent * _io.PageScrollFraction * d) / d);
+    }
+
     private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition)
     {
         bool moved = false;
@@ -509,7 +517,7 @@ public sealed partial class InteractivePage
             ScrollRange r = _hits.RangeOf(cur);
             if (pageY)
             {
-                dy = pageSign * Math.Max(_io.LineScrollPixels, _queries.ScrollportLayoutOf(cur).Height * _io.PageScrollFraction);
+                dy = pageSign * PageStep(_queries.ScrollportLayoutOf(cur).Height);
             }
 
             Box box = _page.Boxes.Make(_page.Fragments.Make(cur).Box.Index);
@@ -547,7 +555,7 @@ public sealed partial class InteractivePage
         {
             if (pageY)
             {
-                dy = pageSign * Math.Max(_io.LineScrollPixels, _options.ViewportHeight * _io.PageScrollFraction);
+                dy = pageSign * PageStep(_options.ViewportHeight);
             }
 
             ViewportOverflow.Resolve(_page.Boxes, out OverflowKind vox, out OverflowKind voy, out _);
