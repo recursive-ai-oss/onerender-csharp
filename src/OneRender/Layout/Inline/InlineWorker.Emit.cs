@@ -711,16 +711,19 @@ internal sealed partial class InlineWorker
                 bool textRow = FindRubyBaseRow(colFrag, out _, out _, out _, out double rowH) && rowH <= Math.Max(ob.A + ob.D + ob.HL + ob.HB, LineHeightOf(in av, ra, rd, rgap)) + 0.001;
                 double inset = !textRow || HoldsRubyColumn(colFrag) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
                 double room = !textRow ? 0 : _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
-                RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
+                RubyOverlap(_out.Make(el.Frag), ob.HL, ob.HB, inset, room, ref el);
+                FitUnderAnnotationBoxes(_out.Make(el.Frag));
             }
 
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
             if (!_lineLast && el.RubyUnder > 0)
             {
-                // Browsers let an under annotation reach into the line that follows by the half-leading below the base: a line with more
-                // after it grows by the annotation less twice that half-leading, the last line of a block by the annotation less once
-                // (measured in Chrome 156 for line-heights 20, 24 and 30 px).
-                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HB));
+                // Browsers let an under annotation reach into the line that follows: that line's text starts a tenth of the base font size
+                // (whole pixels) above the annotation's bottom edge, inside its own half-leading above the text. So a line with more after
+                // it grows by the annotation less the half-leading below the base (already taken off) and less that reach and half-leading.
+                // The last line of a block grows by the annotation less the half-leading below only. Measured in Chrome 156 at line-heights
+                // 20, 22, 24 and 30 px on 16 and 20 px text.
+                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HL + Math.Floor(av.FontSize * 0.1)));
             }
             if (el.NoLine)
             {

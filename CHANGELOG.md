@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `ruby-position: under`: a line with an annotation under its base grows as in Chrome 156 (a line with more after it by the annotation less its half-leading below and the reach the next line's text takes under it; the last line by the annotation less the half-leading below, which a line shorter than its text makes negative), and the annotation's own box is its font's content area, reaching up into the base row by what its `line-height` leaves out, so annotation boxes, the lines around them and everything below sit where Chrome puts them (heights 2 px too tall, annotation boxes 2 to 4 px short and low).
+- A `line-clamp: auto` container that cut lines keeps the block size its `max-height` allows, as in Chrome, instead of shrinking to the lines that stayed.
+
 ## [1.8.0] - 2026-12-13
 
 ### Added

@@ -89,6 +89,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // A line-clamp container with a limit (LineClamp.cs): the lines it may still show before its clamp point.
         public bool Clamp;
         public bool ClampAuto;
+
+        // With max-lines: auto cutting lines, the content-box block size the container keeps (NaN when nothing was cut).
+        public double ClampBlockSize;
         public bool ClampNotImmediate;
         public int ClampLeft;
         // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
