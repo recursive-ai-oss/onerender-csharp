@@ -102,7 +102,7 @@ public sealed partial class InteractivePage
                     first = o;
                 }
 
-                if (IsOptionSelected(o))
+                if (IsOptionSelectedCore(o))
                 {
                     any = true;
                     entries.Append(name, OptionValue(o));

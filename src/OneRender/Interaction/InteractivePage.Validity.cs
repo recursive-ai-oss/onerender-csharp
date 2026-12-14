@@ -95,13 +95,46 @@ public sealed partial class InteractivePage
             return;
         }
 
+        ulong key = ValidityKey(control);
         if (message.Length == 0)
         {
-            _customValidity.Remove(ValidityKey(control));
+            _customValidity.Remove(key);
         }
         else
         {
-            _customValidity[ValidityKey(control)] = message;
+            _customValidity[key] = message;
+        }
+
+        FeedCustomValidity(control, key, message.Length > 0);
+    }
+
+    // The controls whose Valid form state is the page's own report of a custom error, not the host's: it is taken back when the message is cleared.
+    private readonly HashSet<ulong> _customInvalid = [];
+
+    // A custom error makes the control suffer from a custom error, so :invalid matches it and the form that owns it (HTML §4.10.20.3, Selectors 4
+    // §6.3). The cascade learns validity only through the Valid form state, so the error goes there; a validity the host reported itself wins.
+    private void FeedCustomValidity(Node control, ulong key, bool error)
+    {
+        if (!error && !_customInvalid.Contains(key))
+        {
+            return;
+        }
+
+        MutableNode m = _bridge.ToMutable(control);
+        if (m.IsNull)
+        {
+            return;
+        }
+
+        bool? now = _bridge.Doc.GetFormState(m, FormStateKind.Valid);
+        if (error && now is null)
+        {
+            _customInvalid.Add(key);
+            _carriedOutcome |= SetHostFormState(control, FormStateKind.Valid, false, default);
+        }
+        else if (!error && _customInvalid.Remove(key) && now == false)
+        {
+            _carriedOutcome |= SetHostFormState(control, FormStateKind.Valid, null, default);
         }
     }
 
@@ -653,7 +686,7 @@ public sealed partial class InteractivePage
         {
             for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
             {
-                if (IsOptionSelected(o))
+                if (IsOptionSelectedCore(o))
                 {
                     return false;
                 }

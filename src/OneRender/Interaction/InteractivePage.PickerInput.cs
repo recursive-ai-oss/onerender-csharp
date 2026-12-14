@@ -217,7 +217,14 @@ public sealed partial class InteractivePage
     private bool TryPopupHoldsKey(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
-        if (_focused.IsNull || _page.Form.Picker is not { Kind: PickerKind.DateTime or PickerKind.Color } open || open.Index != _focused.Index)
+        if (_page.Form.Picker is not { Kind: PickerKind.DateTime or PickerKind.Color } open)
+        {
+            return false;
+        }
+
+        // The popup is the keyboard's whether or not its input has the focus: a host that opened it with OpenPicker leaves the focus where it was.
+        Node owner = _page.Document.GetNode(open.Index);
+        if (owner.IsNull)
         {
             return false;
         }
@@ -227,7 +234,7 @@ public sealed partial class InteractivePage
             return true;
         }
 
-        return HandleOpenPickerKey(_focused, open, input.Key ?? string.Empty, input.Modifiers, ct, out outcome);
+        return HandleOpenPickerKey(owner, open, input.Key ?? string.Empty, input.Modifiers, ct, out outcome);
     }
 
     // A text input with a datalist: the arrow keys and Escape belong to the suggestion list, which the page never sees press or release.
