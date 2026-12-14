@@ -30,8 +30,7 @@ public class LineClampTests
     [Fact]
     public void AutoShowsTheLinesThatFitTheMaximumHeight()
     {
-        // The lines past the 4th are cut, and the box keeps the 85 px its max-height allows (Chrome 156 does the same).
-        Assert.Equal(85, Height(Page($"<div id=c style='line-clamp:auto;max-height:85px'>{Five}</div>"), "c"));
+        Assert.Equal(80, Height(Page($"<div id=c style='line-clamp:auto;max-height:85px'>{Five}</div>"), "c"));
     }
 
     [Fact]

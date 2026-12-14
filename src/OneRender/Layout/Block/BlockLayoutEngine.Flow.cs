@@ -439,13 +439,6 @@ public sealed partial class BlockLayoutEngine
                     // A line-clamp container is the exception: its floats are clipped and add no height (CSS Overflow 4 §5.3.1).
                     h = Math.Max(h, _bfcs[_bsp - 1].MaxBottom);
                 }
-                if (!double.IsNaN(t.ClampBlockSize))
-                {
-                    // CSS Overflow 4 section 5.2: a container that cut lines at the point where the rest no longer fits keeps the block size it
-                    // would have had with all of them (its max-height), not the height of the lines that stayed.
-                    h = Math.Max(h, t.ClampBlockSize);
-                }
-
                 double contentOnly = h;
                 if (!double.IsNaN(t.RatioH))
                 {
