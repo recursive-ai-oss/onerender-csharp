@@ -13,6 +13,11 @@ namespace OneRender.Tests;
 /// What an app-sized page costs: a blinking caret repaints only the caret, and a checker answering every paragraph of a long text
 /// does not make the page paint again and again. The tests count operations, not time.
 /// </summary>
+[CollectionDefinition("ProcessMemory", DisableParallelization = true)]
+public sealed class ProcessMemoryGroup;
+
+// The two memory tests read the whole process's heap, so no other test may allocate or free beside them: the class runs alone.
+[Collection("ProcessMemory")]
 public class AppScaleTests
 {
     private const int W = 600, H = 400;
@@ -276,6 +281,18 @@ public class AppScaleTests
         Assert.True(shaper.CachedRuns >= 900);
     }
 
+    // A full blocking collection that also lets finalizers run, so a reading counts only what is still reachable.
+    private static long Settled()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        return GC.GetTotalMemory(true);
+    }
+
     [Fact]
     public void TrimmingFreesWhatTheNextUpdateReusesAndChangesNothingShown()
     {
@@ -286,11 +303,11 @@ public class AppScaleTests
         s.Page.Resize(W, H);
         s.Paint();
         byte[] before = s.Png();
-        long held = GC.GetTotalMemory(true);
+        long held = Settled();
 
         s.Page.TrimMemory();
         s.List.TrimMemory();
-        long freed = held - GC.GetTotalMemory(true);
+        long freed = held - Settled();
 
         // Several hundred bytes per row: the second fragment tree, the layout records and the second display list.
         Assert.True(freed > 3000L * 2000, $"freed {freed} bytes");
@@ -319,11 +336,11 @@ public class AppScaleTests
         // The first look notes the layout; the trim is due IdleTrimMs later, and nothing is freed before then.
         s.Page.Advance(1000);
         Assert.Equal(3000, s.Page.NextIdleTrimTime(1000));
-        long held = GC.GetTotalMemory(true);
+        long held = Settled();
         s.Page.Advance(2900);
-        Assert.True(held - GC.GetTotalMemory(true) < 3000L * 200, "freed early");
+        Assert.True(held - Settled() < 3000L * 200, "freed early");
         s.Page.Advance(3000);
-        long freed = held - GC.GetTotalMemory(true);
+        long freed = held - Settled();
         Assert.True(freed > 3000L * 2000, $"freed {freed} bytes");
         Assert.Equal(double.PositiveInfinity, s.Page.NextIdleTrimTime(3000));
         Assert.Equal(before, s.Png());
