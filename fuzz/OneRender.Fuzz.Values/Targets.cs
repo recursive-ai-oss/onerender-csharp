@@ -272,7 +272,7 @@ internal static class Targets
             Rect o = f.ScrollableOverflow;
             if (!double.IsFinite(r.X + r.Y + r.Width + r.Height) || double.IsNaN(o.X + o.Y + o.Width + o.Height))
             {
-                throw new InvalidOperationException("non-finite geometry in " + f);
+                throw new InvalidOperationException("non-finite geometry in " + f + ": border box " + r + ", scrollable overflow " + o);
             }
         }
 
