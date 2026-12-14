@@ -21,7 +21,9 @@ public class RubyUnderLineHeightTests
     public void EveryBoxIsWhereChromeHasIt(string name)
     {
         string dir = Path.Combine(AppContext.BaseDirectory, "testdata", "ruby-under");
-        string html = File.ReadAllText(Path.Combine(dir, name + ".html"));
+        // The reference browser does not implement line-clamp: auto, so the boxes it measured are those of the unclamped page; clamping is
+        // CSS Overflow 4 behaviour and is tested in LineClampTests.
+        string html = File.ReadAllText(Path.Combine(dir, name + ".html")).Replace("line-clamp:auto;", "");
         using JsonDocument expect = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, name + ".json")));
 
         var boxList = GeometryProbe.LayOut(html, null, null, 1280, 720, FontProviders.ForCurrentThread());

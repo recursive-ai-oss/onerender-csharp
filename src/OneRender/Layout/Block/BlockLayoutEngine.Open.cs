@@ -101,7 +101,6 @@ public sealed partial class BlockLayoutEngine
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
         bool clampFromFit = false;
-        double clampBlockSize = double.NaN;
         bool clampNotImmediate = false;
         bool clampDiscard = false;
         int clampKeep = 0;
@@ -110,7 +109,6 @@ public sealed partial class BlockLayoutEngine
             _probeNotImmediate = false;
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
             clampNotImmediate = clampFromFit && _probeNotImmediate;
-            clampBlockSize = clampFromFit ? _probeLimit : double.NaN;
             clampKeep = _lastKeep;
             _lastKeep = 0;
             f = ref _frames[pi];
@@ -775,7 +773,6 @@ public sealed partial class BlockLayoutEngine
             Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
-            ClampBlockSize = clampBlockSize,
             ClampNotImmediate = clampNotImmediate,
             BalanceLeft = clampKeep,
             Box = c.Index,
