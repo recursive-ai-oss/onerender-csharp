@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `wbr` element's word break opportunity no longer names a text range past the end of its own (empty) text: its fragment's range is empty at the start of that text, so the range always lies inside the text of its box (found by fuzzing the inline layout; also in 1.8.0).
 - `ruby-position: under`: a line with an annotation under its base grows as in Chrome 156 (a line with more after it by the annotation less its half-leading below and the reach the next line's text takes under it; the last line by the annotation less the half-leading below, which a line shorter than its text makes negative), and the annotation's own box is its font's content area, reaching up into the base row by what its `line-height` leaves out, so annotation boxes, the lines around them and everything below sit where Chrome puts them (heights 2 px too tall, annotation boxes 2 to 4 px short and low).
 - A windowed regeneration of a container's children is refused when a node that is made again sits inside an inline box of that container, where it used to leave that node without a box.
 - A block laid out alone no longer leaves the scrollable overflow of the boxes above it without the transformed bounds of a transformed child that has content, or with them when that child has none (an empty block of no height that collapses through adds nothing, as the full layout has it); a transformed block that gains its first child or loses its last is laid out with the page.
