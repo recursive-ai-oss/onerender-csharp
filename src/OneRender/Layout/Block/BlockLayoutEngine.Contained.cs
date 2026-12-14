@@ -264,7 +264,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // The same fragments as before, or other ones (a line more in a text area) that can still be written over the old subtree.
                 reshaped = !output.CanSplice(mini, dst);
-                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst));
+                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst) && !ChildMarginsMayEscape(output, dst, b));
                 if (!ok)
                 {
                     ContainedRefusal = "the fragments cannot be written over the old ones";
@@ -629,6 +629,26 @@ public sealed partial class BlockLayoutEngine
     {
         int box = published.BoxOf(dst);
         return box >= 0 && boxes.Make(box).Values.HasTransform && (mini.FirstChildOf(0) < 0) != (published.FirstChildOf(dst) < 0);
+    }
+
+    // The margins of a block's first and last child collapse with its own when nothing separates them (CSS2 section 8.3.1): then what the children are decides where
+    // the block sits and how much room it takes around itself, and a block laid out alone does not say. A block of inline content has no such margins; a box that
+    // is a block formatting context root, or has padding or a border on both sides, keeps its children's margins inside.
+    private static bool ChildMarginsMayEscape(FragmentTree output, int dst, Box b)
+    {
+        if (b.ChildLayout != ChildLayout.Block || b.Context != FormattingContext.Block)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref b.Values;
+        if (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.Floating != FloatKind.None || v.IsOutOfFlow || v.HasPaintContainment || (v.Contain & ContainParts.Layout) != 0)
+        {
+            return false;
+        }
+
+        Insets border = output.BorderOf(dst), padding = output.PaddingOf(dst);
+        return border.Top + padding.Top == 0 || border.Bottom + padding.Bottom == 0;
     }
 
     // What spills out of a box that clips on both axes (or has layout containment) is not scrollable overflow of its ancestors.
