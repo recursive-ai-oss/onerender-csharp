@@ -264,7 +264,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // The same fragments as before, or other ones (a line more in a text area) that can still be written over the old subtree.
                 reshaped = !output.CanSplice(mini, dst);
-                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst) && !ChildMarginsMayEscape(output, dst, b));
+                ok = !reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst) && !ChildMarginsMayEscape(boxes, output, dst, b));
                 if (!ok)
                 {
                     ContainedRefusal = "the fragments cannot be written over the old ones";
@@ -633,9 +633,15 @@ public sealed partial class BlockLayoutEngine
 
     // The margins of a block's first and last child collapse with its own when nothing separates them (CSS2 section 8.3.1): then what the children are decides where
     // the block sits and how much room it takes around itself, and a block laid out alone does not say. A block of inline content has no such margins; a box that
-    // is a block formatting context root, or has padding or a border on both sides, keeps its children's margins inside.
-    private static bool ChildMarginsMayEscape(FragmentTree output, int dst, Box b)
+    // is a block formatting context root, or has padding or a border on both sides, keeps its children's margins inside. Only a layout after a block with a margin left the tree
+    // asks: what stood in the old layout is gone, and a margin it held may have reached the edge of this block.
+    private static bool ChildMarginsMayEscape(BoxTree boxes, FragmentTree output, int dst, Box b)
     {
+        if (!boxes.BlockMarginReleased)
+        {
+            return false;
+        }
+
         if (b.ChildLayout != ChildLayout.Block || b.Context != FormattingContext.Block)
         {
             return false;

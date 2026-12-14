@@ -135,7 +135,12 @@ public sealed partial class BoxTree
         _ownCount = 0;
         _ownOverflow = false;
         ForgetStructural();
+        BlockMarginReleased = false;
     }
+
+    /// <summary>True when a block box with a vertical margin left the tree since the last layout. Its margin may have collapsed with the margins of the boxes above it, so the
+    /// position of a block that held it is not known from the block alone.</summary>
+    internal bool BlockMarginReleased { get; private set; }
 
     // The boxes whose own style, text or children changed, as opposed to the ancestors that are dirty only because something below them is.
     private const int MaxOwnDirty = 64;

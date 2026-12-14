@@ -114,6 +114,15 @@ public sealed partial class BoxTree
 
     private void ReleaseOne(int b)
     {
+        if (_level[b] == (byte)BoxLevel.Block && (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _node[b] >= 0)
+        {
+            ref readonly ComputedValues v = ref Make(b).Values;
+            if (v.MarginTop.Kind != LengthKind.Px || v.MarginTop.Value != 0 || v.MarginBottom.Kind != LengthKind.Px || v.MarginBottom.Value != 0)
+            {
+                BlockMarginReleased = true;
+            }
+        }
+
         int node = _node[b];
         if (node >= 0 && node < _nodeBox.Length && _nodeBox[node] == b)
         {

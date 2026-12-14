@@ -616,7 +616,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool reshaped = !output.CanSplice(mini, dst);
-        if (reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst) && !ChildMarginsMayEscape(output, dst, b)))
+        if (reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst) && !ChildMarginsMayEscape(boxes, output, dst, b)))
         {
             RevertBars(boxes);
             return ShiftRefuse("outer size: the fragments cannot be written over the old ones");
