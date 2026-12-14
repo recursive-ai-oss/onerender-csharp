@@ -20,7 +20,6 @@ namespace OneRender.Tests;
 /// paint in full but must come out the same).
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[WindowedRegeneration]
 public class StructuralPatchTests
 {
     private const int W = 600, H = 400;

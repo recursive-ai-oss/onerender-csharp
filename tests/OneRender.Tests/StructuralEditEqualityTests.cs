@@ -16,7 +16,6 @@ namespace OneRender.Tests;
 /// selectors that reach siblings (adjacent and general sibling, :nth-child, :first/last-child, :only-child, :empty, :has) are in the sheet.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[WindowedRegeneration]
 public class StructuralEditEqualityTests
 {
     private const string Head =

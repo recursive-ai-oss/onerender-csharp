@@ -14,7 +14,6 @@ namespace OneRender.Tests;
 /// lines) is painted again alone, over its old items, and the picture equals a full paint of the same page after every step.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[ReshapedSplice]
 public class EditUnitPaintTests
 {
     private const int W = 600, H = 400;

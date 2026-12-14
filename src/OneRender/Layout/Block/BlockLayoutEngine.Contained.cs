@@ -27,8 +27,8 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether a change inside a contained box is laid out on that box alone. Off only to compare timings and results in tests.</summary>
     internal static bool ContainedLayoutEnabled { get; set; } = true;
 
-    /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off by default: such an edit is laid out with the page. Tests that measure the splice turn it on.</summary>
-    internal static bool ReshapedSpliceEnabled { get; set; }
+    /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off only to compare timings and results in tests.</summary>
+    internal static bool ReshapedSpliceEnabled { get; set; } = true;
 
     /// <summary>Why the last attempt at laying out a contained subtree gave up (a diagnostic for tests and tooling); null after a success.</summary>
     internal string? ContainedRefusal { get; private set; }
@@ -254,10 +254,11 @@ public sealed partial class BlockLayoutEngine
             Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
             _absForce = false;
             ResolveAbsolutes();
-            ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread);
+            ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread)
+                && !CollapseChangesTransformedContribution(boxes, output, mini, dst);
             if (!ok)
             {
-                ContainedRefusal = (r.IsNull || mini.Count == 0 ? "no result" : null) ?? OuterDifference(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread) ?? "scrollbars or positioned boxes";
+                ContainedRefusal = (r.IsNull || mini.Count == 0 ? "no result" : null) ?? OuterDifference(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread) ?? (CollapseChangesTransformedContribution(boxes, output, mini, dst) ? "a transformed block gains or loses all its content" : "scrollbars or positioned boxes");
             }
             else
             {
@@ -619,6 +620,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         return false;
+    }
+
+    // A block with no content and no height collapses through: the full layout attaches it to its parent as it is, and attaches a transformed block with
+    // content by the bounding box of its transformed overflow (CSS Transforms 1 section 2). So a transformed block that gains its first child or loses its last
+    // one adds something else to the overflow of the boxes above it, which only a full layout works out.
+    private static bool CollapseChangesTransformedContribution(BoxTree boxes, FragmentTree published, FragmentTree mini, int dst)
+    {
+        int box = published.BoxOf(dst);
+        return box >= 0 && boxes.Make(box).Values.HasTransform && (mini.FirstChildOf(0) < 0) != (published.FirstChildOf(dst) < 0);
     }
 
     // What spills out of a box that clips on both axes (or has layout containment) is not scrollable overflow of its ancestors.

@@ -14,7 +14,6 @@ namespace OneRender.Tests;
 /// collapsed borders: a page that follows the mutable document comes out exactly as a page built from the document, whether or not the rows were laid out alone.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[WindowedRegeneration]
 public class TableRowEditEqualityTests
 {
     private static string Sheet(int variant) => variant switch

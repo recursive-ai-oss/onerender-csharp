@@ -594,6 +594,12 @@ public sealed partial class BlockLayoutEngine
             return ShiftRefuse("outer size: the block would sit elsewhere or have other edges");
         }
 
+        if (CollapseChangesTransformedContribution(boxes, output, mini, dst))
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: a transformed block gains or loses all its content");
+        }
+
         double dh = newBox.Height - oldBox.Height;
         if (dh != 0 && !(oldBox.Height > 0 && newBox.Height > 0))
         {
@@ -746,12 +752,13 @@ public sealed partial class BlockLayoutEngine
     private void Contribution(BoxTree boxes, FragmentTree t, int s, double x, double y, double w, double h, in Rect ov, ref double l, ref double tp, ref double r, ref double bt)
     {
         double ovL = ov.X, ovT = ov.Y, ovR = ov.Right, ovB = ov.Bottom;
-        if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
+        int bi = t.BoxOf(s);
+        bool isBox = (FragmentKind)t.KindOf(s) == FragmentKind.Box && bi >= 0 && bi != _vpSource;
+        if (isBox)
         {
-            int bi = t.BoxOf(s);
-            if ((FragmentKind)t.KindOf(s) == FragmentKind.Box && bi >= 0 && bi != _vpSource)
+            ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
+            if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
             {
-                ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
                 if (cv.OverflowX != OverflowKind.Visible || cv.HasPaintContainment)
                 {
                     ovL = 0;
@@ -763,6 +770,14 @@ public sealed partial class BlockLayoutEngine
                     ovT = 0;
                     ovB = h;
                 }
+            }
+
+            // A transformed box adds the bounding box of its transformed overflow to its parent's, as the full layout does when it attaches the box
+            // (CSS Transforms 1 §2), so the figure the parent had and the one it gets are both the transformed ones.
+            // An empty block of no height collapses through and is attached as it is, so only a box with something in it or some height counts.
+            if (cv.HasTransform && (h != 0 || t.FirstChildOf(s) >= 0))
+            {
+                TransformOverflow(in cv, w, h, ref ovL, ref ovT, ref ovR, ref ovB);
             }
         }
 

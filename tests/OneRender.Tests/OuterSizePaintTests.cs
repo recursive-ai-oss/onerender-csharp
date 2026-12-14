@@ -16,7 +16,6 @@ namespace OneRender.Tests;
 /// every step the list holds what a paint from nothing writes: the same items with the same hashes and bounds, and the same picture.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[ReshapedSplice]
 public class OuterSizePaintTests
 {
     private const int W = 600, H = 400;

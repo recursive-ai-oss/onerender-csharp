@@ -17,7 +17,6 @@ namespace OneRender.Tests;
 /// phases of the flush. Runs only when ONERENDER_TIMING is set and appends its rows to the file named by ONERENDER_TIMING_OUT.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[WindowedRegeneration]
 public class StructuralEditTimingTests
 {
     private const int W = 600, H = 400;

@@ -6,7 +6,6 @@ namespace OneRender.Tests;
 
 /// <summary>The random structural edits again with the windowed regeneration and the in-place structural layout on.</summary>
 [Collection("ContainedLayoutSwitch")]
-[WindowedRegeneration]
 public class StructuralWindowTests
 {
     [Theory]

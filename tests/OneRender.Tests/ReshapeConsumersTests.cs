@@ -19,7 +19,6 @@ namespace OneRender.Tests;
 /// facts, hit testing, the PDF writer, layout queries) answers as it does on a tree laid out from nothing.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[ReshapedSplice]
 public class ReshapeConsumersTests
 {
     private const int W = 600, H = 400;

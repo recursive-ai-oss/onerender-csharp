@@ -16,7 +16,6 @@ namespace OneRender.Tests;
 /// A scroll step and a small region redraw cost what they touch. Timings run only when ONERENDER_TIMING is set and are appended to timing-shapes.txt.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[ReshapedSplice]
 public class ScrollCostTests
 {
     private const int W = 600, H = 400;

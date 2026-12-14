@@ -14,8 +14,8 @@ public sealed partial class BoxTree
     // the edit, a box that leaves for another container) is left to the full regeneration.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off by default: every change makes the container's children again. Tests that measure it turn it on.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; }
+    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off only to compare timings and results in tests.</summary>
+    internal static bool WindowedRegenerationEnabled { get; set; } = true;
 
     /// <summary>
     /// Whether the rows of a long table body (or header or footer group) are made and dropped one by one where they stand. The rows are the group's only children and
@@ -428,6 +428,12 @@ public sealed partial class BoxTree
             }
             else if (mine && (kinds & (NodeChanges.Added | NodeChanges.TextStructure)) != 0)
             {
+                return WinNo();
+            }
+            else if (!mine && !dead && _mark[node] == _markStamp)
+            {
+                // Made again, but not one of this container's children: it sits inside an inline box (or another box the target was found through) that
+                // only the full regeneration of the container makes again.
                 return WinNo();
             }
 
