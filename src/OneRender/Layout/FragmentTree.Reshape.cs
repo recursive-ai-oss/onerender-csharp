@@ -12,6 +12,12 @@ public sealed partial class FragmentTree
     /// <summary>The <see cref="Version"/> of the last splice that gave its box a different set of fragments; meaningful while it equals <see cref="Version"/>.</summary>
     internal int ReshapeVersion { get; private set; } = -1;
 
+    /// <summary>
+    /// True once a reshaped splice has given this tree fragments that take free slots: siblings may then stand in the tree in another order than their slots, so the
+    /// layout after it cannot say that slot i of the next layout is the fragment of slot i here. A layout starts from an empty tree and clears it.
+    /// </summary>
+    internal bool SlotsOutOfTreeOrder { get; private set; }
+
     /// <summary>True when fragment <paramref name="i"/> was removed by a splice and not yet reused.</summary>
     internal bool IsDead(int i) => _kind[i] == DeadKind;
 
@@ -166,6 +172,7 @@ public sealed partial class FragmentTree
         }
 
         LinkChainsBelow(dst);
+        SlotsOutOfTreeOrder = true;
         TakeBaseline(src, dst, delta);
         if (!SameOverflowAs(dst, src, 0))
         {

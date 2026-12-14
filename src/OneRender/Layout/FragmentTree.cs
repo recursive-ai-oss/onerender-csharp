@@ -83,6 +83,7 @@ public sealed partial class FragmentTree
         _count = 0;
         _freeCount = 0;
         ReshapeVersion = -1;
+        SlotsOutOfTreeOrder = false;
         _edCount = 0;
         _ovCount = 0;
         _copyShifted = false;

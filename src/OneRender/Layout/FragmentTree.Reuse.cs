@@ -59,6 +59,7 @@ public sealed partial class FragmentTree
         (_count, other._count) = (other._count, _count);
         ReshapeVersion = -1;
         other.ReshapeVersion = -1;
+        (SlotsOutOfTreeOrder, other.SlotsOutOfTreeOrder) = (other.SlotsOutOfTreeOrder, SlotsOutOfTreeOrder);
         (_free, other._free) = (other._free, _free);
         (_freeCount, other._freeCount) = (other._freeCount, _freeCount);
         (_tbIndex, other._tbIndex) = (other._tbIndex, _tbIndex);
