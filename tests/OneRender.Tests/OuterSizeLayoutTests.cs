@@ -15,7 +15,6 @@ namespace OneRender.Tests;
 /// page comes out exactly as a layout of the whole page makes it (positions, sizes, overflow and baselines of every fragment, and what hit testing answers).
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
-[ReshapedSplice]
 public class OuterSizeLayoutTests
 {
     private const int W = 600, H = 400;

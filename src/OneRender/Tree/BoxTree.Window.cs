@@ -14,8 +14,8 @@ public sealed partial class BoxTree
     // the edit, a box that leaves for another container) is left to the full regeneration.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off by default: every change makes the container's children again. Tests that measure it turn it on.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; }
+    /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off only to compare timings and results in tests.</summary>
+    internal static bool WindowedRegenerationEnabled { get; set; } = true;
 
     /// <summary>
     /// Whether the rows of a long table body (or header or footer group) are made and dropped one by one where they stand. The rows are the group's only children and
@@ -83,6 +83,37 @@ public sealed partial class BoxTree
 
             _structGoneCount = 0;
         }
+    }
+
+    // Whether node is a descendant of a child of x that this window makes again (the cells of a new row, the text of a new block).
+    private bool InsideNewChild(StyledTree st, int node, int x)
+    {
+        int top = node;
+        for (int guard = 0; guard < 100000; guard++)
+        {
+            int p = st.ParentOf(top);
+            if (p < 0)
+            {
+                return false;
+            }
+
+            if (p == x)
+            {
+                break;
+            }
+
+            top = p;
+        }
+
+        for (int i = 0; i < _winNewCount; i++)
+        {
+            if (_winNew[i] == top)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool SeenInWindow(int node)
@@ -387,6 +418,7 @@ public sealed partial class BoxTree
         _winGroup = group;
         _winNewCount = 0;
         _winGoneCount = 0;
+        bool deepMarked = false;
         int n = st.PendingCount;
         for (int k = 0; k < n; k++)
         {
@@ -430,6 +462,10 @@ public sealed partial class BoxTree
             {
                 return WinNo();
             }
+            else if (!mine && !dead && _mark[node] == _markStamp)
+            {
+                deepMarked = true;
+            }
 
             if (inC && (dead || !mine || isNew))
             {
@@ -450,6 +486,17 @@ public sealed partial class BoxTree
         if (_winNewCount + _winGoneCount == 0)
         {
             return WinNo();
+        }
+
+        // A node made again that is neither one of this container's children nor inside one that this window makes again sits inside an inline box (or another box the
+        // target was found through): only the full regeneration of the container makes that again.
+        for (int k = 0; k < n && deepMarked; k++)
+        {
+            int node = st.PendingNode(k);
+            if (node != x && !IsDead(st, node) && st.ParentOf(node) != x && _mark[node] == _markStamp && !InsideNewChild(st, node, x))
+            {
+                return WinNo();
+            }
         }
 
         // A node that is gone and whose box is somewhere in this container must be in one of the boxes dropped: a box inside an anonymous wrapper or another kept

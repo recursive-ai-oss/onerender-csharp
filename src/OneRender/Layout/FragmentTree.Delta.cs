@@ -60,7 +60,7 @@ internal sealed partial class LayoutDelta
         WhyAt = at;
     }
 
-    /// <summary>Why the last diff found the trees not aligned (a diagnostic): 1 count, 2 copy moved, 3 box tree, 4 table borders, 5 kind or parent, 6 box.</summary>
+    /// <summary>Why the last diff found the trees not aligned (a diagnostic): 1 count, 2 copy moved, 3 box tree, 4 table borders, 5 kind or parent, 6 box, 7 slots out of tree order after a reshaped splice.</summary>
     internal int Why { get; private set; }
 
     internal int WhyAt { get; private set; }
@@ -155,10 +155,10 @@ public sealed partial class FragmentTree
     /// </summary>
     internal void DiffAgainst(FragmentTree old, LayoutDelta delta)
     {
-        if (_count != old._count || _copyShifted || !ReferenceEquals(Boxes, old.Boxes) || _tbCount != 0 || old._tbCount != 0)
+        if (_count != old._count || _copyShifted || old.SlotsOutOfTreeOrder || !ReferenceEquals(Boxes, old.Boxes) || _tbCount != 0 || old._tbCount != 0)
         {
             delta.Reset(false);
-            delta.SetUnaligned(_count != old._count ? 1 : _copyShifted ? 2 : !ReferenceEquals(Boxes, old.Boxes) ? 3 : 4);
+            delta.SetUnaligned(_count != old._count ? 1 : _copyShifted ? 2 : !ReferenceEquals(Boxes, old.Boxes) ? 3 : old.SlotsOutOfTreeOrder ? 7 : 4);
             if (ReferenceEquals(Boxes, old.Boxes))
             {
                 // Fragments came and went or stand at other indices: say which is which where the two trees can be paired.

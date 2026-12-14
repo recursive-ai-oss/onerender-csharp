@@ -4,10 +4,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Rows added to, removed from or moved in a long block of rows, and rows of a long table body, are laid out as rows again (1.8.0 laid such an edit out with the page). The boxes of only the rows that changed are made where they stand, the new rows are laid out alone and written in place (the rows after them move as one run), and a table row group takes rows at the column widths the table has when the edit keeps them. 100,000 rows, flush to repaint (indicative, shared 8-core machine): a table row added 750 to 53-64 ms of flush, removed 786 to 50-56 ms (its repaint 225 to 28 ms); in a flat list of rows an insert 226 to 102 ms, a remove 227 to 112 ms, a move 242 to 121 ms (edit alone 145 to 23 ms, 143 to 27 ms, 158 to 36 ms); in groups of 1,000 rows an insert 213 to 100 ms, a remove 183 to 102 ms, a move 222 to 99 ms. A style sheet whose structural selectors reach every row (`:nth-child`, `+`) still restyles them all and costs what it did.
+- A block laid out alone that comes out with other fragments than it had (an editor that gains a line, the first character into an empty field) is written over the old subtree again, including when its size changes and the siblings after it have to move, and the retained display list follows it. 1.8.0 laid such an edit out with the page.
+
 ### Fixed
 
 - `ruby-position: under`: a line with an annotation under its base grows as in Chrome 156 (a line with more after it by the annotation less its half-leading below and the reach the next line's text takes under it; the last line by the annotation less the half-leading below, which a line shorter than its text makes negative), and the annotation's own box is its font's content area, reaching up into the base row by what its `line-height` leaves out, so annotation boxes, the lines around them and everything below sit where Chrome puts them (heights 2 px too tall, annotation boxes 2 to 4 px short and low).
 - A `line-clamp: auto` container that cut lines keeps the block size its `max-height` allows, as in Chrome, instead of shrinking to the lines that stayed.
+- A windowed regeneration of a container's children is refused when a node that is made again sits inside an inline box of that container, where it used to leave that node without a box.
+- A block laid out alone no longer leaves the scrollable overflow of the boxes above it without the transformed bounds of a transformed child that has content, or with them when that child has none (an empty block of no height that collapses through adds nothing, as the full layout has it); a transformed block that gains its first child or loses its last is laid out with the page.
+- A block laid out alone is refused when a block with a vertical margin left the tree in the same edit and the margins of its children could reach its edges, since what the margin was collapsed with is no longer known.
 
 ## [1.8.0] - 2026-12-13
 
