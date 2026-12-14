@@ -91,6 +91,12 @@ public sealed class PageFontFace
             return written;
         }
 
+        // A face made by a rule that leaves out its style, weight or stretch reads "normal" for it, as the FontFace attributes do (CSS Font Loading 3 §2.1).
+        if (_rule is not null && name is "font-style" or "font-weight" or "font-stretch")
+        {
+            return "normal";
+        }
+
         return name switch
         {
             "font-family" => Family,
