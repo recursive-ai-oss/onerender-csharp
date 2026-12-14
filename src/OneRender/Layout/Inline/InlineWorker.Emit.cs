@@ -1605,6 +1605,20 @@ internal sealed partial class InlineWorker
                     tmin = Math.Min(tmin, a);
                     tmax = Math.Max(tmax, b);
                 }
+
+                // A word break opportunity of a wbr element is a zero width space that no text holds (HTML rendering, wbr): its box has
+                // no text, and the source offset it carries is that of the character before it, which may lie in another box or (after a
+                // forced break) in none. The characters it stands for are named by an empty range inside that box's own text.
+                int length = tb.Text.Length;
+                if (tmin < 0 || tmax > length)
+                {
+                    tmin = Math.Clamp(tmin, 0, length);
+                    tmax = Math.Clamp(tmax, tmin, length);
+                    for (int j = gs; j < ge; j++)
+                    {
+                        _gc[j] = Math.Clamp(_gc[j], 0, length);
+                    }
+                }
             }
 
             if (hyphen)
