@@ -718,7 +718,7 @@ internal sealed partial class StyleComputer
     private double Px(CssQuantity q, in LengthContext ctx)
     {
         double px = q.Resolve(in ctx, 0);
-        return double.IsNaN(px) ? 0 : px * _zoom;
+        return Length.Clamp(px * _zoom);
     }
 
     private Length ToLength(CssQuantity q, in LengthContext ctx, bool nonNegative, bool numberAllowed)
@@ -742,7 +742,7 @@ internal sealed partial class StyleComputer
 
         if (q.Unit == CssUnit.Percent)
         {
-            return new Length(LengthKind.Percent, q.Value);
+            return new Length(LengthKind.Percent, Length.Clamp(q.Value));
         }
 
         if (q.Unit == CssUnit.None && numberAllowed)
