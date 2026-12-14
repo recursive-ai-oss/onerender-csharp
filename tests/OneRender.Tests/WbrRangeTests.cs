@@ -10,6 +10,8 @@ public class WbrRangeTests
     [Theory]
     [InlineData("<p><wbr>></p>", 175)]
     [InlineData("<p>ab<wbr>cd</p>", 300)]
+    [InlineData("<p>W<br><wbr>></p>", 300)]
+    [InlineData("<p><br><wbr><wbr>x</p>", 300)]
     [InlineData("<p>abcdefgh<wbr>ijkl<wbr><wbr>mn</p>", 60)]
     [InlineData("<p style=\"position:relative\">a<span style=\"position:absolute\"></span>\0\0<wbr>>r<wbr>x</p><style>p{word-break:break-all}</style>", 80)]
     public void EveryTextFragmentRangeLiesInsideItsText(string body, int width)

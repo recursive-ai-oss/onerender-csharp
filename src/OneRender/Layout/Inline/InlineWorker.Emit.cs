@@ -1607,15 +1607,16 @@ internal sealed partial class InlineWorker
                 }
 
                 // A word break opportunity of a wbr element is a zero width space that no text holds (HTML rendering, wbr): its box has
-                // no text, so the characters it stands for are named by an empty range at the start of that box's text.
+                // no text, and the source offset it carries is that of the character before it, which may lie in another box or (after a
+                // forced break) in none. The characters it stands for are named by an empty range inside that box's own text.
                 int length = tb.Text.Length;
-                if (tmax > length)
+                if (tmin < 0 || tmax > length)
                 {
-                    tmin = Math.Min(tmin, length);
-                    tmax = length;
+                    tmin = Math.Clamp(tmin, 0, length);
+                    tmax = Math.Clamp(tmax, tmin, length);
                     for (int j = gs; j < ge; j++)
                     {
-                        _gc[j] = Math.Min(_gc[j], length);
+                        _gc[j] = Math.Clamp(_gc[j], 0, length);
                     }
                 }
             }
