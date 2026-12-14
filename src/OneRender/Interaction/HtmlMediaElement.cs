@@ -674,6 +674,9 @@ public sealed class HtmlMediaElement
         }
 
         Node el = Element;
+        // The resource selection algorithm sets currentSrc to the resolved address before it fetches, so it names the candidate
+        // that was tried also when the host cannot open it or the fetch fails.
+        _currentSrc = url;
         var request = new MediaPlayerRequest(el, IsVideo, url, type, !string.Equals(el.GetAttribute("preload"), "none", StringComparison.OrdinalIgnoreCase), new MediaSink(this, _epoch));
         IMediaPlayer? player;
         try
@@ -692,7 +695,6 @@ public sealed class HtmlMediaElement
 
         _candidateSource = source;
         _player = player;
-        _currentSrc = url;
         player.SetVolume(_volume);
         player.SetMuted(_muted);
         if (_rate != 1)

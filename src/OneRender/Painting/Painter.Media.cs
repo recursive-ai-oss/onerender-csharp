@@ -125,7 +125,7 @@ public sealed partial class Painter
         bool volumeShown = (hover is (int)MediaPart.Mute or (int)MediaPart.Volume || focus is (int)MediaPart.Mute or (int)MediaPart.Volume || press == (int)MediaPart.Volume);
         // An audio element with no resource has no duration, and Chrome 156 still labels it "0:00 / 0:00" where the box is wide enough to show a
         // duration for sure (a box under about 215 px shows or hides it from one load to the next, so it stays hidden there); a video shows none.
-        bool noSource = m is null || string.IsNullOrEmpty(m.CurrentSrc);
+        bool noSource = m is null || string.IsNullOrEmpty(m.CurrentSrc) || m.NetworkState == Interaction.MediaNetworkState.NoSource;
         bool labelKnown = known || (audio && noSource && w >= 215);
         string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : labelKnown ? "0:00" : string.Empty;
         MediaLayout l = MediaLayout.Compute(audio, w, h, labelKnown, cur, dur, volumeShown);

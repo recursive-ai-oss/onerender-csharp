@@ -301,7 +301,7 @@ public sealed partial class InteractivePage
         if (s.Composing)
         {
             _editToken = default;
-            s.CompositionFinish(_editHost!, s.Display.Slice(s.ReplaceStart, s.PreeditLength).ToString(), time);
+            s.CompositionConfirm(_editHost!, time);
         }
 
         FireChangeIfNeeded(s, time);
@@ -467,7 +467,10 @@ public sealed partial class InteractivePage
         return true;
     }
 
-    /// <summary>Sets the selection of a text control as <c>setSelectionRange</c> does: no events, no focus change. Offsets are clamped.</summary>
+    /// <summary>
+    /// Sets the selection of a text control as <c>setSelectionRange</c> does: no focus change, and a bubbling <c>select</c> event at the control when
+    /// the selection or its direction changed (HTML "set the selection range"; the event fires at once, not from a queued task). Offsets are clamped.
+    /// </summary>
     /// <param name="control">A text field or textarea.</param>
     /// <param name="start">The anchor offset.</param>
     /// <param name="end">The focus offset (before the anchor selects backward).</param>
@@ -480,9 +483,18 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        int anchor = s.Editor.Anchor, focus = s.Editor.Focus;
         s.Editor.Select(start, end);
         s.UpdateView(_lastTime);
-        return control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
+        bool changed = anchor != s.Editor.Anchor || focus != s.Editor.Focus;
+        InputOutcome outcome = control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
+        if (changed)
+        {
+            FireSimple("select", true, false, control, _lastTime);
+            outcome |= FlushStates(default);
+        }
+
+        return outcome;
     }
 
     /// <summary>The text of the focused control's selection; empty for a password field or an empty selection.</summary>

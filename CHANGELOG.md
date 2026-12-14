@@ -11,6 +11,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `dragstart` reports the point where the pointer went down (`clientX`, `clientY`, `pageX`, `pageY`), as the drag-and-drop processing model and Chrome have it, where it reported the move that crossed `DragStartDistance`.
+- `InteractivePage.RevealHiddenUntilFound` fires `toggle` at a `details` it opens (it fires at once, not from a queued task).
+- `InteractivePage.SetSelection` fires a bubbling `select` event at the control when the selection or its direction changed, as `setSelectionRange` does (HTML "set the selection range"); it fired none.
+- A text control that loses focus during an IME composition keeps the preedit as its text and fires only `compositionend` (with the text as `data`), then `change`; it also fired `compositionupdate`, `beforeinput` and `input` as if the text had been committed.
+- `HtmlMediaElement.CurrentSrc` names the resolved address that was tried when a load fails (the resource selection algorithm sets it before fetching), where it was empty.
+- Formatting text next to a run that already has the format (`ApplyFormat`, Ctrl/Cmd+B, I and U) joins them into one element (`one <b>two</b>` with `one ` bolded is `<b>one two</b>`), instead of leaving two adjacent elements.
 - A `wbr` element's word break opportunity no longer names a text range past the end of its own (empty) text: its fragment's range is empty at the start of that text, so the range always lies inside the text of its box (found by fuzzing the inline layout; also in 1.8.0).
 - `ruby-position: under`: a line with an annotation under its base grows as in Chrome 156 (a line with more after it by the annotation less its half-leading below and the reach the next line's text takes under it; the last line by the annotation less the half-leading below, which a line shorter than its text makes negative), and the annotation's own box is its font's content area, reaching up into the base row by what its `line-height` leaves out, so annotation boxes, the lines around them and everything below sit where Chrome puts them (heights 2 px too tall, annotation boxes 2 to 4 px short and low).
 - A windowed regeneration of a container's children is refused when a node that is made again sits inside an inline box of that container, where it used to leave that node without a box.

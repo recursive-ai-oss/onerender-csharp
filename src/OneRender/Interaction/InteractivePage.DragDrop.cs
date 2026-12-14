@@ -322,7 +322,10 @@ public sealed partial class InteractivePage
 
         var s = new DragSession { Kind = _pendingKind, Source = source, Last = p, LastIterationTime = p.Time };
         FillDefaultData(s, source);
-        if (!FireDrag("dragstart", s, source, in p, DragDataMode.ReadWrite, "none", cancelable: true, default, out _))
+        // The drag processing model starts the operation where the pointer went down; the move that crossed the start distance only
+        // decides when. Chrome reports that press point in dragstart, and the rest of the operation follows the pointer from here.
+        PointerInput atPress = p with { X = _pendingDown.X, Y = _pendingDown.Y };
+        if (!FireDrag("dragstart", s, source, in atPress, DragDataMode.ReadWrite, "none", cancelable: true, default, out _))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }
