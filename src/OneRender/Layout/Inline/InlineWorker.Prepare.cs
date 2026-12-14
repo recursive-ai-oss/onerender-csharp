@@ -1635,7 +1635,9 @@ internal sealed partial class InlineWorker
         double hl = halfLeading + inset;
         double up = Math.Min(hl, rowsH);
         double down = Math.Max(0, hl - rowsH);
-        double bottom = halfBottom;
+        // The under rows hang from the content area's bottom edge, which a line shorter than its text leaves below the line: then the
+        // half-leading is negative and the rows start below the base row. Without under rows there is nothing to place.
+        double bottom = underH > 0 ? halfBottom : Math.Max(0, halfBottom);
         double above = baseTop - up;
         double lift = Math.Min(above, roomAbove);
         FragmentTree tree = table.Tree!;
@@ -1648,6 +1650,78 @@ internal sealed partial class InlineWorker
         e.H -= tb.Height - newH;
         e.Over = 0;
         e.Under = Math.Max(0, e.Under - underH);
+    }
+
+    // An under annotation's box is its content area, not its line (CSS Ruby 1 section 4: the annotation is an inline box of the ruby container,
+    // and an inline box is as tall as its font's ascent plus descent whatever its line-height). With the default line-height of 1 that area is
+    // taller than the row, and browsers let it reach up into the base row by the difference while its glyphs stay where the row put them.
+    // The rows keep their size, so the lines around the column are unchanged; only the annotation's own box grows upward.
+    private void FitUnderAnnotationBoxes(Fragment table)
+    {
+        bool passedBase = false;
+        FitUnderRows(table, ref passedBase);
+    }
+
+    private void FitUnderRows(Fragment parent, ref bool passedBase)
+    {
+        FragmentTree tree = parent.Tree!;
+        for (Fragment row = parent.FirstChild; !row.IsNull; row = row.NextSibling)
+        {
+            if (row.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            FormattingContext ctx = row.Box.Context;
+            if (ctx is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                FitUnderRows(row, ref passedBase);
+                continue;
+            }
+
+            if (ctx != FormattingContext.TableRow)
+            {
+                continue;
+            }
+
+            if ((row.Box.Flags & BoxTraits.RubyBaseRow) != 0)
+            {
+                passedBase = true;
+                continue;
+            }
+
+            if (!passedBase)
+            {
+                continue;
+            }
+
+            for (Fragment cell = row.FirstChild; !cell.IsNull; cell = cell.NextSibling)
+            {
+                if (cell.Kind != FragmentKind.Box)
+                {
+                    continue;
+                }
+
+                ref readonly ComputedValues cv = ref cell.Box.Values;
+                FontBox(in cv, cell.Box.Style, out double asc, out double desc, out _, out _);
+                Rect r = cell.BorderBox;
+                double grow = asc + desc - r.Height;
+                if (grow <= 0.001)
+                {
+                    continue;
+                }
+
+                double up = grow;
+
+                for (Fragment c = cell.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    Rect cr = c.BorderBox;
+                    tree.SetBorderBox(c, new Rect(cr.X, cr.Y + up, cr.Width, cr.Height));
+                }
+
+                tree.SetBorderBox(cell, new Rect(r.X, r.Y - up, r.Width, r.Height + grow));
+            }
+        }
     }
 
     private static void MoveRubyRows(FragmentTree tree, Fragment parent, double baseTop, double baseH, double up, double down, double bottom, double lift)

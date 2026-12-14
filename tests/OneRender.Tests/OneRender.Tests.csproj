@@ -45,6 +45,7 @@
     <Content Include="../../testdata/bevel/*" Link="testdata/bevel/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/resize/*" Link="testdata/resize/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/scroll-controls/*" Link="testdata/scroll-controls/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/ruby-under/*" Link="testdata/ruby-under/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/fuzz/*" Link="testdata/fuzz/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

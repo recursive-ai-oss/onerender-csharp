@@ -17,6 +17,9 @@ public sealed partial class BlockLayoutEngine
     private int _probeBox = -1;
     private double _probeH = double.NaN;
 
+    // The content-box block size limit the last probe measured against (the block size the container has with unbounded content).
+    private double _probeLimit = double.NaN;
+
     // Whether the clamp point the last probe found is not right after a line box: a lineless block sits between the last line shown and it.
     private bool _probeNotImmediate;
 
@@ -112,6 +115,7 @@ public sealed partial class BlockLayoutEngine
             Fragment r = RunIndependent(c, parent, containingW, containingH, out _);
             int f = -1;
             double limit = _probeH;
+            _probeLimit = limit;
             _probeBox = -1;
             _probeH = double.NaN;
             bool saw = _probeSawBalance;
