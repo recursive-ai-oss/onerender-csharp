@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
+
 ### Fixed
 
 - A colour emoji font the host supplies only through `ISystemFontProvider.FindFallback` (no installed-emoji answer, no registered face) draws emoji-presentation clusters whole, as a font in `font-family` or the registered emoji set does (UTS #51 section 4): `U+2764 U+FE0F` is the red heart and `U+1F44D U+1F3FD` one skin-toned thumb, where a text face covering the base character took them (a black heart, and a thumb beside a flat brown square). The fallback face is used only when it has colour glyphs (COLR, CBDT, sbix or SVG) and covers the whole cluster.

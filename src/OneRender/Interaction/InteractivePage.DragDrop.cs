@@ -253,6 +253,7 @@ public sealed partial class InteractivePage
                     // The press never became a drag: do now what the press would have done to the selection.
                     outcome |= EditPointerDown(hit.Node, in down, ct);
                     outcome |= HostPointerDown(hit.Node, in down);
+                    outcome |= PagePointerDown(hit.Node, in down);
                 }
             }
         }

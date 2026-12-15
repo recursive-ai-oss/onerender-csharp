@@ -124,7 +124,7 @@ public sealed partial class InteractivePage
             return framed | dragOutcome | FlushStates(cancellationToken);
         }
 
-        InputOutcome outcome = framed | dragOutcome | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None) | (_hostDrag ? HostPointerDrag(in input) : InputOutcome.None);
+        InputOutcome outcome = framed | dragOutcome | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None) | (_hostDrag ? HostPointerDrag(in input) : InputOutcome.None) | (_pageDrag ? PagePointerDrag(in input) : InputOutcome.None);
         if (_barDrag.Active)
         {
             outcome |= ContinueBarDrag(in input);
@@ -713,6 +713,7 @@ public sealed partial class InteractivePage
             {
                 outcome |= EditPointerDown(target, in p, default);
                 outcome |= HostPointerDown(target, in p);
+                outcome |= PagePointerDown(target, in p);
             }
         }
 
