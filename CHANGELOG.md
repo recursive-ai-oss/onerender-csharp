@@ -38,11 +38,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Forced colors: native buttons, fields and drop-downs keep their native frame in the system colours (they painted a bevelled border), disabled ones use `GrayText`, checked boxes, radios, progress, meter and range fill with `Highlight`, and the dark `ButtonBorder` is white.
 - A `wbr` element is a line break opportunity under `white-space: nowrap`, `pre` and `text-wrap-mode: nowrap` too, as in Chrome (a literal U+200B still is not); it broke only where text could wrap.
 - `getClientRects()` of an inline box that makes no fragment of its own (no border, padding, margin, background, positioning or opacity) lists what it holds, as Chrome does: one rectangle for each run of text (the hyphen added at a break is a run of its own), for each forced break and `wbr`, and for each inline box that is drawn, where it gave one per line. An inline that holds an image, an inline block or a block keeps one per line. A `wbr` element has no client rects of its own.
-
-### Added
-
-- `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
-- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 - Editing hosts: the caret in an empty line, or beside an inline block or image, is drawn as tall as the font's rounded ascent plus descent and starts after the line's half-leading (a 17 px caret one pixel below the top of a 20 px line of a 16 px font), standing on the line's baseline beside an inline box; it filled the line from its top, or took the box's height.
 - Editing hosts: selected text is drawn like any selected page text: the `::selection` rules of the cascade apply, and the default is a `#3367d1` fill under white glyphs; the host draw used a lighter blue under black glyphs and ignored the rules.
 - Editing hosts: End goes after the space that hangs at the end of a wrapped line and the caret stays on that line, so Home goes to the start of the same line; the position was before the space and Home then jumped to the next line.
@@ -51,6 +46,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `LayoutQueries.GetRangeClientRects` for a collapsed range in a text node reports the first fragment whose text reaches the offset with its end included, as a browser does: the end of the first run at a change of direction, and the start of the next line after a space that hangs at a wrap. It reported the later fragment at every boundary.
 - A text control that takes focus from the keyboard fires `select` after the key's `keyup`, as the queued task of the HTML Standard runs, not inside `keydown`.
 - `InteractivePage.DocumentSelection` and `GetDocumentSelectionText` report the selection of a focused text control the way Chrome's `window.getSelection()` does: a point at the control's position in its parent, a range when text of the control is selected, and that text.
+
+### Added
+
+- `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
+- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 
 ## [1.8.1] - 2026-12-14
 
