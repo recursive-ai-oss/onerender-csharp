@@ -128,6 +128,20 @@ public sealed partial class LayoutQueries
         Sync();
         int n = 0;
         FragmentTree tree = _fragments;
+        Box principal = BoxOf(element);
+        if (!principal.IsNull && principal.Kind == BoxKind.Inline)
+        {
+            if ((principal.Flags & BoxTraits.Wbr) != 0)
+            {
+                return 0; // a wbr has a box (getBoundingClientRect) but no client rects, as in Chrome
+            }
+
+            if (TryLeafRects(principal, rects, out int leaves))
+            {
+                return leaves;
+            }
+        }
+
         for (Box box = BoxOf(element); !box.IsNull && n < rects.Length; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull && n < rects.Length; f = f.NextOfBox)
@@ -145,6 +159,84 @@ public sealed partial class LayoutQueries
         }
 
         return n;
+    }
+
+    // An inline box with no border, padding, margin, background, positioning or opacity makes no fragment of its own in Chrome, so its client
+    // rects are those of what it holds: one per run of text (the hyphen a break adds is a run of its own), one for each forced break and wbr,
+    // and one for each inline box that is drawn. An inline holding something atomic or a block keeps one rectangle per line piece.
+    private bool TryLeafRects(Box principal, Span<Rect> rects, out int count)
+    {
+        count = 0;
+        int n = 0;
+        FragmentTree tree = _fragments;
+        for (Box box = principal; !box.IsNull; box = box.NextPiece)
+        {
+            if (!box.NextPiece.IsNull && tree.TryGetBlockContinuation(tree.FragmentOf(box), 0, out _))
+            {
+                return false;
+            }
+
+            for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
+            {
+                if (!IsCulledInline(f) || !LeafRects(f, rects, ref n))
+                {
+                    return false;
+                }
+            }
+        }
+
+        count = n;
+        return true;
+    }
+
+    private bool LeafRects(Fragment f, Span<Rect> rects, ref int n)
+    {
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Text)
+            {
+                if (n < rects.Length)
+                {
+                    rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                }
+
+                continue;
+            }
+
+            if (c.Kind != FragmentKind.Box)
+            {
+                return false;
+            }
+
+            BoxKind kind = c.Box.Kind;
+            if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+            {
+                if (!LeafRects(c, rects, ref n))
+                {
+                    return false;
+                }
+            }
+            else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+            {
+                if (n < rects.Length)
+                {
+                    rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsCulledInline(Fragment f)
+    {
+        ComputedValues v = f.Box.Values;
+        return f.Border.Horizontal == 0 && f.Border.Vertical == 0 && f.Padding.Horizontal == 0 && f.Padding.Vertical == 0
+            && v.MarginLeft.Value == 0 && v.MarginRight.Value == 0 && v.BackgroundColor.A == 0 && v.Position == PositionKind.Static && v.Opacity >= 1;
     }
 
     /// <summary>

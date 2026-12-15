@@ -271,7 +271,7 @@ internal sealed partial class InlineWorker
                             softE = e; softC = i; softPos = pos; softW = wTrim - trailLs;
                         }
 
-                        if (placed > 0 && wrap && _opp[pos] != OppNone && pos != candPos)
+                        if (placed > 0 && (wrap || IsWbrBreak(pos)) && _opp[pos] != OppNone && pos != candPos)
                         {
                             bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
                             double hyW = hy ? HyphenWidth(in el, HyphenBox(pos - 1, el.Box)) : 0;

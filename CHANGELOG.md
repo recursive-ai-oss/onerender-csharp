@@ -36,10 +36,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Date, month, week and datetime-local inputs: the picker indicator is a square of the font size plus 4 px, centred in a row that is as high as the larger of it and the text line; the edit area's width is the sum of its runs of text held in layout units (at the font size in layout units), rounded up; part boxes sit on layout units.
 - A text shadow of a colour glyph (bitmap or `COLR`) is the glyph's silhouette in the shadow colour, blurred when asked, where it was a faded copy of the glyph and absent when blurred.
 - Forced colors: native buttons, fields and drop-downs keep their native frame in the system colours (they painted a bevelled border), disabled ones use `GrayText`, checked boxes, radios, progress, meter and range fill with `Highlight`, and the dark `ButtonBorder` is white.
+- A `wbr` element is a line break opportunity under `white-space: nowrap`, `pre` and `text-wrap-mode: nowrap` too, as in Chrome (a literal U+200B still is not); it broke only where text could wrap.
+- `getClientRects()` of an inline box that makes no fragment of its own (no border, padding, margin, background, positioning or opacity) lists what it holds, as Chrome does: one rectangle for each run of text (the hyphen added at a break is a run of its own), for each forced break and `wbr`, and for each inline box that is drawn, where it gave one per line. An inline that holds an image, an inline block or a block keeps one per line. A `wbr` element has no client rects of its own.
 
 ### Added
 
 - `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
+- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 
 ## [1.8.1] - 2026-12-14
 
