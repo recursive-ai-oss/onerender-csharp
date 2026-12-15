@@ -67,7 +67,11 @@ internal static class FormDefaults
         "button:disabled,input:is([type=button i],[type=submit i],[type=reset i]):disabled{color:light-dark(rgba(16,16,16,.35),rgba(255,255,255,.3));background-color:light-dark(#eee,#363636);border-color:light-dark(rgba(118,118,118,.3),#363636);}" +
         "select:disabled{color:light-dark(rgba(16,16,16,.38),rgba(255,255,255,.38));background-color:light-dark(rgba(239,239,239,.3),#2e2e2e);border-color:light-dark(rgba(118,118,118,.3),#4a4a4a);}" +
         // A disabled list box keeps the field face (probe: white, #2e2e2e dark) with a fainter border.
-        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):disabled{background-color:light-dark(#fff,#2e2e2e);border-color:light-dark(#e2e2e2,#3b3b3b);}";
+        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):disabled{background-color:light-dark(#fff,#2e2e2e);border-color:light-dark(#e2e2e2,#3b3b3b);}" +
+        // CSS Color Adjust 1 section 3.1: with forced colors a disabled control is drawn in GrayText (Chrome 156 forced-colors capture): a button's text
+        // and border, the border of a field or drop-down, whose text keeps the field's own color.
+        "@media (forced-colors:active){button:disabled,input:is([type=button i],[type=submit i],[type=reset i]):disabled{color:GrayText;border-color:GrayText;}" +
+        "input:disabled:not([type=checkbox i],[type=radio i],[type=range i],[type=file i],[type=image i],[type=button i],[type=submit i],[type=reset i]),textarea:disabled,select:disabled{color:FieldText;border-color:GrayText;}}";
 
     /// <summary>
     /// What Chrome for Android changes in the sheet above, read back from an API 35 emulator: a date, time, month, week or datetime-local input

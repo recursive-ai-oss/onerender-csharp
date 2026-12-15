@@ -32,6 +32,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.GetDocumentSelectionText` puts a line feed for a `br` and where a block ends, two for a paragraph, so selecting `<p>one</p><p>two</p>` reads `one\n\ntwo`.
 - `selectionchange` is queued like other tasks: changes made before it runs share one event, and it runs with `DispatchQueuedEvents` (and `Advance`), after the key's `keyup` or the click that moved the selection, as the Selection API describes.
 - Boundary events for what an edit put under a stationary pointer (`pointerout`, `pointerover`, the mouse pair) come on the next frame, after `input` and the key's release, with no `pointerenter` for the new node.
+- A colour input sits on the baseline of its swatch (21 px down at the default size, scaled by `zoom`), not on its bottom edge, so a line holding one is no longer 4 px too tall.
+- Date, month, week and datetime-local inputs: the picker indicator is a square of the font size plus 4 px, centred in a row that is as high as the larger of it and the text line; the edit area's width is the sum of its runs of text held in layout units (at the font size in layout units), rounded up; part boxes sit on layout units.
+- A text shadow of a colour glyph (bitmap or `COLR`) is the glyph's silhouette in the shadow colour, blurred when asked, where it was a faded copy of the glyph and absent when blurred.
+- Forced colors: native buttons, fields and drop-downs keep their native frame in the system colours (they painted a bevelled border), disabled ones use `GrayText`, checked boxes, radios, progress, meter and range fill with `Highlight`, and the dark `ButtonBorder` is white.
 
 ### Added
 

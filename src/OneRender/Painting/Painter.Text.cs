@@ -307,7 +307,7 @@ public sealed partial class Painter
             // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
             double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
             double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
-            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
+            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first, shadow: true);
         }
 
         // Text Decoration 4 section 2.10.3 (text-decoration-skip-spaces, initial start end): spaces at the end of a line are not decorated. Only the
@@ -497,7 +497,7 @@ public sealed partial class Painter
     // ratio of 2 the baseline may stand on a half CSS pixel (a bitmap glyph strike is drawn on exactly those rows).
     private float SnapBaseline(float oy) => (float)(Math.Round(oy * _dpr, MidpointRounding.AwayFromZero) / _dpr);
 
-    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
+    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0, bool shadow = false)
     {
         // A run drawn at size 0 (font-size-adjust: 0, CSS Fonts 5 §2.5) has no ink and the list refuses it.
         if (!(run.FontSize > 0))
@@ -506,6 +506,12 @@ public sealed partial class Painter
         }
 
         // A face with colour layers (COLR version 0) draws each glyph as its layers, in the palette font-palette selects.
+        if (shadow && (ColorGlyphLayers.For(run.Face) is not null || ColorBitmapGlyphs.HasBitmaps(run.Face)))
+        {
+            DrawColorShadow(id, in run, ox, oy, color, blur, count, text, firstGlyph);
+            return;
+        }
+
         if (blur <= 0f && ColorGlyphLayers.For(run.Face) is { } layers)
         {
             DrawColorRun(id, in run, layers, ox, oy, color, count, text, firstGlyph);
@@ -629,6 +635,49 @@ public sealed partial class Painter
                 var layerId = new ItemId(unchecked((id.Value ^ 0x5C00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL) + ((ulong)(uint)k * 0xBF58476D1CE4E5B9UL)));
                 _list.DrawGlyphRun(layerId, run.Face, (float)run.FontSize, ox, oy, c, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), k == 0 ? own : default, run.RightToLeft, 0f, run.SyntheticBold);
             }
+        }
+    }
+
+    // CSS Text Decoration 4 section 4: a text shadow is the glyphs' shape in the shadow color, whatever colors the glyphs themselves have. A colour
+    // glyph is drawn as the coverage of a mask, and the shadow color fills the mask, so overlapping layers do not add up and a bitmap glyph (whose
+    // pixels the backend draws) gets the same silhouette as one built of paints. The blur (a standard deviation of half the radius) is a filter over it.
+    private void DrawColorShadow(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, float blur, int count, ReadOnlySpan<char> text, int firstGlyph)
+    {
+        if (_scopes + 6 >= MaxScopes || count <= 0)
+        {
+            return;
+        }
+
+        int before = _scopes;
+        if (blur > 0f)
+        {
+            _list.PushFilter(new ItemId(unchecked(id.Value ^ 0x5D00000000000001UL)), [new FilterOp(FilterOpKind.Blur, Math.Min(blur, 1e6f) / 2f)]);
+            _scopes++;
+        }
+
+        _list.PushMask(new ItemId(unchecked(id.Value ^ 0x5D00000000000002UL)));
+        _scopes++;
+        _list.PushMaskLayer(new ItemId(unchecked(id.Value ^ 0x5D00000000000003UL)), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+        _scopes++;
+        DrawRun(id, in run, ox, oy, new PaintColor(0, 0, 0, 1), count, text, 0f, firstGlyph);
+        _list.PopMaskLayer();
+        _scopes--;
+
+        // The box the glyphs can reach: from a little before the first to a little after the last, and from above the ascent to below the descent.
+        float em = (float)run.FontSize, x0 = float.MaxValue, x1 = float.MinValue;
+        for (int i = 0; i < count; i++)
+        {
+            x0 = Math.Min(x0, _gx[i]);
+            x1 = Math.Max(x1, _gx[i]);
+        }
+
+        _list.FillRect(new ItemId(unchecked(id.Value ^ 0x5D00000000000004UL)), new RectF(ox + x0 - em, oy - (1.6f * em), (x1 - x0) + (3f * em), 2.4f * em), OneRender.Painting.Paint.FromColor(color));
+        _list.PopMask();
+        _scopes--;
+        if (_scopes > before)
+        {
+            _list.PopFilter();
+            _scopes--;
         }
     }
 

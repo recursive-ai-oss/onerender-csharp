@@ -36,7 +36,7 @@ public sealed class SystemColorPalette : IEquatable<SystemColorPalette>
         (string, uint, uint)[] rows =
         [
             ("AccentColor", 0xFFFFFF, 0x000000), ("AccentColorText", 0x000000, 0xFFFFFF), ("ActiveText", 0x00009F, 0xFFFF00),
-            ("ButtonBorder", 0x000000, 0x000000), ("ButtonFace", 0xFFFFFF, 0x000000), ("ButtonText", 0x000000, 0xFFFFFF),
+            ("ButtonBorder", 0x000000, 0xFFFFFF), ("ButtonFace", 0xFFFFFF, 0x000000), ("ButtonText", 0x000000, 0xFFFFFF),
             ("Canvas", 0xFFFFFF, 0x000000), ("CanvasText", 0x000000, 0xFFFFFF), ("Field", 0xFFFFFF, 0x000000),
             ("FieldText", 0x000000, 0xFFFFFF), ("GrayText", 0x600000, 0x3FF23F), ("Highlight", 0x37006E, 0x1AEBFF),
             ("HighlightText", 0xFFFFFF, 0x000000), ("LinkText", 0x00009F, 0xFFFF00), ("SelectedItem", 0x37006E, 0x1AEBFF),
@@ -147,10 +147,15 @@ public sealed class SystemColorPalette : IEquatable<SystemColorPalette>
 
     internal ColorValue[] AllColors(bool dark) => dark ? _darkAll ??= SystemColors.Collect(true, this) : _lightAll ??= SystemColors.Collect(false, this);
 
-    /// <summary>The form-control colors derived from this palette for a scheme; made once per palette and scheme.</summary>
-    internal Painting.FormPalette Forms(bool dark)
+    /// <summary>The form-control colors derived from this palette for a scheme; made once per palette, scheme and forced colors mode.</summary>
+    internal Painting.FormPalette Forms(bool dark, bool forced = false)
     {
         _forms ??= new FormPaletteCache();
+        if (forced)
+        {
+            return dark ? _forms.ForcedDark ??= Painting.FormPalette.Derive(this, true, true) : _forms.ForcedLight ??= Painting.FormPalette.Derive(this, false, true);
+        }
+
         return dark ? _forms.Dark ??= Painting.FormPalette.Derive(this, true) : _forms.Light ??= Painting.FormPalette.Derive(this, false);
     }
 
@@ -158,6 +163,8 @@ public sealed class SystemColorPalette : IEquatable<SystemColorPalette>
     {
         public Painting.FormPalette? Light;
         public Painting.FormPalette? Dark;
+        public Painting.FormPalette? ForcedLight;
+        public Painting.FormPalette? ForcedDark;
     }
 
     /// <inheritdoc/>

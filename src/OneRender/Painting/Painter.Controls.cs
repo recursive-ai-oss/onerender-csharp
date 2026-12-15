@@ -90,7 +90,10 @@ public sealed partial class Painter
 
     private bool IsDefaultFrame(in ComputedValues v, bool square, double width, BorderStyleKind style, bool field)
     {
-        if (!square || v.Background.HasImages || !IsDefaultFill(v.BackgroundColor, field, v.DarkScheme))
+        // Under forced colors the fill and the lines are system colors of the host's palette, not the probe colors the checks below know, so the
+        // widths and styles alone say whether the author left the frame to the user agent.
+        bool forced = _boxes.Styled.Styles.ForcedColors;
+        if (!square || v.Background.HasImages || (!forced && !IsDefaultFill(v.BackgroundColor, field, v.DarkScheme)))
         {
             return false;
         }
@@ -100,8 +103,8 @@ public sealed partial class Painter
         return IsDefaultWidth(v.BorderTopWidth, width) && IsDefaultWidth(v.BorderRightWidth, width)
             && IsDefaultWidth(v.BorderBottomWidth, width) && IsDefaultWidth(v.BorderLeftWidth, width)
             && v.BorderTopStyle == style && v.BorderRightStyle == style && v.BorderBottomStyle == style && v.BorderLeftStyle == style
-            && IsDefaultBorderColor(v.BorderTopColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderRightColor, v.DarkScheme)
-            && IsDefaultBorderColor(v.BorderBottomColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderLeftColor, v.DarkScheme);
+            && (forced || (IsDefaultBorderColor(v.BorderTopColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderRightColor, v.DarkScheme)
+            && IsDefaultBorderColor(v.BorderBottomColor, v.DarkScheme) && IsDefaultBorderColor(v.BorderLeftColor, v.DarkScheme)));
     }
 
     private bool IsDefaultWidth(double actual, double width) => Math.Abs(actual - width) < 0.01 || Math.Abs(actual - SnapWidth(width)) < 0.01;
@@ -742,8 +745,8 @@ public sealed partial class Painter
         float cy = r.Y + (r.Height / 2);
         var track = new RectF(r.X, cy - 4f, r.Width, 8f);
         PaintColor accent = AccentOf(in v, pal);
-        PaintTrack(f, track, pal.TrackFillFor(accent), pal.TrackBorderFor(accent), 0);
-        PaintColor ring = pal.FilledRing(accent);
+        PaintTrack(f, track, pal.TrackFillFor(accent), pal.ForcedProgressLine ?? pal.TrackBorderFor(accent), 0);
+        PaintColor ring = pal.ForcedProgressLine ?? pal.FilledRing(accent);
         if ((v.ControlState & ControlStates.Indeterminate) != 0)
         {
             // Probe: an indeterminate bar shows a chunk a fifth of the track wide, starting a quarter of the way along.

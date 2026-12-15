@@ -21,7 +21,7 @@ public sealed partial class LayoutQueries
 
         if (part < ControlPart.ColorSwatchWrapper)
         {
-            return input.Values.Control == ControlKind.Temporal && TemporalPart(element, first, part, out rect);
+            return input.Values.Control == ControlKind.Temporal && TemporalPart(element, input, first, part, out rect);
         }
 
         if (part is ControlPart.FileButton or ControlPart.FileLabel)
@@ -101,7 +101,7 @@ public sealed partial class LayoutQueries
         return default;
     }
 
-    private bool TemporalPart(Node element, StyledNode row, ControlPart part, out Rect rect)
+    private bool TemporalPart(Node element, StyledNode input, StyledNode row, ControlPart part, out Rect rect)
     {
         rect = default;
         StyledNode fields = FirstElementChild(row);
@@ -123,10 +123,12 @@ public sealed partial class LayoutQueries
         Rect w = GetBoundingClientRect(row);
         Rect f = GetBoundingClientRect(fields);
         double line = f.Height;
-        double side = w.Height;
-        var ind = new Rect(w.X + w.Width - side, w.Y, side, side);
+        // A time input's clock fills the row; the indicator of the calendar types is a square of the font size plus 4 px, centered in the row.
+        bool time = TemporalInputs.TypeOf(element) == TemporalType.Time;
+        double side = time ? w.Height : Math.Min(w.Height, (Math.Floor(input.Values.FontSize * 64) / 64) + (4 * input.Values.Zoom));
+        var ind = new Rect(w.X + w.Width - side, w.Y + (Math.Floor((w.Height - side) / 2 * 64) / 64), side, side);
         double editH = line + 2;
-        double editY = w.Y + ((w.Height - editH) / 2);
+        double editY = w.Y + (Math.Floor((w.Height - editH) / 2 * 64) / 64);
         // The edit area runs to the indicator, except for a time input, whose edit area is as wide as its fields.
         var edit = new Rect(f.X, editY, ind.X - f.X, editH);
         if (TemporalInputs.TypeOf(element) == TemporalType.Time)
