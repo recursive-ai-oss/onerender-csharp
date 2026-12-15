@@ -162,6 +162,29 @@ public class HostFormParityTests
     }
 
     [Fact]
+    public void IsUserInvalidAndIsUserValidFollowTheInteractionAndTheValidity()
+    {
+        InteractivePage p = Ix.Page("<input id=a required><input id=c value=ok><input id=d disabled required><div id=n></div>", extraStyle: Style);
+        Node a = Ix.Id(p, "a"), c = Ix.Id(p, "c"), d = Ix.Id(p, "d");
+        Assert.False(p.IsUserInvalid(a) || p.IsUserValid(a) || p.IsUserValid(c));
+        p.SetUserInteracted(a, true);
+        p.SetUserInteracted(c, true);
+        p.SetUserInteracted(d, true);
+        p.SetUserInteracted(Ix.Id(p, "n"), true);
+        Assert.True(p.IsUserInvalid(a));
+        Assert.False(p.IsUserValid(a));
+        Assert.True(p.IsUserValid(c));
+        Assert.False(p.IsUserInvalid(c));
+        Assert.False(p.IsUserInvalid(d) || p.IsUserValid(d)); // barred from validation
+        Assert.False(p.IsUserInvalid(Ix.Id(p, "n")) || p.IsUserValid(Ix.Id(p, "n")));
+        p.SetValidity(c, false); // the host's report replaces the page's own check
+        Assert.True(p.IsUserInvalid(c));
+        p.SetUserInteracted(a, null);
+        Assert.False(p.IsUserInvalid(a));
+        Assert.False(p.IsUserInvalid(default));
+    }
+
+    [Fact]
     public void ADateOrTimeInputIsSetInTheMonospaceFaceUnlessTheAuthorSaysOtherwise()
     {
         static double Width(string style, string type)

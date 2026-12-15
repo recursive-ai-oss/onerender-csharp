@@ -4,7 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
+
 ### Fixed
+
+- A `wbr` element is a line break opportunity under `white-space: nowrap`, `pre` and `text-wrap-mode: nowrap` too, as in Chrome (a literal U+200B still is not); it broke only where text could wrap.
+- `getClientRects()` of an inline box that makes no fragment of its own (no border, padding, margin, background, positioning or opacity) lists what it holds, as Chrome does: one rectangle for each run of text (the hyphen added at a break is a run of its own), for each forced break and `wbr`, and for each inline box that is drawn, where it gave one per line. An inline that holds an image, an inline block or a block keeps one per line. A `wbr` element has no client rects of its own.
 
 - `HtmlPdfOptions.Page` with `PdfPageSetup.Rotation` of 90, 180 or 270 writes the page's `/Rotate` (ISO 32000-2 7.7.3.3), as its documentation says; the value was dropped for pages the document's `@page` did not turn. A `page-orientation` in `@page` still wins.
 - `document.fonts`: a face whose rule leaves out `font-style`, `font-weight` or `font-stretch` reads `normal` for it (it read `400` and `100%`), the faces a document starts with are queued as additions (`FontFaceChangeKind.Added`, with the status layout gave them) so the first change list is not empty, and `CheckFontFaces` and `LoadFontFaces` look only at the faces font matching selects for the initial font (weight 400, normal style and stretch), so a bold face of the family no longer makes regular text count as not loaded or get loaded with it (CSS Font Loading 3).

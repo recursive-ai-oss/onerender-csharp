@@ -201,6 +201,40 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
+    /// Whether <c>:user-invalid</c> (Selectors 4 §6.3) matches a control now: it is subject to constraint validation, the host marked it as
+    /// interacted with (<see cref="SetUserInteracted"/>) and it is invalid, by the host's report (<see cref="SetValidity"/>) or else by
+    /// <see cref="GetValidity"/>. It is the answer the style cascade uses, for hosts that act on it (an error message beside the field).
+    /// </summary>
+    /// <param name="control">The control.</param>
+    /// <returns>True when the control matches <c>:user-invalid</c>; false for anything else, including a null or non-control node.</returns>
+    public bool IsUserInvalid(Node control) => UserValidity(control) == false;
+
+    /// <summary>
+    /// Whether <c>:user-valid</c> (Selectors 4 §6.3) matches a control now: the same test as <see cref="IsUserInvalid"/>, for a valid control.
+    /// </summary>
+    /// <param name="control">The control.</param>
+    /// <returns>True when the control matches <c>:user-valid</c>; false for anything else, including a null or non-control node.</returns>
+    public bool IsUserValid(Node control) => UserValidity(control) == true;
+
+    // null: neither pseudo-class matches (not a candidate, or not interacted with).
+    private bool? UserValidity(Node control)
+    {
+        if (control.IsNull || !control.IsElement)
+        {
+            return null;
+        }
+
+        FlushPending();
+        MutableNode m = _bridge.ToMutable(control);
+        if (m.IsNull || _bridge.Doc.GetFormState(m, FormStateKind.UserInteracted) != true || !IsValidationCandidate(control))
+        {
+            return null;
+        }
+
+        return _bridge.Doc.GetFormState(m, FormStateKind.Valid) ?? GetValidity(control).Valid;
+    }
+
+    /// <summary>
     /// Checks a control, or every control of a <c>form</c> or <c>fieldset</c>, against its constraints (HTML §4.10.20.3 <c>checkValidity()</c>).
     /// Each invalid control that is subject to validation gets a cancelable <c>invalid</c> event that does not bubble.
     /// </summary>
