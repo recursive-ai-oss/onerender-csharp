@@ -944,6 +944,34 @@ internal sealed class TextEditSession
         return true;
     }
 
+    /// <summary>
+    /// Keeps the preedit as the text it shows when the control loses focus mid-composition (UI Events: the composition ends; Chrome confirms
+    /// the text and fires only <c>compositionend</c>, with no further <c>beforeinput</c>, <c>input</c> or <c>compositionupdate</c>).
+    /// </summary>
+    public bool CompositionConfirm(EditHost h, double time)
+    {
+        if (!Composing)
+        {
+            return false;
+        }
+
+        string text = Filter(Display.Slice(ReplaceStart, PreeditLength)).ToString();
+        int s = ReplaceStart, e = Math.Min(ReplaceEnd, Editor.Length);
+        Composing = false;
+        PreeditLength = 0;
+        if (text.Length > 0)
+        {
+            Editor.Replace(s, e, text, TextEditor.EditKind.Typing);
+        }
+
+        Touch(time);
+        RebuildDisplay();
+        UpdateView(time);
+        h.Sync();
+        h.Composition("compositionend", text, time);
+        return true;
+    }
+
     /// <summary>The preedit's rectangle (or the caret when it is empty) in document space.</summary>
     public bool TryGetCompositionRect(EditHost h, out double x, out double y, out double width, out double height)
     {

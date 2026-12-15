@@ -62,6 +62,13 @@ public sealed partial class InteractivePage
             {
                 SetAttribute(now, "open", string.Empty, cancellationToken);
                 any = true;
+
+                // HTML "toggle": details fires toggle (not bubbling) when its open attribute changes; here it is fired at once.
+                Node opened = Renode(ancestors[i]);
+                if (!opened.IsNull)
+                {
+                    _events.Dispatch(new ToggleEvent("toggle", "closed", "open"), TargetOf(opened));
+                }
             }
         }
 

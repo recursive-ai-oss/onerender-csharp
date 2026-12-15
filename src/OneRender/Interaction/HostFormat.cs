@@ -223,21 +223,40 @@ internal static class HostFormat
         return true;
     }
 
-    // Puts the text node inside a new element where it stands, or into the plain element of that name right before it.
+    // Puts the text node inside a new element where it stands, or into the plain element of that name right before it. Either way the
+    // plain element of the same name right after it joins it, so formatting a run next to formatted text leaves one element, as the
+    // editing algorithms do ("wrap" then "canonicalize whitespace and merge adjacent formatting").
     private static void Wrap(MutableDocument doc, MutableNode text, string tag, TextFormat format)
     {
         MutableNode parent = text.Parent;
         MutableNode prev = text.PreviousSibling;
-        if (!prev.IsNull && Matches(format, prev) && prev.LocalName == tag && prev.AttributeCount == 0)
+        MutableNode w;
+        if (IsPlain(format, prev, tag))
         {
-            prev.AppendChild(text);
-            return;
+            w = prev;
+            w.AppendChild(text);
+        }
+        else
+        {
+            w = doc.CreateElement(tag);
+            parent.InsertBefore(w, text);
+            w.AppendChild(text);
         }
 
-        MutableNode w = doc.CreateElement(tag);
-        parent.InsertBefore(w, text);
-        w.AppendChild(text);
+        MutableNode next = w.NextSibling;
+        if (IsPlain(format, next, tag))
+        {
+            while (!next.FirstChild.IsNull)
+            {
+                w.AppendChild(next.FirstChild);
+            }
+
+            parent.RemoveChild(next);
+        }
     }
+
+    private static bool IsPlain(TextFormat format, MutableNode e, string tag) =>
+        !e.IsNull && Matches(format, e) && e.LocalName == tag && e.AttributeCount == 0;
 
     // Takes the node out of every matching element above it: each is split into what comes before the node and what follows it.
     private static void Unwrap(TextFormat format, MutableNode node, MutableNode host)

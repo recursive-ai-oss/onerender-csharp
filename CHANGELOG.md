@@ -8,6 +8,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `HtmlPdfOptions.Page` with `PdfPageSetup.Rotation` of 90, 180 or 270 writes the page's `/Rotate` (ISO 32000-2 7.7.3.3), as its documentation says; the value was dropped for pages the document's `@page` did not turn. A `page-orientation` in `@page` still wins.
 - `document.fonts`: a face whose rule leaves out `font-style`, `font-weight` or `font-stretch` reads `normal` for it (it read `400` and `100%`), the faces a document starts with are queued as additions (`FontFaceChangeKind.Added`, with the status layout gave them) so the first change list is not empty, and `CheckFontFaces` and `LoadFontFaces` look only at the faces font matching selects for the initial font (weight 400, normal style and stretch), so a bold face of the family no longer makes regular text count as not loaded or get loaded with it (CSS Font Loading 3).
+- `dragstart` reports the point where the pointer went down (`clientX`, `clientY`, `pageX`, `pageY`), as the drag-and-drop processing model and Chrome have it, where it reported the move that crossed `DragStartDistance`.
+- `InteractivePage.RevealHiddenUntilFound` fires `toggle` at a `details` it opens (it fires at once, not from a queued task).
+- `InteractivePage.SetSelection` fires a bubbling `select` event at the control when the selection or its direction changed, as `setSelectionRange` does (HTML "set the selection range"); it fired none.
+- A text control that loses focus during an IME composition keeps the preedit as its text and fires only `compositionend` (with the text as `data`), then `change`; it also fired `compositionupdate`, `beforeinput` and `input` as if the text had been committed.
+- `HtmlMediaElement.CurrentSrc` names the resolved address that was tried when a load fails (the resource selection algorithm sets it before fetching), where it was empty.
+- Formatting text next to a run that already has the format (`ApplyFormat`, Ctrl/Cmd+B, I and U) joins them into one element (`one <b>two</b>` with `one ` bolded is `<b>one two</b>`), instead of leaving two adjacent elements.
 
 ## [1.8.1] - 2026-12-14
 
