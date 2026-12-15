@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
+
 ### Fixed
 
 - `ruby-position: under`: a line with more after it no longer lets the annotation reach into the next line by a tenth of the font size whatever the font; it reaches by how far the font's content area is taller than its em (Liberation Sans 20 px: 2 px, Ahem: none), as Chrome 156 does. 1.8.1 shortened such lines by 2 px in Ahem, so `text-emphasis-position: under right` no longer matched the same marks drawn as ruby annotations.

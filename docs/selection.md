@@ -10,6 +10,17 @@ CSS Pseudo-Elements 4 §3 (highlight pseudo-elements), CSS UI 4 §6.1 (`user-sel
 
 A page that follows no mutable document draws its selection too.
 
+## Pointer selection (opt-in)
+
+By default the page does not select text under the pointer: the host does, through the Selection API as above. A host that wants the browser's behaviour sets `InteractivePage.PointerSelectsText = true` (UI Events, Selection API):
+
+- A press of the primary button on non-editable text, inside an editing host or outside one, places a collapsed selection there and focuses nothing. A press inside an editing host's own editable text is the host's, as before.
+- A drag extends the selection from the press; Shift with a press extends the existing selection.
+- A double press selects the word under the pointer by UAX #29 word boundaries (inside one text node); a triple press selects the paragraph, the contents of the nearest block. Dragging after either extends by words or paragraphs.
+- A press on empty page area (the root element), or on text `user-select: none` keeps out of a selection, removes the selection. A press on a form control leaves the selection to the control.
+
+OneApp's page screen selects host-side, so the switch stays off there.
+
 ## What is drawn
 
 For each text fragment the selection covers:
