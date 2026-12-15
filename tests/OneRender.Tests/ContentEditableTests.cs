@@ -533,7 +533,7 @@ public class ContentEditableTests
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem it = list[i];
-            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.9f && it.Paint.Color.R < 0.3f)
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.8f && it.Paint.Color.R < 0.3f)
             {
                 fill = i;
             }

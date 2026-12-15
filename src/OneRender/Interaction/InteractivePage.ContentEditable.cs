@@ -312,6 +312,7 @@ public sealed partial class InteractivePage
 
     private InputOutcome HostEdit(string inputType, string? data, double time, Func<HostDom, DomPoint, DomPoint, DomPoint> edit, CancellationToken ct, string? transferText = null, bool atSelection = false)
     {
+        _upstreamOffset = -1;
         _hostEditDepth++;
         try
         {
@@ -539,6 +540,8 @@ public sealed partial class InteractivePage
             case "ArrowDown":
             case "Home":
             case "End":
+            case "PageUp":
+            case "PageDown":
                 outcome = MoveHostCaret(c, key, ctrl || alt, shift, t, ct);
                 return true;
         }
@@ -645,6 +648,7 @@ public sealed partial class InteractivePage
     private InputOutcome MoveHostCaret(HostCtx c, string key, bool big, bool shift, double time, CancellationToken ct)
     {
         _lastTime = Math.Max(_lastTime, time);
+        _upstreamSetNow = false;
         bool rtl = false;
         StyledNode hs = _page.Styled.FindBySource(c.HostNode.Index);
         if (!hs.IsNull)
@@ -678,6 +682,11 @@ public sealed partial class InteractivePage
                 target = MoveByLine(c, key == "ArrowDown");
                 keepGoal = true;
                 break;
+            case "PageUp":
+            case "PageDown":
+                target = MoveByPage(c, key == "PageDown");
+                keepGoal = true;
+                break;
             case "Home":
             case "End":
                 target = big ? (key == "End" ? c.Dom.End() : c.Dom.Start()) : MoveToLineEdge(c, key == "End");
@@ -687,6 +696,11 @@ public sealed partial class InteractivePage
         if (!keepGoal)
         {
             _goalX = double.NaN;
+        }
+
+        if (!_upstreamSetNow)
+        {
+            _upstreamOffset = -1;
         }
 
         target = HostDom.Canonical(target);
@@ -704,6 +718,14 @@ public sealed partial class InteractivePage
         return InputOutcome.EditChanged | _hostMoveScrolled | RevealHostCaret() | FlushStates(ct);
     }
 
+    // After End on a wrapped line the caret stands at the end of that line, though its offset is also the start of the next one (upstream affinity).
+    // It holds until the caret moves by anything else.
+    private MutableNode _upstreamNode;
+    private int _upstreamOffset = -1;
+    private bool _upstreamSetNow;
+
+    private bool IsUpstream(DomPoint p) => _upstreamOffset >= 0 && p.Offset == _upstreamOffset && p.Offset > 0 && p.Node.Equals(_upstreamNode) && HostDom.IsText(p.Node);
+
     private bool TryCaretViewportRect(DomPoint p, out Rect rect)
     {
         rect = default;
@@ -711,6 +733,12 @@ public sealed partial class InteractivePage
         if (n.IsNull)
         {
             return false;
+        }
+
+        if (IsUpstream(p))
+        {
+            // The line it ends is the one the character before it is on.
+            p = new DomPoint(p.Node, p.Offset - 1);
         }
 
         if (HostDom.IsText(p.Node))
@@ -819,6 +847,61 @@ public sealed partial class InteractivePage
         return down ? c.Dom.End() : c.Dom.Start();
     }
 
+    // Page Up and Page Down scroll by a page, as the keys do outside a host, and move the caret down or up by the same distance, keeping its
+    // column. A caret that has no further page of text to move into goes to the end or the start of the host.
+    private DomPoint MoveByPage(HostCtx c, bool down)
+    {
+        if (!TryCaretViewportRect(c.Focus, out Rect r))
+        {
+            return down ? c.Dom.End() : c.Dom.Start();
+        }
+
+        double x = double.IsNaN(_goalX) ? r.X : _goalX;
+        _goalX = x;
+        double step = PageStep(_options.ViewportHeight);
+        InputOutcome moved = ScrollByKey(down ? "PageDown" : "PageUp", false);
+        if (moved != InputOutcome.None)
+        {
+            _hostMoveScrolled |= moved;
+            if (!TryCaretViewportRect(c.Focus, out r))
+            {
+                return down ? c.Dom.End() : c.Dom.Start();
+            }
+        }
+
+        double y = r.Y + (r.Height / 2) + (down ? step : -step);
+        if (PointInHost(c, x, y, out DomPoint p) && !PastLastLine(c, y, down))
+        {
+            return p;
+        }
+
+        return down ? c.Dom.End() : c.Dom.Start();
+    }
+
+    // True when the viewport y lies beyond the last line of the host (below it) or before its first line (above it).
+    private bool PastLastLine(HostCtx c, double y, bool down)
+    {
+        DomPoint edge = down ? c.Dom.End() : c.Dom.Start();
+        return TryCaretViewportRect(edge, out Rect e) && (down ? y >= e.Bottom : y < e.Y);
+    }
+
+    // How far a line's box reaches below the caret that stands in it: the half-leading under the font's glyphs.
+    private double CaretLineSlack(Node element, Rect caret)
+    {
+        StyledNode sn = element.IsNull ? default : _page.Styled.FindBySource(element.Index);
+        if (sn.IsNull || _page.Options.Fonts is not { } fonts)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues cv = ref sn.Values;
+        OneRender.Text.FontMetricsInfo m = fonts.GetMetrics(in cv);
+        double a = FormMetrics.Round(m.Ascent), d = FormMetrics.Round(m.Descent);
+        double l = OneRender.Layout.InlineWorker.LineHeightOf(in cv, a, d, FormMetrics.Round(m.LineGap));
+        double lead = Math.Floor((l - (a + d)) / 2);
+        return Math.Max(0, l - lead - caret.Height);
+    }
+
     private DomPoint MoveToLineEdge(HostCtx c, bool end)
     {
         if (!TryCaretViewportRect(c.Focus, out Rect r))
@@ -830,10 +913,37 @@ public sealed partial class InteractivePage
         double x = end ? Math.Min(hb.Right - 0.5, _options.ViewportWidth - 1) : Math.Max(hb.X + 0.5, 0);
         if (PointInHost(c, x, r.Y + (r.Height / 2), out DomPoint p))
         {
-            return p;
+            return end ? PastHangingSpace(p) : p;
         }
 
         return c.Focus;
+    }
+
+    // The end of a wrapped line is after the space that hangs at its end, which is where the caret goes with End (the space takes no room on the
+    // line, and the position after it is the start of the next one).
+    private DomPoint PastHangingSpace(DomPoint p)
+    {
+        if (!HostDom.IsText(p.Node) || !TryCaretViewportRect(p, out Rect at))
+        {
+            return p;
+        }
+
+        string data = p.Node.Data;
+        int o = p.Offset;
+        while (o < data.Length && data[o] == ' ' && TryCaretViewportRect(new DomPoint(p.Node, o + 1), out Rect next) && next.Y > at.Y + 0.5)
+        {
+            o++;
+        }
+
+        if (o == p.Offset)
+        {
+            return p;
+        }
+
+        _upstreamNode = p.Node;
+        _upstreamOffset = o;
+        _upstreamSetNow = true;
+        return new DomPoint(p.Node, o);
     }
 
     private bool PointInHost(HostCtx c, double x, double y, out DomPoint p)
@@ -873,14 +983,26 @@ public sealed partial class InteractivePage
         EndHostComposition(p.Time);
         _lastTime = p.Time;
         _goalX = double.NaN;
+        _upstreamOffset = -1;
         bool onText = CaretPositionFromPoint(p.X, p.Y, out Node tn, out int off) && HostOf(tn).Equals(host);
+        bool belowText = false;
+        if (onText)
+        {
+            // Below the last line of the host's text, inside its box, the caret goes to the end of the text, not to the column of the press.
+            MutableNode bm = _snap!.ToMutable(host);
+            var bdom = new HostDom(_mutable, bm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            DomPoint end = HostDom.Canonical(bdom.End());
+            belowText = HostDom.IsText(end.Node) && TryCaretViewportRect(end, out Rect er) && p.Y >= er.Bottom + CaretLineSlack(SnapNode(end.Node).Parent, er);
+            onText = !belowText;
+        }
+
         if (!onText)
         {
             // Beside or below the text: the caret goes to the nearest end of the host.
             Rect hb = _queries.GetBoundingClientRect(host);
             MutableNode hm = _snap!.ToMutable(host);
             var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
-            DomPoint edge = p.Y >= hb.Y + (hb.Height / 2) ? dom.End() : dom.Start();
+            DomPoint edge = belowText || p.Y >= hb.Y + (hb.Height / 2) ? dom.End() : dom.Start();
             tn = _snap.ToNode(edge.Node);
             off = edge.Offset;
         }
@@ -1202,6 +1324,7 @@ public sealed partial class InteractivePage
             {
                 v.CaretTextSource = pn.Index;
                 v.CaretOffset = p.Offset;
+                v.CaretUpstream = IsUpstream(p);
                 ReadCaretStyle(pn.Parent, v);
             }
             else if (!pn.IsNull)
@@ -1216,8 +1339,10 @@ public sealed partial class InteractivePage
                 ReadCaretStyle(pn, v);
             }
         }
-        else
+        else if (!SetPageSelectionRange(v))
         {
+            // The selection is drawn like any selected page text, with the page's ::selection rules and the browser's default highlight; the
+            // plain segments are the fallback when the page selection is not highlighted.
             AddSelectionSegments(v);
         }
 
@@ -1267,6 +1392,18 @@ public sealed partial class InteractivePage
         ColorValue r = cv.CaretColor.Resolve(cv.Color);
         v.CaretColor = cv.CaretColorAuto ? default : new PaintColor(r.R, r.G, r.B, r.A);
         v.LineHeight = FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
+        // The caret is as tall as the font's ascent and descent (each rounded) and sits on the baseline of the line, so inside a taller line
+        // it starts after the half-leading, rounded down as line layout does (CSS Inline 3 section 4.2).
+        v.CaretAscent = v.LineHeight * 0.8;
+        v.CaretLeading = 0;
+        if (_page.Options.Fonts is { } fonts && cv.FontSize > 0)
+        {
+            OneRender.Text.FontMetricsInfo m = fonts.GetMetrics(in cv);
+            double a = FormMetrics.Round(m.Ascent), d = FormMetrics.Round(m.Descent);
+            double l = OneRender.Layout.InlineWorker.LineHeightOf(in cv, a, d, FormMetrics.Round(m.LineGap));
+            v.CaretAscent = a;
+            v.CaretLeading = Math.Floor((l - (a + d)) / 2);
+        }
     }
 
     private void AddSelectionSegments(HostEditView v)

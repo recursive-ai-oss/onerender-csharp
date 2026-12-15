@@ -20,6 +20,11 @@ public sealed partial class InteractivePage
             FireDeferredChange();
         }
 
+        if (!_deferredSelect.IsNull && input.Down)
+        {
+            FireDeferredSelect();
+        }
+
         // Like a pointer input: a listener's commit renumbers the page, and the key's own default action still holds nodes of the numbering it started with.
         _holdReplaced++;
         InputOutcome result;
@@ -42,7 +47,26 @@ public sealed partial class InteractivePage
             FireDeferredChange();
         }
 
+        if (!_deferredSelect.IsNull && !input.Down)
+        {
+            FireDeferredSelect();
+        }
+
         return result;
+    }
+
+    // HTML §4.10.5.2 queues the select event of a text control that took focus from the keyboard as a task, so it runs after the key's own events
+    // (keyup included), not inside the keydown that moved focus.
+    private Node _deferredSelect;
+
+    private void FireDeferredSelect()
+    {
+        Node n = Renode(_deferredSelect);
+        _deferredSelect = default;
+        if (!n.IsNull && _edit is not null && _editElement.Equals(n))
+        {
+            FireSimple("select", true, false, n, _lastTime);
+        }
     }
 
     private InputOutcome HandleKeyCore(in KeyInput input, CancellationToken cancellationToken)

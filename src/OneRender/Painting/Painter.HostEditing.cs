@@ -62,7 +62,7 @@ public sealed partial class Painter
                 }
 
                 int start = _tree.TextStartOf(i), end = start + _tree.TextLengthOf(i);
-                if (v.CaretOffset >= start && v.CaretOffset < end)
+                if (v.CaretOffset >= start && v.CaretOffset < end && !(v.CaretUpstream && v.CaretOffset == start))
                 {
                     _hostCaretFragment = i;
                     break;
@@ -174,15 +174,40 @@ public sealed partial class Painter
             // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
             // when it is inline and one line when it is a block. An inline element broken over lines is measured by its first fragment.
             Rect eb = _tree.AbsoluteBorderBox(_tree.Make(f));
-            FillHostCaret(f, e.CaretEdge == 2 ? eb.Right : eb.X, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, in v);
+            double cx = e.CaretEdge == 2 ? eb.Right : eb.X;
+            if (v.Display.IsInlineLevel && LineBaseline(f, out double baseline))
+            {
+                // The caret keeps the font's own height and stands on the line's baseline, as it does beside text, whatever the height of the
+                // element it touches (an inline block or image sits on the baseline and may be taller or shorter than the font).
+                FillHostCaret(f, cx, baseline - e.CaretAscent, lh, in v);
+                return;
+            }
+
+            FillHostCaret(f, cx, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, in v);
             return;
         }
 
         var g = new TextGeometry(_tree, _hostEmptyNode, default, lh, true);
         if (g.TryContentRect(out Rect content))
         {
-            FillHostCaret(f, content.X, content.Y, lh, in v);
+            FillHostCaret(f, content.X, content.Y + e.CaretLeading, lh, in v);
         }
+    }
+
+    // The baseline of the line that holds fragment f, in document px.
+    private bool LineBaseline(int f, out double baseline)
+    {
+        for (int p = _tree.ParentOf(f); p >= 0; p = _tree.ParentOf(p))
+        {
+            if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)
+            {
+                baseline = _baseY[p];
+                return !double.IsNaN(baseline);
+            }
+        }
+
+        baseline = 0;
+        return false;
     }
 
     private void FillHostCaret(int f, double x, double y, double h, in ComputedValues v)

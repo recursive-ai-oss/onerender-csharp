@@ -32,6 +32,9 @@ public sealed class HostEditView
     /// </summary>
     public int CaretEdge { get; internal set; }
 
+    // True when the caret stands at the end of a wrapped line although its offset is also the start of the next one.
+    internal bool CaretUpstream;
+
     /// <summary>True while the caret is drawn: the selection is collapsed and the blink phase is on.</summary>
     public bool CaretVisible { get; internal set; }
 
@@ -40,6 +43,11 @@ public sealed class HostEditView
 
     /// <summary>The line height used for a caret in an empty element, in CSS px.</summary>
     public double LineHeight { get; internal set; }
+
+    // The ascent of the caret's font and the half-leading above its glyphs in a line of the element's line height, in CSS px: where a caret with no
+    // text beside it stands in its line.
+    internal double CaretAscent;
+    internal double CaretLeading;
 
     /// <summary>How many text nodes the selection highlight covers.</summary>
     public int SegmentCount { get; internal set; }
@@ -77,6 +85,7 @@ public sealed class HostEditView
         CaretTextSource = -1;
         CaretElementSource = -1;
         CaretEdge = 0;
+        CaretUpstream = false;
         CaretOffset = 0;
         CaretVisible = false;
         SegmentCount = 0;

@@ -856,6 +856,7 @@ public sealed partial class InteractivePage
         RemapPendingScroll(Re);
         _labelFocus = Re(_labelFocus);
         _deferredChange = Re(_deferredChange);
+        _deferredSelect = Re(_deferredSelect);
         for (int i = 0; i < _downTarget.Length; i++)
         {
             _downTarget[i] = Re(_downTarget[i]);
