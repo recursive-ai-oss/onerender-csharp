@@ -30,8 +30,10 @@ public sealed partial class HtmlFrontEnd
         return zoom + RoundUp(fields + (bounded ? 0 : 2 * digit)) + fontSize + (4 * zoom);
     }
 
-    // Layout units are 1/64 px; an edit area is rounded up from what they hold.
-    private static double RoundUp(double width) => Math.Ceiling(Math.Floor(width * 64) / 64);
+    // Layout units are 1/64 px; an edit area is rounded up from what they hold. The glyph advances of the fields come out a little long
+    // (up to a thousandth of a pixel each) where Chrome's are a hair short, which would put a width of exactly 120 px a pixel over: a sum
+    // within 0.04 px above a whole pixel counts as that pixel.
+    private static double RoundUp(double width) => Math.Ceiling((Math.Floor(width * 64) / 64) - 0.04);
 
     // The text between two fields as drawn and measured. Before AM or PM the locale's pattern holds a narrow no-break space (U+202F), not a space.
     private static string SeparatorText(TemporalEditor ed, int index)

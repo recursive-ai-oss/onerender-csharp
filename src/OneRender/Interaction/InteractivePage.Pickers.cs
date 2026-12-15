@@ -306,8 +306,9 @@ public sealed partial class InteractivePage
         }
 
         string before = TemporalValueOf(input);
-        TemporalEditor ed = TemporalFor(input, create: true)!;
-        ed.Load(TemporalValues.Sanitize(t, value));
+        // A new editor, since the seconds and millisecond fields of a time or a local date and time follow the value: a picked value that has
+        // them must keep them (HTML Standard, value sanitization of the time and local date and time states).
+        TemporalEditor ed = TemporalInputs.NewEditor(input, t, TemporalValues.Sanitize(t, value));
         _page.Form.SetTemporal(input, ed);
         _page.Form.ClosePicker();
         InputOutcome o = Rebuild(cancellationToken);

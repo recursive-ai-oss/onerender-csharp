@@ -14,6 +14,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A text control that loses focus during an IME composition keeps the preedit as its text and fires only `compositionend` (with the text as `data`), then `change`; it also fired `compositionupdate`, `beforeinput` and `input` as if the text had been committed.
 - `HtmlMediaElement.CurrentSrc` names the resolved address that was tried when a load fails (the resource selection algorithm sets it before fetching), where it was empty.
 - Formatting text next to a run that already has the format (`ApplyFormat`, Ctrl/Cmd+B, I and U) joins them into one element (`one <b>two</b>` with `one ` bolded is `<b>one two</b>`), instead of leaving two adjacent elements.
+- `ChooseDateTime` keeps the seconds and fraction of a picked time or local date and time (`2026-12-12T13:45:30.5` stays as it is: the input shows the seconds and milliseconds fields it needs), and fires `input` then `change` when the value differs only in them (HTML Standard, value sanitization of the time and local date and time states).
+- A date or time picker holds the keyboard whether or not its input has the focus: a picker a host opened with `OpenPicker` takes the key that closes it, and the page hears only the release, as in Chrome.
+- `ChooseSelectOptions` and `IsOptionSelected` agree with the selectedness setting algorithm: the first option of a drop-down with none marked reports itself selected, so the options the host chose and the one shown are told apart.
+- `SetCustomValidity` makes the control, and the form that holds it, match `:invalid` (and `:user-invalid` after the user interacted); clearing the message takes it back. A validity the host reported with `SetValidity` is left as it is.
+- The fields of a date, time, month, week or local date and time input are set in the monospace face, as Chrome's style sheet has it, so a default input is as wide as Chrome's (date 124.3, time 99, month 154.3, week 146.3, `datetime-local` 206.3 px at 13.33 px in Liberation Mono). `FormTheme.Android` and `FormTheme.Ios` keep their own face.
+- A font without a narrow no-break space (U+202F) sets it as half its space, as HarfBuzz's space fallbacks do, instead of drawing it in another font (the space before AM and PM in a monospace time field is 4 px wide at 13.33 px, not 2.7).
 
 ## [1.8.1] - 2026-12-14
 

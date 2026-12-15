@@ -400,7 +400,8 @@ internal sealed class FaceEntry
 
         try
         {
-            return Face!.HasGlyph(codePoint);
+            // A face with a space sets U+202F as half of it (see TextShaper), so it covers the character too.
+            return Face!.HasGlyph(codePoint) || (codePoint == 0x202F && Face.HasGlyph(0x20));
         }
         catch (FontFormatException)
         {

@@ -62,7 +62,7 @@ public sealed partial class InteractivePage
         int index = 0, chosen = -1, last = -1;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), index++)
         {
-            if (IsOptionSelected(o))
+            if (IsOptionSelectedCore(o))
             {
                 // HTML §4.10.7: selectedIndex is the index of the first selected option.
                 if (chosen < 0)
@@ -285,7 +285,7 @@ public sealed partial class InteractivePage
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
             bool want = i == index;
-            if (IsOptionSelected(o) != want)
+            if (IsOptionSelectedCore(o) != want)
             {
                 _page.Form.SetSelected(o, want);
                 AddScratch(ref count, o);
@@ -301,10 +301,43 @@ public sealed partial class InteractivePage
         return changed;
     }
 
-    /// <summary>The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute.</summary>
+    /// <summary>
+    /// The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute, else, for the
+    /// option a drop-down shows when none is selected, true (the selectedness setting algorithm picks its first option).
+    /// </summary>
     /// <param name="option">An <c>option</c> element.</param>
     /// <returns>True when the option is selected; false for anything else.</returns>
-    public bool IsOptionSelected(Node option) =>
+    public bool IsOptionSelected(Node option)
+    {
+        if (IsOptionSelectedCore(option))
+        {
+            return true;
+        }
+
+        Node select = option.IsNull ? default : option.Parent;
+        if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
+        {
+            select = select.Parent;
+        }
+
+        if (select.IsNull || !FocusRules.IsHtml(select, "select") || !FocusRules.IsHtml(option, "option") || IsMultipleOrList(select))
+        {
+            return false;
+        }
+
+        int shown = GetSelectedIndex(select), at = 0;
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), at++)
+        {
+            if (o.Equals(option))
+            {
+                return at == shown;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsOptionSelectedCore(Node option) =>
         _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
 
     /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
@@ -336,7 +369,7 @@ public sealed partial class InteractivePage
             return selected ? SetSelectedIndex(select, IndexOfOption(select, option), cancellationToken) : InputOutcome.None;
         }
 
-        if (IsOptionSelected(option) == selected)
+        if (IsOptionSelectedCore(option) == selected)
         {
             return InputOutcome.None;
         }
@@ -1183,7 +1216,7 @@ public sealed partial class InteractivePage
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
             // A drop-down always shows an option (HTML §4.10.7 selectedness setting algorithm), even when none is marked selected.
-            bool on = multiple ? IsOptionSelected(o) : i == first;
+            bool on = multiple ? IsOptionSelectedCore(o) : i == first;
 
             Node group = DocumentSnapshots.Current(o).Parent;
             string? groupLabel = !group.IsNull && FocusRules.IsHtml(group, "optgroup") ? DocumentSnapshots.Attr(group, "label") ?? string.Empty : null;
@@ -1236,7 +1269,7 @@ public sealed partial class InteractivePage
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
             // A disabled option keeps the state it has: the user could not have changed it.
-            bool want = IsOptionSelected(o);
+            bool want = IsOptionSelectedCore(o);
             if (!IsDisabledControl(o))
             {
                 want = false;
@@ -1250,7 +1283,7 @@ public sealed partial class InteractivePage
                 }
             }
 
-            if (IsOptionSelected(o) != want)
+            if (IsOptionSelectedCore(o) != want)
             {
                 _page.Form.SetSelected(o, want);
                 AddScratch(ref n, o);
@@ -1396,7 +1429,7 @@ public sealed partial class InteractivePage
         if (toggle)
         {
             int n = 0;
-            _page.Form.SetSelected(option, !IsOptionSelected(option));
+            _page.Form.SetSelected(option, !IsOptionSelectedCore(option));
             AddScratch(ref n, select);
             AddScratch(ref n, option);
             o |= ApplyFormChange(n, ct);
@@ -1414,8 +1447,8 @@ public sealed partial class InteractivePage
         bool changed = false;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), i++)
         {
-            bool want = (i >= lo && i <= hi && !IsDisabledControl(o)) || (keep && IsOptionSelected(o));
-            if (IsOptionSelected(o) != want)
+            bool want = (i >= lo && i <= hi && !IsDisabledControl(o)) || (keep && IsOptionSelectedCore(o));
+            if (IsOptionSelectedCore(o) != want)
             {
                 _page.Form.SetSelected(o, want);
                 AddScratch(ref n, o);

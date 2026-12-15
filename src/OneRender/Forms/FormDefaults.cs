@@ -20,6 +20,8 @@ internal static class FormDefaults
         "input,textarea,select{color:FieldText;}" +
         "button,input:is([type=button i],[type=submit i],[type=reset i]){color:ButtonText;}" +
         "textarea{font-family:monospace;}" +
+        // Chrome 156: the fields of a date, time, month, week or local date and time input are set in the monospace face.
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){font-family:monospace;}" +
         "textarea,select{display:inline-block;}" +
         "input,textarea{box-sizing:content-box;}" +
         "input:is([type=radio i],[type=checkbox i],[type=reset i],[type=button i],[type=submit i],[type=color i],[type=search i]),select,button{box-sizing:border-box;}" +
@@ -73,7 +75,7 @@ internal static class FormDefaults
     /// is a plain grey when disabled. It follows <see cref="Css"/> as a user-origin sheet.
     /// </summary>
     public const string AndroidCss =
-        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){padding-block:1px;padding-inline:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;}" +
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){padding-block:1px;padding-inline:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;font-family:Arial;}" +
         "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]):disabled{color:#808080;}" +
         // A check box and a radio button are 16 px on a phone, not 13 (computed width and height in Chrome for Android).
         "input:is([type=checkbox i],[type=radio i]){width:16px;height:16px;}";
@@ -94,7 +96,7 @@ internal static class FormDefaults
         "input::placeholder,textarea::placeholder{color:#a9a9a9;}" +
         "input[type=search i],input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]),select,button,input:is([type=button i],[type=reset i]),input[type=submit i]{box-sizing:border-box;border:1px solid transparent;background-clip:padding-box;border-radius:999px;}" +
         "input[type=search i]{text-indent:15px;background-color:light-dark(#eeeeef,#1c1c1e);}" +
-        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){height:calc(round(down,calc(20em / 11),1px) + 2px);padding:0 calc(round(down,.5em,1px));background-color:light-dark(#e9e9ea,#262629);}" +
+        "input:is([type=date i],[type=time i],[type=datetime-local i],[type=month i],[type=week i]){font-family:system-ui;height:calc(round(down,calc(20em / 11),1px) + 2px);padding:0 calc(round(down,.5em,1px));background-color:light-dark(#e9e9ea,#262629);}" +
         "select{height:round(down,calc(20em / 11),1px);}" +
         // A list box (multiple, or a size above one) is the same pill: Safari on iOS opens the system list from it.
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])),select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):enabled:hover{background-color:light-dark(#e9e9ea,#262629);vertical-align:.5px;}" +
