@@ -50,7 +50,14 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
-        InputOutcome own = AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs)) | DispatchQueuedEvents();
+        InputOutcome hover = InputOutcome.None;
+        if (_hoverPending)
+        {
+            _hoverPending = false;
+            hover = RefreshHover(boundaryOnly: true);
+        }
+
+        InputOutcome own = hover | AdvanceSelf(nowMs, cancellationToken) | (_drag is null ? InputOutcome.None : DragTick(nowMs)) | DispatchQueuedEvents();
         if ((own & InputOutcome.Animated) != 0)
         {
             // A running animation is not idle: freeing the painter's memory under it would force a full paint every few frames.

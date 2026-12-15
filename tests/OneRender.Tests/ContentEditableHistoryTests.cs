@@ -120,13 +120,13 @@ public class ContentEditableHistoryTests
     }
 
     [Fact]
-    public void BeforeinputIsAskedEvenWithNothingToUndo()
+    public void BeforeinputIsNotAskedWithNothingToUndo()
     {
         (MutableDocument _, InteractivePage p, MutableNode ed) = Started(1);
         var types = new List<string>();
         p.Events.AddEventListener(EventTarget.Of(p.NodeOf(ed)), "beforeinput", e => types.Add(((InputEvent)e).InputType), new EventListenerOptions());
         Press(p, "z", KeyModifiers.Control);
-        Assert.Equal(["historyUndo"], types);
+        Assert.Empty(types);
         Assert.Equal("abc", ed.TextContent);
     }
 

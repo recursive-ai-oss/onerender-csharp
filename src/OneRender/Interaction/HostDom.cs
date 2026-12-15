@@ -537,6 +537,21 @@ internal sealed class HostDom
 
         node.InsertData(offset, text);
         int end = offset + text.Length;
+        if (!raw && text.AsSpan().ContainsAny(' ', '\u00A0'))
+        {
+            for (int i = Math.Max(0, offset - 1); i < Math.Min(end + 1, node.Data.Length); i++)
+            {
+                if (IsSpace(node.Data[i]))
+                {
+                    NormalizeRun(node, i);
+                    while (i + 1 < node.Data.Length && IsSpace(node.Data[i + 1]))
+                    {
+                        i++;
+                    }
+                }
+            }
+        }
+
         if (!raw && !text.AsSpan().ContainsAny(' ', '\u00A0') && offset > 0 && !_preservesSpaces(node.Parent.IsNull ? node : node.Parent))
         {
             Rebalance(node, offset - 1);
@@ -587,12 +602,299 @@ internal sealed class HostDom
         }
     }
 
+    // ------------------------------------------------------------------ white space after an edit
+
+    /// <summary>
+    /// Keeps the runs of spaces an edit left next to its point visible: a space that would collapse (at the start or end of a block, or next
+    /// to another space) becomes a no-break space, so that a run alternates no-break space and space, ending in a no-break space at the end
+    /// of a block; a lone space between words stays a space. Hosts that keep their spaces are left alone.
+    /// </summary>
+    public void NormalizeSpacesAround(DomPoint p)
+    {
+        if (p.Node.IsNull || p.Node.Parent.IsNull)
+        {
+            return;
+        }
+
+        MutableNode here = IsText(p.Node) ? p.Node : default;
+        if (here.IsNull)
+        {
+            MutableNode before = p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default;
+            MutableNode after = ChildAt(p.Node, p.Offset);
+            if (!before.IsNull && IsText(before))
+            {
+                NormalizeRun(before, before.Data.Length);
+            }
+
+            if (!after.IsNull && IsText(after))
+            {
+                NormalizeRun(after, 0);
+            }
+        }
+        else
+        {
+            NormalizeRun(here, p.Offset);
+            if (p.Offset > 0)
+            {
+                // The point follows the text just typed, and the run of spaces before it is no longer at the end of its line.
+                NormalizeRun(here, p.Offset - 1);
+            }
+        }
+
+        MutableNode block = BlockOf(p.Node);
+        if (block.IsNull)
+        {
+            return;
+        }
+
+        NormalizeEdges(block);
+        for (MutableNode sib = block.PreviousSibling; !sib.IsNull; sib = sib.PreviousSibling)
+        {
+            if (IsElement(sib) && IsBlock(sib))
+            {
+                NormalizeEdges(sib);
+                break;
+            }
+
+            if (IsText(sib) && sib.Data.Length > 0 && sib.Data.Trim().Length > 0)
+            {
+                NormalizeRun(sib, sib.Data.Length);
+                break;
+            }
+
+            if (!IsElement(sib) && !(IsText(sib) && sib.Data.Trim().Length == 0))
+            {
+                break;
+            }
+
+            if (IsElement(sib) && !IsBlock(sib))
+            {
+                if (LastTextIn(sib) is { IsNull: false } lt)
+                {
+                    NormalizeRun(lt, lt.Data.Length);
+                }
+
+                break;
+            }
+        }
+
+        for (MutableNode sib = block.NextSibling; !sib.IsNull; sib = sib.NextSibling)
+        {
+            if (IsElement(sib) && IsBlock(sib))
+            {
+                NormalizeEdges(sib);
+                break;
+            }
+
+            if (IsText(sib) && sib.Data.Length > 0 && sib.Data.Trim().Length > 0)
+            {
+                NormalizeRun(sib, 0);
+                break;
+            }
+
+            if (!IsElement(sib) && !(IsText(sib) && sib.Data.Trim().Length == 0))
+            {
+                break;
+            }
+
+            if (IsElement(sib) && !IsBlock(sib))
+            {
+                if (FirstTextIn(sib) is { IsNull: false } ft)
+                {
+                    NormalizeRun(ft, 0);
+                }
+
+                break;
+            }
+        }
+    }
+
+    private void NormalizeEdges(MutableNode block)
+    {
+        MutableNode first = FirstTextIn(block), last = LastTextIn(block);
+        if (!first.IsNull)
+        {
+            NormalizeRun(first, 0);
+        }
+
+        if (!last.IsNull)
+        {
+            NormalizeRun(last, last.Data.Length);
+        }
+    }
+
+    private MutableNode FirstTextIn(MutableNode n)
+    {
+        for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (IsText(c) && c.Data.Length > 0)
+            {
+                return c;
+            }
+
+            if (IsElement(c) && !IsBlock(c) && !IsBr(c) && FirstTextIn(c) is { IsNull: false } t)
+            {
+                return t;
+            }
+
+            if (IsBr(c) || IsBlock(c))
+            {
+                return default;
+            }
+        }
+
+        return default;
+    }
+
+    private MutableNode LastTextIn(MutableNode n)
+    {
+        for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+        {
+            if (IsText(c) && c.Data.Length > 0)
+            {
+                return c;
+            }
+
+            if (IsElement(c) && !IsBlock(c) && !IsBr(c) && LastTextIn(c) is { IsNull: false } t)
+            {
+                return t;
+            }
+
+            if (IsBr(c) || IsBlock(c))
+            {
+                return default;
+            }
+        }
+
+        return default;
+    }
+
+    private static bool IsSpace(char c) => c is ' ' or '\u00A0';
+
+    private void NormalizeRun(MutableNode text, int offset)
+    {
+        if (!IsText(text) || _preservesSpaces(text.Parent.IsNull ? text : text.Parent))
+        {
+            return;
+        }
+
+        string d = text.Data;
+        int s = Math.Min(offset, d.Length), e = s;
+        while (s > 0 && IsSpace(d[s - 1]))
+        {
+            s--;
+        }
+
+        while (e < d.Length && IsSpace(d[e]))
+        {
+            e++;
+        }
+
+        int n = e - s;
+        if (n == 0)
+        {
+            return;
+        }
+
+        bool atStart = s == 0 && TouchesBlockEdge(text, atEnd: false);
+        bool atEnd = e == d.Length && TouchesBlockEdge(text, atEnd: true);
+        var run = new char[n];
+        for (int k = 0; k < n; k++)
+        {
+            // A lone space between words stays a space. Longer runs alternate no-break space and space from the start, and a run that
+            // ends a block ends in a no-break space, because a plain space there would collapse.
+            bool nbsp = n == 1 && !atStart && !atEnd ? false : k % 2 == 0 || (atEnd && k == n - 1);
+            run[k] = nbsp ? '\u00A0' : ' ';
+        }
+
+        if (!d.AsSpan(s, n).SequenceEqual(run))
+        {
+            text.ReplaceData(s, n, new string(run));
+        }
+    }
+
+    // Whether nothing visible lies between the text and the edge of its block on that side: a block boundary or a line break ends the search.
+    private bool TouchesBlockEdge(MutableNode text, bool atEnd)
+    {
+        MutableNode n = text;
+        while (!n.IsNull)
+        {
+            MutableNode sib = atEnd ? n.NextSibling : n.PreviousSibling;
+            while (!sib.IsNull)
+            {
+                if (IsText(sib))
+                {
+                    if (sib.Data.Length > 0)
+                    {
+                        return false;
+                    }
+                }
+                else if (IsElement(sib))
+                {
+                    if (IsBr(sib) || IsBlock(sib))
+                    {
+                        return true;
+                    }
+
+                    if ((atEnd ? FirstTextIn(sib) : LastTextIn(sib)) is { IsNull: false })
+                    {
+                        return false;
+                    }
+                }
+
+                sib = atEnd ? sib.NextSibling : sib.PreviousSibling;
+            }
+
+            MutableNode parent = n.Parent;
+            if (parent.IsNull || IsBlock(parent))
+            {
+                return true;
+            }
+
+            n = parent;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Writes the points of a one-step deletion the way browsers report them: a line break that is deleted is the element range around it;
+    /// a point beside an element that is not text moves into the neighbouring text; and the end that is the start of a later block is that
+    /// block at offset 0.
+    /// </summary>
+    public void ShapeDeleteRange(ref DomPoint from, ref DomPoint to)
+    {
+        if (!IsText(from.Node) && !from.Node.Equals(to.Node) && ChildAt(from.Node, from.Offset) is { IsNull: false } crossed && IsBr(crossed))
+        {
+            to = new DomPoint(from.Node, from.Offset + 1);
+            return;
+        }
+
+        if (!IsText(from.Node) && from.Offset > 0 && ChildAt(from.Node, from.Offset - 1) is { IsNull: false } before && IsText(before))
+        {
+            from = new DomPoint(before, before.Data.Length);
+        }
+
+        if (IsText(to.Node) && to.Offset == 0 && !from.Node.IsNull)
+        {
+            MutableNode blockTo = BlockOf(to.Node);
+            if (!blockTo.Equals(BlockOf(from.Node)) && !blockTo.Equals(Host) && FirstTextLeaf(blockTo.FirstChild, forward: true).Equals(to.Node))
+            {
+                to = new DomPoint(blockTo, 0);
+            }
+        }
+    }
+
     /// <summary>Inserts a line break element (or, in plain text, a line feed) and returns the point after it.</summary>
     public DomPoint InsertLineBreak(DomPoint p)
     {
         if (Plain)
         {
-            return InsertText(p, "\n");
+            // Browsers keep the line feed as a text node of its own, so the caret lands at the start of the text that follows it.
+            DomPoint split = SplitText(p);
+            MutableNode feed = _doc.CreateTextNode("\n");
+            split.Node.InsertBefore(feed, ChildAt(split.Node, split.Offset));
+            return !feed.NextSibling.IsNull && IsText(feed.NextSibling) ? new DomPoint(feed.NextSibling, 0) : new DomPoint(split.Node, IndexOf(feed) + 1);
         }
 
         DomPoint at = SplitText(p);
@@ -605,7 +907,7 @@ internal sealed class HostDom
             parent.InsertBefore(_doc.CreateElement("br"), br.NextSibling);
         }
 
-        return new DomPoint(parent, IndexOf(br) + 1);
+        return Canonical(new DomPoint(parent, IndexOf(br) + 1));
     }
 
     // Splits the text node at a point so that the point is between children.
@@ -683,6 +985,15 @@ internal sealed class HostDom
         }
 
         MutableNode made;
+        if (block.Equals(Host) && pos.Offset == 0 && ChildCount(Host) > 0)
+        {
+            // Enter before the first line of content puts an empty line above it and leaves the caret with the content, as browsers do.
+            MutableNode blank = _doc.CreateElement("div");
+            blank.AppendChild(_doc.CreateElement("br"));
+            Host.InsertBefore(blank, Host.FirstChild);
+            return Canonical(new DomPoint(Host, 1));
+        }
+
         if (block.Equals(Host))
         {
             made = _doc.CreateElement("div");
@@ -915,6 +1226,23 @@ internal sealed class HostDom
             int idx = IndexOf(p.Node);
             parent.RemoveChild(p.Node);
             p = new DomPoint(parent, idx);
+            // An inline element that lost its last character goes too, and the caret stays at the end of the text before it.
+            bool removed = false;
+            while (!parent.IsNull && !parent.Equals(Host) && IsElement(parent) && !IsBlock(parent) && parent.FirstChild.IsNull && !parent.Parent.IsNull)
+            {
+                MutableNode up = parent.Parent;
+                int at = IndexOf(parent);
+                up.RemoveChild(parent);
+                p = new DomPoint(up, at);
+                parent = up;
+                removed = true;
+            }
+
+            if (removed && p.Offset > 0 && ChildAt(p.Node, p.Offset - 1) is { IsNull: false } before && IsText(before))
+            {
+                return new DomPoint(before, before.Data.Length);
+            }
+
             EnsurePlaceholder(BlockOf(parent));
         }
 

@@ -43,7 +43,7 @@ public sealed partial class InteractivePage
     /// <returns>What changed on the page.</returns>
     public InputOutcome DispatchQueuedEvents()
     {
-        if (_queued.Count == 0 && !_topLayerMoved)
+        if (_queued.Count == 0 && !_topLayerMoved && !_selectionEventQueued && !_hoverPending)
         {
             return InputOutcome.None;
         }
@@ -55,6 +55,12 @@ public sealed partial class InteractivePage
             // What lies under a pointer that did not move has changed: the boundary events follow, as in a browser's next frame.
             _topLayerMoved = false;
             moved = RefreshHover();
+        }
+
+        if (_hoverPending)
+        {
+            _hoverPending = false;
+            moved |= RefreshHover(boundaryOnly: true);
         }
 
         QueuedEvent[] batch = [.. _queued];
@@ -69,6 +75,12 @@ public sealed partial class InteractivePage
 
             DomEvent e = q.IsClose ? new DomEvent("close") : new ToggleEvent("toggle", q.OldState, q.NewState);
             _events.Dispatch(e, TargetOf(n));
+        }
+
+        if (_selectionEventQueued)
+        {
+            _selectionEventQueued = false;
+            FireSimple("selectionchange", false, false, _page.Document.Root, _lastTime);
         }
 
         return moved | FlushStates(default);

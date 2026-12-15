@@ -37,9 +37,10 @@ public sealed class InputEvent : UIEvent
 
     /// <summary>
     /// The content a <c>beforeinput</c> will change if it is not canceled (Input Events Level 2 §4, <c>getTargetRanges()</c>): one range per
-    /// edit, in the edited document's own nodes. Ranges come only from editing hosts (<c>contenteditable</c>). The list is empty for text
-    /// fields and text areas (the table in §4: their value is not DOM content), for <c>historyUndo</c> and <c>historyRedo</c>, for every
-    /// <c>input</c> event and for a <c>beforeinput</c> that cannot be canceled, such as the ones of an IME composition.
+    /// edit, in the edited document's own nodes. Ranges come only from editing hosts (<c>contenteditable</c>), and not from a
+    /// <c>plaintext-only</c> host. The list is empty for text fields and text areas (the table in §4: their value is not DOM content), for every
+    /// <c>input</c> event and for a <c>beforeinput</c> that cannot be canceled, such as the ones of an IME composition. For <c>historyUndo</c> and
+    /// <c>historyRedo</c> it is the selection, as in browsers.
     /// </summary>
     /// <returns>The ranges, or an empty list. Allocates nothing.</returns>
     public IReadOnlyList<StaticRange> GetTargetRanges() => _i.GetTargetRanges();
@@ -48,6 +49,12 @@ public sealed class InputEvent : UIEvent
     {
         set => _i.TargetRanges = value;
     }
+
+    /// <summary>
+    /// <c>dataTransfer</c> (Input Events Level 2 §5.1.1): for <c>insertFromPaste</c> in an editing host, the pasted data, whose <c>text/plain</c>
+    /// is the text; <see cref="Data"/> is null then. Null for every other event. Read-only, and valid only while the event is dispatched.
+    /// </summary>
+    public DataTransfer? DataTransfer { get; internal set; }
 
     /// <summary>True while an IME composition is in progress.</summary>
     public bool IsComposing

@@ -257,7 +257,7 @@ public sealed partial class InteractivePage
 
     // ------------------------------------------------------------------ the editing operations
 
-    private bool FireHostInput(string type, bool cancelable, string inputType, string? data, bool composing, Node target, double time, IReadOnlyList<StaticRange>? ranges = null)
+    private bool FireHostInput(string type, bool cancelable, string inputType, string? data, bool composing, Node target, double time, IReadOnlyList<StaticRange>? ranges = null, string? transferText = null)
     {
         InputEvent e = _ie.IsDispatching ? new InputEvent("input") : _ie;
         e.Reset(type, true, cancelable, time);
@@ -266,7 +266,24 @@ public sealed partial class InteractivePage
         e.InputType = inputType;
         e.Data = data;
         e.IsComposing = composing;
-        return _events.Dispatch(e, TargetOf(target));
+        DataTransfer? transfer = null;
+        if (transferText is not null)
+        {
+            var store = new DragDataStore { Mode = DragDataMode.ReadOnly, AllowedEffects = "none" };
+            store.Put("text/plain", transferText);
+            transfer = new DataTransfer(store, "none");
+        }
+
+        e.DataTransfer = transfer;
+        try
+        {
+            return _events.Dispatch(e, TargetOf(target));
+        }
+        finally
+        {
+            e.DataTransfer = null;
+            transfer?.Detach();
+        }
     }
 
     private void FireHostComposition(string type, string data, Node target, double time)
@@ -278,9 +295,35 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, TargetOf(target));
     }
 
+    // Clipboard events go to the element that holds the selection's focus, which is inside the host when the caret is (Clipboard API and
+    // events: the event target is the focus node's element).
+    private Node ClipboardTarget(in HostCtx c)
+    {
+        Node n = _selFocus;
+        while (!n.IsNull && !n.IsElement)
+        {
+            n = n.Parent;
+        }
+
+        return n.IsNull ? c.HostNode : n;
+    }
+
     private bool FireHostClipboard(string type, Node target, double time) => FireClipboard(type, target, time);
 
-    private InputOutcome HostEdit(string inputType, string? data, double time, Func<HostDom, DomPoint, DomPoint, DomPoint> edit, CancellationToken ct)
+    private InputOutcome HostEdit(string inputType, string? data, double time, Func<HostDom, DomPoint, DomPoint, DomPoint> edit, CancellationToken ct, string? transferText = null, bool atSelection = false)
+    {
+        _hostEditDepth++;
+        try
+        {
+            return HostEditCore(inputType, data, time, edit, ct, transferText, atSelection);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostEditCore(string inputType, string? data, double time, Func<HostDom, DomPoint, DomPoint, DomPoint> edit, CancellationToken ct, string? transferText = null, bool atSelection = false)
     {
         if (!TryHostContext(out HostCtx c))
         {
@@ -291,7 +334,7 @@ public sealed partial class InteractivePage
         _goalX = double.NaN;
         MutableNode host = c.Host;
         // Input Events §5.1: beforeinput first; a listener that cancels it stops the edit, which is how an editor that keeps its own model works.
-        if (!FireHostInput("beforeinput", true, inputType, data, false, c.HostNode, time, TargetRangesFor(inputType, in c)))
+        if (!FireHostInput("beforeinput", true, inputType, data, false, atSelection ? ClipboardTarget(c) : c.HostNode, time, TargetRangesFor(inputType, in c), transferText))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }
@@ -304,6 +347,11 @@ public sealed partial class InteractivePage
 
         HostHistoryEntry? history = BeginHostHistory(host, inputType);
         DomPoint caret = edit(c.Dom, c.Start, c.End);
+        if (!caret.Node.IsNull && caret.Node.Parent is { IsNull: false })
+        {
+            c.Dom.NormalizeSpacesAround(caret);
+        }
+
         InputOutcome outcome = InputOutcome.EditChanged;
         if (!caret.Node.IsNull && caret.Node.Parent is { IsNull: false })
         {
@@ -326,6 +374,12 @@ public sealed partial class InteractivePage
     // (a collapsed range at the caret when there is none); a deletion with a caret removes what one step (a character, or a word) covers.
     private static StaticRange[]? TargetRangesFor(string inputType, in HostCtx c)
     {
+        // Browsers report no ranges for a plaintext-only host: its text is edited as a value, not as DOM content.
+        if (c.Dom.Plain)
+        {
+            return null;
+        }
+
         DomPoint from = c.Start, to = c.End;
         if (c.Collapsed && inputType.StartsWith("delete", StringComparison.Ordinal) && inputType != "deleteByCut")
         {
@@ -347,6 +401,11 @@ public sealed partial class InteractivePage
             return null;
         }
 
+        if (c.Collapsed && inputType.StartsWith("delete", StringComparison.Ordinal))
+        {
+            c.Dom.ShapeDeleteRange(ref from, ref to);
+        }
+
         return new StaticRange[] { new(new BoundaryPoint(from.Node, from.Offset), new BoundaryPoint(to.Node, to.Offset)) };
     }
 
@@ -355,8 +414,9 @@ public sealed partial class InteractivePage
     private InputOutcome HostInsertText(string text, string inputType, double time, CancellationToken ct) =>
         HostEdit(inputType, text, time, (d, s, e) => d.InsertText(ReplaceSelection(d, s, e), text), ct);
 
+    // A plaintext-only host has no paragraphs: Enter is a line break there, as browsers report it.
     private InputOutcome HostInsertParagraph(double time, CancellationToken ct) =>
-        HostEdit("insertParagraph", null, time, (d, s, e) => d.InsertParagraph(ReplaceSelection(d, s, e)), ct);
+        HostEdit(TryHostContext(out HostCtx hc) && hc.Dom.Plain ? "insertLineBreak" : "insertParagraph", null, time, (d, s, e) => d.InsertParagraph(ReplaceSelection(d, s, e)), ct);
 
     private InputOutcome HostInsertLineBreak(double time, CancellationToken ct) =>
         HostEdit("insertLineBreak", null, time, (d, s, e) => d.InsertLineBreak(ReplaceSelection(d, s, e)), ct);
@@ -379,7 +439,10 @@ public sealed partial class InteractivePage
             DomPoint to = word ? c.Dom.StepWord(c.Focus, forward) : c.Dom.Step(c.Focus, forward);
             if (to.Node.Equals(c.Focus.Node) && to.Offset == c.Focus.Offset)
             {
-                return InputOutcome.None;
+                // Nothing lies that way (the edge of the host): browsers still ask with a beforeinput over an empty range, and no input follows.
+                _lastTime = Math.Max(_lastTime, time);
+                var none = new StaticRange[] { new(new BoundaryPoint(c.Focus.Node, c.Focus.Offset), new BoundaryPoint(c.Focus.Node, c.Focus.Offset)) };
+                return FireHostInput("beforeinput", true, type, null, false, c.HostNode, time, c.Dom.Plain ? null : none) ? FlushStates(ct) : InputOutcome.DefaultPrevented | FlushStates(ct);
             }
         }
 
@@ -493,10 +556,16 @@ public sealed partial class InteractivePage
     private static bool IsTypedCharacter(string key) =>
         key.Length > 0 && key[0] >= ' ' && key[0] != '\u007f' && System.Globalization.StringInfo.GetNextTextElementLength(key) == key.Length;
 
+    // Selects what an element holds, with both ends in its first and last text where it has any, as browsers report a select-all or a block selection.
+    private void SelectContents(MutableNode n)
+    {
+        DomPoint a = HostDom.Canonical(new DomPoint(n, 0)), b = HostDom.Canonical(new DomPoint(n, HostDom.ChildCount(n)));
+        SetBaseAndExtent(a.Node, a.Offset, b.Node, b.Offset);
+    }
+
     private InputOutcome SelectAllInHost(HostCtx c)
     {
-        MutableNode host = c.Host;
-        SelectAllChildren(host);
+        SelectContents(c.Host);
         RefreshHostView(_lastTime, restart: true);
         return InputOutcome.EditChanged;
     }
@@ -508,7 +577,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        if (!FireHostClipboard(cut ? "cut" : "copy", c.HostNode, time))
+        if (!FireHostClipboard(cut ? "cut" : "copy", ClipboardTarget(c), time))
         {
             return InputOutcome.DefaultPrevented;
         }
@@ -530,7 +599,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        if (!FireHostClipboard("paste", c.HostNode, time))
+        if (!FireHostClipboard("paste", ClipboardTarget(c), time))
         {
             return InputOutcome.DefaultPrevented;
         }
@@ -541,10 +610,19 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        string pasted = text;
         text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        return HostEdit("insertFromPaste", text, time, (d, s, e) =>
+        // The pasted data travels as dataTransfer and the event's data is null (Input Events 2, insertFromPaste in an editing host).
+        bool plain = c.Dom.Plain;
+        return HostEdit("insertFromPaste", plain ? text : null, time, (d, s, e) =>
         {
             DomPoint at = ReplaceSelection(d, s, e);
+            if (d.Plain)
+            {
+                // The text of a plaintext-only host is one string: the line feeds stay inside the text node.
+                return d.InsertText(at, text, raw: true);
+            }
+
             int from = 0;
             while (true)
             {
@@ -559,7 +637,7 @@ public sealed partial class InteractivePage
                 at = d.InsertParagraph(at);
                 from = nl + 1;
             }
-        }, ct);
+        }, ct, plain ? null : pasted, atSelection: true);
     }
 
     // ------------------------------------------------------------------ moving the caret
@@ -831,7 +909,7 @@ public sealed partial class InteractivePage
             MutableNode hm = _snap.ToMutable(host);
             var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
             MutableNode block = dom.BlockOf(mt);
-            SetBaseAndExtent(block, 0, block, HostDom.ChildCount(block));
+            SelectContents(block);
             _hostDragAnchor = block;
             _hostDragAnchorOffset = 0;
         }
@@ -910,6 +988,19 @@ public sealed partial class InteractivePage
 
     private InputOutcome HostCompositionUpdate(string preedit, int caret, double time, CancellationToken ct)
     {
+        _hostEditDepth++;
+        try
+        {
+            return HostCompositionUpdateCore(preedit, caret, time, ct);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostCompositionUpdateCore(string preedit, int caret, double time, CancellationToken ct)
+    {
         if (!_hostComposing && HostCompositionStart(time) == InputOutcome.None)
         {
             return InputOutcome.None;
@@ -972,6 +1063,19 @@ public sealed partial class InteractivePage
     }
 
     private InputOutcome HostCompositionEnd(string committed, double time, CancellationToken ct)
+    {
+        _hostEditDepth++;
+        try
+        {
+            return HostCompositionEndCore(committed, time, ct);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostCompositionEndCore(string committed, double time, CancellationToken ct)
     {
         if (!_hostComposing)
         {

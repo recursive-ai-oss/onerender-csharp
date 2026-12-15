@@ -1,4 +1,5 @@
 using System.Text;
+using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 
@@ -237,8 +238,9 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// The text of the selection (<c>selection.toString()</c> reduced to the data of the selected text nodes, cut at the range's ends, in tree order). It does
-    /// not apply CSS white-space collapsing or line breaks between blocks.
+    /// The text of the selection (<c>selection.toString()</c>): the data of the selected text nodes, cut at the range's ends, in tree order, with a
+    /// line feed where a <c>br</c> or the end of a block lies between two pieces and two where the block is a paragraph (<c>p</c>), as browsers
+    /// copy it. It does not apply CSS white-space collapsing.
     /// </summary>
     /// <returns>The text; empty for no selection or a collapsed one.</returns>
     public string GetDocumentSelectionText()
@@ -250,9 +252,16 @@ public sealed partial class InteractivePage
 
         var sb = new StringBuilder();
         Node root = _page.Document.Root;
+        Node prev = default;
         // Walk the tree in order; a text node contributes the part of its data inside the range.
         for (Node n = root; !n.IsNull; n = NextInTree(n))
         {
+            if (n.IsElement && n.LocalName == "br" && sb.Length > 0 && ComparePoints(n, 0, sn, so) >= 0 && ComparePoints(n, 0, en, eo) < 0)
+            {
+                sb.Append('\n');
+                continue;
+            }
+
             if (n.Kind != NodeKind.Text)
             {
                 continue;
@@ -281,11 +290,73 @@ public sealed partial class InteractivePage
 
             if (to > from)
             {
+                if (!prev.IsNull)
+                {
+                    int want = BlockBreaks(prev, n), have = 0;
+                    while (have < sb.Length && sb[sb.Length - 1 - have] == '\n')
+                    {
+                        have++;
+                    }
+
+                    sb.Append('\n', Math.Max(0, want - have));
+                }
+
                 sb.Append(n.Data.Slice(from, to - from));
+                prev = n;
             }
         }
 
         return sb.ToString();
+    }
+
+    // The line feeds between two pieces of text in different blocks: one for the end of a block, two when a paragraph (p) ends or starts.
+    private int BlockBreaks(Node a, Node b)
+    {
+        int need = 0;
+        var chain = new HashSet<int>();
+        for (Node e = a.Parent; !e.IsNull; e = e.Parent)
+        {
+            chain.Add(e.Index);
+        }
+
+        for (Node e = b.Parent; !e.IsNull && !chain.Contains(e.Index); e = e.Parent)
+        {
+            need = Math.Max(need, BreakOf(e));
+        }
+
+        for (Node e = a.Parent; !e.IsNull; e = e.Parent)
+        {
+            bool shared = false;
+            for (Node f = b.Parent; !f.IsNull; f = f.Parent)
+            {
+                if (f.Equals(e))
+                {
+                    shared = true;
+                    break;
+                }
+            }
+
+            if (shared)
+            {
+                break;
+            }
+
+            need = Math.Max(need, BreakOf(e));
+        }
+
+        return need;
+    }
+
+    private int BreakOf(Node e)
+    {
+        if (!e.IsElement)
+        {
+            return 0;
+        }
+
+        StyledNode s = _page.Styled.FindBySource(e.Index);
+        bool block = !s.IsNull ? !s.Values.Display.IsInlineLevel && !s.Values.Display.IsNone && !s.Values.Display.IsContents : IsBlockTag(e.LocalName);
+        return !block ? 0 : e.LocalName == "p" ? 2 : 1;
     }
 
     /// <summary><see cref="DocumentSelection"/> as nodes of the mutable document; false when there is no selection or the page follows no mutable document.</summary>
@@ -364,9 +435,13 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    // Selection API: the event is a task queued on the user interaction source, and changes made before it runs share one event. It runs with
+    // the other queued events (DispatchQueuedEvents, which Advance calls).
+    private bool _selectionEventQueued;
+
     private void NotifySelectionChanged()
     {
-        FireSimple("selectionchange", false, false, _page.Document.Root, _lastTime);
+        _selectionEventQueued = true;
         SelectionChanged?.Invoke(this);
         RefreshHostView(_lastTime, restart: true);
     }

@@ -32,6 +32,19 @@ public sealed partial class InteractivePage
 
     private InputOutcome HostFormatEdit(TextFormat format, double time, CancellationToken ct)
     {
+        _hostEditDepth++;
+        try
+        {
+            return HostFormatEditCore(format, time, ct);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostFormatEditCore(TextFormat format, double time, CancellationToken ct)
+    {
         if (!TryHostContext(out HostCtx c) || HostIsPlain(c.HostNode))
         {
             return InputOutcome.None;
