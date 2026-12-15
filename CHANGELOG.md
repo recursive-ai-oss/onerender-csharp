@@ -36,6 +36,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
+- Editing hosts: the caret in an empty line, or beside an inline block or image, is drawn as tall as the font's rounded ascent plus descent and starts after the line's half-leading (a 17 px caret one pixel below the top of a 20 px line of a 16 px font), standing on the line's baseline beside an inline box; it filled the line from its top, or took the box's height.
+- Editing hosts: selected text is drawn like any selected page text: the `::selection` rules of the cascade apply, and the default is a `#3367d1` fill under white glyphs; the host draw used a lighter blue under black glyphs and ignored the rules.
+- Editing hosts: End goes after the space that hangs at the end of a wrapped line and the caret stays on that line, so Home goes to the start of the same line; the position was before the space and Home then jumped to the next line.
+- Editing hosts: Page Up and Page Down scroll a page and move the caret by the same distance, keeping its column; with no further page of text the caret goes to the end or the start of the host. The keys only scrolled.
+- Editing hosts: a press below the last line of the host's text, inside its box, puts the caret at the end of the text, not at the column of the press.
+- `LayoutQueries.GetRangeClientRects` for a collapsed range in a text node reports the first fragment whose text reaches the offset with its end included, as a browser does: the end of the first run at a change of direction, and the start of the next line after a space that hangs at a wrap. It reported the later fragment at every boundary.
+- A text control that takes focus from the keyboard fires `select` after the key's `keyup`, as the queued task of the HTML Standard runs, not inside `keydown`.
+- `InteractivePage.DocumentSelection` and `GetDocumentSelectionText` report the selection of a focused text control the way Chrome's `window.getSelection()` does: a point at the control's position in its parent, a range when text of the control is selected, and that text.
 
 ## [1.8.1] - 2026-12-14
 

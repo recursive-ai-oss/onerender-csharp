@@ -188,7 +188,9 @@ public sealed partial class LayoutQueries
         return b.IsNull ? -1 : b.Index;
     }
 
-    // A zero-width rectangle at a text position: the fragment that holds the offset, else the one that ends there.
+    // A zero-width rectangle at a text position: the first fragment in line order whose text reaches the offset, its end included, as a browser
+    // reports a collapsed range. A space that hangs at the end of a wrapped line is not part of what that line reaches, so the offset after it
+    // is the start of the next line; an offset between two runs of different direction is the end of the first.
     private int CaretRect(Node text, int offset, Span<Rect> rects)
     {
         StyledNode sn = _styled.FindBySource(text.Index);
@@ -197,38 +199,49 @@ public sealed partial class LayoutQueries
             return 0;
         }
 
-        Fragment ends = default;
         int tb = BoxIndex(sn);
+        ReadOnlySpan<char> data = text.Data;
+        for (int i = 0; i < _fragments.Count; i++)
         {
-            for (int i = 0; i < _fragments.Count; i++)
+            Fragment f = new(_fragments, i);
+            if (f.Kind != FragmentKind.Text || f.Box.Index != tb || f.TextLength <= 0 || f.TextStart >= data.Length)
             {
-                Fragment f = new(_fragments, i);
-                if (f.Kind != FragmentKind.Text || f.Box.Index != tb || f.TextLength <= 0 || f.TextStart >= text.Data.Length)
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                int s = f.TextStart, e = s + f.TextLength;
-                if (offset >= s && offset < e)
-                {
-                    rects[0] = SliceOf(f, offset, offset);
-                    return 1;
-                }
+            int s = f.TextStart, e = s + f.TextLength;
+            if (offset < s || offset > e)
+            {
+                continue;
+            }
 
-                if (offset == e)
-                {
-                    ends = f;
-                }
+            if (offset == e && offset > s && e < data.Length && data[e - 1] == ' ' && WrapsAfter(f, tb, e))
+            {
+                // Past the hanging space: the next line holds this offset (found by a later fragment of the scan).
+                continue;
+            }
+
+            rects[0] = SliceOf(f, offset, offset);
+            return 1;
+        }
+
+        return 0;
+    }
+
+    // True when the text after offset e starts a fragment of the same box on a lower line than f.
+    private bool WrapsAfter(Fragment f, int box, int e)
+    {
+        Rect here = _hits.AbsoluteBox(f.Index);
+        for (int i = 0; i < _fragments.Count; i++)
+        {
+            Fragment g = new(_fragments, i);
+            if (g.Kind == FragmentKind.Text && g.Box.Index == box && g.TextStart == e && g.TextLength > 0)
+            {
+                return _hits.AbsoluteBox(g.Index).Y > here.Y + 0.5;
             }
         }
 
-        if (ends.IsNull)
-        {
-            return 0;
-        }
-
-        rects[0] = SliceOf(ends, offset, offset);
-        return 1;
+        return false;
     }
 
     // The hyphen drawn at a line end stands for a soft hyphen that is not in the text, so it has no glyph offsets to cut by.

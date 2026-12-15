@@ -394,7 +394,7 @@ public sealed partial class InteractivePage
             // places a selection in it (selectionchange).
             if (reason == FocusReason.Keyboard && !_edit.Editor.IsCollapsed && IsListenedAt(target, "select"))
             {
-                FireSimple("select", true, false, target, _lastTime);
+                _deferredSelect = target;
             }
 
             if (IsListenedAt(target, "selectionchange"))

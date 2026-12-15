@@ -25,14 +25,18 @@ public enum SelectionType : byte
 /// </summary>
 public readonly struct PageSelection
 {
-    internal PageSelection(Node anchorNode, int anchorOffset, Node focusNode, int focusOffset, bool backward)
+    internal PageSelection(Node anchorNode, int anchorOffset, Node focusNode, int focusOffset, bool backward, bool controlRange = false)
     {
+        _controlRange = controlRange;
         AnchorNode = anchorNode;
         AnchorOffset = anchorOffset;
         FocusNode = focusNode;
         FocusOffset = focusOffset;
         IsBackward = backward;
     }
+
+    // A selection inside a text control is reported at the control's position in its parent, and is a range when text of the control is selected.
+    private readonly bool _controlRange;
 
     /// <summary><c>anchorNode</c>: where the selection started; the null node when there is none.</summary>
     public Node AnchorNode { get; }
@@ -56,7 +60,7 @@ public readonly struct PageSelection
     public bool IsCollapsed => AnchorNode.IsNull || (AnchorNode.Equals(FocusNode) && AnchorOffset == FocusOffset);
 
     /// <summary><c>type</c>.</summary>
-    public SelectionType Type => AnchorNode.IsNull ? SelectionType.None : (IsCollapsed ? SelectionType.Caret : SelectionType.Range);
+    public SelectionType Type => AnchorNode.IsNull ? SelectionType.None : (IsCollapsed && !_controlRange ? SelectionType.Caret : SelectionType.Range);
 }
 
 /// <summary>Receives a change of the document selection, after the change is made.</summary>
@@ -85,8 +89,24 @@ public sealed partial class InteractivePage
         }
     }
 
-    private PageSelection CurrentSelection() =>
-        _selAnchor.IsNull ? default : new PageSelection(_selAnchor, _selAnchorOffset, _selFocus, _selFocusOffset, ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0);
+    private PageSelection CurrentSelection()
+    {
+        // As Chrome reports it, the selection of a focused text control is the point of the control in its parent (a range when some of the text is
+        // selected); its text is what GetDocumentSelectionText returns.
+        if (Active() is { } session && !_editElement.Parent.IsNull)
+        {
+            Node parent = _editElement.Parent;
+            int index = 0;
+            for (Node c = parent.FirstChild; !c.IsNull && !c.Equals(_editElement); c = c.NextSibling)
+            {
+                index++;
+            }
+
+            return new PageSelection(parent, index, parent, index, false, controlRange: !session.Editor.IsCollapsed);
+        }
+
+        return _selAnchor.IsNull ? default : new PageSelection(_selAnchor, _selAnchorOffset, _selFocus, _selFocusOffset, ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0);
+    }
 
     /// <summary><c>selection.collapse(node, offset)</c>: puts the caret at a point. A null node removes the selection (<c>collapse(null)</c>).</summary>
     /// <param name="node">A node of the page's document (not a shadow tree), not a DOCTYPE.</param>
@@ -245,6 +265,11 @@ public sealed partial class InteractivePage
     /// <returns>The text; empty for no selection or a collapsed one.</returns>
     public string GetDocumentSelectionText()
     {
+        if (Active() is not null)
+        {
+            return GetSelectedText();
+        }
+
         if (!TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || (sn.Equals(en) && so == eo))
         {
             return string.Empty;

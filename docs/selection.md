@@ -27,4 +27,4 @@ For each text fragment the selection covers:
 - `::selection` `text-shadow`, `text-decoration` and `-webkit-text-stroke` are not applied; decorations keep the text's own color.
 - An inactive (unfocused) window paints a grey highlight in Chrome; the engine always paints the active one.
 - Vertical writing modes are not drawn selected.
-- Selected text inside an editing host keeps the editing view's highlight (an opaque blue under dark glyphs).
+- Selected text inside an editing host is drawn the same way (the `::selection` rules, else the default highlight under white glyphs); the plain blue segments are only used when `HighlightSelection` is off.
