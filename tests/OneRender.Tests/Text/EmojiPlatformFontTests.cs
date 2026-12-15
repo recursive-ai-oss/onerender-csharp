@@ -256,4 +256,47 @@ public class EmojiPlatformFontTests
         (TextShaper shaper, _, _) = Setup();
         Assert.Equal("Symbols", FaceOf(shaper.Shape("\U0001F44D", TestFonts.Request("Symbols", 40)), 0)); // Emoji_Presentation only: the named font wins
     }
+
+    // A host that has no installed-emoji answer but whose fallback query returns a colour face for emoji characters.
+    private sealed class FallbackOnly(Func<byte[]?> load) : ISystemFontProvider
+    {
+        public IReadOnlyList<SystemFontFace> GetFaces(string family) => [];
+
+        public SystemFontFace? FindByName(string name) => null;
+
+        public SystemFontFace? FindFallback(int codePoint) =>
+            codePoint is 0x2764 or 0x1F44D or 0x1F600 ? new SystemFontFace("Fallback Emoji", 400, FontStyleKind.Normal, 100, null, null, load) : null;
+    }
+
+    private static byte[] ColrEmoji()
+    {
+        var fb = new FontBuilder(1000) { FamilyName = "Fallback Emoji" };
+        fb.Map(0x1F44D, Box(fb, 1000));
+        fb.Map(0x1F3FD, Box(fb, 1000));
+        fb.Map(0x2764, Box(fb, 1000));
+        fb.Map(0xFE0F, fb.AddGlyph(null, 0));
+        return ColorFontMaker.SetTables(fb.Build(), ("COLR", ColorFontMaker.GetTable(ColorFontMaker.Colr(), "COLR")), ("CPAL", ColorFontMaker.GetTable(ColorFontMaker.Colr(), "CPAL")));
+    }
+
+    // UTS #51 section 4: a colour face reached only through the fallback query draws emoji presentation clusters whole, even though a text
+    // face in the list covers their base character.
+    [Fact]
+    public void AColourFaceFoundOnlyByTheFallbackQueryDrawsEmojiClustersWhole()
+    {
+        var catalog = new FontCatalog(null, null, new FallbackOnly(ColrEmoji));
+        Assert.True(catalog.AddFont(Latin(), "Latin"));
+        Assert.True(catalog.AddFont(Outlines("Symbols"), "Symbols"));
+        var shaper = new TextShaper(catalog);
+        FontRequest request = TestFonts.Request("Latin, Symbols", 40);
+        ShapedText heart = shaper.Shape("\u2764\uFE0F", request);
+        Assert.Equal("Fallback Emoji", FaceOf(heart, 0));
+        Assert.Equal(1, heart.Segments.Length);
+        ShapedText thumb = shaper.Shape("\U0001F44D\U0001F3FD", request);
+        Assert.Equal(1, thumb.Segments.Length);
+        Assert.Equal("Fallback Emoji", FaceOf(thumb, 0));
+        Assert.Equal(1, thumb.Clusters.Length);
+        // Text presentation keeps the text face.
+        Assert.Equal("Symbols", FaceOf(shaper.Shape("\u2764", request), 0));
+        Assert.Equal("Symbols", FaceOf(shaper.Shape("\u2764\uFE0E", request), 0));
+    }
 }

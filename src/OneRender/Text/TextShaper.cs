@@ -350,6 +350,19 @@ public sealed class TextShaper
             }
         }
 
+        // A host that names no installed emoji face may still answer the fallback query with one (fontconfig picks a colour font for an emoji
+        // character). When no listed face draws the cluster as colour emoji, that face beats a text face that merely covers the base character:
+        // otherwise a heart with U+FE0F comes out as a black text heart and a skin-tone modifier as a separate square.
+        if (presentation == 2 && preferred is null && !IsPrivateUse(baseCp) && !(byDefault && wholeNamed))
+        {
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list.Request.Language);
+            if (sys is not null && IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
+            {
+                AddUnit(offset, cluster.Length, sys);
+                return sys;
+            }
+        }
+
         whole = preferred ?? whole;
         if (whole is not null)
         {
