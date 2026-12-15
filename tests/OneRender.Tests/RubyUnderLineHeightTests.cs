@@ -48,4 +48,25 @@ public class RubyUnderLineHeightTests
 
         Assert.True(bad.Count == 0, string.Join('\n', bad));
     }
+
+    // A font whose content area is exactly its em (Ahem, the web-platform tests' square-glyph font, testdata/fonts/Ahem.ttf) lets the annotation reach into the next line by no more than its half-leading: the
+    // line grows by the annotation less that and the half-leading below (CSS Ruby 1 section 4). Heights are Chrome 156's, measured with a
+    // 300 px wide div holding "xyz" with a half-size annotation, then a break and "def" (or nothing).
+    [Theory]
+    [InlineData(20, "1em", 50, 30)]
+    [InlineData(20, "24px", 54, 32)]
+    [InlineData(20, "30px", 60, 35)]
+    [InlineData(20, "20px", 50, 30)]
+    [InlineData(16, "24px", 48, 28)]
+    [InlineData(16, "30px", 60, 31)]
+    public void AnnotationOfAFontWithoutExtraContentAreaTakesNoReachIntoTheNextLine(int size, string lineHeight, double more, double last)
+    {
+        string style = $"width:300px;font:{size}px/{lineHeight} Ahem";
+        string rt = $"<rt style='font-size:{size / 2}px'>XYZ</rt>";
+        string html = "<!DOCTYPE html><html><head><meta charset=utf-8><style>@font-face{font-family:Ahem;src:url(Ahem.ttf)}body{margin:0}ruby{ruby-position:under}</style></head><body>"
+            + $"<div style='{style}'><ruby>xyz{rt}</ruby><br><span>def</span></div><div style='{style}'><ruby>xyz{rt}</ruby></div></body></html>";
+        Dictionary<string, ElementBox> boxes = GeometryProbe.LayOut(html, new Uri("http://test.invalid/"), u => u.AbsolutePath.EndsWith("Ahem.ttf", StringComparison.Ordinal) ? File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "fonts", "Ahem.ttf")) : null, 800, 600, FontProviders.ForCurrentThread()).ToDictionary(b => b.Path);
+        Assert.Equal(more, boxes["0/1/0"].Height, 0.5);
+        Assert.Equal(last, boxes["0/1/1"].Height, 0.5);
+    }
 }

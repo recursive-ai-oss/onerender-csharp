@@ -718,12 +718,14 @@ internal sealed partial class InlineWorker
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
             if (!_lineLast && el.RubyUnder > 0)
             {
-                // Browsers let an under annotation reach into the line that follows: that line's text starts a tenth of the base font size
-                // (whole pixels) above the annotation's bottom edge, inside its own half-leading above the text. So a line with more after
-                // it grows by the annotation less the half-leading below the base (already taken off) and less that reach and half-leading.
-                // The last line of a block grows by the annotation less the half-leading below only. Measured in Chrome 156 at line-heights
-                // 20, 22, 24 and 30 px on 16 and 20 px text.
-                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HL + Math.Floor(av.FontSize * 0.1)));
+                // Browsers let an under annotation reach into the line that follows: that line's text starts above the annotation's bottom
+                // edge by how far the font's content area is taller than its em (a Liberation Sans 20 px content area is 22 px, so 2 px;
+                // Ahem's is exactly its em, so none), inside its own half-leading above the text. So a line with more after it grows by the
+                // annotation less the half-leading below the base (already taken off) and less that reach and half-leading. The last line of
+                // a block grows by the annotation less the half-leading below only. Measured in Chrome 156 at line-heights 20, 22, 24 and
+                // 30 px on 16 and 20 px Liberation Sans and on Ahem.
+                FontBox(in av, ab.Style, out double fa, out double fd, out _, out _);
+                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HL + Math.Max(0, fa + fd - av.FontSize)));
             }
             if (el.NoLine)
             {
