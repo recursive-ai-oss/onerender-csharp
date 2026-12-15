@@ -848,11 +848,15 @@ public class ScriptRuntimeApiTests
         p.SelectionChanged += _ => signal++;
         p.SetBaseAndExtent(first, 1, last, 2);
         p.SetBaseAndExtent(first, 1, last, 2);
+        // The event is a queued task: it has not run yet, and changes made before it runs share one.
+        Assert.Equal((0, 1), (dom, signal));
+        p.DispatchQueuedEvents();
         Assert.Equal((1, 1), (dom, signal));
         p.CollapseSelection(first, 0);
         Assert.True(p.RemoveSelection());
         Assert.False(p.RemoveSelection());
-        Assert.Equal((3, 3), (dom, signal));
+        p.DispatchQueuedEvents();
+        Assert.Equal((2, 3), (dom, signal));
         Assert.Equal(SelectionType.None, p.DocumentSelection.Type);
     }
 

@@ -22,6 +22,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The fields of a date, time, month, week or local date and time input are set in the monospace face, as Chrome's style sheet has it, so a default input is as wide as Chrome's (date 124.3, time 99, month 154.3, week 146.3, `datetime-local` 206.3 px at 13.33 px in Liberation Mono). `FormTheme.Android` and `FormTheme.Ios` keep their own face.
 - A font without a narrow no-break space (U+202F) sets it as half its space, as HarfBuzz's space fallbacks do, instead of drawing it in another font (the space before AM and PM in a monospace time field is 4 px wide at 13.33 px, not 2.7).
 - A variable font the host installs (`SetSystemFonts`, `ISystemFontProvider`) takes its `wdth` axis from `font-stretch` across the axis's whole range, as it already took `wght` from `font-weight` (CSS Fonts 4 sections 5.3 and 6.2); every stretch drew the default width. Chrome on Linux still sets only the weight of an installed variable font.
+- Editing hosts: Ctrl+Z and Ctrl+Y fire `beforeinput` and `input` only when the host has a step to undo or redo (they fired `historyUndo` with an empty history), and the `beforeinput` reports the selection as its target range.
+- Editing hosts: Backspace, Delete and the word deletes at the edge of the host fire a cancelable `beforeinput` over an empty range and no `input`, as Chrome does; they fired nothing.
+- Editing hosts: a `plaintext-only` host reports no target ranges, and Enter in it is `insertLineBreak` (it was `insertParagraph`).
+- Editing hosts: `insertFromPaste` in a rich host carries the text in the new `InputEvent.DataTransfer` and has `data` null, as Input Events 2 describes; `beforeinput` and `paste` go to the element that holds the caret.
+- Editing hosts: a deletion's target range is the line break itself for a `br`, the end of the text before an element that is not text, and the block at offset 0 when the delete joins two blocks.
+- Editing hosts: deleting the last character of an inline element removes the element and leaves the caret at the end of the text before it.
+- Editing hosts: Enter at the start of the first line puts an empty line above and keeps the caret with the text; runs of spaces left by typing, pasting, deleting or splitting a line alternate no-break space and space and end in a no-break space at the end of a block (`a&nbsp; b`), as Chrome does.
+- `InteractivePage.GetDocumentSelectionText` puts a line feed for a `br` and where a block ends, two for a paragraph, so selecting `<p>one</p><p>two</p>` reads `one\n\ntwo`.
+- `selectionchange` is queued like other tasks: changes made before it runs share one event, and it runs with `DispatchQueuedEvents` (and `Advance`), after the key's `keyup` or the click that moved the selection, as the Selection API describes.
+- Boundary events for what an edit put under a stationary pointer (`pointerout`, `pointerover`, the mouse pair) come on the next frame, after `input` and the key's release, with no `pointerenter` for the new node.
+
+### Added
+
+- `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
 
 ## [1.8.1] - 2026-12-14
 

@@ -126,7 +126,7 @@ public class EditingFollowUpTests
     }
 
     [Fact]
-    public void PasteAndCutReportTheSelectionAndUndoReportsNoRange()
+    public void PasteAndCutReportTheSelectionAndUndoReportsTheCaret()
     {
         (MutableDocument _, InteractivePage p, MutableNode ed, List<string> log) = Started(1);
         p.Clipboard = new Clip { Text = "12" };
@@ -135,7 +135,7 @@ public class EditingFollowUpTests
         Select(p, ed.FirstChild, 0, 2);
         Press(p, "x", KeyModifiers.Control);
         Press(p, "z", KeyModifiers.Control);
-        Assert.Equal(["insertFromPaste 1-1", "deleteByCut 0-2", "historyUndo -"], log);
+        Assert.Equal(["insertFromPaste 1-1", "deleteByCut 0-2", "historyUndo 0-0"], log);
     }
 
     [Fact]

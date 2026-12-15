@@ -267,7 +267,7 @@ public class ContentEditableTests
         Type(p, " b");
         Assert.Equal("a- b", ed.TextContent);
         Type(p, "  c");
-        Assert.Equal("a- b\u00A0\u00A0c", ed.TextContent);
+        Assert.Equal("a- b\u00A0 c", ed.TextContent);
         _ = md;
     }
 
@@ -515,10 +515,11 @@ public class ContentEditableTests
         Assert.True(changes > 0);
         Press(p, "a", KeyModifiers.Control);
         Assert.Equal("abc", p.GetDocumentSelectionText());
-        Assert.Equal(p.NodeOf(ed), p.DocumentSelection.AnchorNode);
-        Assert.True(p.TryGetMutableSelection(out MutableNode an, out _, out MutableNode fn, out _));
-        Assert.Equal(ed, an);
-        Assert.Equal(ed, fn);
+        // Select all puts both ends in the host's text, as browsers report it.
+        Assert.True(p.TryGetMutableSelection(out MutableNode an, out int ao, out MutableNode fn, out int fo));
+        Assert.Equal(ed.FirstChild, an);
+        Assert.Equal(ed.FirstChild, fn);
+        Assert.Equal((0, 3), (ao, fo));
     }
 
     [Fact]

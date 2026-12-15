@@ -138,7 +138,33 @@ public sealed partial class InteractivePage
         }
     }
 
+    private static bool HasHostHistory(List<HostHistoryEntry> from, MutableNode host)
+    {
+        for (int i = from.Count - 1; i >= 0; i--)
+        {
+            if (!from[i].Host.IsStale && from[i].Host.Equals(host))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private InputOutcome HostHistoryStep(bool redo, double time, CancellationToken ct)
+    {
+        _hostEditDepth++;
+        try
+        {
+            return HostHistoryStepCore(redo, time, ct);
+        }
+        finally
+        {
+            _hostEditDepth--;
+        }
+    }
+
+    private InputOutcome HostHistoryStepCore(bool redo, double time, CancellationToken ct)
     {
         if (!TryHostContext(out HostCtx c))
         {
@@ -148,8 +174,15 @@ public sealed partial class InteractivePage
         _lastTime = Math.Max(_lastTime, time);
         _goalX = double.NaN;
         string type = redo ? "historyRedo" : "historyUndo";
-        // Always asked, even with nothing to undo: an editor with its own history cancels it and does the work itself.
-        if (!FireHostInput("beforeinput", true, type, null, false, c.HostNode, time))
+        // Asked only when the host has a step to undo or redo, as browsers do: with an empty history nothing is fired and no edit follows.
+        if (!HasHostHistory(redo ? _redoStack : _undoStack, c.Host))
+        {
+            return InputOutcome.None;
+        }
+
+        // The range is the selection the step will act around (Input Events 2 leaves it to the user agent; browsers report the selection).
+        StaticRange[]? ranges = c.Start.Node.IsNull || c.End.Node.IsNull ? null : new StaticRange[] { new(new BoundaryPoint(c.Start.Node, c.Start.Offset), new BoundaryPoint(c.End.Node, c.End.Offset)) };
+        if (!FireHostInput("beforeinput", true, type, null, false, c.HostNode, time, ranges))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }

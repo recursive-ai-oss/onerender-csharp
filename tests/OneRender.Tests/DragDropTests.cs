@@ -433,7 +433,7 @@ public class DragDropTests
         Rect(p, md, "ed", out double ex, out double ey);
         Drag(p, ex + 12, ey + 8, ex + 280, ey + 8);
         Assert.Equal("abc", selected);
-        Assert.Equal(" defabc", ed.TextContent);
+        Assert.Equal("\u00A0defabc", ed.TextContent);
         Assert.Equal(["insertFromDrop", "deleteByDrag"], log);
         p.Undo();
     }

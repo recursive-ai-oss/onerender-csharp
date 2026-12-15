@@ -481,7 +481,7 @@ public sealed partial class InteractivePage
     // boundary events of that change are sent.
     private bool _hoverDetached;
 
-    private InputOutcome SetHovered(Node next, in PointerInput p, HoverEvents which = HoverEvents.Both, bool suppressOut = false)
+    private InputOutcome SetHovered(Node next, in PointerInput p, HoverEvents which = HoverEvents.Both, bool suppressOut = false, bool boundaryOnly = false)
     {
         // The mouse-only run after a tap enters the element from nowhere: the pointer itself is no longer over anything.
         Node old = which == HoverEvents.Mouse ? default : _hovered;
@@ -548,7 +548,7 @@ public sealed partial class InteractivePage
             if (!over.IsNull)
             {
                 FireBoundary(mouse, "over", true, true, over, in p, suppressOut ? default : Renode(old));
-                for (int i = b - 1; i >= 0; i--)
+                for (int i = b - 1; i >= 0 && !boundaryOnly; i--)
                 {
                     Node entering = Renode(_chainNew[i]);
                     if (!entering.IsNull)
@@ -600,17 +600,28 @@ public sealed partial class InteractivePage
         return n;
     }
 
+    private int _hostEditDepth;
+    private bool _hoverPending;
+
     // Re-checks what is under the pointer after the content moved under it (scrolling, relayout), firing boundary events only.
-    private InputOutcome RefreshHover()
+    private InputOutcome RefreshHover(bool boundaryOnly = false)
     {
         if (!_havePointer)
         {
             return InputOutcome.None;
         }
 
+        // An edit made by typing is followed by its input event and the key's release before the pointer is looked at again: browsers
+        // update what is under a stationary pointer on the next frame, not inside the edit.
+        if (_hostEditDepth > 0)
+        {
+            _hoverPending = true;
+            return InputOutcome.None;
+        }
+
         Node target = _hits.HitTest(_lastX, _lastY, out HitResult hit) ? hit.Node : default;
         var p = new PointerInput { Action = PointerAction.Move, X = _lastX, Y = _lastY, Buttons = _lastButtons, Modifiers = _lastModifiers, Time = _lastTime };
-        return SetHovered(target, in p);
+        return SetHovered(target, in p, HoverEvents.Both, false, boundaryOnly);
     }
 
     // ------------------------------------------------------------------ press and release
