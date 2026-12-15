@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SetCustomValidity` makes the control, and the form that holds it, match `:invalid` (and `:user-invalid` after the user interacted); clearing the message takes it back. A validity the host reported with `SetValidity` is left as it is.
 - The fields of a date, time, month, week or local date and time input are set in the monospace face, as Chrome's style sheet has it, so a default input is as wide as Chrome's (date 124.3, time 99, month 154.3, week 146.3, `datetime-local` 206.3 px at 13.33 px in Liberation Mono). `FormTheme.Android` and `FormTheme.Ios` keep their own face.
 - A font without a narrow no-break space (U+202F) sets it as half its space, as HarfBuzz's space fallbacks do, instead of drawing it in another font (the space before AM and PM in a monospace time field is 4 px wide at 13.33 px, not 2.7).
+- A variable font the host installs (`SetSystemFonts`, `ISystemFontProvider`) takes its `wdth` axis from `font-stretch` across the axis's whole range, as it already took `wght` from `font-weight` (CSS Fonts 4 sections 5.3 and 6.2); every stretch drew the default width. Chrome on Linux still sets only the weight of an installed variable font.
 
 ## [1.8.1] - 2026-12-14
 
