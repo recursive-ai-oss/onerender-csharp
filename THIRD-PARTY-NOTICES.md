@@ -162,6 +162,10 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 - `NotoSans-Bidi-Subset.ttf` is modified further: it merges the Noto Sans, Noto Sans Arabic and Noto Sans Hebrew subsets into one font.
 - SHA-256: `NotoSans-Bidi-Subset.ttf` 7e55e394…cbef520, `NotoSansArabic-Subset-Regular.ttf` dc004195…ce0cae1, `NotoSansHebrew-Subset-Regular.ttf` 89d6ab25…d1e898 (full values: `sha256sum testdata/fonts/*`).
 
+## Ahem (test use only)
+
+`testdata/fonts/Ahem.ttf` is the unmodified Ahem test font from web-platform-tests (`fonts/Ahem.ttf`), which is in the public domain. It is used by the line-height tests and is never part of any package.
+
 ## Variable font test files (test use only)
 
 `testdata/fonts/variable/newsreader/` and `testdata/fonts/variable/schibsted-grotesk/` hold three web-font files used by the variable-font tests, each folder with its family's OFL.txt; they are never part of any package.
