@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `HtmlPdfOptions.Page` with `PdfPageSetup.Rotation` of 90, 180 or 270 writes the page's `/Rotate` (ISO 32000-2 7.7.3.3), as its documentation says; the value was dropped for pages the document's `@page` did not turn. A `page-orientation` in `@page` still wins.
+- `document.fonts`: a face whose rule leaves out `font-style`, `font-weight` or `font-stretch` reads `normal` for it (it read `400` and `100%`), the faces a document starts with are queued as additions (`FontFaceChangeKind.Added`, with the status layout gave them) so the first change list is not empty, and `CheckFontFaces` and `LoadFontFaces` look only at the faces font matching selects for the initial font (weight 400, normal style and stretch), so a bold face of the family no longer makes regular text count as not loaded or get loaded with it (CSS Font Loading 3).
+
 ## [1.8.1] - 2026-12-14
 
 ### Changed

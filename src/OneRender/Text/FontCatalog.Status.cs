@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using OneRender.Style;
 
@@ -53,7 +54,7 @@ public sealed partial class FontCatalog
             return matched;
         }
 
-        foreach (FaceEntry e in list.ToArray())
+        foreach (FaceEntry e in MatchingDefaultFont(list))
         {
             if (!CoversAny(e, text))
             {
@@ -84,7 +85,7 @@ public sealed partial class FontCatalog
             return true;
         }
 
-        foreach (FaceEntry e in list)
+        foreach (FaceEntry e in MatchingDefaultFont(list))
         {
             if (CoversAny(e, text) && e.Status == FontFaceStatus.Unloaded)
             {
@@ -93,6 +94,64 @@ public sealed partial class FontCatalog
         }
 
         return true;
+    }
+
+    // The faces of a family that font matching selects for the initial font (normal style, weight 400, stretch 100%; CSS Fonts 4 §5.2, which
+    // CSS Font Loading 3 uses to find the faces check() and load() act on): stretch is narrowed first, then style, then weight, each to the
+    // closest value any face has. Faces left with the same descriptors stay together, as unicode-range splits one font over several faces.
+    private static FaceEntry[] MatchingDefaultFont(List<FaceEntry> list)
+    {
+        List<FaceEntry> c = [.. list];
+        c = Narrow(c, static e => e.StretchMin, static e => e.StretchMax, 100f, widerFirst: false);
+        c = c.Count > 1 && c.Any(static e => e.Style == FontStyleKind.Normal) ? [.. c.Where(static e => e.Style == FontStyleKind.Normal)]
+            : c.Any(static e => e.Style == FontStyleKind.Oblique) ? [.. c.Where(static e => e.Style == FontStyleKind.Oblique)] : c;
+        return [.. Narrow(c, static e => e.WeightMin, static e => e.WeightMax, 400f, widerFirst: true)];
+    }
+
+    // Keeps the faces whose range holds the wanted value, else those nearest it in the order the matching algorithm tries: for a wanted weight
+    // of 400 the values from 400 to 500 first, then below 400 downwards, then above 500 upwards; for the others the smaller side first.
+    private static List<FaceEntry> Narrow(List<FaceEntry> c, Func<FaceEntry, float> min, Func<FaceEntry, float> max, float want, bool widerFirst)
+    {
+        List<FaceEntry> exact = [.. c.Where(e => min(e) <= want && want <= max(e))];
+        if (exact.Count > 0 || c.Count < 2)
+        {
+            return exact.Count > 0 ? exact : c;
+        }
+
+        // Distance of each face from the wanted value, ranked by the order of preference.
+        static float Rank(float lo, float hi, float want, bool weight)
+        {
+            if (weight && lo > want && lo <= 500f)
+            {
+                return lo - want; // 400 to 500, ascending
+            }
+
+            if (hi < want)
+            {
+                return 1000f + (want - hi); // below, nearest first
+            }
+
+            return 2000f + (lo - want); // above, nearest first
+        }
+
+        float best = float.MaxValue;
+        var r = new float[c.Count];
+        for (int i = 0; i < c.Count; i++)
+        {
+            r[i] = Rank(min(c[i]), max(c[i]), want, widerFirst);
+            best = Math.Min(best, r[i]);
+        }
+
+        List<FaceEntry> kept = [];
+        for (int i = 0; i < c.Count; i++)
+        {
+            if (r[i] == best)
+            {
+                kept.Add(c[i]);
+            }
+        }
+
+        return kept;
     }
 
     private int IndexOf(FaceEntry target)

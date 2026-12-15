@@ -64,6 +64,7 @@ public sealed partial class InteractivePage : IDisposable
 
         HookTopLayer();
         InitEvents();
+        _fontFaces = []; // the faces the document starts with are changes too: each is added, with the status layout gave it
         NoteFontFaces();
         ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
     }
