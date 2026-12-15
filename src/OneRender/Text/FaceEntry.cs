@@ -334,9 +334,9 @@ internal sealed class FaceEntry
         return true;
     }
 
-    // An installed variable font is listed as one face at the weight of its default instance, but its weight axis serves every weight
-    // it covers (CSS Fonts 4 section 4.4, font-weight: auto). Without this the request's weight was clamped to the listed one, so a
-    // bold request drew the regular instance.
+    // An installed variable font is listed as one face at the weight and width of its default instance, but its axes serve every value
+    // they cover (CSS Fonts 4 section 4.4 and 5.3, font-weight and font-stretch: auto). Without this the request's weight and stretch
+    // were clamped to the listed ones, so a bold request drew the regular instance and every stretch the default width.
     private void WidenToWeightAxis(FontFace face)
     {
         if (Origin != FaceOrigin.System || !face.IsVariable)
@@ -349,7 +349,10 @@ internal sealed class FaceEntry
             if (face.Axes[i].Tag == "wght")
             {
                 WeightAuto = true;
-                return;
+            }
+            else if (face.Axes[i].Tag == "wdth")
+            {
+                StretchAuto = true;
             }
         }
     }
