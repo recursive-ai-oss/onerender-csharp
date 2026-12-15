@@ -408,6 +408,15 @@ public sealed partial class HtmlFrontEnd
             v.HeightIsIntrinsic = true;
         }
 
+        if (v.Height.Kind == LengthKind.Px)
+        {
+            // CSS Flexbox 1 section 8.5: the swatch wrapper is a flex container whose item, the swatch, has no text, so the baseline is the swatch's
+            // border-box bottom: the content box's bottom less the wrapper's 4 px of padding (Chrome 156: the baseline of the default 50 x 27 input is
+            // 21 px down, 42 px at zoom 2). Without it the input would sit on its bottom margin edge and make the line 4 px too tall.
+            double content = FormMetrics.Px(v.Height) - (borderBox ? FormMetrics.Extra(in v, false) : 0);
+            v.InnerBaseline = content - (4 * z);
+        }
+
         v.Control = ControlKind.ButtonInput;
         v.AppearanceDisabled = author;
         v.NativeFrame = v.Appearance != AppearanceKind.None && !author;

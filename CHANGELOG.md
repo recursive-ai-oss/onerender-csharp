@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A colour input sits on the baseline of its swatch (21 px down at the default size, scaled by `zoom`), not on its bottom edge, so a line holding one is no longer 4 px too tall.
+- Date, month, week and datetime-local inputs: the picker indicator is a square of the font size plus 4 px, centred in a row that is as high as the larger of it and the text line; the edit area's width is the sum of its runs of text held in layout units (at the font size in layout units), rounded up; part boxes sit on layout units.
+- A text shadow of a colour glyph (bitmap or `COLR`) is the glyph's silhouette in the shadow colour, blurred when asked, where it was a faded copy of the glyph and absent when blurred.
+- Forced colors: native buttons, fields and drop-downs keep their native frame in the system colours (they painted a bevelled border), disabled ones use `GrayText`, checked boxes, radios, progress, meter and range fill with `Highlight`, and the dark `ButtonBorder` is white.
 - `HtmlPdfOptions.Page` with `PdfPageSetup.Rotation` of 90, 180 or 270 writes the page's `/Rotate` (ISO 32000-2 7.7.3.3), as its documentation says; the value was dropped for pages the document's `@page` did not turn. A `page-orientation` in `@page` still wins.
 - `document.fonts`: a face whose rule leaves out `font-style`, `font-weight` or `font-stretch` reads `normal` for it (it read `400` and `100%`), the faces a document starts with are queued as additions (`FontFaceChangeKind.Added`, with the status layout gave them) so the first change list is not empty, and `CheckFontFaces` and `LoadFontFaces` look only at the faces font matching selects for the initial font (weight 400, normal style and stretch), so a bold face of the family no longer makes regular text count as not loaded or get loaded with it (CSS Font Loading 3).
 - `dragstart` reports the point where the pointer went down (`clientX`, `clientY`, `pageX`, `pageY`), as the drag-and-drop processing model and Chrome have it, where it reported the move that crossed `DragStartDistance`.

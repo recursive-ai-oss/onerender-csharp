@@ -159,7 +159,7 @@ public sealed partial class Painter
     // The host's system colors, and the form-control colors for a scheme derived from them (the defaults when the host set none).
     private SystemColorPalette? HostColors => _boxes.Styled.Styles.SystemColors;
 
-    private FormPalette Pal(bool dark) => HostColors is { IsDefault: false } host ? host.Forms(dark) : FormPalette.For(dark);
+    private FormPalette Pal(bool dark) => HostColors is { IsDefault: false } host ? host.Forms(dark, _boxes.Styled.Styles.ForcedColors) : FormPalette.For(dark);
     private DisplayList _list = null!;
     private BoxTree _boxes = null!;
 

@@ -22,11 +22,11 @@ internal sealed class FormPalette
 
     // The defaults with the keywords the host set laid over them: a field is Field, its border ButtonBorder, accent-color: auto is AccentColor and
     // the mark on it AccentColorText, a disabled part GrayText, a meter's track ButtonFace.
-    internal static FormPalette Derive(SystemColorPalette host, bool dark) => new(dark, host);
+    internal static FormPalette Derive(SystemColorPalette host, bool dark, bool forced = false) => new(dark, host, forced);
 
     private static PaintColor Of(Style.ColorValue c) => new(c.R, c.G, c.B, c.A);
 
-    private FormPalette(bool dark, SystemColorPalette? host = null)
+    private FormPalette(bool dark, SystemColorPalette? host = null, bool forced = false)
     {
         IsDark = dark;
         Face = dark ? Gray(59) : Gray(255);
@@ -77,6 +77,35 @@ internal sealed class FormPalette
             MarkOnLight = MarkOnDark = Of(c);
         }
 
+        if (forced)
+        {
+            // Forced colors mode (CSS Color Adjust 1 section 3.1): what a control marks as selected or filled is Highlight and the mark on it
+            // HighlightText, as Chrome 156 draws them, not the palette's AccentColor, which the mode sets to the page's background.
+            if (host.TryGetValue("Highlight", dark, out c))
+            {
+                AutoAccent = Of(c);
+            }
+
+            if (host.TryGetValue("HighlightText", dark, out c))
+            {
+                MarkOnLight = MarkOnDark = Of(c);
+            }
+
+            // The track of a range, progress bar or meter is ButtonFace with a ButtonBorder line, and a meter fills with the highlight.
+            if (host.TryGetValue("ButtonFace", dark, out c))
+            {
+                _forcedTrack = Of(c);
+            }
+
+            if (host.TryGetValue("ButtonBorder", dark, out c))
+            {
+                _forcedLine = Of(c);
+                MeterBorder = _forcedLine.Value;
+            }
+
+            MeterOptimum = MeterSuboptimum = MeterBad = AutoAccent;
+        }
+
         if (host.TryGetValue("GrayText", dark, out c))
         {
             DisabledAccent = DisabledRangeAccent = Of(c);
@@ -88,6 +117,13 @@ internal sealed class FormPalette
             MeterFill = Of(c);
         }
     }
+
+    // Set under forced colors: the track face and line of a range, progress bar and meter.
+    private readonly PaintColor? _forcedTrack;
+    private readonly PaintColor? _forcedLine;
+
+    /// <summary>The 1 px line of a progress bar's track under forced colors (ButtonBorder at a quarter strength, as Chrome 156 draws it); null otherwise.</summary>
+    public PaintColor? ForcedProgressLine => _forcedLine is { } l ? new PaintColor(l.R, l.G, l.B, 0.25f) : null;
 
     /// <summary>True for the dark palette.</summary>
     public bool IsDark { get; }
@@ -180,10 +216,10 @@ internal sealed class FormPalette
     }
 
     /// <summary>The unfilled part of a range track or progress bar for an accent.</summary>
-    public PaintColor TrackFillFor(PaintColor accent) => TrackIsDark(accent) ? Gray(59) : Gray(239);
+    public PaintColor TrackFillFor(PaintColor accent) => _forcedTrack ?? (TrackIsDark(accent) ? Gray(59) : Gray(239));
 
     /// <summary>The border of a range track or progress bar for an accent.</summary>
-    public PaintColor TrackBorderFor(PaintColor accent) => TrackIsDark(accent) ? Gray(133) : Gray(178);
+    public PaintColor TrackBorderFor(PaintColor accent) => _forcedLine ?? (TrackIsDark(accent) ? Gray(133) : Gray(178));
 
     /// <summary>
     /// Whether the mark drawn on <paramref name="accent"/> is white. The light scheme prefers a white mark, the dark one the dark mark
@@ -204,6 +240,11 @@ internal sealed class FormPalette
     /// </summary>
     public PaintColor FilledRing(PaintColor accent)
     {
+        if (_forcedLine is { } line)
+        {
+            return line;
+        }
+
         if (TrackIsDark(accent))
         {
             return Gray(133);

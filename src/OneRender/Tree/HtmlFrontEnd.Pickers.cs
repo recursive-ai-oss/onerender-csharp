@@ -19,7 +19,7 @@ public sealed partial class HtmlFrontEnd
     //   reserved room for six digits, which is two more than the four it shows, unless both min and max are valid, which bound it;
     // - the indicator is the font size plus 4 px wide for the calendar types, and 1.05 times the font size plus 6 px for a time;
     // - the input adds 1 px of padding before the fields, and a time keeps 8 px between its edit area and its clock.
-    private static double TemporalContentWidth(TemporalType type, double fields, double digit, double fontSize, double zoom, bool bounded)
+    private static double TemporalContentWidth(TemporalType type, double fields, double digits, double fontSize, double zoom, bool bounded)
     {
         if (type == TemporalType.Time)
         {
@@ -27,13 +27,14 @@ public sealed partial class HtmlFrontEnd
             return ((1 + 8) * zoom) + RoundUp(fields) + indicator;
         }
 
-        return zoom + RoundUp(fields + (bounded ? 0 : 2 * digit)) + fontSize + (4 * zoom);
+        return zoom + RoundUp(fields + (bounded ? 0 : digits)) + fontSize + (4 * zoom);
     }
 
-    // Layout units are 1/64 px; an edit area is rounded up from what they hold. The glyph advances of the fields come out a little long
-    // (up to a thousandth of a pixel each) where Chrome's are a hair short, which would put a width of exactly 120 px a pixel over: a sum
-    // within 0.04 px above a whole pixel counts as that pixel.
-    private static double RoundUp(double width) => Math.Ceiling((Math.Floor(width * 64) / 64) - 0.04);
+    // An edit area is the sum of its runs of text, each held in layout units (Units), rounded up to a whole pixel.
+    private static double RoundUp(double width) => Math.Ceiling(width - 1e-6);
+
+    // A width of text held in layout units (1/64 px), rounded up.
+    private static double Units(double width) => Math.Ceiling((width * 64) - 1e-6) / 64;
 
     // The text between two fields as drawn and measured. Before AM or PM the locale's pattern holds a narrow no-break space (U+202F), not a space.
     private static string SeparatorText(TemporalEditor ed, int index)
@@ -68,6 +69,13 @@ public sealed partial class HtmlFrontEnd
     // size plus 6 px on a side and carries 2 px of the field's padding, so the icon is that less 2 px (Chrome 156: 4 sizes of two families, the
     // row is the same 22.59, 23.98, 26.80 and 31 px at 12, 13.33, 16 and 20 px whatever the font).
     private static double ClockHeight(in ComputedValues v) => Math.Floor(((1.05 * v.FontSize) + (6 * v.Zoom)) * 64) / 64 - (2 * v.Zoom);
+
+    // The height the picker icon needs inside the row: a time input's clock (above), and for the calendar types the indicator, a square of the font
+    // size plus 4 px, less the row's 2 px of padding, where that is more than the text line, in layout units (Chrome 156: the row of a 10 px date
+    // input is as high as its 14 px indicator though its text line is 13, and 17.328 px at 13.33 px; at 20 px the 25 px line is higher than the indicator).
+    private static double IconHeight(TemporalType type, double line, in ComputedValues v) => type == TemporalType.Time
+        ? Math.Max(line, ClockHeight(in v))
+        : Math.Max(line, (Math.Floor(v.FontSize * 64) / 64) + (2 * v.Zoom));
 
     // Sizes the input: padding 0 (the fields carry their own), the width of the widest content plus the indicator, the height of one line.
     private void AdjustTemporal(Node element, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, TemporalType type)
@@ -118,31 +126,30 @@ public sealed partial class HtmlFrontEnd
         }
 
         TemporalEditor ed = EditorForRender(element, type);
-        double width = Measure(fonts, SeparatorText(ed, -1), in v);
+        // The fields are measured at the font size in layout units, and each run of text is rounded up to one (Chrome 156: the 26.0156 px month
+        // field of a 20 px date input is two 12.002 px digits and 2 px of padding, and at 13.33 px, which layout holds as 13.328, it is 18 px).
+        ComputedValues measured = v;
+        measured.FontSize = Math.Floor(v.FontSize * 64) / 64;
+        double width = Units(Measure(fonts, SeparatorText(ed, -1), in measured));
         for (int i = 0; i < ed.FieldCount; i++)
         {
             double widest = 0;
             foreach (string candidate in ed.FieldCandidates(i))
             {
-                widest = Math.Max(widest, Measure(fonts, candidate, in v));
+                widest = Math.Max(widest, Units(Measure(fonts, candidate, in measured)));
             }
 
-            width += widest + (2 * FieldPadding * v.Zoom) + Measure(fonts, SeparatorText(ed, i), in v);
+            width += widest + (2 * FieldPadding * v.Zoom) + Units(Measure(fonts, SeparatorText(ed, i), in measured));
         }
 
-        if (Form is not null && Form.TemporalFocus == element.Index && ed.OnIndicator)
-        {
-            // The focus ring goes round the indicator, not the whole field, while Tab has moved focus to it (Chrome 156).
-            v.OutlineStyle = BorderStyleKind.None;
-            v.OutlineAuto = false;
-        }
+        double digits = Units(Measure(fonts, "00", in measured));
 
         bool bounded = type != TemporalType.Time
             && TemporalValues.TryToNumber(type, element.GetAttribute("min"), out _) && TemporalValues.TryToNumber(type, element.GetAttribute("max"), out _);
-        width = TemporalContentWidth(type, width, Measure(fonts, "0", in v), v.FontSize, v.Zoom, bounded);
+        width = TemporalContentWidth(type, width, digits, v.FontSize, v.Zoom, bounded);
 
         double line = FormMetrics.UsedLineHeight(fonts, in v);
-        double inner = type == TemporalType.Time ? Math.Max(line, ClockHeight(in v)) : line;
+        double inner = IconHeight(type, line, in v);
         SetContentWidth(ref v, Math.Floor(width * 64) / 64, borderBox);
         SetContentHeight(ref v, inner + (2 * v.Zoom), borderBox, stretchable: true);
         // An author height taller than the row centers the row in it, as Chrome does.
@@ -419,7 +426,7 @@ public sealed partial class HtmlFrontEnd
 
         bool focused = !disabled && Form is not null && Form.TemporalFocus == element.Index;
         double line = FormMetrics.UsedLineHeight(table.Fonts, in owner);
-        double icon = type == TemporalType.Time ? Math.Max(line, ClockHeight(in owner)) : line;
+        double icon = IconHeight(type, line, in owner);
 
         (StyleId wrapBase, ComputedValues w) = Start(idx, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         w.BoxSizing = BoxSizingKind.BorderBox;
