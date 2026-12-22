@@ -328,9 +328,11 @@ public sealed partial class LayoutQueries
 
         void Add(Rect r)
         {
-            all = any ? all.Union(r) : r;
+            // CSSOM View getBoundingClientRect: rectangles of no size do not stretch the union, and when all are such, the first is the answer.
+            // As browsers do it, a rectangle counts when it has a height: a block of no height inside an inline does not give the inline its width.
+            all = any ? all : r;
             any = true;
-            if (r.Width > 0 || r.Height > 0)
+            if (r.Height > 0)
             {
                 nonEmpty = anyNonEmpty ? nonEmpty.Union(r) : r;
                 anyNonEmpty = true;
@@ -413,9 +415,11 @@ public sealed partial class LayoutQueries
 
         void Add(Rect r, ref Rect all, ref Rect filled)
         {
-            all = any ? all.Union(r) : r;
+            // CSSOM View getBoundingClientRect: rectangles of no size do not stretch the union, and when all are such, the first is the answer.
+            // As browsers do it, a rectangle counts when it has a height: a block of no height inside an inline does not give the inline its width.
+            all = any ? all : r;
             any = true;
-            if (r.Width > 0 || r.Height > 0)
+            if (r.Height > 0)
             {
                 filled = anyNonEmpty ? filled.Union(r) : r;
                 anyNonEmpty = true;
