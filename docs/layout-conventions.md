@@ -72,6 +72,8 @@ Evidence: thirteen probe pages (float above, float reaching, margins 0/1/10/40, 
 
 Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser heights 76.78 for three lines, 25.59 per `li`), `testdata/templates/statement`; before the rule 1,117 and 330 elements of the two templates were off, after it none.
 
+**Intrinsic text widths are rounded up to 1/64 px.** The min-content and max-content contributions of a box's lines are the next multiple of 1/64 px. Percentage widths are cut to the grid (above), so without this a child with `width: 100%` or `max-width: 100%` of a box that shrink-wrapped its text was up to 1/64 px narrower than the text and wrapped it. Evidence: Chrome 156 makes `<div style="display:inline-block"><div style="max-width:100%">Go now</div></div>` (14 px Liberation Sans, advances 48.248 px) 48.25 px wide and one line tall.
+
 ## Line breaking where the browser differs from UAX #14
 
 OneFont follows UAX #14. The browser breaks at a few more places and at a few fewer; the engine adjusts the opportunities after OneFont returns them (`InlineWorker.AdjustOpportunities`). Each row was measured as the width of `width: min-content` text in Chrome 156 (`testdata/chrome-probes/breaks`, `slash`).

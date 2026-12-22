@@ -233,6 +233,11 @@ internal sealed partial class InlineWorker
 
         _measureWhich = 0;
         _measureMin = false;
+
+        // Text advances are not on the layout grid, and a percentage of a width that shrink-wrapped them is cut down to it. Contributions are
+        // rounded up to the grid, so that such a percentage is never narrower than the text it was taken from.
+        minContent = LayoutUnits.Ceiling(minContent);
+        maxContent = LayoutUnits.Ceiling(maxContent);
         if (maxContent < minContent)
         {
             maxContent = minContent;

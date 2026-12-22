@@ -13,4 +13,9 @@ internal static class LayoutUnits
     /// <param name="v">A length in px.</param>
     /// <returns>The largest multiple of 1/64 that is not above <paramref name="v"/>.</returns>
     internal static double Floor(double v) => Math.Floor(v * Scale) / Scale;
+
+    /// <summary>Rounds toward positive infinity to a multiple of 1/64 px, so that a box as wide as the result still holds what was measured.</summary>
+    /// <param name="v">A length in px.</param>
+    /// <returns>The smallest multiple of 1/64 that is not below <paramref name="v"/>, less a millionth of a unit of rounding noise.</returns>
+    internal static double Ceiling(double v) => Math.Ceiling((v * Scale) - 1e-6) / Scale;
 }
