@@ -26,6 +26,10 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     private readonly List<Animation?> _owner = [];
     private readonly List<OneImage.ImageFrame?> _lazy = [];
     private readonly List<Animation> _animations = [];
+
+    // Still images whose pixels have not been asked for: layout and painting need only the size, which the headers give, and most
+    // images of a long page are never drawn.
+    private readonly Dictionary<int, OneImage.Image> _undecoded = [];
     private double _clock = double.NaN;
 
     /// <summary>Creates a store.</summary>
@@ -70,6 +74,12 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         if (_svg[index] is { } vector)
         {
             image = new ImageInfo(new ImageHandle(index), vector.Width, vector.Height);
+            return true;
+        }
+
+        if (_undecoded.TryGetValue(index, out OneImage.Image? pending))
+        {
+            image = new ImageInfo(new ImageHandle(index), pending.Width, pending.Height);
             return true;
         }
 
@@ -169,6 +179,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         {
             _images[handle.Value] = DecodeFrame(frame, owner);
             _lazy[handle.Value] = null;
+        }
+
+        if (_images[handle.Value] is null && _undecoded.Remove(handle.Value, out OneImage.Image? still))
+        {
+            _images[handle.Value] = Decode(still);
         }
 
         // A vector image has pixels only for consumers that cannot draw vectors: its natural size, or 300 by 150 without one.
@@ -315,6 +330,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         RgbaImage? decoded = null;
         SvgImage? vector = null;
         Animation? animation = null;
+        OneImage.Image? still = null;
         byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
         if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
@@ -335,10 +351,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             try
             {
                 OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
-                decoded = ToRgba(img.ToArray<Rgba32>(), img.Width, img.Height);
                 if (img.FrameCount > 1)
                 {
+                    decoded = ToRgba(img.ToArray<Rgba32>(), img.Width, img.Height);
                     animation = new Animation(img);
+                }
+                else
+                {
+                    still = img;
                 }
             }
             catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
@@ -353,6 +373,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         _owner.Add(null);
         _lazy.Add(null);
         _byAddress[key] = index;
+        if (still is not null)
+        {
+            _undecoded[index] = still;
+        }
+
         if (animation is not null && decoded is not null)
         {
             // The first frame is already decoded and keeps the handle the lookup made; the others are decoded when first drawn.
@@ -371,6 +396,19 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         }
 
         return index;
+    }
+
+    // Null for data whose headers read and whose pixels do not.
+    private static RgbaImage? Decode(OneImage.Image image)
+    {
+        try
+        {
+            return ToRgba(image.ToArray<Rgba32>(), image.Width, image.Height);
+        }
+        catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static RgbaImage ToRgba(Rgba32[] px, int width, int height)

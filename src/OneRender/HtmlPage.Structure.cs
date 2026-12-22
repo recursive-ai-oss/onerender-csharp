@@ -115,11 +115,6 @@ public sealed partial class HtmlPage
             return Fail("no incremental pipeline");
         }
 
-        if (_front.UsesCounters)
-        {
-            return Fail("counters");
-        }
-
         // Edits to the light tree under a host or slot are placed through the flat tree, which the placement code below does not follow:
         // those batches build the page again. A batch that only changes which nodes a host or slot shows (attach, assign, fallback) is
         // applied by building those elements again, below.
@@ -190,11 +185,24 @@ public sealed partial class HtmlPage
                 }
 
                 Node old = from.ToNode(to.ToMutable(el));
+                // A rule that could match differently and did not (a sibling came or went) leaves the boxes as they are.
+                if (changes.Attributes.Count == 0 && changes.Classes.Count == 0 && !old.IsNull && restyled.BinarySearch(index) < 0 && SamePseudoStyles(new StyleSource(oldView), old, styles, el))
+                {
+                    continue;
+                }
+
                 if (PseudoExists(styles, el) || (!old.IsNull && PseudoExists(new StyleSource(oldView), old)))
                 {
                     return Fail("generated content");
                 }
             }
+        }
+
+        // Counter values run through the whole document, so a page that uses them is built again when a change can reach them. Elements
+        // with display: none count nothing (CSS Lists 3 §4.5), so scripts, metadata and hidden content come and go in place.
+        if (_front.UsesCounters && (flatChanged || changes.Moved.Count > 0 || AnyCounts(st, removedStyled, restyled)))
+        {
+            return Fail("counters");
         }
 
         _front.CurrentStyles = styles;
@@ -466,6 +474,11 @@ public sealed partial class HtmlPage
 
         if (again2 is not null)
         {
+            if (_front.UsesCounters)
+            {
+                return Fail("counters");
+            }
+
             // A node with no source of its own (the wrapper of a details element's content, its generated summary text) is built again with its owner.
             for (int k = 0; k < again2.Count; k++)
             {
@@ -559,6 +572,28 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Whether a removed or restyled node has a box that could set, reset or increment a counter.
+    private static bool AnyCounts(StyledTree st, List<int> removed, ReadOnlySpan<int> restyled)
+    {
+        foreach (int r in removed)
+        {
+            if (st.KindOf(r) == (byte)StyledNodeKind.Element && !st.Styles[st.StyleOf(r)].Display.IsNone)
+            {
+                return true;
+            }
+        }
+
+        foreach (int index in restyled)
+        {
+            if (!st.FindBySource(index).IsNull)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool Fail(string reason)
     {
         MutationFallbackReason = reason;
@@ -569,6 +604,20 @@ public sealed partial class HtmlPage
     {
         StyledNode n = st.FindBySource(sourceIndex);
         return !n.IsNull && st.KindOf(n.Index) == (byte)StyledNodeKind.Text ? n.Index : -1;
+    }
+
+    private static bool SamePseudoStyles(StyleSource before, Node old, StyleSource after, Node element)
+    {
+        foreach (PseudoElementKind kind in (ReadOnlySpan<PseudoElementKind>)[PseudoElementKind.Before, PseudoElementKind.After, PseudoElementKind.Marker])
+        {
+            ComputedStyle? a = before.GetPseudoStyle(old, kind), b = after.GetPseudoStyle(element, kind);
+            if (a is null ? b is not null : b is null || !a.ValueEquals(b))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool PseudoExists(StyleSource styles, Node element) =>
@@ -725,6 +774,11 @@ public sealed partial class HtmlPage
         }
         else
         {
+            if (_front.UsesCounters && view.GetStyle(node).Display.Kind != DisplayKind.None)
+            {
+                return Fail("counters");
+            }
+
             idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
         }
 

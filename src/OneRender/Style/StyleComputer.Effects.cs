@@ -407,14 +407,14 @@ internal sealed partial class StyleComputer
             case PropertyId.BackdropFilter: d.BackdropFilter = s.BackdropFilter; break;
             case PropertyId.ClipPath: d.ClipPath = s.ClipPath; break;
             case PropertyId.Clip: d.ClipRect = s.ClipRect; break;
-            case PropertyId.MaskImage: { MaskSpec m = d.Mask.Copy(); m.Images = s.Mask.Images; d.Mask = m; break; }
-            case PropertyId.MaskMode: { MaskSpec m = d.Mask.Copy(); m.Modes = s.Mask.Modes; d.Mask = m; break; }
-            case PropertyId.MaskRepeat: { MaskSpec m = d.Mask.Copy(); m.Repeats = s.Mask.Repeats; d.Mask = m; break; }
-            case PropertyId.MaskPosition: { MaskSpec m = d.Mask.Copy(); m.PositionsX = s.Mask.PositionsX; m.PositionsY = s.Mask.PositionsY; d.Mask = m; break; }
-            case PropertyId.MaskSize: { MaskSpec m = d.Mask.Copy(); m.Sizes = s.Mask.Sizes; d.Mask = m; break; }
-            case PropertyId.MaskOrigin: { MaskSpec m = d.Mask.Copy(); m.Origins = s.Mask.Origins; d.Mask = m; break; }
-            case PropertyId.MaskClip: { MaskSpec m = d.Mask.Copy(); m.Clips = s.Mask.Clips; d.Mask = m; break; }
-            case PropertyId.MaskComposite: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
+            case PropertyId.MaskImage when d.Mask.Images != s.Mask.Images: { MaskSpec m = d.Mask.Copy(); m.Images = s.Mask.Images; d.Mask = m; break; }
+            case PropertyId.MaskMode when d.Mask.Modes != s.Mask.Modes: { MaskSpec m = d.Mask.Copy(); m.Modes = s.Mask.Modes; d.Mask = m; break; }
+            case PropertyId.MaskRepeat when d.Mask.Repeats != s.Mask.Repeats: { MaskSpec m = d.Mask.Copy(); m.Repeats = s.Mask.Repeats; d.Mask = m; break; }
+            case PropertyId.MaskPosition when d.Mask.PositionsX != s.Mask.PositionsX || d.Mask.PositionsY != s.Mask.PositionsY: { MaskSpec m = d.Mask.Copy(); m.PositionsX = s.Mask.PositionsX; m.PositionsY = s.Mask.PositionsY; d.Mask = m; break; }
+            case PropertyId.MaskSize when d.Mask.Sizes != s.Mask.Sizes: { MaskSpec m = d.Mask.Copy(); m.Sizes = s.Mask.Sizes; d.Mask = m; break; }
+            case PropertyId.MaskOrigin when d.Mask.Origins != s.Mask.Origins: { MaskSpec m = d.Mask.Copy(); m.Origins = s.Mask.Origins; d.Mask = m; break; }
+            case PropertyId.MaskClip when d.Mask.Clips != s.Mask.Clips: { MaskSpec m = d.Mask.Copy(); m.Clips = s.Mask.Clips; d.Mask = m; break; }
+            case PropertyId.MaskComposite when d.Mask.Composites != s.Mask.Composites: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
             case PropertyId.MixBlendMode: d.MixBlendMode = s.MixBlendMode; break;
             case PropertyId.Isolation: d.Isolate = s.Isolate; break;
             case PropertyId.WillChange: d.WillChange = s.WillChange; d.WillChangeEffects = s.WillChangeEffects; d.WillChangeContainingBlock = s.WillChangeContainingBlock; d.WillChangeFilterContainingBlock = s.WillChangeFilterContainingBlock; d.WillChangeGroup = s.WillChangeGroup; d.WillChangeZIndex = s.WillChangeZIndex; d.WillChangePosition = s.WillChangePosition; break;

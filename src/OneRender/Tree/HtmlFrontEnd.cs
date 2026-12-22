@@ -406,6 +406,33 @@ public sealed partial class HtmlFrontEnd
     /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>
     internal bool UsesCounters => _gc is not null;
 
+    /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
+    internal bool UsesStyleImages { get; private set; }
+
+    /// <summary>True when the host now answers differently for an img element than when its box was made.</summary>
+    internal bool ImageChanged(Node element, int idx, IResourceResolver resolver)
+    {
+        ReadOnlySpan<char> src = ImageSourceOf(element, ReplacedKind.Image);
+        bool found = resolver.TryGetNaturalSize(ReplacedKind.Image, src, out double width, out double height);
+        if (_tree.ReplacedOf(idx) != ReplacedKind.Image)
+        {
+            return found; // the box holding the alt text of a missing image
+        }
+
+        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
+        if (!found)
+        {
+            return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
+        }
+
+        double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
+        return broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio);
+    }
+
+    /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
+    internal void RefreshCanvas(Node element, int idx) =>
+        _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
+
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
         _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
@@ -587,6 +614,7 @@ public sealed partial class HtmlFrontEnd
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
+        UsesStyleImages |= contentImage.Kind == ImageSourceKind.Url;
         if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video or ReplacedKind.Canvas)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
@@ -1012,6 +1040,7 @@ public sealed partial class HtmlFrontEnd
         bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type0));
         rich |= !symbol;
+        UsesStyleImages |= li.ListStyleImage.Kind == ImageSourceKind.Url;
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
         // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
         bool contentGiven = marker is not null && marker.IsDeclared("content");
@@ -1286,6 +1315,7 @@ public sealed partial class HtmlFrontEnd
 
     private void AddContentImage(int boxIdx, ImageSpec image)
     {
+        UsesStyleImages = true;
         // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
         if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
         {
