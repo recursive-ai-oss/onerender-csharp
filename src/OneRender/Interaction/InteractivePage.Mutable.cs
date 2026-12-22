@@ -624,7 +624,8 @@ public sealed partial class InteractivePage
         }
 
         StyleSource source = live is null ? new(view) : new(live);
-        int[] restyled = Merge(rs, _live);
+        // After a full recompute the cascade names no elements: every one of them may have changed.
+        int[] restyled = rs.FullRecompute ? Elements(to.Document) : Merge(rs, _live);
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
@@ -637,10 +638,6 @@ public sealed partial class InteractivePage
         {
             reason = "change journal";
         }
-        else if (rs.FullRecompute)
-        {
-            reason = "full restyle";
-        }
         else if (DisableInPlaceRestyle || !_page.CanRestyleInPlace)
         {
             reason = "no incremental pipeline";
@@ -650,7 +647,7 @@ public sealed partial class InteractivePage
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, rs.PseudoElementsMayDiffer, _motionNow, ct);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, rs.FullRecompute ? null : rs.PseudoElementsMayDiffer, _motionNow, ct, rs.FullRecompute);
             applied = r.Applied;
             reason = r.Reason;
         }
@@ -663,7 +660,7 @@ public sealed partial class InteractivePage
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (applied)
         {
-            if (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version)
+            if (!rs.FullRecompute && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
             {
                 // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
                 // index of everything else as it was.
@@ -713,6 +710,20 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FlushStates(ct);
+    }
+
+    private static int[] Elements(Document document)
+    {
+        var list = new List<int>(document.NodeCount / 2);
+        for (int i = 0; i < document.NodeCount; i++)
+        {
+            if (document.GetNode(i).IsElement)
+            {
+                list.Add(i);
+            }
+        }
+
+        return [.. list];
     }
 
     // The indices of the elements to restyle: the cascade's own list plus the elements the form state moved.

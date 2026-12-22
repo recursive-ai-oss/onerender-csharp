@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
+- Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.
+
 ### Fixed
 
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
