@@ -322,12 +322,14 @@ internal enum PropertyId : ushort
     ForcedColorAdjust,
     AppRegion,
     Resize,
+    FlexLineCount,
+    WebkitBoxAlign,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.Resize + 1;
+    public const int Count = (int)PropertyId.WebkitBoxAlign + 1;
 
     private static readonly string[] Names =
     [
@@ -382,6 +384,8 @@ internal static class Properties
         "font-palette",
         "math-depth", "math-style",
         "user-select", "forced-color-adjust", "app-region", "resize",
+        "flex-line-count",
+        "-webkit-box-align",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

@@ -104,6 +104,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // A table cell one of whose children resolved a percentage height against the cell's specified height.
         public bool PercentChild;
 
+        // A table that a flex container sized: the height it was given is that of the table wrapper box, captions included.
+        public bool WrapperHeight;
+
         // Border-box geometry relative to the parent fragment's border box. Y is final once TopPending is clear.
         public double X;
         public double Y;

@@ -6,10 +6,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
 
 ### Fixed
 
+- Flexbox: tables as flex items (captions, content floor), `visibility: collapse` items, baselines of wrapped and orthogonal items, stretched replaced items with an aspect ratio, intrinsic sizes of wrapping columns, safe and writing-mode-relative alignment, automatic minimums of form controls, and scrollable overflow that holds item margins (CSS Flexbox 1).
+- Grid: a grid takes its first baseline from a subgrid in its first row (CSS Grid 2 section 6.2).
+- Gap decorations: rules in grid lanes, subgrids and multi-column rows under right-to-left, reversed filling, spanners and `column-height` rows (CSS Gaps 1); an absolutely positioned box stays off the scroll bars of its containing block.
 - A zero width joiner or non-joiner at the start of a text run stays with the letter after it, so that letter takes its joined form.
 - Decorations under text with marks or cursive joining (Arabic) sit on the text's baseline, not on the offset of the first glyph.
 - A wavy text decoration keeps one wave across the elements inside the box that declares it, and an overline skips glyph ink as an underline does.
