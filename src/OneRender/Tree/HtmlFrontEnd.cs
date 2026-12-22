@@ -527,7 +527,7 @@ public sealed partial class HtmlFrontEnd
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
         SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
-        ApplySvgPercentSize(element, idx);
+        ApplySvgSizeHints(element, idx);
         Func<Node, ComputedStyle, string?>? motion = null;
         if (!styles.IsNull)
         {
@@ -556,35 +556,70 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
-    // percentage size, resolved against the containing block, wherever the style leaves the property auto. Under size containment the natural
-    // size is zero (CSS Containment 2 section 3.1), so an absolute attribute is the only size the box has and acts as the CSS size too.
-    private void ApplySvgPercentSize(Node element, int idx)
+    // SVG 2 §8.2: the width and height attributes of the outermost svg are presentational hints, so they set the CSS size wherever the
+    // author declares none, also when the other side is styled (the box then does not follow the viewBox's ratio from that side).
+    private void ApplySvgSizeHints(Node element, int idx)
     {
         ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
         bool changed = false;
         foreach (Attr a in element.Attributes)
         {
             bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
-            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && (l.Kind == LengthKind.Percent || (l.Kind == LengthKind.Px && v.HasSizeContainment)))
+            if ((!isW && !a.LocalName.Equals("height", StringComparison.Ordinal)) || (isW ? v.Width : v.Height).Kind != LengthKind.Auto
+                || _tree.ComputedSourceOf(idx)?.GetSource(a.LocalName) is { Origin: RecursiveAI.OneHtml.Css.StyleOrigin.Author or RecursiveAI.OneHtml.Css.StyleOrigin.User }
+                || !TryParseSvgSize(a.Value, v.FontSize, out Length l))
             {
-                if (isW && v.Width.Kind == LengthKind.Auto)
-                {
-                    v.Width = l;
-                    changed = true;
-                }
-                else if (!isW && v.Height.Kind == LengthKind.Auto)
-                {
-                    v.Height = l;
-                    changed = true;
-                }
+                continue;
             }
+
+            if (isW)
+            {
+                v.Width = l;
+            }
+            else
+            {
+                v.Height = l;
+            }
+
+            changed = true;
         }
 
         if (changed)
         {
             _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
         }
+    }
+
+    // A number is px; em and rem are resolved here, since the attribute never passes through the cascade.
+    private bool TryParseSvgSize(ReadOnlySpan<char> text, double fontSize, out Length size)
+    {
+        text = text.Trim();
+        LengthKind kind = LengthKind.Px;
+        double scale = 1;
+        if (text.EndsWith("%", StringComparison.Ordinal))
+        {
+            kind = LengthKind.Percent;
+            text = text[..^1];
+        }
+        else if (text.EndsWith("px", StringComparison.OrdinalIgnoreCase))
+        {
+            text = text[..^2];
+        }
+        else if (text.EndsWith("rem", StringComparison.OrdinalIgnoreCase))
+        {
+            scale = _tree.Styles[_tree.StyleOf(0)].FontSize;
+            text = text[..^3];
+        }
+        else if (text.EndsWith("em", StringComparison.OrdinalIgnoreCase))
+        {
+            scale = fontSize;
+            text = text[..^2];
+        }
+
+        bool ok = double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n)
+            && double.IsFinite(n) && n >= 0;
+        size = ok ? new Length(kind, n * scale) : default;
+        return ok;
     }
 
     private bool ShouldDescend(int idx) =>

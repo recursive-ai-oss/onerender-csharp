@@ -483,6 +483,11 @@ public sealed partial class HtmlPage
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
+                if (before.IsNone != after.IsNone && Motion?.NeedsRebuildToToggle(st, node) == true)
+                {
+                    return Fail("display changed under motion");
+                }
+
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : node);
             }
