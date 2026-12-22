@@ -18,6 +18,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [reading-order.md](reading-order.md) | `reading-flow` and `reading-order`: which elements are items, the sort keys of each keyword, out-of-flow items, `display: contents` groups, slots, and how focus navigation uses the order. |
 | [multicol-fragmentation.md](multicol-fragmentation.md) | How a multi-column container's content is cut into columns: spanners inside blocks, floats, nested containers, fixed-height overflow. |
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
+| [svg-references.md](svg-references.md) | `use`, gradients and clip paths that name an element of another inline `svg` or a sprite file. |
 | [media.md](media.md) | `video` and `audio`: the host seam, events, built-in controls and their measurements, accessibility, limits. |
 | [animated-images.md](animated-images.md) | Animated GIF and WebP: frame handles, timing, loops, visibility. |
 | [find.md](find.md) | Find in page: what is searched, the calls, the highlights. |
