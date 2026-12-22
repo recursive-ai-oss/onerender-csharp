@@ -10,6 +10,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A wavy text decoration keeps one wave across the elements inside the box that declares it, and an overline skips glyph ink as an underline does.
+- A vertical right-to-left document starts at its right edge and scrolls to the content left of it.
+- An SVG `foreignObject` is not a size query container.
+- A `::scroll-marker-group` is size contained whatever its `contain` says.
+- A list item without a `dir` attribute aligns its text by its parent's direction (`text-align: match-parent`).
+- No resize handle on generated content, and the handle stays above composited content of its box.
 - A colour bitmap glyph scaled down is averaged straight onto the device pixels, so its ink no longer spreads up to a pixel past where the glyph is.
 - `font-variant-position: sub | super` synthesizes a smaller, shifted run again when the font lacks the glyphs, as CSS Fonts 4 requires (`font-synthesis-position: none` turns it off).
 - A colour emoji font the host supplies only through `ISystemFontProvider.FindFallback` (no installed-emoji answer, no registered face) draws emoji-presentation clusters whole, as a font in `font-family` or the registered emoji set does (UTS #51 section 4): `U+2764 U+FE0F` is the red heart and `U+1F44D U+1F3FD` one skin-toned thumb, where a text face covering the base character took them (a black heart, and a thumb beside a flat brown square). The fallback face is used only when it has colour glyphs (COLR, CBDT, sbix or SVG) and covers the whole cluster.
