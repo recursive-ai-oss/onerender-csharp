@@ -612,8 +612,6 @@ public static class ComputedStyleSerializer
             case "letter-spacing":
                 // CSS Text 4: a percentage stays a percentage in the computed value (of the font size of the element it is read on); layout uses the px.
                 return source.GetPropertyValue(property) is { Length: > 1 } ls && ls[^1] == '%' && !ls.Contains('(', StringComparison.Ordinal) ? ls : engine;
-            case "text-align":
-                return source.GetPropertyValue(property) is "-webkit-center" or "-webkit-left" or "-webkit-right" ? source.GetPropertyValue(property) : engine;
             case "animation-duration":
                 // Animations 2 §3.2: an auto duration only shows while a scroll or view timeline drives the animation; Chrome reads 0s otherwise.
                 return engine == "0s" && source.GetPropertyValue(property) == "auto" && source.GetPropertyValue("animation-timeline") is { Length: > 0 } tl && tl != "auto" ? "auto" : engine;

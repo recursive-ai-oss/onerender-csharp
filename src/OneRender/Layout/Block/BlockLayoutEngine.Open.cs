@@ -370,6 +370,16 @@ public sealed partial class BlockLayoutEngine
             contentW = Math.Max(0, contentW - gutL - gutR);
         }
 
+        // HTML rendering: the align attribute, center and text-align: -webkit-* place a block-level child that has no auto margin, taking
+        // the space its margin box leaves in the containing block.
+        if (!shrink && !isFloat && !forced && !tableCell && !parentIsFlex && double.IsNaN(forceW) && f.Box >= 0
+            && !v.MarginLeft.IsAuto && !v.MarginRight.IsAuto && v.JustifySelf is AlignKind.Auto or AlignKind.Normal or AlignKind.Stretch
+            && _boxes.Make(f.Box).Values is { TextAlignBlocks: true } around && w - borderW - mlv - mrv is > 0 and var spare)
+        {
+            ml = mlv + (around.TextAlign == TextAlignKind.Center ? spare / 2 : around.TextAlign == TextAlignKind.Right ? spare : 0);
+            mr = w - borderW - ml;
+        }
+
         double x = 0, y = 0;
         bool pending = false;
         bool clearedPending = false;

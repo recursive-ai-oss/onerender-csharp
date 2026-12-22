@@ -246,6 +246,7 @@ internal sealed partial class StyleComputer
                 if (IsWord(v, "-webkit-center") || IsWord(v, "-webkit-left") || IsWord(v, "-webkit-right"))
                 {
                     _r.TextAlign = IsWord(v, "-webkit-center") ? TextAlignKind.Center : IsWord(v, "-webkit-left") ? TextAlignKind.Left : TextAlignKind.Right;
+                    _r.TextAlignBlocks = true;
                     return true;
                 }
 
@@ -253,6 +254,7 @@ internal sealed partial class StyleComputer
                 if (IsWord(v, "-internal-center"))
                 {
                     _r.TextAlign = _hasParent && _parent.TextAlign != TextAlignKind.Start ? _parent.TextAlign : TextAlignKind.Center;
+                    _r.TextAlignBlocks = _hasParent && _parent.TextAlign != TextAlignKind.Start && _parent.TextAlignBlocks;
                     return true;
                 }
 
@@ -262,6 +264,7 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.TextAlign = (TextAlignKind)k;
+                _r.TextAlignBlocks = false;
                 return true;
             }
 

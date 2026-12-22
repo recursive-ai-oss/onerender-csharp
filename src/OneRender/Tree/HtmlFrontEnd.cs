@@ -91,7 +91,6 @@ public sealed partial class HtmlFrontEnd
         _wrapperOf.Clear();
         _detailsWrap.Clear();
         _ranges.Clear();
-        _alignHint.Clear();
         _tableBorder.Clear();
         _svgOutsideIds.Clear();
         _svgBorrowers.Clear();
@@ -417,7 +416,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -592,7 +591,7 @@ public sealed partial class HtmlFrontEnd
             ApplySpanAttributes(element, idx, tag);
         }
 
-        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
+        if (element.Namespace == ElementNamespace.Html && HasTableHints(tag))
         {
             ApplyTableHints(element, idx, tag);
         }
@@ -630,6 +629,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _tree.ReplaceStyle(idx, HideNoscript(element, _tree.StyleOf(idx)));
+        ApplyElementHints(element, idx, tag);
 
         if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
         {
@@ -1411,11 +1411,13 @@ public sealed partial class HtmlFrontEnd
         return default;
     }
 
+    private static bool HasTableHints(string tag) => tag is "table" or "tbody" or "thead" or "tfoot" or "tr" or "td" or "th" or "col" or "colgroup";
+
     // HTML Standard §15.3.8 (tables): the width, height, cellspacing and cellpadding attributes act as presentational hints, below any author
     // rule. The cascade here does not carry hints, so a hint applies where the computed value is still the user agent's default.
     private void ApplyTableHints(Node element, int idx, string tag)
     {
-        bool isTable = tag.Length == 5;
+        bool isTable = tag.Equals("table", StringComparison.Ordinal);
         ref readonly ComputedValues v0 = ref _tree.Styles[_tree.StyleOf(idx)];
         ComputedValues v = v0;
         bool changed = false;
@@ -1441,9 +1443,9 @@ public sealed partial class HtmlFrontEnd
             {
                 ApplyBorderHint(a.Value, idx, ref v, ref changed);
             }
-            else if (name.Equals("align", StringComparison.Ordinal))
+            else if (name.Equals("align", StringComparison.Ordinal) && (isTable || !AuthorAlignsText(idx)))
             {
-                ApplyAlignHint(a.Value, idx, isTable, ref v, ref changed);
+                ApplyAlignHint(a.Value, isTable, ref v, ref changed);
             }
             else if (isTable && name.Equals("cellpadding", StringComparison.Ordinal) && TryParseHintDimension(a.Value, out Length cp) && cp.Kind == LengthKind.Px)
             {
@@ -1451,20 +1453,13 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        // The parent cell's align="center" or "right" also places a table child, the way a centered block child sits in a cell.
-        // The cell's align attribute aligns the table's box, not the text inside the table: a table directly in such a cell starts over
-        // with the initial text-align (evidence: docs/layout-conventions.md, align on a cell around a table).
-        if (isTable && _alignHint.TryGetValue(_tree.ParentOf(idx), out TextAlignKind hinted) && v.TextAlign == hinted)
+        // Browsers start a table over with the initial alignment where it would inherit one that places blocks: the table's box is
+        // placed by it, the text in its cells is not (docs/layout-conventions.md, alignment that places blocks).
+        if (isTable && v.TextAlignBlocks && _tree.ParentOf(idx) is int up and >= 0 && _tree.Styles[_tree.StyleOf(up)] is var above
+            && above.TextAlignBlocks && above.TextAlign == v.TextAlign)
         {
             v.TextAlign = TextAlignKind.Start;
-            changed = true;
-        }
-
-        if (isTable && _alignHint.TryGetValue(_tree.ParentOf(idx), out TextAlignKind parentAlign) && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0
-            && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
-        {
-            v.MarginLeft = Length.Auto;
-            v.MarginRight = parentAlign == TextAlignKind.Center ? Length.Auto : Length.Zero;
+            v.TextAlignBlocks = false;
             changed = true;
         }
 
@@ -1764,45 +1759,66 @@ public sealed partial class HtmlFrontEnd
         return -1;
     }
 
-    // HTML Standard §15.3.8: align on a table floats it left or right or centers it with auto margins; on a row or cell it sets text-align.
-    private void ApplyAlignHint(ReadOnlySpan<char> value, int idx, bool isTable, ref ComputedValues v, ref bool changed)
+    // HTML Standard §15.3.8: align on a table floats it left or right or centers it with auto margins; on a row or cell it aligns the
+    // content, block children included.
+    private static void ApplyAlignHint(ReadOnlySpan<char> value, bool isTable, ref ComputedValues v, ref bool changed)
     {
-        TextAlignKind kind;
-        if (value.Equals("center", StringComparison.OrdinalIgnoreCase) || value.Equals("middle", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = TextAlignKind.Center;
-        }
-        else if (value.Equals("left", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = TextAlignKind.Left;
-        }
-        else if (value.Equals("right", StringComparison.OrdinalIgnoreCase))
-        {
-            kind = TextAlignKind.Right;
-        }
-        else
+        if (AlignKeyword(value) is not { } kind)
         {
             return;
         }
 
-        if (isTable)
+        if (!isTable)
         {
-            if (kind == TextAlignKind.Center)
-            {
-                v.MarginLeft = v.MarginRight = Length.Auto;
-            }
-            else
-            {
-                v.Floating = kind == TextAlignKind.Left ? FloatKind.Left : FloatKind.Right;
-            }
+            v.TextAlign = kind;
+            v.TextAlignBlocks = true;
+        }
+        else if (kind == TextAlignKind.Center)
+        {
+            v.MarginLeft = v.MarginRight = Length.Auto;
         }
         else
         {
-            v.TextAlign = kind;
-            _alignHint[idx] = kind;
+            v.Floating = kind == TextAlignKind.Left ? FloatKind.Left : FloatKind.Right;
         }
 
         changed = true;
+    }
+
+    // A presentation hint loses to any author declaration.
+    private bool AuthorAlignsText(int idx) => _tree.ComputedSourceOf(idx)?.GetSource("text-align") is { Origin: RecursiveAI.OneHtml.Css.StyleOrigin.Author };
+
+    private static TextAlignKind? AlignKeyword(ReadOnlySpan<char> value) =>
+        value.Equals("center", StringComparison.OrdinalIgnoreCase) || value.Equals("middle", StringComparison.OrdinalIgnoreCase) ? TextAlignKind.Center
+        : value.Equals("left", StringComparison.OrdinalIgnoreCase) ? TextAlignKind.Left
+        : value.Equals("right", StringComparison.OrdinalIgnoreCase) ? TextAlignKind.Right
+        : null;
+
+    // What the engine adds to the cascade for an element by its name, when the tree is built and on every restyle.
+    private void ApplyElementHints(Node element, int idx, string tag)
+    {
+        if (element.Namespace != ElementNamespace.Html)
+        {
+            return;
+        }
+
+        // align on a div places its block children too. The cascade's hint for it only carries the plain keyword, above any user sheet,
+        // so it is completed here; descendants inherit from this style.
+        if (tag.Equals("div", StringComparison.Ordinal) && element.GetAttribute("align") is { } divAlign)
+        {
+            ApplyDivAlignHint(divAlign.AsSpan().Trim(), idx);
+        }
+    }
+
+    private void ApplyDivAlignHint(ReadOnlySpan<char> value, int idx)
+    {
+        // An author rule that chose another alignment wins over the attribute.
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        if (AlignKeyword(value) is { } kind && v.TextAlign == kind && !v.TextAlignBlocks)
+        {
+            v.TextAlignBlocks = true;
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
     }
 
     private static bool IsUserAgentPadding(in ComputedValues v) =>
@@ -1843,7 +1859,6 @@ public sealed partial class HtmlFrontEnd
     }
 
     private readonly Dictionary<int, double> _cellPadding = [];
-    private readonly Dictionary<int, TextAlignKind> _alignHint = [];
     private readonly Dictionary<int, int> _tableBorder = [];
 
     private static bool IsSpanTag(string tag) =>

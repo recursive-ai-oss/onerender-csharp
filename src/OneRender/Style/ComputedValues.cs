@@ -337,6 +337,10 @@ public partial struct ComputedValues
     /// <summary><c>text-align</c>.</summary>
     public TextAlignKind TextAlign { get; internal set; }
 
+    // Set by text-align: -webkit-center, -webkit-left and -webkit-right and by the align attribute, which also align the block-level
+    // children that have no auto margin (HTML section 15.3.2, the align attribute on div, center and table cells). Inherited with text-align.
+    internal bool TextAlignBlocks { get; set; }
+
     /// <summary><c>text-indent</c> length or percentage.</summary>
     public Length TextIndent { get; internal set; }
 
