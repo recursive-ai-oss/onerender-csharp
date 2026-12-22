@@ -27,6 +27,19 @@ public class BlockInInlineRectTests
     }
 
     [Fact]
+    public void TheEmptyPiecesAreRectsAndTheOffsetBoxCoversTheBlock()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><body style=margin:0><a><img style='display:block;width:100px;height:80px'></a>");
+        InteractivePage p = Page(md);
+        var a = p.NodeOf(Body(md).FirstChild);
+        var rects = new Rect[4];
+        Assert.Equal(3, p.Layout.GetClientRects(a, rects));
+        Assert.Equal(new Rect(0, 0, 400, 80), rects[1]);
+        Assert.Equal(400, p.Layout.OffsetWidth(a));
+        Assert.Equal(80, p.Layout.OffsetHeight(a));
+    }
+
+    [Fact]
     public void TextAfterABlockImageInAnInlineFollowsTheImage()
     {
         MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><body style=margin:0><span>x<img style='display:block;width:10px;height:80px'><b>y</b></span>");

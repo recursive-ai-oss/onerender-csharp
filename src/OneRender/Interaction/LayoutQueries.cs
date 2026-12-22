@@ -383,19 +383,44 @@ public sealed partial class LayoutQueries
     private bool LayoutBox(StyledNode s, out Rect union)
     {
         union = default;
-        bool any = false;
+        bool any = false, anyNonEmpty = false;
+        Rect nonEmpty = default;
         FragmentTree tree = _fragments;
-        for (Box box = BoxOf(s); !box.IsNull; box = box.NextPiece)
+        Box principal = BoxOf(s);
+        bool split = !principal.IsNull && !principal.NextPiece.IsNull;
+        for (Box box = principal; !box.IsNull; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
-                Rect r = _hits.AbsoluteBox(f.Index);
-                union = any ? union.Union(r) : r;
-                any = true;
+                Add(_hits.AbsoluteBox(f.Index), ref union, ref nonEmpty);
+                if (f.NextOfBox.IsNull && !box.NextPiece.IsNull)
+                {
+                    for (int i = 0; tree.TryGetBlockContinuation(f, i, out Rect continuation); i++)
+                    {
+                        Add(continuation, ref union, ref nonEmpty);
+                    }
+                }
             }
         }
 
+        // An empty piece beside the block that split the inline box does not stretch it, as in getBoundingClientRect.
+        if (split && anyNonEmpty)
+        {
+            union = nonEmpty;
+        }
+
         return any;
+
+        void Add(Rect r, ref Rect all, ref Rect filled)
+        {
+            all = any ? all.Union(r) : r;
+            any = true;
+            if (r.Width > 0 || r.Height > 0)
+            {
+                filled = anyNonEmpty ? filled.Union(r) : r;
+                anyNonEmpty = true;
+            }
+        }
     }
 
     /// <summary>
