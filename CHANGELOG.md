@@ -28,6 +28,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
 - A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image whose chosen source the host leaves empty (a lazy image not fetched yet) takes no room.
+- A flex box inside an inline-block, inline flex or flex item keeps its baseline, so a row of icon links is no longer a few pixels too tall.
 - Items of a flex row stretch to a height that comes from the container’s aspect ratio.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
