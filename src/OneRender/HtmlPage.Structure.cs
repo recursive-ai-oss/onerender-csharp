@@ -16,6 +16,11 @@ public sealed partial class HtmlPage
         name is "class" or "id" or "style" or "title" or "hidden" or "disabled" or "tabindex" or "inert" or "href" or "role" or "lang"
         || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
 
+    // A custom element's box is made from its style alone: only the global attributes the engine reads on every element matter to it.
+    private static bool CustomElementAttribute(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
+        && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
+
     // What an img's box is made from, besides its style.
     private static bool ImageAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
@@ -171,7 +176,7 @@ public sealed partial class HtmlPage
             {
                 // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
-                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName))
+                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName))
                 {
                     if (!ImageAttribute(el, d.LocalName))
                     {

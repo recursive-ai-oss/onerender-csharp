@@ -15,7 +15,7 @@ public sealed partial class HtmlPage
     internal bool TryImagesAvailable(StyleSource styles, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
-        if (_updater is null || _front is null || Document is null || _front.UsesStyleImages || st.Resolver is not { } resolver || NeedsRebuildForPseudoRules(styles))
+        if (_updater is null || _front is null || Document is null || _front.UsesStyleImages || st.Resolver is not { } resolver)
         {
             return false;
         }

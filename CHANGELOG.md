@@ -88,6 +88,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
+- Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.
 
 ## [1.8.1] - 2026-12-14
 

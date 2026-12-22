@@ -50,7 +50,7 @@ public sealed partial class HtmlPage
         }
 
         bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || comparePseudo && (all || edit || !_pseudoComparable) || Styled.HasUntrackedText)
+        if (_updater is null || _front is null || Styled.HasUntrackedText || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
         {
             return false;
         }
@@ -496,7 +496,8 @@ public sealed partial class HtmlPage
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
     internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasUntrackedText)
+        bool comparePseudo = NeedsRebuildForPseudoRules(styles);
+        if (_updater is null || _front is null || Styled.HasUntrackedText || (comparePseudo && !_pseudoComparable && UncomparedPseudoRulesApply(styles)))
         {
             return false;
         }
@@ -530,6 +531,12 @@ public sealed partial class HtmlPage
             _front.RefreshContent(control, n.Index);
         }
 
+        List<int>? stale = null;
+        if (comparePseudo)
+        {
+            ComparePseudoBoxesAfterStateChange(st, styles, default, ref stale);
+        }
+
         _updater.Restyle();
         for (int k = 0; k < st.PendingCount; k++)
         {
@@ -544,6 +551,11 @@ public sealed partial class HtmlPage
             {
                 return false;
             }
+        }
+
+        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
+        {
+            return false;
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);

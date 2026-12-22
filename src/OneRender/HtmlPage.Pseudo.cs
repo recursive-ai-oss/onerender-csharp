@@ -10,24 +10,19 @@ namespace OneRender;
 
 public sealed partial class HtmlPage
 {
-    // Pseudo-elements whose boxes or styles the comparison below does not follow. A page with a rule reading a state and naming one of them is
-    // built again when states change.
-    private static readonly string[] UncomparedPseudoNames = [":first-line", ":first-letter", "::scroll-", "::column", "::file-selector", "::-webkit-file-upload", "::backdrop", "::picker", "::checkmark"];
-
     private bool _pseudoComparable;
     private bool _sheetsUseHas;
+
+    // Rules the comparison below does not follow: those naming pseudo-elements built with their boxes, and those that matter only when the
+    // page has something for them to apply to (a first line or letter, a file control).
+    private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column", "::picker", "::checkmark"];
+    private bool _rulesBuiltWithBoxes, _lineRules, _fileButtonRules, _backdropRules;
 
     private void ReadPseudoRules(StyleSource styles)
     {
         _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
-        _pseudoComparable = false;
         _sheetsUseHas = false;
-        if (!styles.HasInteractivePseudoElementRules)
-        {
-            return;
-        }
-
-        _pseudoComparable = true;
+        _rulesBuiltWithBoxes = _lineRules = _fileButtonRules = _backdropRules = false;
         foreach (StyleSheetInfo info in styles.ToSnapshot().Sheets)
         {
             if (info.Origin != StyleOrigin.Author)
@@ -37,54 +32,34 @@ public sealed partial class HtmlPage
 
             string text = info.Sheet.Text;
             _sheetsUseHas |= text.Contains(":has(", StringComparison.OrdinalIgnoreCase);
-            foreach (string name in UncomparedPseudoNames)
-            {
-                if (text.Contains(name, StringComparison.OrdinalIgnoreCase))
-                {
-                    _pseudoComparable = false;
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Whether a view in which any style may differ can be shown by computing every styled node again. Rules for pseudo-elements that
-    /// this does not follow keep a page from it only when the page has something they could apply to.
-    /// </summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view)
-    {
-        if (Styled.HasSplitText || Form.TopLayerCount > 0)
-        {
-            return false;
-        }
-
-        bool lines = false, files = false;
-        foreach (StyleSheetInfo info in view.Sheets)
-        {
-            if (info.Origin != StyleOrigin.Author)
-            {
-                continue;
-            }
-
-            string text = info.Sheet.Text;
             foreach (string name in s_builtWithBoxes)
             {
-                if (text.Contains(name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
+                _rulesBuiltWithBoxes |= text.Contains(name, StringComparison.OrdinalIgnoreCase);
             }
 
-            lines |= text.Contains(":first-line", StringComparison.OrdinalIgnoreCase) || text.Contains(":first-letter", StringComparison.OrdinalIgnoreCase);
-            files |= text.Contains("::file-selector", StringComparison.OrdinalIgnoreCase) || text.Contains("::-webkit-file-upload", StringComparison.OrdinalIgnoreCase);
+            _lineRules |= text.Contains(":first-line", StringComparison.OrdinalIgnoreCase) || text.Contains(":first-letter", StringComparison.OrdinalIgnoreCase);
+            _fileButtonRules |= text.Contains("::file-selector", StringComparison.OrdinalIgnoreCase) || text.Contains("::-webkit-file-upload", StringComparison.OrdinalIgnoreCase);
+            _backdropRules |= text.Contains("::backdrop", StringComparison.OrdinalIgnoreCase);
         }
 
-        if (!lines && !files)
+        _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_lineRules && !_fileButtonRules && !_backdropRules;
+    }
+
+    // Whether a pseudo-element rule the comparison does not follow has something on this page to apply to under these styles. When none
+    // does, the page can be kept although its sheets name one.
+    private bool UncomparedPseudoRulesApply(StyleSource styles)
+    {
+        if (_rulesBuiltWithBoxes || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
         {
             return true;
         }
 
-        Document document = view.Document;
+        if (!_lineRules && !_fileButtonRules)
+        {
+            return false;
+        }
+
+        Document document = styles.Document;
         for (int i = 0; i < document.NodeCount; i++)
         {
             Node node = document.GetNode(i);
@@ -93,21 +68,22 @@ public sealed partial class HtmlPage
                 continue;
             }
 
-            if (files && node.LocalName == "input" && string.Equals(node.GetAttribute("type"), "file", StringComparison.OrdinalIgnoreCase))
+            if (_fileButtonRules && node.LocalName == "input" && string.Equals(node.GetAttribute("type"), "file", StringComparison.OrdinalIgnoreCase))
             {
-                return false;
+                return true;
             }
 
-            if (lines && (view.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || view.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
+            if (_lineRules && (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
             {
-                return false;
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
 
-    private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column", "::picker", "::checkmark"];
+    /// <summary>Whether a view in which any style may differ can be shown by computing every styled node again.</summary>
+    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view));
 
     private enum PseudoChange
     {

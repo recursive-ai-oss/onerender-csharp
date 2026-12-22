@@ -126,4 +126,61 @@ public class ShadowDocumentEditTests
         md.GetElementById("list").AppendChild(Item(md, "four"));
         AssertSameAsFresh(p, md, "with a split letter");
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(".nothing::first-letter{color:red}dialog::backdrop{background:#000}input::-webkit-file-upload-button{color:red}")]
+    public void StateChangesUnderInteractivePseudoRulesAreShownInPlace(string extra)
+    {
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><html><head><style>html,body{margin:0}body{font:14px Liberation Sans}div{height:20px}"
+            + "div:hover::before{content:'>'}input:checked + span::after{content:' on';color:red}div:hover{background:#9c9}" + extra
+            + "</style></head><body><div id=a>row</div><input type=checkbox id=c><span id=s>state</span></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        HtmlPage built = p.Page;
+
+        p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = 10, Y = 10, Time = 1 });
+        AssertSameAsState(p, md, hover: true, isChecked: false);
+        p.Click(p.Page.Document.GetElementById("c"), 2);
+        AssertSameAsState(p, md, hover: true, isChecked: true);
+        Assert.Same(built, p.Page);
+    }
+
+    // A fresh page given the same interaction is what the kept page has to equal.
+    private static void AssertSameAsState(InteractivePage p, MutableDocument md, bool hover, bool isChecked)
+    {
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), Options());
+        if (isChecked)
+        {
+            fresh.Click(fresh.Page.Document.GetElementById("c"), 1);
+        }
+
+        if (hover)
+        {
+            fresh.HandlePointer(new PointerInput { Action = PointerAction.Move, X = 10, Y = 10, Time = 2 });
+        }
+
+        Assert.Equal(fresh.Page.Fragments.Dump(), p.Page.Fragments.Dump());
+        var a = new DisplayList();
+        var b = new DisplayList();
+        p.Page.Paint(a);
+        fresh.Page.Paint(b);
+        Assert.Equal(b.Count, a.Count);
+        for (int k = 0; k < a.Count; k++)
+        {
+            Assert.True(a[k].ContentHash == b[k].ContentHash && a[k].RootBounds == b[k].RootBounds, "item " + k);
+        }
+    }
+
+    [Fact]
+    public void AnUnknownAttributeOfACustomElementDoesNotBuildThePageAgain()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><style>x-a{display:block}x-a[busy]{height:30px}</style><x-a id=x>a</x-a><p>b</p>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        md.GetElementById("x").SetAttribute("busy", "");
+        AssertSameAsFresh(p, md, "busy");
+        md.GetElementById("x").SetAttribute("format", "relative");
+        AssertSameAsFresh(p, md, "format");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
 }
