@@ -70,6 +70,7 @@ public class RealPageInlineTests
     // dimensions are given. Otherwise it is an ordinary box, holding a 16 px icon when it has no alt attribute.
     [Theory]
     [InlineData("<img src=x width=40>", 16, 16)]
+    [InlineData("<img src=x width=auto height=auto>", 16, 16)]
     [InlineData("<img src=x style='width:100%'>", 16, 16)]
     [InlineData("<img src=x width=40 height=30>", 40, 30)]
     [InlineData("<img src=x width=40 style='display:block'>", 40, 16)]

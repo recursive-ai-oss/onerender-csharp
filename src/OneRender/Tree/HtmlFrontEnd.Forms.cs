@@ -171,8 +171,8 @@ public sealed partial class HtmlFrontEnd
 
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
-        bool widthGiven = v.Width.Kind != LengthKind.Auto || !AttributeSpan(element, "width").IsEmpty;
-        bool heightGiven = v.Height.Kind != LengthKind.Auto || !AttributeSpan(element, "height").IsEmpty;
+        bool widthGiven = v.Width.Kind != LengthKind.Auto || TryAttributeDimension(element, "width", out _);
+        bool heightGiven = v.Height.Kind != LengthKind.Auto || TryAttributeDimension(element, "height", out _);
         if (hasAlt)
         {
             v.BrokenImage = 3;
