@@ -122,7 +122,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         {
             StyleId prior = tree.StyleOf(node);
             tree.ReplaceStyle(node, resolved);
-            ApplySvgPercentSize(element, node);
+            ApplySvgSizeHints(element, node);
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, prior);
             if (tree.FirstChildOf(node) >= 0)
