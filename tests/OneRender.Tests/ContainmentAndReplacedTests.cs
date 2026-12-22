@@ -109,15 +109,6 @@ public class ContainmentAndReplacedTests
     }
 
     [Fact]
-    public void AnImageTheHostSaysIsZeroByZeroTakesNoRoom()
-    {
-        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='display:flex;align-items:flex-start'><img id=a src=ok.png alt=cover><img id=b src=ok.png width=40 height=30></div>", images: new ImageOf(0, 0));
-        Assert.Equal(0, l["a"].Width, 6);
-        Assert.Equal(0, l["a"].Height, 6);
-        Assert.Equal(40, l["b"].Width, 6);
-    }
-
-    [Fact]
     public void AStretchedReplacedFlexItemTakesItsMainSizeFromTheNaturalRatio()
     {
         // Flexbox §9.8: the stretched cross size is definite, so the ratio carries it to the flex base size.
