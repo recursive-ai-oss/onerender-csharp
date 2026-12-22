@@ -326,6 +326,16 @@ internal sealed partial class InlineWorker
                 case EK.Newline:
                     _opp[e.Start + 1] = OppMandatory;
                     break;
+                case EK.Tab:
+                    // CSS Text 3 section 5.1: break-spaces gives a break after every preserved space, and a tab is one; UAX #14 alone
+                    // forbids the break between two tabs (LB21 keeps a tab, class BA, with what precedes it).
+                    if (V(e.Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.BreakSpaces && V(e.Box).TextWrapMode == TextWrapModeKind.Wrap
+                        && e.Start + 1 < n && _opp[e.Start + 1] == OppNone)
+                    {
+                        _opp[e.Start + 1] = OppAllowed;
+                    }
+
+                    break;
                 default:
                     break;
             }
@@ -586,6 +596,8 @@ internal sealed partial class InlineWorker
                 // base direction (UAX #9 rule P1: a paragraph separator closes the paragraph; CSS Writing Modes 3 section 2.4).
                 int from = 0;
                 bool first = true;
+                bool overrideContainer = cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride;
+                int overrideLevel = -1;
                 while (from < n)
                 {
                     // The end-of-text newline closes the last paragraph anyway: leave it to the one resolution so it keeps the level of its run.
@@ -596,6 +608,23 @@ internal sealed partial class InlineWorker
                     {
                         _paraLevel = level;
                         first = false;
+                        if (overrideContainer && n > 1)
+                        {
+                            overrideLevel = _lv[1];
+                        }
+                    }
+                    else if (overrideContainer && overrideLevel >= 0)
+                    {
+                        // CSS Writing Modes 3 section 2.4: the override covers every line of the container, but the one directional
+                        // override character at its start ends with the first paragraph (UAX #9 rule P1), so the lines after a forced
+                        // break take the level the override gave the first.
+                        for (int q = from; q < to; q++)
+                        {
+                            if (!IsBidiControl(text[q]))
+                            {
+                                _lv[q] = (byte)overrideLevel;
+                            }
+                        }
                     }
 
                     // The break itself is not drawn: it stays with the text before it, so the box it ends keeps one level across the line.
@@ -683,7 +712,7 @@ internal sealed partial class InlineWorker
                     ref readonly ComputedValues v = ref V(e.Box);
                     e.Level = (byte)_paraLevel;
                     e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
-                    e.Ws = v.WordSpacing.Kind == LengthKind.Px ? v.WordSpacing.Value : 0;
+                    e.Ws = v.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? v.WordSpacing.Resolve(v.FontSize) : 0;
                     e.W2 = _fonts.GetMetrics(in v).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
@@ -726,7 +755,7 @@ internal sealed partial class InlineWorker
                 marker = tbx.Kind == BoxKind.Marker || (tbx.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) != 0;
             }
             int j = i + 1;
-            while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
+            while (j < _elN && _el[j].Kind is EK.Open or EK.Close or EK.Float)
             {
                 j++;
             }
@@ -866,6 +895,66 @@ internal sealed partial class InlineWorker
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings) && Equals(a.Ext.Features, b.Ext.Features) && TextFontProvider.Spaced(in a) == TextFontProvider.Spaced(in b) && string.Equals(a.Ext.LanguageOverride, b.Ext.LanguageOverride, StringComparison.Ordinal) && a.Ext.FontSizeAdjust.Equals(b.Ext.FontSizeAdjust) && a.Ext.FontSizeAdjustMetric == b.Ext.FontSizeAdjustMetric && a.Ext.NoPositionSynthesis == b.Ext.NoPositionSynthesis
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
+    private bool HasEdge(EK kind, int box, int from, int to)
+    {
+        for (int k = from; k < to; k++)
+        {
+            if (_el[k].Kind == kind && _el[k].Box == box)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The margin, border and padding that lie between the letters of text elements `p` and `e` on the line (CSS Text 3 section 4.4: shaping is
+    // broken there). Logical order is not enough once the text runs against its boxes: an ltr box around Arabic has its right padding between
+    // two letters that follow each other leftwards, though that is the box's end edge, and its start edge, at the other side of the
+    // text, is not between them at all. A box running the way the text does has its edges between the letters when they are between the
+    // elements; a box running against it when it wraps just one of the texts and the edge on the side facing the other text, or lies wholly between.
+    private double FacingEdges(int p, int e)
+    {
+        if (e == p + 1)
+        {
+            return 0;
+        }
+
+        bool rtlText = (_el[e].Flags & EF.Rtl) != 0;
+        double sum = 0;
+        for (int k = p + 1; k < e; k++)
+        {
+            ref Elem x = ref _el[k];
+            double edge = Math.Abs(x.W) + Math.Abs(x.Outer);
+            if ((V(x.Box).Direction == DirectionKind.Rtl) == rtlText || HasEdge(x.Kind == EK.Open ? EK.Close : EK.Open, x.Box, p + 1, e))
+            {
+                sum += edge;
+            }
+        }
+
+        int limit = 32; // bounds the look past the texts for deeply nested boxes
+        for (int k = p - 1; k >= 0 && limit-- > 0 && _el[k].Kind is EK.Open or EK.Close; k--)
+        {
+            ref Elem x = ref _el[k];
+            if (x.Kind == EK.Open && (V(x.Box).Direction == DirectionKind.Rtl) != rtlText && HasEdge(EK.Close, x.Box, p + 1, e))
+            {
+                sum += Math.Abs(x.W) + Math.Abs(x.Outer);
+            }
+        }
+
+        limit = 32;
+        for (int k = e + 1; k < _elN && limit-- > 0 && _el[k].Kind is EK.Open or EK.Close; k++)
+        {
+            ref Elem x = ref _el[k];
+            if (x.Kind == EK.Close && (V(x.Box).Direction == DirectionKind.Rtl) != rtlText && HasEdge(EK.Open, x.Box, p + 1, e))
+            {
+                sum += Math.Abs(x.W) + Math.Abs(x.Outer);
+            }
+        }
+
+        return sum;
+    }
+
     // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
     private void ComputeTails(int from)
     {
@@ -888,11 +977,21 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (e.Kind == EK.Float)
+            {
+                continue; // a float or absolutely positioned box is out of the line: the texts on both sides still shape as one
+            }
+
             if (e.Kind == EK.Text && e.Len > 0 && !e.Leader)
             {
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
+                    if (((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    {
+                        between = FacingEdges(prev, i);
+                    }
+
                     if (between == 0 && p.Start + p.Len == e.Start && (_opp[e.Start] == OppNone || _t[e.Start - 1] == ' ') && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
@@ -1065,6 +1164,24 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // Cursive attachment raises or lowers a glyph to meet its neighbour without changing which glyph it is (dots and marks follow).
+        ReadOnlySpan<float> jy = joined.Y, xy = first.Y, yy = second.Y;
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (Math.Abs(jy[i] - xy[i]) > 1e-3f)
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < y.Length; i++)
+        {
+            if (Math.Abs(jy[x.Length + i] - yy[i]) > 1e-3f)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -1188,10 +1305,11 @@ internal sealed partial class InlineWorker
         {
             ws = v.WordSpacing.Value;
         }
-        else if (v.WordSpacing.Kind == LengthKind.Percent)
+        else if (v.WordSpacing.Kind is LengthKind.Percent or LengthKind.Calc)
         {
-            ws = v.WordSpacing.Value / 100;
-            baseFlags |= EF.WsPercent;
+            // CSS Text 3 section 8.2 (word-spacing): a percentage is of the font size, like letter-spacing's; it stays a percentage
+            // through inheritance, so each box resolves it against its own font.
+            ws = v.WordSpacing.Resolve(v.FontSize);
         }
     }
 

@@ -148,12 +148,49 @@ public sealed class TextFontProvider : IFontProvider
         {
             shaped.ZeroAdvances();
         }
+        else if (style.Ext.Features?.Get(FontFeatureSet.Position) is { } position && !style.Ext.NoPositionSynthesis)
+        {
+            shaped = SynthesizePosition(text, in style, request, shaped, position.Equals("sub", StringComparison.OrdinalIgnoreCase), rightToLeft);
+        }
         else if (!rightToLeft && style.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps && IsSmallCapsKeyword(caps) && (style.FontSynthesisOff & 4) == 0)
         {
             shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase), caps.Equals("unicase", StringComparison.OrdinalIgnoreCase));
         }
 
         return shaped;
+    }
+
+    // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the
+    // whole run is synthesized from the ordinary glyphs, drawn smaller and shifted. A font that has a glyph for every character is used as it is.
+    private ShapedText SynthesizePosition(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool sub, bool rightToLeft)
+    {
+        ComputedValues plainStyle = style;
+        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Position, null);
+        FontRequest plainRequest = GetRequest(in plainStyle);
+        ShapedText plain = Shaper.Shape(text, plainRequest, rightToLeft);
+        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
+        if (a.Length == 0 || a.Length != b.Length)
+        {
+            return shaped; // nothing to draw, or the font replaced glyphs one to many: it has its own forms
+        }
+
+        bool lacking = false;
+        for (int i = 0; i < a.Length && !lacking; i++)
+        {
+            lacking = a[i] == b[i];
+        }
+
+        if (!lacking)
+        {
+            return shaped;
+        }
+
+        // Proportions (the specification leaves them open): 0.7 of the size, raised by 0.35 em or lowered by 0.14 em.
+        float size = request.Size;
+        var run = new ShapedText();
+        Shaper.ShapeInto(run, text, plainRequest.WithSize(size * 0.7f), rightToLeft);
+        run.ShiftY(sub ? size * 0.14f : -size * 0.35f);
+        return run;
     }
 
     private static bool IsSmallCapsKeyword(string caps) =>

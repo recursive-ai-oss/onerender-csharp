@@ -86,6 +86,15 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
+    // CSS Overflow 5 (scroll-marker-group): the group is size contained whatever its own contain says, so its markers never size it.
+    private StyleId ScrollMarkerGroupLook(StyleId style)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        v.Contain |= ContainParts.Size;
+        return table.Derive(style, in v);
+    }
+
     private void AddScrollParts(DocumentStyles styles, Node owner, int ownerIdx, int depth)
     {
         // The buttons are made for any element whose rule gives them content, scroll container or not (css-overflow scroll-buttons-001 expects them

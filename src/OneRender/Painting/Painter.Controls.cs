@@ -1,6 +1,7 @@
 using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Style;
+using OneRender.Tree;
 
 namespace OneRender.Painting;
 
@@ -342,9 +343,16 @@ public sealed partial class Painter
 
     // CSS UI 4 §5.1: a scroll container with `resize` draws the handle in the corner of its padding box, above its content and bars. A textarea's
     // handle belongs to its native frame and is drawn with its border.
+    private bool IsElementBox(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        return !node.IsNull && node.Kind == StyledNodeKind.Element;
+    }
+
     private void PaintBoxResizer(int f, in ComputedValues v)
     {
-        if (v.Ext.Resize == 0 || v.Control == ControlKind.TextArea || v.Visibility != VisibilityKind.Visible
+        // CSS UI 4 §5.1: resize applies to elements, not to generated content.
+        if (v.Ext.Resize == 0 || v.Control == ControlKind.TextArea || v.Visibility != VisibilityKind.Visible || !IsElementBox(_tree.BoxOf(f))
             || v.OverflowX is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto)
             || v.OverflowY is not (OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto))
         {

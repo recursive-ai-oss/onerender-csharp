@@ -20,6 +20,11 @@ public sealed partial class BlockLayoutEngine
     // Whether the clamp point the last probe found is not right after a line box: a lineless block sits between the last line shown and it.
     private bool _probeNotImmediate;
 
+    // With a not-immediate clamp point: the block it sits right after (-1 when it is after a line), so the open path lets everything
+    // up to the end of that block through.
+    private int _probeAfterBox = -1;
+    private int _countedBox = -1;
+
     // While probing: -1 breaks every line as ordinary breaking does; a positive count (int.MaxValue for all) balances that many lines.
     private int _probeKeep = -1;
     private bool _probeSawBalance;
@@ -140,6 +145,7 @@ public sealed partial class BlockLayoutEngine
             {
                 fit = f;
                 _probeNotImmediate = notImmediate;
+                _probeAfterBox = _countedBox;
                 if (!saw)
                 {
                     break;
@@ -158,6 +164,7 @@ public sealed partial class BlockLayoutEngine
             {
                 fit = f;
                 _probeNotImmediate = notImmediate;
+                _probeAfterBox = _countedBox;
             }
         }
 
@@ -229,12 +236,13 @@ public sealed partial class BlockLayoutEngine
     private int CountFittingLines(int root, double limit, bool trimEnd, out bool notImmediate)
     {
         notImmediate = false;
+        _countedBox = -1;
         Rect rb = _out.BorderBoxOf(root);
         Insets bd = _out.BorderOf(root), pd = _out.PaddingOf(root);
         double contentTop = bd.Top + pd.Top;
         double pw = Math.Max(0, rb.Width - bd.Left - bd.Right - pd.Left - pd.Right);
         int cachedParent = -1;
-        double cachedTrail = 0;
+        double cachedA = 0, cachedB = double.NegativeInfinity, cachedM = 0;
         int lines = 0;
         int best = 0;
         bool over = false;
@@ -262,10 +270,11 @@ public sealed partial class BlockLayoutEngine
                     Rect db = _out.BorderBoxOf(done);
                     // An empty block's margins collapse through it into the gap before it, which its position already includes.
                     double ownMargin = db.Height <= 0 && lines == stackL[sp - 1] ? 0 : BlockMarginBottom(done, pw);
-                    double after = y0 + db.Height - contentTop + ownMargin + TrailingExtent(stackP, sp - 2, root, pw);
+                    double after = ClampBottom(stackP, stackY, sp - 2, pw, y0 + db.Height + ownMargin) - contentTop;
                     if (after <= limit + 0.01)
                     {
                         best = lines;
+                        _countedBox = _out.BoxOf(done);
                         // A box with lines closes right after its last line; one without any is a block between the last line and the clamp point.
                         notImmediate = lines == stackL[sp - 1];
                     }
@@ -291,14 +300,15 @@ public sealed partial class BlockLayoutEngine
                 if (parent != cachedParent)
                 {
                     cachedParent = parent;
-                    cachedTrail = TrailingExtent(stackP, sp - 1, root, pw);
+                    ClampChain(stackP, stackY, sp - 1, pw, out cachedA, out cachedB, out cachedM);
                 }
 
                 // CSS Inline 3 section 6.2: with text-box-trim: trim-end the last line shown is cut back to its text-box-edge, so the room it needs is less.
                 double trimmed = trimEnd ? _out.LineEdgeOf(f).Under : 0;
-                if (y0 + b.Y + b.Height - trimmed - contentTop + cachedTrail <= limit + 0.01)
+                if (Math.Max(y0 + b.Y + b.Height - trimmed + cachedA, cachedB) + cachedM - contentTop <= limit + 0.01)
                 {
                     best = lines;
+                    _countedBox = -1;
                     notImmediate = false;
                 }
                 else
@@ -317,6 +327,23 @@ public sealed partial class BlockLayoutEngine
             Box box = _boxes.Make(_out.BoxOf(f));
             if (box.Kind != BoxKind.Container || EstablishesBfc(box, in box.Values, false) || box.Context != FormattingContext.Block || (box.Flags & BoxTraits.OutOfFlow) != 0)
             {
+                if (box.Kind == BoxKind.Container && box.Level == BoxLevel.Block && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Values.Floating == FloatKind.None && b.Height > 0)
+                {
+                    // CSS Overflow 4 section 5.1: its lines are skipped, but the end of an in-flow block that holds its own formatting context
+                    // is still a clamp opportunity, between two inline formatting contexts and with no line right before it (no ellipsis).
+                    double afterBox = ClampBottom(stackP, stackY, sp - 1, pw, y0 + b.Y + b.Height + BlockMarginBottom(f, pw)) - contentTop;
+                    if (afterBox <= limit + 0.01)
+                    {
+                        best = lines;
+                        _countedBox = _out.BoxOf(f);
+                        notImmediate = true;
+                    }
+                    else
+                    {
+                        over = true;
+                    }
+                }
+
                 continue;
             }
 
@@ -342,23 +369,51 @@ public sealed partial class BlockLayoutEngine
         return mb > 0 ? mb : 0;
     }
 
-    // The block-size the ancestors below the clamp root add after a clamp point inside them: each one's bottom border and padding, and the bottom
-    // margins that collapse together between them (the root is a block formatting context, so its own children's margins stay inside it).
-    private double TrailingExtent(int[] parents, int top, int root, double pw)
+    // Where the bottom of the ancestors below the clamp root ends up when the content ends at <paramref name="bottom"/> (relative to the root's border-box top):
+    // each one adds its bottom border and padding and keeps at least its definite height or min-height (CSS Overflow 4 section 5.2: the automatic
+    // block size at a clamp opportunity includes the boxes that close there), and the bottom margins that collapse together between them
+    // (the root is a block formatting context, so its own children's margins stay inside it).
+    private double ClampBottom(int[] parents, double[] ys, int top, double pw, double bottom)
     {
-        double trail = 0, pos = 0, neg = 0;
+        ClampChain(parents, ys, top, pw, out double a, out double b, out double m);
+        return Math.Max(bottom + a, b) + m;
+    }
+
+    // The chain as bottom -> max(bottom + a, b) + m.
+    private void ClampChain(int[] parents, double[] ys, int top, double pw, out double a, out double b, out double m)
+    {
+        a = 0;
+        b = double.NegativeInfinity;
+        double pos = 0, neg = 0;
         for (int k = top; k >= 1; k--)
         {
-            int a = parents[k];
-            Insets b = _out.BorderOf(a), p = _out.PaddingOf(a);
-            double inner = b.Bottom + p.Bottom;
-            if (inner > 0)
+            int box = parents[k];
+            Insets bd = _out.BorderOf(box), pd = _out.PaddingOf(box);
+            double inner = bd.Bottom + pd.Bottom;
+            ref readonly ComputedValues v = ref _boxes.Make(_out.BoxOf(box)).Values;
+            double floor = double.NaN;
+            if (v.Height.Kind == LengthKind.Px)
             {
-                trail += pos + neg + inner;
-                pos = neg = 0;
+                floor = ys[k] + _out.BorderBoxOf(box).Height;
+            }
+            else if (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value > 0)
+            {
+                floor = ys[k] + v.MinHeight.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : bd.Top + bd.Bottom + pd.Top + pd.Bottom);
             }
 
-            double mb = MarginPx(_boxes.Make(_out.BoxOf(a)).Values.MarginBottom, pw);
+            if (inner > 0 || !double.IsNaN(floor))
+            {
+                double flush = pos + neg + inner;
+                a += flush;
+                b += flush;
+                pos = neg = 0;
+                if (!double.IsNaN(floor))
+                {
+                    b = Math.Max(b, floor);
+                }
+            }
+
+            double mb = MarginPx(v.MarginBottom, pw);
             if (mb > 0)
             {
                 pos = Math.Max(pos, mb);
@@ -369,7 +424,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        return trail + pos + neg;
+        m = pos + neg;
     }
 
     private readonly int[] _probeStackP = new int[4096];
@@ -502,7 +557,7 @@ public sealed partial class BlockLayoutEngine
 
     // Whether a box from the abspos up to and including <paramref name="root"/> is its containing block: a positioned box for an absolutely
     // positioned one, and for either kind a box with a transform or another property that makes it the containing block of fixed ones.
-    private static bool PositionedBetween(Box abs, Box root)
+    internal static bool PositionedBetween(Box abs, Box root)
     {
         bool fixedBox = abs.Values.Position == PositionKind.Fixed;
         Box cur = abs.Parent;
@@ -523,6 +578,32 @@ public sealed partial class BlockLayoutEngine
         }
 
         return false;
+    }
+
+    // Whether the block a not-immediate clamp point sits after has been opened and closed by the time block <paramref name="opening"/> opens.
+    private bool ClampAfterBoxClosed(int clampFrame, int parentFrame, int opening)
+    {
+        ref Frame cf = ref _frames[clampFrame];
+        if (opening == cf.ClampAfterBox)
+        {
+            cf.ClampAfterOpened = true;
+            return false;
+        }
+
+        if (!cf.ClampAfterOpened)
+        {
+            return false;
+        }
+
+        for (int j = parentFrame; j > clampFrame; j--)
+        {
+            if (_frames[j].Box == cf.ClampAfterBox)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Whether a block has anything that makes a line: text that is not collapsible white space, a replaced box or an atomic inline-level box,

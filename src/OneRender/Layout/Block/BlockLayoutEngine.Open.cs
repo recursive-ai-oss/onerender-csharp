@@ -59,7 +59,10 @@ public sealed partial class BlockLayoutEngine
         {
             // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
             int autoClamp = ClampFrameOf(pi);
-            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || BlockHasLines(c)))
+            bool afterBoxKnown = autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampNotImmediate && _frames[autoClamp].ClampAfterBox >= 0;
+            bool afterBoxClosed = afterBoxKnown && ClampAfterBoxClosed(autoClamp, pi, c.Index);
+            // CSS Overflow 4 section 5.1: a clamp point between two in-flow blocks lets everything up to the end of the first one stay.
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || (afterBoxKnown ? afterBoxClosed : BlockHasLines(c))))
             {
                 ClampReached(autoClamp, pi);
                 return;
@@ -776,6 +779,7 @@ public sealed partial class BlockLayoutEngine
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             ClampNotImmediate = clampNotImmediate,
+            ClampAfterBox = clampNotImmediate ? _probeAfterBox : -1,
             BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,

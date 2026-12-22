@@ -48,6 +48,8 @@ public static class XhtmlSource
     {
         var sb = new StringBuilder(xhtml.Length);
         string? raw = null; // the open style or script element, whose content is raw text
+        bool closingRaw = false;
+        int headDepth = 0; // 1 directly inside head: an XML parser leaves character data there in the head, where it is never rendered
         int i = 0;
         while (i < xhtml.Length)
         {
@@ -60,6 +62,20 @@ public static class XhtmlSource
                     // replaced (a selector written with &gt; is a child combinator).
                     sb.Append(decoded);
                     i += length;
+                    continue;
+                }
+
+                if (closingRaw && c == '>')
+                {
+                    closingRaw = false;
+                    if (headDepth > 0)
+                    {
+                        headDepth--;
+                    }
+                }
+                else if (headDepth == 1 && raw is null && !closingRaw && !char.IsWhiteSpace(c))
+                {
+                    i++; // the HTML parser would end the head here and start the body with the text
                     continue;
                 }
 
@@ -102,6 +118,7 @@ public static class XhtmlSource
                 if (StartsWith(xhtml, i, "</") && IsNameAt(xhtml, i + 2, raw))
                 {
                     raw = null;
+                    closingRaw = true; // the rest of the end tag follows as plain characters
                 }
 
                 sb.Append(c);
@@ -130,13 +147,39 @@ public static class XhtmlSource
                 int end = xhtml.IndexOf('>', i);
                 int stop = end < 0 ? xhtml.Length : end + 1;
                 sb.Append(xhtml, i, stop - i);
+                if (xhtml[i + 1] == '/' && headDepth > 0)
+                {
+                    headDepth--;
+                }
+
                 i = stop;
                 continue;
             }
 
             if (i + 1 < xhtml.Length && char.IsAsciiLetter(xhtml[i + 1]))
             {
-                i = Tag(xhtml, i, sb, ref raw);
+                int nameEnd = i + 1;
+                while (nameEnd < xhtml.Length && char.IsAsciiLetterOrDigit(xhtml[nameEnd]))
+                {
+                    nameEnd++;
+                }
+
+                string tagName = xhtml.Substring(i + 1, nameEnd - i - 1).ToLowerInvariant();
+                int after = Tag(xhtml, i, sb, ref raw);
+                bool empty = after >= 2 && xhtml[after - 2] == '/';
+                if (!empty && !Void.Contains(tagName))
+                {
+                    if (tagName == "head" && headDepth == 0)
+                    {
+                        headDepth = 1;
+                    }
+                    else if (headDepth > 0)
+                    {
+                        headDepth++;
+                    }
+                }
+
+                i = after;
                 continue;
             }
 
