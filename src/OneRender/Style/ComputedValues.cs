@@ -545,7 +545,8 @@ public partial struct ComputedValues
 
     /// <summary>
     /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
-    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text, 4 nothing at all: no source, so a natural size of zero. Set by the front end.
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text, 4 nothing, with a natural
+    /// size of 0 by 0 (no source and no alt text). Set by the front end.
     /// </summary>
     internal byte BrokenImage { get; set; }
 

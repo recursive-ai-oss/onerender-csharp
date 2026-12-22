@@ -683,6 +683,10 @@ public sealed partial class HtmlFrontEnd
                 // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
                 _tree.SetNatural(idx, 16, 16);
             }
+            else if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 4)
+            {
+                _tree.SetNatural(idx, 0, 0);
+            }
 
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
