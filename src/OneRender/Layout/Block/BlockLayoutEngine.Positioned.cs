@@ -31,6 +31,11 @@ public sealed partial class BlockLayoutEngine
         public double AreaH;
         public double FracX;
         public double FracY;
+        // Box Alignment 3 section 4.4: whether alignment on a physical axis is safe, and whether the start edge it falls back to is the far one.
+        public bool SafeX;
+        public bool SafeY;
+        public bool StartRight;
+        public bool StartBottom;
 
         // CSS Align 3 §9.2 (and Position 3 §4): the static-position rectangle of a child of a block container is its content box; set by QueueAbsolute,
         // the height is read from the finished parent fragment when the box is resolved.
@@ -1032,15 +1037,21 @@ public sealed partial class BlockLayoutEngine
             {
                 double freeX = aw - bb.Width - ml - mr;
                 // CSS Align 3 §4.4: `safe` falls back to start alignment when the box would overflow the alignment container.
-                double fracX = freeX < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe ? (a.ParentRtl ? 1 : 0) : a.FracX;
-                x = ax + (freeX * fracX) + ml;
+                x = ax + (freeX * a.FracX) + ml;
+                if (freeX < 0 && a.SafeX && Leaves(x - ml, bb.Width + ml + mr, cbx - px, cbw))
+                {
+                    x = ax + (a.StartRight ? freeX : 0) + ml;
+                }
             }
 
             if (double.IsNaN(top) && double.IsNaN(bottom))
             {
                 double freeY = ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv);
-                double fracY = freeY < 0 && v.AlignSelfOverflow == AlignOverflowKind.Safe ? 0 : a.FracY;
-                y = ay + (freeY * fracY) + mt;
+                y = ay + (freeY * a.FracY) + mt;
+                if (freeY < 0 && a.SafeY && Leaves(y - mt, ah - freeY, cby - py, cbh))
+                {
+                    y = ay + (a.StartBottom ? freeY : 0) + mt;
+                }
             }
         }
 
@@ -1059,6 +1070,10 @@ public sealed partial class BlockLayoutEngine
         _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
         MoveToEffectInline(a, frag);
     }
+
+    // Safe alignment of a box at its static position gives way only when the aligned box would leave its containing block (Box Alignment 3
+    // section 4.4; an alignment that merely overflows the static-position rectangle stays).
+    private static bool Leaves(double start, double size, double cbStart, double cbSize) => start < cbStart - 0.01 || start + size > cbStart + cbSize + 0.01;
 
     // CSS2 Appendix E and CSS Will Change 1 section 3: an inline box that makes a stacking context (will-change: opacity, say) paints what is
     // inside it, an absolutely positioned descendant included, in that context. The box was queued under its parent block's fragment, which
