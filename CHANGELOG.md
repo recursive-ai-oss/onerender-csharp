@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Interactive pages update far more in place: hover and other states on pages whose `::before`, `::after` or `::marker` rules read them, class and attribute changes that move those boxes, `display` changing to or from `none`, `img` attributes, late images, and scripts or hidden content coming and going on pages with counters no longer lay the whole page out again. A recomputed cascade is computed once, and still images are decoded when first drawn.
 - Flexbox: tables as flex items (captions, content floor), `visibility: collapse` items, baselines of wrapped and orthogonal items, stretched replaced items with an aspect ratio, intrinsic sizes of wrapping columns, safe and writing-mode-relative alignment, automatic minimums of form controls, and scrollable overflow that holds item margins (CSS Flexbox 1).
 - Grid: a grid takes its first baseline from a subgrid in its first row (CSS Grid 2 section 6.2).
 - Gap decorations: rules in grid lanes, subgrids and multi-column rows under right-to-left, reversed filling, spanners and `column-height` rows (CSS Gaps 1); an absolutely positioned box stays off the scroll bars of its containing block.

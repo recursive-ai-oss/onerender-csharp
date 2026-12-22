@@ -213,6 +213,21 @@ internal sealed class GeneratedContent
         return false;
     }
 
+    /// <summary>Whether the author sheets ask for quotation marks, whose nesting depth runs through the document.</summary>
+    public static bool MentionsQuotes(DocumentStyles styles)
+    {
+        IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Text.Contains("-quote", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Readies the evaluator for one build, switching on the features the author sheets use, and forgets the previous build.</summary>
     /// <param name="styles">The cascade.</param>
     /// <param name="refs">The table shared between passes.</param>

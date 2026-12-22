@@ -16,6 +16,10 @@ public sealed partial class HtmlPage
         name is "class" or "id" or "style" or "title" or "hidden" or "disabled" or "tabindex" or "inert" or "href" or "role" or "lang"
         || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
 
+    // What an img's box is made from, besides its style.
+    private static bool ImageAttribute(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
+
     private bool _scannedGenerated;
     private bool _generatedPseudoRules;
     private System.Collections.Generic.IReadOnlyList<StyleSheetInfo>? _generatedScan;
@@ -147,7 +151,8 @@ public sealed partial class HtmlPage
             return Fail("root element");
         }
 
-        // Attributes the boxes read when they are made, not only the cascade, build the page again.
+        // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
+        List<int>? images = null;
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
@@ -167,33 +172,12 @@ public sealed partial class HtmlPage
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
                 if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName))
                 {
-                    return Fail("attribute " + d.LocalName);
-                }
-            }
-        }
+                    if (!ImageAttribute(el, d.LocalName))
+                    {
+                        return Fail("attribute " + d.LocalName);
+                    }
 
-        // Whether a ::before, ::after or ::marker box exists is fixed when the boxes are made, so an element whose cascade moved and that
-        // has or had one is built again.
-        if (HasGeneratedPseudoRules(oldView))
-        {
-            foreach (int index in pseudoMayDiffer ?? [.. restyled.ToArray()])
-            {
-                Node el = doc.GetNode(index);
-                if (!el.IsElement || st.FindBySource(index).IsNull)
-                {
-                    continue;
-                }
-
-                Node old = from.ToNode(to.ToMutable(el));
-                // A rule that could match differently and did not (a sibling came or went) leaves the boxes as they are.
-                if (changes.Attributes.Count == 0 && changes.Classes.Count == 0 && !old.IsNull && restyled.BinarySearch(index) < 0 && SamePseudoStyles(new StyleSource(oldView), old, styles, el))
-                {
-                    continue;
-                }
-
-                if (PseudoExists(styles, el) || (!old.IsNull && PseudoExists(new StyleSource(oldView), old)))
-                {
-                    return Fail("generated content");
+                    (images ??= []).Add(st.FindBySource(el.Index).Index);
                 }
             }
         }
@@ -391,6 +375,30 @@ public sealed partial class HtmlPage
             }
         }
 
+        // The boxes of ::before, ::after and ::marker of the elements whose cascade may have moved: restyled, or their element built again.
+        List<int>? stalePseudo = null;
+        if (HasGeneratedPseudoRules(oldView))
+        {
+            HashSet<int>? edited = null;
+            foreach (AttributeChange a in changes.Attributes)
+            {
+                Node el = to.ToNode(a.Element);
+                if (!el.IsNull)
+                {
+                    (edited ??= []).Add(el.Index);
+                }
+            }
+
+            foreach (int index in pseudoMayDiffer ?? [.. restyled])
+            {
+                StyledNode sn = st.FindBySource(index);
+                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && ComparePseudoBoxes(st, styles, sn.Index, edited?.Contains(index) == true) == PseudoChange.Rebuild)
+                {
+                    (stalePseudo ??= []).Add(sn.Index);
+                }
+            }
+        }
+
         _updater.Restyle();
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -401,7 +409,12 @@ public sealed partial class HtmlPage
 
         // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a
         // contents element no box): the element is built again where it stands, as a build of the whole page makes it.
-        List<int>? again2 = null;
+        List<int>? again2 = stalePseudo;
+        if (images is not null)
+        {
+            (again2 ??= []).AddRange(images);
+        }
+
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
@@ -472,77 +485,88 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (again2 is not null)
+        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken))
         {
-            if (_front.UsesCounters)
-            {
-                return Fail("counters");
-            }
-
-            // A node with no source of its own (the wrapper of a details element's content, its generated summary text) is built again with its owner.
-            for (int k = 0; k < again2.Count; k++)
-            {
-                int n0 = again2[k];
-                while (n0 > 0 && st.SourceIndexOf(n0) < 0 && st.ParentOf(n0) > 0)
-                {
-                    n0 = st.ParentOf(n0);
-                }
-
-                again2[k] = n0;
-            }
-
-            var set = new HashSet<int>(again2);
-            // Only the outermost: what an element's rebuild makes again is built under the new style, and its old nodes are gone when later ones are met.
-            var outer = new List<int>(again2.Count);
-            foreach (int node in again2)
-            {
-                bool covered = false;
-                for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
-                {
-                    covered = set.Contains(a);
-                }
-
-                if (!covered && !outer.Contains(node))
-                {
-                    outer.Add(node);
-                }
-            }
-
-            foreach (int node in outer)
-            {
-                int parent = st.ParentOf(node), source = st.SourceIndexOf(node);
-                if (parent < 0 || source < 0 || st.KindOf(node) != (byte)StyledNodeKind.Element)
-                {
-                    return Fail($"display changed of a node with no source (parent {parent}, source {source}, kind {st.KindOf(node)})");
-                }
-
-                if (SubtreeHasSideState(st, node, allowDetails: true))
-                {
-                    return Fail("display changed under side state");
-                }
-
-                Node el = doc.GetNode(source);
-                int parentSource = st.SourceIndexOf(parent);
-                if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
-                {
-                    return Fail("display changed in special content");
-                }
-
-                int next = st.NextSiblingOf(node);
-                ForgetDetails(st, node);
-                st.Remove(st.Make(node));
-                int made = _front.BuildSubtree(view, el, parent, cancellationToken);
-                if (made >= 0 && next >= 0)
-                {
-                    st.Move(st.Make(made), st.Make(parent), st.Make(next));
-                }
-            }
+            return false;
         }
 
         LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);
         LastBoxesLayoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        return true;
+    }
+
+    // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
+    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
+    {
+        if (_front!.UsesCounters)
+        {
+            return Fail("counters");
+        }
+
+        Document doc = view.Document;
+        // A node with no source of its own (the wrapper of a details element's content, its generated summary text) is built again with its owner.
+        for (int k = 0; k < nodes.Count; k++)
+        {
+            int n0 = nodes[k];
+            while (n0 > 0 && st.SourceIndexOf(n0) < 0 && st.ParentOf(n0) > 0)
+            {
+                n0 = st.ParentOf(n0);
+            }
+
+            nodes[k] = n0;
+        }
+
+        var set = new HashSet<int>(nodes);
+        // Only the outermost: what an element's rebuild makes again is built under the new style, and its old nodes are gone when later ones are met.
+        var outer = new List<int>(nodes.Count);
+        var taken = new HashSet<int>();
+        foreach (int node in nodes)
+        {
+            bool covered = IsDead(st, node);
+            for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
+            {
+                covered = set.Contains(a);
+            }
+
+            if (!covered && taken.Add(node))
+            {
+                outer.Add(node);
+            }
+        }
+
+        foreach (int node in outer)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int parent = st.ParentOf(node), source = st.SourceIndexOf(node);
+            if (parent < 0 || source < 0 || st.KindOf(node) != (byte)StyledNodeKind.Element)
+            {
+                return Fail($"display changed of a node with no source (parent {parent}, source {source}, kind {st.KindOf(node)})");
+            }
+
+            if (SubtreeHasSideState(st, node, allowDetails: true))
+            {
+                return Fail("display changed under side state");
+            }
+
+            Node el = doc.GetNode(source);
+            int parentSource = st.SourceIndexOf(parent);
+            if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
+            {
+                return Fail("display changed in special content");
+            }
+
+            int next = st.NextSiblingOf(node);
+            ForgetDetails(st, node);
+            st.Remove(st.Make(node));
+            int made = _front.BuildSubtree(view, el, parent, cancellationToken);
+            if (made >= 0 && next >= 0)
+            {
+                st.Move(st.Make(made), st.Make(parent), st.Make(next));
+            }
+        }
+
         return true;
     }
 
@@ -605,24 +629,6 @@ public sealed partial class HtmlPage
         StyledNode n = st.FindBySource(sourceIndex);
         return !n.IsNull && st.KindOf(n.Index) == (byte)StyledNodeKind.Text ? n.Index : -1;
     }
-
-    private static bool SamePseudoStyles(StyleSource before, Node old, StyleSource after, Node element)
-    {
-        foreach (PseudoElementKind kind in (ReadOnlySpan<PseudoElementKind>)[PseudoElementKind.Before, PseudoElementKind.After, PseudoElementKind.Marker])
-        {
-            ComputedStyle? a = before.GetPseudoStyle(old, kind), b = after.GetPseudoStyle(element, kind);
-            if (a is null ? b is not null : b is null || !a.ValueEquals(b))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool PseudoExists(StyleSource styles, Node element) =>
-        styles.GetPseudoStyle(element, PseudoElementKind.Before) is not null || styles.GetPseudoStyle(element, PseudoElementKind.After) is not null
-        || styles.GetPseudoStyle(element, PseudoElementKind.Marker) is not null;
 
     private static bool InsideInserted(Node node, HashSet<int> insertedRoots)
     {

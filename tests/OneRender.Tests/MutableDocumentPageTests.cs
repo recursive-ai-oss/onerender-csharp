@@ -99,6 +99,31 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
+    public void ImageAttributesAndPseudoElementRulesAreShownWithoutBuildingThePageAgain()
+    {
+        const string body = "<style>.on::before{content:'on '}.k::after{content:attr(data-v)}.red::before{color:red}p::before{content:'* '}.h{display:none}.blue{color:blue}</style>" +
+            "<p id=a>a</p><p id=b class=k data-v=1>b</p><div>m<div id=c><p>c</p></div></div><img id=i src=x.png width=10 height=10 alt=i></body></html>";
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html><html><head></head><body>", body);
+        void Set(string id, string name, string value, string where)
+        {
+            Find(md, id).SetAttribute(name, value);
+            AssertSameAsFresh(p, md, where);
+        }
+
+        Set("a", "class", "blue", "element color");
+        Set("c", "class", "h", "display none first");
+        Set("c", "class", "", "display back first");
+        Set("a", "class", "red", "style of a box");
+        Set("b", "data-v", "2", "attr()");
+        Set("c", "class", "on", "a box appears");
+        Set("c", "class", "h", "display none");
+        Set("c", "class", "on", "display back");
+        Set("i", "src", "y.png", "image source");
+        Set("i", "width", "30", "image width");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
     public void HiddenContentComesAndGoesInPlaceOnAPageThatCounts()
     {
         const string body = "<style>body{counter-reset:n}p{counter-increment:n}p::before{content:counter(n)}.gone{display:none}</style><p>a</p><div id=d><p>b</p></div></body></html>";

@@ -97,6 +97,7 @@ public sealed partial class HtmlFrontEnd
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
         bool markup = GeneratedContent.MentionsInMarkup(doc);
+        _numbers = References is not null || markup || GeneratedContent.Mentions(styles) || GeneratedContent.MentionsQuotes(styles);
         if (References is not null || markup || GeneratedContent.Mentions(styles))
         {
             _gc ??= new GeneratedContent();
@@ -404,7 +405,10 @@ public sealed partial class HtmlFrontEnd
     }
 
     /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>
-    internal bool UsesCounters => _gc is not null;
+    internal bool UsesCounters => _numbers;
+
+    // Set when something numbers or names through the whole document: counters, string-set, targets or quotes.
+    private bool _numbers;
 
     /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
     internal bool UsesStyleImages { get; private set; }

@@ -138,6 +138,7 @@ public sealed partial class InteractivePage
 
         Node target = default;
         int hitFragment = -1;
+        int hitGeneration = _generation;
         HitResult hit = default;
         bool found = false;
         if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out hit))
@@ -296,7 +297,16 @@ public sealed partial class InteractivePage
 
                 if (input.Button == 0 && (outcome & InputOutcome.DefaultPrevented) == 0 && hitFragment >= 0)
                 {
-                    outcome |= ScrollbarPress(in input, hitFragment, out _);
+                    // Showing the hover above may have laid the page out again: the fragment is then looked for again.
+                    if (_generation != hitGeneration)
+                    {
+                        hitFragment = _hits.HitTest(input.X, input.Y, out HitResult moved) && !moved.Fragment.IsNull ? moved.Fragment.Index : -1;
+                    }
+
+                    if (hitFragment >= 0)
+                    {
+                        outcome |= ScrollbarPress(in input, hitFragment, out _);
+                    }
                 }
 
                 break;

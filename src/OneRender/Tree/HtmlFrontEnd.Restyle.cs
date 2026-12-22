@@ -206,6 +206,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             case StyledNodeKind.Marker:
             {
                 ComputedStyle? marker = styles.GetPseudoStyle(element, PseudoElementKind.Marker);
+                tree.SetComputedSource(node, marker);
                 return marker is null ? tree.Styles.GetAnonymous(parentStyle, DisplayType.Inline) : Resolve(marker, parentStyle, true, false);
             }
 
@@ -214,6 +215,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             {
                 var kind = (StyledNodeKind)tree.KindOf(node) == StyledNodeKind.Before ? PseudoElementKind.Before : PseudoElementKind.After;
                 ComputedStyle? ps = styles.GetPseudoStyle(element, kind);
+                tree.SetComputedSource(node, ps);
                 if (ps is not null)
                 {
                     tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
