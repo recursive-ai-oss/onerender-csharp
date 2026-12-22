@@ -642,10 +642,6 @@ public sealed partial class InteractivePage
         {
             reason = "no incremental pipeline";
         }
-        else if (rs.FullRecompute && !_page.CanTakeFullRestyle(view))
-        {
-            reason = "full restyle";
-        }
 
         bool applied = false;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();

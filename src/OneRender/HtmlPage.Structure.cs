@@ -201,6 +201,12 @@ public sealed partial class HtmlPage
             return Fail("counters");
         }
 
+        // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
+        if (fullRestyle && !CanTakeFullRestyle(styles.ToSnapshot()))
+        {
+            return Fail("full restyle");
+        }
+
         _front.CurrentStyles = styles;
         if (styles.HasInteractivePseudoElementRules)
         {
