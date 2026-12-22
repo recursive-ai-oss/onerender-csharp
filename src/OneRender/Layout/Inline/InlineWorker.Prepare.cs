@@ -2095,6 +2095,18 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
+                // inside it replace this one.
+                if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
+                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.IsScrollContainer && (v.Contain & ContainParts.Layout) == 0 && !double.IsNaN(cur.Baseline))
+                {
+                    best = off + r.Y + cur.Baseline;
+                    if (first)
+                    {
+                        return best;
+                    }
+                }
+
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
