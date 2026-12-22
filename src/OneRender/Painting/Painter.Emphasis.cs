@@ -100,7 +100,7 @@ public sealed partial class Painter
             }
 
             double x0 = xs[k] - penShift;
-            double x1 = k2 < xs.Length ? xs[k2] - penShift - letterSpacing : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
+            double x1 = (k2 < xs.Length ? xs[k2] - penShift : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width) - letterSpacing; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
             bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r));
             if (draw)
             {
