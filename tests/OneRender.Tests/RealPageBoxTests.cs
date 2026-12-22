@@ -193,4 +193,14 @@ public class RealPageBoxTests
         double line = Lay("<div>" + body + "</div>")["0/1/0"].Height;
         Assert.Equal(onText, line < 50.5);
     }
+
+    // The middle of an inline box is that of its line height, whose upper half-leading is a whole number of pixels.
+    [Theory]
+    [InlineData("10.56px", "23.2px", 24.921875)]
+    [InlineData("16px", "24px", 25.328125)]
+    public void AMiddleAlignedInlineBoxIsCentredWithItsHalfLeading(string size, string lineHeight, double height)
+    {
+        Dictionary<string, ElementBox> m = Lay("<div style='font:16px/23.2px serif'><span style='font-size:" + size + ";line-height:" + lineHeight + ";vertical-align:middle'>c</span></div>");
+        Assert.Equal(height, m["0/1/0"].Height, 0.05);
+    }
 }
