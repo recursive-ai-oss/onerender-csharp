@@ -274,7 +274,7 @@ public sealed partial class InteractivePage : IDisposable
 
     /// <summary>
     /// <c>elementFromPoint</c> through nested documents: when the topmost element at the point is an <c>iframe</c>, <c>object</c> or <c>embed</c>
-    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 4).
+    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 10).
     /// </summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
@@ -292,7 +292,7 @@ public sealed partial class InteractivePage : IDisposable
         }
 
         NestedFrames frames = _page.NestedFrames;
-        for (int depth = 0; depth < 4; depth++)
+        for (int depth = 0; depth < NestedFrames.MaxHostDepth; depth++)
         {
             StyledNode el = cur.Element;
             Fragment f = cur.Fragment;

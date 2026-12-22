@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `ScrollIntoViewOptions.OnlyIfNeeded`: leave what is already in sight and align only what is out of sight, as `scrollIntoViewIfNeeded()` does.
+- `HtmlPageOptions.FrameHost` (`IFrameHost`) supplies the pages of `iframe`, `object` and `embed` elements, which are painted, hit tested and given input like the engine's own frames; `InteractivePage.InvalidateFrame` paints one again without layout.
 - A `video` element draws the frame `IImageSource.TryGetCanvas` supplies, in place of its poster and at the frame’s size, with `object-fit` and `object-position`.
 
 ### Changed
@@ -18,6 +19,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
+- Tab and Shift+Tab move into and out of frames, `InsertText` reaches the focused frame, a wheel turn a frame cannot use scrolls the page without a `wheel` event there, and a removed frame no longer keeps focus.
+- A frame added by a script to a page that had none takes input, and a frame shows its caret and open drop-down list.
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.

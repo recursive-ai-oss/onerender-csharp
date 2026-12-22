@@ -71,6 +71,10 @@ public sealed class HtmlPageOptions
     // How deep inside other documents this page is shown (0 for a top-level page); bounds nesting.
     internal int FrameDepth { get; init; }
 
+    /// <summary>The host's source of the pages shown in <c>iframe</c>, <c>object</c> and <c>embed</c> elements, asked before <c>srcdoc</c> and
+    /// <c>IResourceResolver.TryGetDocument</c>; null (the default) for none. Nested documents the engine makes itself do not ask it.</summary>
+    public IFrameHost? FrameHost { get; init; }
+
     internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
 
     /// <summary>
@@ -240,6 +244,7 @@ public sealed class HtmlPageOptions
         SvgGeometry = SvgGeometry,
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
+        FrameHost = FrameHost,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -270,6 +275,7 @@ public sealed class HtmlPageOptions
         SvgGeometry = SvgGeometry,
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
+        FrameHost = FrameHost,
     };
 }
 
@@ -385,7 +391,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // The documents shown in this page's iframe, object and embed elements.
     private NestedFrames? _nested;
 
-    internal NestedFrames NestedFrames => _nested ??= Styled.Frames ?? new NestedFrames(() => Options, () => Document, Options.FrameDepth);
+    // Kept on the styled tree, where input looks for it: an interactive page that gains its first frame after it was built still routes into it.
+    internal NestedFrames NestedFrames => _nested ??= Styled.Frames ??= new NestedFrames(() => Options, () => Document, Options.FrameDepth) { Interactive = _updater is not null };
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }

@@ -16,9 +16,18 @@ public sealed partial class InteractivePage
     private double _frameOriginY;
     private InteractivePage? _focusFrame;
 
+    // The elements that hold those frames, to notice a frame that was removed or whose page was replaced.
+    private Node _pointerHolder;
+    private Node _focusHolder;
+
+    // Set on a frame's page while its embedder moves focus with Tab: navigation then leaves the document instead of wrapping.
+    private bool _inFrameTab;
+    private bool _leftByTab;
+
     /// <summary>
     /// The interactive page that shows the document of an <c>iframe</c>, <c>object</c> or <c>embed</c> element, so a host can attach listeners
-    /// in it, move its focus or read its state. It exists once the element has been painted at its current size.
+    /// in it, move its focus or read its state. It exists once the element has been painted at its current size. For a frame the
+    /// <see cref="HtmlPageOptions.FrameHost"/> supplies, this is the host's page.
     /// </summary>
     /// <param name="element">The element in this page's document.</param>
     /// <param name="page">Receives the frame's page.</param>
@@ -33,7 +42,110 @@ public sealed partial class InteractivePage
         }
 
         StyledNode node = _page.Styled.FindBySource(element.Index);
-        return !node.IsNull && frames.TryFindLive(node, out page);
+        return !node.IsNull && ((_options.FrameHost is not null && TryLiveFrameOf(node, out page)) || frames.TryFindLive(node, out page));
+    }
+
+    /// <summary>
+    /// Tells the page that what an <c>iframe</c>, <c>object</c> or <c>embed</c> element shows has changed: the page of
+    /// <see cref="HtmlPageOptions.FrameHost"/> repainted itself, was replaced, appeared or went away. The next
+    /// <c>Repaint</c> paints the whole list; nothing is laid out.
+    /// </summary>
+    /// <param name="element">The frame's element. One that was removed, or is no frame, is ignored.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> (paint again), or <see cref="InputOutcome.None"/> when the element was ignored.</returns>
+    public InputOutcome InvalidateFrame(Node element)
+    {
+        if (element.IsNull)
+        {
+            return InputOutcome.None;
+        }
+
+        StyledNode node = _page.Styled.FindBySource(Renode(element).Index);
+        if (node.IsNull || node.Replaced != ReplacedKind.Embedded || !_page.Styled.IsAttached(node.Index))
+        {
+            return InputOutcome.None;
+        }
+
+        _repaintList = null;
+        _generation++;
+        return InputOutcome.Relaid;
+    }
+
+    // The page that takes input for a frame's element now.
+    private bool TryLiveFrameOf(StyledNode node, out InteractivePage? frame)
+    {
+        frame = null;
+        if (node.Replaced != ReplacedKind.Embedded || !_page.Styled.IsAttached(node.Index))
+        {
+            return false;
+        }
+
+        Fragment f = _page.Fragments.FragmentOf(_page.Boxes.PrincipalBox(node));
+        if (f.IsNull)
+        {
+            return false;
+        }
+
+        Insets b = f.Border, p = f.Padding;
+        return _page.NestedFrames.TryGetLive(node, f.BorderBox.Width - b.Horizontal - p.Horizontal, f.BorderBox.Height - b.Vertical - p.Vertical, out frame);
+    }
+
+    private bool StillShows(InteractivePage frame, Node holder)
+    {
+        Node now = Renode(holder);
+        if (now.IsNull)
+        {
+            return false;
+        }
+
+        StyledNode node = _page.Styled.FindBySource(now.Index);
+        return !node.IsNull && TryLiveFrameOf(node, out InteractivePage? shown) && ReferenceEquals(shown, frame);
+    }
+
+    // The frame that has keyboard focus, forgotten (and not called again) once its element no longer shows it.
+    private InteractivePage? FocusedFrame()
+    {
+        if (_focusFrame is not null && !StillShows(_focusFrame, _focusHolder))
+        {
+            _focusFrame = null;
+        }
+
+        return _focusFrame;
+    }
+
+    // Sequential navigation reached a frame's element: focus goes to the first (or last) stop of its document, or to the document itself.
+    private bool TryTabIntoFrame(Node holder, bool forward, CancellationToken ct, out InputOutcome outcome)
+    {
+        outcome = InputOutcome.None;
+        if (holder.IsNull)
+        {
+            return false;
+        }
+
+        StyledNode node = _page.Styled.FindBySource(holder.Index);
+        if (node.IsNull || !TryLiveFrameOf(node, out InteractivePage? frame))
+        {
+            return false;
+        }
+
+        _navigationStart = default;
+        outcome = SetFocus(default, FocusReason.Keyboard, scroll: false) | ScrollIntoViewCore(holder) | InputOutcome.FocusChanged;
+        _focusFrame = frame;
+        _focusHolder = holder;
+        frame!.Blur(ct);
+        frame._navigationStart = default;
+        frame._pageBlurred = false;
+        frame._inFrameTab = true;
+        try
+        {
+            outcome |= FromFrame(frame.MoveFocus(forward, ct));
+        }
+        finally
+        {
+            frame._inFrameTab = false;
+        }
+
+        outcome |= FlushStates(ct);
+        return true;
     }
 
     /// <summary>
@@ -52,22 +164,18 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        if (_focusFrame is not null && !frames.Contains(_focusFrame))
-        {
-            _focusFrame = null;
-        }
-
         _pointerFrame = null;
         _generation++;
         return InputOutcome.Relaid;
     }
 
     // The frame under a viewport point: its page, the point in the frame's viewport, and the element of this page that holds it.
-    private bool TryFrameAt(double x, double y, out InteractivePage? frame, out double originX, out double originY, out Node holder)
+    private bool TryFrameAt(double x, double y, out InteractivePage? frame, out double originX, out double originY, out Node holder, out int fragment)
     {
         frame = null;
         originX = originY = 0;
         holder = default;
+        fragment = -1;
         if (_page.Styled.Frames is not { } frames || !_hits.HitTest(x, y, out HitResult hit))
         {
             return false;
@@ -95,6 +203,7 @@ public sealed partial class InteractivePage
         originX = x - cx;
         originY = y - cy;
         holder = hit.Node;
+        fragment = f.Index;
         return true;
     }
 
@@ -118,7 +227,12 @@ public sealed partial class InteractivePage
         InteractivePage? frame = null;
         double ox = 0, oy = 0;
         Node holder = default;
-        bool inside = input.Action != PointerAction.Leave && TryFrameAt(input.X, input.Y, out frame, out ox, out oy, out holder);
+        if (_pointerFrame is not null && !StillShows(_pointerFrame, _pointerHolder))
+        {
+            _pointerFrame = null;
+        }
+
+        bool inside = input.Action != PointerAction.Leave && TryFrameAt(input.X, input.Y, out frame, out ox, out oy, out holder, out _);
         if (!inside && _pointerFrame is not null && input.Buttons != MouseButtons.None && input.Action is PointerAction.Move or PointerAction.Up or PointerAction.Cancel)
         {
             // A press that began in a frame keeps its pointer until release, as a captured pointer does.
@@ -136,10 +250,9 @@ public sealed partial class InteractivePage
                 _pointerFrame = null;
             }
 
-            if (input.Action == PointerAction.Down && _focusFrame is not null)
+            if (input.Action == PointerAction.Down)
             {
-                outcome |= FromFrame(_focusFrame.Blur(ct));
-                _focusFrame = null;
+                outcome |= LeaveFrameFocus(ct);
             }
 
             return false;
@@ -151,6 +264,11 @@ public sealed partial class InteractivePage
         }
 
         _pointerFrame = frame;
+        if (!holder.IsNull)
+        {
+            _pointerHolder = holder;
+        }
+
         _frameOriginX = ox;
         _frameOriginY = oy;
         _lastX = input.X;
@@ -170,14 +288,10 @@ public sealed partial class InteractivePage
         {
             if (!ReferenceEquals(_focusFrame, frame))
             {
-                if (_focusFrame is not null)
-                {
-                    outcome |= FromFrame(_focusFrame.Blur(ct));
-                }
-
                 // Focus moves into the frame: nothing in this document keeps it.
                 outcome |= Focus(default(Node), FocusReason.PointingDevice, false, ct);
                 _focusFrame = frame;
+                _focusHolder = _pointerHolder;
             }
         }
 
@@ -186,23 +300,42 @@ public sealed partial class InteractivePage
         return true;
     }
 
-    // A wheel turn over a frame goes to it first; what it cannot scroll (it is at its end) chains to this document.
+    // A wheel turn over a frame goes to it first; what it cannot scroll (it is at its end) scrolls this document, which gets no wheel event.
     private bool TryRouteWheelToFrame(in WheelInput input, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
-        if (!TryFrameAt(input.X, input.Y, out InteractivePage? frame, out double ox, out double oy, out _))
+        if (!TryFrameAt(input.X, input.Y, out InteractivePage? frame, out double ox, out double oy, out _, out int fragment))
         {
             return false;
         }
 
         WheelInput inner = input with { X = input.X - ox, Y = input.Y - oy };
         InputOutcome o = frame!.HandleWheel(in inner, ct);
-        if ((o & (InputOutcome.Scrolled | InputOutcome.DefaultPrevented)) == 0)
+        outcome = FromFrame(o);
+        if ((o & (InputOutcome.Scrolled | InputOutcome.DefaultPrevented)) != 0 || input.HostConsumed)
         {
-            return false;
+            return true;
         }
 
-        outcome = FromFrame(o);
+        double dx = ToPixels(input.DeltaX, input.Mode, _options.ViewportWidth);
+        double dy = ToPixels(input.DeltaY, input.Mode, _options.ViewportHeight);
+        if ((input.Modifiers & KeyModifiers.Shift) != 0 && dx == 0)
+        {
+            dx = dy;
+            dy = 0;
+        }
+
+        _lastTime = input.Time;
+        bool wasDeferred = DeferScrollEvents;
+        DeferScrollEvents = wasDeferred || input.Mode != WheelDeltaMode.Pixel;
+        bool moved = ScrollChain(fragment, dx, dy);
+        DeferScrollEvents = wasDeferred;
+        if (moved)
+        {
+            outcome |= InputOutcome.Scrolled | RefreshHover();
+        }
+
+        outcome |= FlushStates(ct);
         return true;
     }
 
@@ -210,24 +343,39 @@ public sealed partial class InteractivePage
     private bool TryRouteKeyToFrame(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
-        if (_focusFrame is null || !_focused.IsNull)
+        if (!_focused.IsNull || FocusedFrame() is not { } frame)
         {
             return false;
         }
 
-        outcome = FromFrame(_focusFrame.HandleKey(in input, ct));
+        bool tab = input.Down && input.Key == "Tab" && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
+        frame._inFrameTab = tab;
+        frame._leftByTab = false;
+        try
+        {
+            outcome = FromFrame(frame.HandleKey(in input, ct));
+        }
+        finally
+        {
+            frame._inFrameTab = false;
+        }
+
+        if (tab && frame._leftByTab && ReferenceEquals(_focusFrame, frame))
+        {
+            outcome |= LeaveFrameByTab((input.Modifiers & KeyModifiers.Shift) == 0, ct);
+        }
+
         return true;
     }
 
     // Focus given to an element of this document takes it from a frame.
     private InputOutcome LeaveFrameFocus(CancellationToken ct)
     {
-        if (_focusFrame is null)
+        if (FocusedFrame() is not { } frame)
         {
             return InputOutcome.None;
         }
 
-        InteractivePage frame = _focusFrame;
         _focusFrame = null;
         return FromFrame(frame.Blur(ct));
     }
