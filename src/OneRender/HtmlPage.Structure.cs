@@ -176,6 +176,12 @@ public sealed partial class HtmlPage
             {
                 // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
+                // A style attribute that starts to count turns the counters on for the whole page, which only a build does.
+                if (d.LocalName == "style" && !_front.UsesCounters && GeneratedContent.MarkupCounts(el))
+                {
+                    return Fail("counters");
+                }
+
                 if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName))
                 {
                     if (!ImageAttribute(el, d.LocalName))
@@ -306,6 +312,11 @@ public sealed partial class HtmlPage
                     st.Move(st.Make(made), st.Make(parent), st.Make(next));
                 }
             }
+        }
+
+        if (_front.NeedsCounters)
+        {
+            return Fail("counters");
         }
 
         // Changed characters.
@@ -586,7 +597,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        return true;
+        return !_front.NeedsCounters || Fail("counters");
     }
 
     // Milliseconds of the latest applied mutation: renumbering and removals, placing nodes, restyling the styled tree, the display check, boxes and layout.
@@ -871,6 +882,10 @@ public sealed partial class HtmlPage
             }
 
             idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
+            if (_front.NeedsCounters)
+            {
+                return Fail("counters");
+            }
         }
 
         if (idx >= 0 && before >= 0)

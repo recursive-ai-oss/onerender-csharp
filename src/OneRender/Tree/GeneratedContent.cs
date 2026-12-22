@@ -1,8 +1,37 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Tree;
+
+/// <summary>Features of the author sheets that need work across the whole document.</summary>
+[Flags]
+internal enum SheetUse
+{
+    None = 0,
+
+    /// <summary>Counter properties or counter functions.</summary>
+    Counters = 1,
+
+    /// <summary><c>string-set</c>.</summary>
+    Strings = 2,
+
+    /// <summary><c>target-counter()</c> and its relatives.</summary>
+    Targets = 4,
+
+    /// <summary>Quotation marks, whose nesting depth runs through the document.</summary>
+    Quotes = 8,
+
+    /// <summary><c>@counter-style</c> rules, which markers need even when nothing counts.</summary>
+    CounterStyle = 16,
+
+    /// <summary>
+    /// The text mentions counters or list items. A list item that plain numbering cannot number (outside a list, or generated) then turns
+    /// the counters on.
+    /// </summary>
+    ListItemText = 32,
+}
 
 /// <summary>An assignment made by <c>string-set</c> on an element (GCPM 3 §2.1).</summary>
 internal readonly record struct StringSetEvent(Node Element, string Name, string Value);
@@ -157,18 +186,9 @@ internal sealed class GeneratedContent
         int budget = MaxScanNodes;
         while (!n.IsNull && budget-- > 0)
         {
-            if (n.Kind == NodeKind.Element && n.HasAttributes)
+            if (n.Kind == NodeKind.Element && MarkupCounts(n))
             {
-                string tag = n.LocalName;
-                bool isOl = tag == "ol", isLi = tag == "li";
-                foreach (Attr a in n.Attributes)
-                {
-                    string an = a.LocalName;
-                    if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        return true;
-                    }
-                }
+                return true;
             }
 
             // Pre-order walk with parent links, so no stack is needed.
@@ -193,33 +213,143 @@ internal sealed class GeneratedContent
         return false;
     }
 
-    /// <summary>Whether the author sheets mention a feature that needs work on every element (counters, string-set, targets).</summary>
-    public static bool Mentions(DocumentStyles styles)
+    private static readonly ConditionalWeakTable<Stylesheet, StrongBox<SheetUse>> UseCache = [];
+
+    /// <summary>
+    /// What the author sheets use of the features that run through the whole document. It is read from the declarations, so a class name
+    /// or a comment that only spells one of them does not count; every rule is looked at, whether or not it matches anything.
+    /// </summary>
+    /// <param name="styles">The cascade.</param>
+    /// <param name="textOnly">Judge by the sheet text alone, which includes rules the walk does not enter (the margin boxes of <c>@page</c>).</param>
+    public static SheetUse UseOf(DocumentStyles styles, bool textOnly)
     {
+        SheetUse use = SheetUse.None;
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
         {
-            StyleSheetInfo info = sheets[i];
-            if (info.Origin == StyleOrigin.Author)
+            if (sheets[i].Origin != StyleOrigin.Author)
             {
-                string text = info.Sheet.Text;
-                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+                continue;
+            }
+
+            Stylesheet sheet = sheets[i].Sheet;
+            SheetUse text = TextUse(sheet.Text);
+            if (textOnly || text == SheetUse.None)
+            {
+                use |= text;
+                continue;
+            }
+
+            use |= UseCache.GetValue(sheet, static s => new StrongBox<SheetUse>(DeclaredUse(s))).Value | (text & SheetUse.ListItemText);
+        }
+
+        return use;
+    }
+
+    private static SheetUse TextUse(string text)
+    {
+        SheetUse use = SheetUse.None;
+        if (text.Contains("counter", StringComparison.OrdinalIgnoreCase))
+        {
+            use |= SheetUse.Counters | SheetUse.ListItemText | SheetUse.CounterStyle;
+        }
+
+        if (text.Contains("list-item", StringComparison.OrdinalIgnoreCase))
+        {
+            use |= SheetUse.Counters | SheetUse.ListItemText;
+        }
+
+        if (text.Contains("string-set", StringComparison.OrdinalIgnoreCase))
+        {
+            use |= SheetUse.Strings;
+        }
+
+        if (text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+        {
+            use |= SheetUse.Targets | SheetUse.ListItemText;
+        }
+
+        if (text.Contains("-quote", StringComparison.OrdinalIgnoreCase))
+        {
+            use |= SheetUse.Quotes;
+        }
+
+        return use;
+    }
+
+    // Walks the rules with an explicit stack: nesting depth is the author's. Values are searched as written, so a function or keyword that
+    // reaches content through a custom property counts too.
+    private static SheetUse DeclaredUse(Stylesheet sheet)
+    {
+        SheetUse use = SheetUse.None;
+        var stack = new Stack<CssNode>();
+        foreach (CssNode rule in sheet.Rules)
+        {
+            stack.Push(rule);
+        }
+
+        while (stack.Count > 0)
+        {
+            CssNode node = stack.Pop();
+            if (node.Kind == CssNodeKind.Declaration)
+            {
+                if (node.NameEqualsIgnoreCase("counter-reset") || node.NameEqualsIgnoreCase("counter-increment") || node.NameEqualsIgnoreCase("counter-set"))
                 {
-                    return true;
+                    use |= SheetUse.Counters;
                 }
+                else if (node.NameEqualsIgnoreCase("string-set"))
+                {
+                    use |= SheetUse.Strings;
+                }
+
+                ReadOnlySpan<char> value = node.ValueText;
+                if (value.Contains("counter(", StringComparison.OrdinalIgnoreCase) || value.Contains("counters(", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Counters;
+                }
+
+                if (value.Contains("target-counter", StringComparison.OrdinalIgnoreCase) || value.Contains("target-text(", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Targets;
+                }
+
+                if (value.Contains("open-quote", StringComparison.OrdinalIgnoreCase) || value.Contains("close-quote", StringComparison.OrdinalIgnoreCase))
+                {
+                    use |= SheetUse.Quotes;
+                }
+
+                continue;
+            }
+
+            if (node.Kind == CssNodeKind.AtRule && node.NameEqualsIgnoreCase("counter-style"))
+            {
+                use |= SheetUse.CounterStyle;
+                continue;
+            }
+
+            foreach (CssNode child in node.Children)
+            {
+                stack.Push(child);
             }
         }
 
-        return false;
+        return use;
     }
 
-    /// <summary>Whether the author sheets ask for quotation marks, whose nesting depth runs through the document.</summary>
-    public static bool MentionsQuotes(DocumentStyles styles)
+    /// <summary>Whether an element's own markup drives counters in a way plain list numbering cannot.</summary>
+    public static bool MarkupCounts(Node element)
     {
-        IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
-        for (int i = 0; i < sheets.Count; i++)
+        if (!element.HasAttributes)
         {
-            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Text.Contains("-quote", StringComparison.OrdinalIgnoreCase))
+            return false;
+        }
+
+        string tag = element.LocalName;
+        bool isOl = tag == "ol", isLi = tag == "li";
+        foreach (Attr a in element.Attributes)
+        {
+            string an = a.LocalName;
+            if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }
@@ -228,36 +358,21 @@ internal sealed class GeneratedContent
         return false;
     }
 
-    /// <summary>Readies the evaluator for one build, switching on the features the author sheets use, and forgets the previous build.</summary>
+    /// <summary>Readies the evaluator for one build, switching on the features the document uses, and forgets the previous build.</summary>
     /// <param name="styles">The cascade.</param>
     /// <param name="refs">The table shared between passes.</param>
-    public void Configure(DocumentStyles styles, ReferenceTable refs)
+    /// <param name="use">What the author sheets use (see <see cref="UseOf"/>).</param>
+    public void Configure(DocumentStyles styles, ReferenceTable refs, SheetUse use)
     {
         _user = CounterStyles.UserSet.From(styles);
-        bool counters = false, strings = false, targets = false;
-        IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
-        for (int i = 0; i < sheets.Count; i++)
-        {
-            StyleSheetInfo info = sheets[i];
-            if (info.Origin != StyleOrigin.Author)
-            {
-                continue;
-            }
 
-            string text = info.Sheet.Text;
-            // An author sheet that makes something a list item (display: list-item) needs the counters too: a generated box that is one counts and numbers.
-            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
-            strings |= text.Contains("string-set", StringComparison.OrdinalIgnoreCase);
-            targets |= text.Contains("target-", StringComparison.OrdinalIgnoreCase);
-        }
-
-        // Style attributes are not in the sheet text; a document that sets counters only there is not supported.
+        // Style attributes are not in the sheets; the front end sets ForceCounters for those.
         _refs = refs;
         _styles = styles;
         _scanBudget = MaxScanNodes;
-        _counters = counters || targets || ForceCounters;
-        _strings = strings;
-        _targets = targets;
+        _counters = (use & (SheetUse.Counters | SheetUse.Targets)) != 0 || ForceCounters;
+        _strings = (use & SheetUse.Strings) != 0;
+        _targets = (use & SheetUse.Targets) != 0;
         _n = 0;
         _quoteDepth = 0;
         _containN = 0;
