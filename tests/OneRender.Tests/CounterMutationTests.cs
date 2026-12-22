@@ -1,5 +1,6 @@
 using OneRender.Interaction;
 using OneRender.Painting;
+using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 using static OneRender.Tests.StructuralEditEqualityTests;
@@ -192,6 +193,126 @@ public class CounterMutationTests
         AssertSameAsFresh(p, md, "generated item");
         Find(md, "list").AppendChild(Element(md, "p", "more", ("class", "k")));
         AssertSameAsFresh(p, md, "second generated item");
+    }
+
+    // A counting page with menus and notes that do not count: changes to those stay in place.
+    private const string Counted = "p{counter-increment:n}p::before{content:counter(n) '. '}.hot{color:red}.wide{padding:4px}.gone{display:none}"
+        + ".row{display:flex}q::before{content:open-quote}q::after{content:close-quote}";
+
+    private const string CountedBody = "<div id=list><p>a</p><p id=d>b</p></div><div id=menu class=gone><span id=item>item</span></div><div id=other><em id=e>x</em></div><div id=said><q>q</q></div><p>c</p>";
+
+    [Fact]
+    public void ChangesThatLeaveTheCountingAloneStayInPlace()
+    {
+        (InteractivePage p, MutableDocument md) = Load(Counted, CountedBody);
+        void Step(string what)
+        {
+            AssertSameAsFresh(p, md, what);
+            Assert.True(p.MutationRebuildCount == 0, what + ": " + p.LastMutationRebuildReason);
+        }
+
+        Find(md, "d").SetAttribute("class", "hot");
+        Step("restyle a counted element");
+        Find(md, "list").SetAttribute("class", "wide");
+        Step("restyle around counted elements");
+        Find(md, "menu").RemoveAttribute("class");
+        Step("show");
+        Find(md, "menu").SetAttribute("class", "gone");
+        Step("hide");
+        Find(md, "item").SetAttribute("class", "hot row");
+        Find(md, "other").AppendChild(Element(md, "span", "new", ("class", "wide")));
+        Step("insert");
+        Find(md, "other").AppendChild(Find(md, "e"));
+        Step("move");
+        Find(md, "other").RemoveChild(Find(md, "e"));
+        Step("remove");
+        Find(md, "d").FirstChild.ReplaceData(0, 1, "other words");
+        Step("text");
+    }
+
+    [Theory]
+    [InlineData("remove a counted element")]
+    [InlineData("insert a counted element")]
+    [InlineData("move a counted element")]
+    [InlineData("hide a counted element")]
+    [InlineData("hide around counted elements")]
+    [InlineData("insert around counted elements")]
+    [InlineData("insert a quotation")]
+    [InlineData("remove a quotation")]
+    [InlineData("change the language of a quotation")]
+    [InlineData("count by a custom property from above")]
+    public void ChangesThatReachTheCountingAreNumberedAsABuildDoes(string change)
+    {
+        (InteractivePage p, MutableDocument md) = Load(Counted + ".by{--step:5}p{counter-increment:n var(--step,1)}", CountedBody);
+        MutableNode list = Find(md, "list"), other = Find(md, "other"), d = Find(md, "d");
+        switch (change)
+        {
+            case "remove a counted element": list.RemoveChild(d); break;
+            case "insert a counted element": list.InsertBefore(Element(md, "p", "new"), list.FirstChild); break;
+            case "move a counted element": other.AppendChild(list.FirstChild); break;
+            case "hide a counted element": d.SetAttribute("class", "gone"); break;
+            case "hide around counted elements": list.SetAttribute("class", "gone"); break;
+            case "insert around counted elements":
+                MutableNode box = md.CreateElement("div");
+                box.AppendChild(Element(md, "p", "deep"));
+                other.AppendChild(box);
+                break;
+            case "insert a quotation": other.AppendChild(Element(md, "q", "new")); break;
+            case "remove a quotation": Find(md, "said").RemoveChild(Find(md, "said").FirstChild); break;
+            case "change the language of a quotation": Find(md, "said").SetAttribute("lang", "de"); break;
+            default: list.SetAttribute("class", "by"); break;
+        }
+
+        AssertSameAsFresh(p, md, change);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void RandomChangesOnACountingPageAreNumberedAsABuildDoes(int seed)
+    {
+        (InteractivePage p, MutableDocument md) = Load(Counted + ".reset{counter-reset:n 3}.inc{counter-increment:n 2}.by{--step:5}p{counter-increment:n var(--step,1)}li{display:list-item}ol{margin:0}",
+            CountedBody + "<ol id=ol><li>a</li><li>b</li></ol>");
+        var random = new Random(seed);
+        string[] containers = ["list", "menu", "other", "said", "ol"], tags = ["p", "span", "div", "q", "li", "ol"], classes = ["hot", "wide", "gone", "row", "reset", "inc", "by", ""];
+        for (int step = 0; step < 120; step++)
+        {
+            MutableNode box = Find(md, containers[random.Next(containers.Length)]);
+            var children = new List<MutableNode>();
+            for (MutableNode c = box.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                children.Add(c);
+            }
+
+            MutableNode child = children.Count == 0 ? default : children[random.Next(children.Count)];
+            int what = random.Next(5);
+            if (what == 0 || children.Count == 0)
+            {
+                MutableNode made = Element(md, tags[random.Next(tags.Length)], "n" + step, ("class", classes[random.Next(classes.Length)]));
+                box.InsertBefore(made, child);
+            }
+            else if (what == 1)
+            {
+                box.RemoveChild(child);
+            }
+            else if (what == 2)
+            {
+                MutableNode to = Find(md, containers[random.Next(containers.Length)]);
+                if (child.GetAttribute("id") is null && !to.Equals(box))
+                {
+                    to.AppendChild(child);
+                }
+            }
+            else
+            {
+                MutableNode target = what == 3 && child.Kind == NodeKind.Element ? child : box;
+                target.SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step);
+        }
     }
 
     [Fact]

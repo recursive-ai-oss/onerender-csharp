@@ -127,6 +127,9 @@ internal sealed class GeneratedContent
     /// <summary>Set by the front end when the markup needs the list-item counter (see <see cref="MentionsInMarkup"/>).</summary>
     public bool ForceCounters { get; set; }
 
+    /// <summary>Goes up each time a counter or the quotation depth is set, changed or read.</summary>
+    public int Uses { get; private set; }
+
     /// <summary>Whether counters are being tracked for this build.</summary>
     public bool CountersOn => _counters;
 
@@ -561,6 +564,7 @@ internal sealed class GeneratedContent
     // counter-reset / counter-increment / counter-set: [ <name> <integer>? ]+ . mode 0 reset, 1 increment, 2 set.
     private void ForEachCounter(string list, int defaultValue, int depth, int mode, Node owner)
     {
+        Uses++;
         int i = 0;
         string[] words = list.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         while (i < words.Length)
@@ -982,6 +986,7 @@ internal sealed class GeneratedContent
 
     private void ApplyStringSet(string value, Node owner)
     {
+        Uses++;
         // string-set: [ <custom-ident> <content-list> ]#
         foreach (string part in SplitTopLevel(value))
         {
@@ -1179,6 +1184,11 @@ internal sealed class GeneratedContent
 
     private void AppendItem(in GeneratedItem it, Node owner)
     {
+        if (it.Kind is not (GeneratedItemKind.Text or GeneratedItemKind.Attr or GeneratedItemKind.Leader))
+        {
+            Uses++;
+        }
+
         switch (it.Kind)
         {
             case GeneratedItemKind.Text:

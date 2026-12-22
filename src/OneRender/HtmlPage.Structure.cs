@@ -170,6 +170,12 @@ public sealed partial class HtmlPage
             {
                 // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
+                // Quotation marks left to the language (quotes: auto) change with it on boxes whose styles do not.
+                if (d.LocalName == "lang" && _front.UsesQuotes)
+                {
+                    return Fail("counters");
+                }
+
                 // A style attribute that starts to count turns the counters on for the whole page, which only a build does.
                 if (d.LocalName == "style" && !_front.UsesCounters && GeneratedContent.MarkupCounts(el))
                 {
@@ -188,9 +194,11 @@ public sealed partial class HtmlPage
             }
         }
 
-        // Counter values run through the whole document, so a page that uses them is built again when a change can reach them. Elements
-        // with display: none count nothing (CSS Lists 3 §4.5), so scripts, metadata and hidden content come and go in place.
-        if (_front.UsesCounters && (flatChanged || changes.Moved.Count > 0 || AnyCounts(st, removedStyled, restyled)))
+        // Counter values run through the whole document, so a page that uses them is built again when a change reaches what counts: a box
+        // that counts goes or moves, or one counts differently. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
+        // scripts, metadata and hidden content come and go in place.
+        if (_front.UsesCounters && (flatChanged || (_front.CountsInPlace ? CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
+            : changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled))))
         {
             return Fail("counters");
         }
@@ -511,7 +519,7 @@ public sealed partial class HtmlPage
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
     {
-        if (_front!.UsesCounters)
+        if (_front!.UsesCounters && !_front.CountsInPlace)
         {
             return Fail("counters");
         }
@@ -568,10 +576,20 @@ public sealed partial class HtmlPage
                 return Fail("display changed in special content");
             }
 
+            if (_front.UsesCounters && _front.SubtreeCounts(node))
+            {
+                return Fail("counters");
+            }
+
             int next = st.NextSiblingOf(node);
             ForgetDetails(st, node);
             st.Remove(st.Make(node));
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
+            if (_front.UsesCounters && _front.CountedInSubtree)
+            {
+                return Fail("counters");
+            }
+
             if (made >= 0 && next >= 0)
             {
                 st.Move(st.Make(made), st.Make(parent), st.Make(next));
@@ -607,8 +625,48 @@ public sealed partial class HtmlPage
         }
     }
 
-    // Whether a removed or restyled node has a box that could set, reset or increment a counter.
-    private static bool AnyCounts(StyledTree st, List<int> removed, ReadOnlySpan<int> restyled)
+    // Whether a removed or moved node holds a box that counts, or a restyled one would count differently.
+    private bool CountingChanged(StyledTree st, StyleSource styles, List<int> removed, ReadOnlySpan<int> moved, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer)
+    {
+        foreach (int r in removed)
+        {
+            if (_front!.SubtreeCounts(r))
+            {
+                return true;
+            }
+        }
+
+        foreach (int m in moved)
+        {
+            if (m >= 0 && _front!.SubtreeCounts(m))
+            {
+                return true;
+            }
+        }
+
+        foreach (int index in restyled)
+        {
+            StyledNode n = st.FindBySource(index);
+            if (!n.IsNull && !_front!.CountsAsBefore(n.Index, styles))
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < (pseudoMayDiffer?.Count ?? 0); i++)
+        {
+            StyledNode n = st.FindBySource(pseudoMayDiffer![i]);
+            if (!n.IsNull && !_front!.CountsAsBefore(n.Index, styles))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // For pages whose strings or target references read the text of the document: whether a box was removed or restyled at all.
+    private static bool AnyBox(StyledTree st, List<int> removed, ReadOnlySpan<int> restyled)
     {
         foreach (int r in removed)
         {
@@ -791,13 +849,13 @@ public sealed partial class HtmlPage
         }
         else
         {
-            if (_front.UsesCounters && view.GetStyle(node).Display.Kind != DisplayKind.None)
+            if (_front.UsesCounters && !_front.CountsInPlace && view.GetStyle(node).Display.Kind != DisplayKind.None)
             {
                 return Fail("counters");
             }
 
             idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
-            if (_front.NeedsCounters)
+            if (_front.NeedsCounters || (_front.UsesCounters && _front.CountedInSubtree))
             {
                 return Fail("counters");
             }

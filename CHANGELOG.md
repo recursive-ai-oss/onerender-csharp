@@ -14,7 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Interactive pages update far more in place: hover and other states on pages whose `::before`, `::after` or `::marker` rules read them, class and attribute changes that move those boxes, `display` changing to or from `none`, `img` attributes, late images, and scripts or hidden content coming and going on pages with counters no longer lay the whole page out again. A recomputed cascade is computed once, and still images are decoded when first drawn.
-- A page whose style sheets only spell words such as `counter`, `list-item` or `-quote` in class names or comments, or make ordinary list items with `display: list-item`, now updates in place after script changes; counters are decided from the declarations.
+- A page whose style sheets only spell words such as `counter`, `list-item` or `-quote` in class names or comments, or make ordinary list items with `display: list-item`, now updates in place after script changes; counters are decided from the declarations. Pages that do use counters or quotation marks update in place too, unless the change reaches a box that counts or what one counts.
 - An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
 - Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
 - Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).

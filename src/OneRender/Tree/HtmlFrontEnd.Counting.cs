@@ -1,0 +1,135 @@
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender.Tree;
+
+// What a page with counters needs to know to take a change in place. Counter values and the depth of quotation marks run through the whole
+// document (CSS Lists 3 section 4, CSS Generated Content 3 section 3), and only a build walks all of it. A change that leaves every box
+// that counts where it is, counting what it did, leaves every value as it was.
+public sealed partial class HtmlFrontEnd
+{
+    // Styled nodes whose building set, changed or read a counter or a quotation depth. A reused slot is cleared when its new node is made.
+    private readonly HashSet<int> _counted = [];
+
+    /// <summary>
+    /// Whether a change that leaves the counting alone can be applied to the built page. Strings and target references read text from
+    /// anywhere in the document, and paged builds are never updated, so those stay with a full build.
+    /// </summary>
+    internal bool CountsInPlace => References is null && (_use & (SheetUse.Strings | SheetUse.Targets)) == 0;
+
+    /// <summary>Whether quotation marks are generated, whose characters follow the language of the content around them.</summary>
+    internal bool UsesQuotes => (_use & SheetUse.Quotes) != 0;
+
+    /// <summary>Set by <see cref="BuildSubtree"/> when what it built counts, which only a full build numbers correctly.</summary>
+    internal bool CountedInSubtree { get; private set; }
+
+    private int CounterUses => _gc?.Uses ?? 0;
+
+    private void NoteCounted(int idx, int usesBefore)
+    {
+        if (CounterUses != usesBefore)
+        {
+            _counted.Add(idx);
+        }
+    }
+
+    /// <summary>Whether a styled node or anything under it counts.</summary>
+    internal bool SubtreeCounts(int idx)
+    {
+        if (_counted.Count == 0)
+        {
+            return false;
+        }
+
+        for (int n = idx; n >= 0;)
+        {
+            if (_counted.Contains(n))
+            {
+                return true;
+            }
+
+            if (_tree.FirstChildOf(n) >= 0)
+            {
+                n = _tree.FirstChildOf(n);
+                continue;
+            }
+
+            while (n != idx && _tree.NextSiblingOf(n) < 0)
+            {
+                n = _tree.ParentOf(n);
+            }
+
+            n = n == idx ? -1 : _tree.NextSiblingOf(n);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a built element and its generated boxes count the same under a new view of the cascade as under the styles they were last
+    /// given. To be asked before the styled tree is restyled.
+    /// </summary>
+    internal bool CountsAsBefore(int idx, StyleSource styles)
+    {
+        int source = _tree.SourceIndexOf(idx);
+        if (source < 0 || _tree.KindOf(idx) != (byte)StyledNodeKind.Element)
+        {
+            return true;
+        }
+
+        Node element = styles.Document.GetNode(source);
+        ComputedStyle? was = _tree.ComputedSourceOf(idx);
+        if (was is null || Counting.Of(was, false) != Counting.Of(styles.GetStyle(element), false))
+        {
+            return false;
+        }
+
+        for (int c = _tree.FirstChildOf(idx); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            PseudoElementKind kind;
+            switch ((StyledNodeKind)_tree.KindOf(c))
+            {
+                case StyledNodeKind.Before:
+                    kind = PseudoElementKind.Before;
+                    break;
+                case StyledNodeKind.After:
+                    kind = PseudoElementKind.After;
+                    break;
+                case StyledNodeKind.Marker:
+                    kind = PseudoElementKind.Marker;
+                    break;
+                default:
+                    continue;
+            }
+
+            ComputedStyle? then = _tree.ComputedSourceOf(c), now = styles.GetPseudoStyle(element, kind);
+            if (!ReferenceEquals(then, now) && (then is null || now is null || Counting.Of(then, true) != Counting.Of(now, true)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The declarations of one box that reach counters or quotation marks. The display matters only for a box that counts, or a generated
+    // one, so that showing and hiding other elements stays in place.
+    private readonly record struct Counting(string? Reset, string? Increment, string? Set, bool ListItem, string Type, string Contain, string? Display, string? Content, string? Quotes)
+    {
+        public static Counting Of(ComputedStyle cs, bool generated)
+        {
+            string? reset = Value(cs, "counter-reset"), increment = Value(cs, "counter-increment"), set = Value(cs, "counter-set");
+            string display = cs.GetPropertyValue("display");
+            bool listItem = display.Contains("list-item", StringComparison.Ordinal);
+            bool counts = generated || listItem || reset is not null || increment is not null || set is not null;
+            return new Counting(reset, increment, set, listItem, cs.GetPropertyValue("list-style-type"), cs.GetPropertyValue("contain"),
+                counts ? display : null, generated ? cs.GetPropertyValue("content") : null, generated ? cs.GetPropertyValue("quotes") : null);
+        }
+
+        private static string? Value(ComputedStyle cs, string property)
+        {
+            StyleValue? v = cs.GetValue(property);
+            return v is null || v.IsInitial ? null : v.Text;
+        }
+    }
+}

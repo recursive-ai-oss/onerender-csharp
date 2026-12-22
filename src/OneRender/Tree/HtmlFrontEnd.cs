@@ -96,6 +96,7 @@ public sealed partial class HtmlFrontEnd
     {
         Document doc = styles.Document;
         _inSubtree = false;
+        _counted.Clear();
         _tree.Clear();
         _resetsAtBuild = _tree.Styles.Resets;
         _generatedStale = false;
@@ -373,6 +374,7 @@ public sealed partial class HtmlFrontEnd
         // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
         _listCounts.Clear();
         _inSubtree = true;
+        int uses = CounterUses;
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
         int idx = AddElement(styles, element, parentIdx, depth);
         if (idx >= 0 && ShouldDescend(idx))
@@ -405,6 +407,7 @@ public sealed partial class HtmlFrontEnd
 
         _pendingForeign = null;
         _popupParent = -1;
+        CountedInSubtree = CounterUses != uses;
         return idx;
     }
 
@@ -634,7 +637,9 @@ public sealed partial class HtmlFrontEnd
 
         if (_gcConfigured && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
+            int uses = CounterUses;
             _gc!.Enter(cs, element, depth, false);
+            NoteCounted(idx, uses);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Length is 2 or 3 or 5 or 8 && IsSpanTag(tag))
@@ -823,6 +828,7 @@ public sealed partial class HtmlFrontEnd
 
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
+            int uses = CounterUses;
             _listOrdinal = NextListOrdinal(element, parentIdx);
             if (!_counting && (_use & SheetUse.ListItemText) != 0 && ShowsNumber(in table[_tree.StyleOf(idx)]) && !IsInList(element, parentIdx))
             {
@@ -840,6 +846,8 @@ public sealed partial class HtmlFrontEnd
             {
                 CreatePseudoNode(StyledNodeKind.Marker, marker, idx, element, depth + 1);
             }
+
+            NoteCounted(idx, uses);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Equals("details", StringComparison.Ordinal))
@@ -1291,6 +1299,7 @@ public sealed partial class HtmlFrontEnd
         {
             _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
+            int uses = CounterUses;
             if (_gcConfigured)
             {
                 _gc!.Enter(cs, owner, depth, true);
@@ -1351,6 +1360,7 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
+            NoteCounted(idx, uses);
             if (_gcConfigured)
             {
                 _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
@@ -1456,6 +1466,7 @@ public sealed partial class HtmlFrontEnd
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {
+            _counted.Remove(idx);
             _tree.SetComputedSource(idx, cs);
         }
 
