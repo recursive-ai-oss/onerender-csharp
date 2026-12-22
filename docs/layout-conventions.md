@@ -74,6 +74,8 @@ Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser h
 
 **100% is not cut.** A percentage width is cut to the grid, except when the result equals its containing width: text advances are not on the grid, and cutting `width: 100%` or `max-width: 100%` of a box that shrink-wrapped its text made the child up to 1/64 px narrower than the text, which wrapped it. Evidence: Chrome 156 makes `<div style="display:inline-block"><div style="max-width:100%">Go now</div></div>` one line tall.
 
+**A broken image that lacks a dimension is an ordinary box.** HTML rendering §15.4.1 has an image that represents nothing behave as an empty inline element. Outside quirks mode, an `img` that names a source the host cannot supply and does not have both a width and a height is not replaced content. With no `alt` attribute it holds the 16 px icon (min-width and min-height 16 px); with `alt=""` it is empty. So a `display: block` one fills its container and takes a given height, an inline-block one takes whichever dimension is given, and an inline one takes neither; no aspect ratio is kept. With both dimensions it is a box of that size. Evidence: Chrome 156 boxes of `<img src=x.png>` with each dimension, minimum and maximum, as inline, inline-block and block.
+
 ## Line breaking where the browser differs from UAX #14
 
 OneFont follows UAX #14. The browser breaks at a few more places and at a few fewer; the engine adjusts the opportunities after OneFont returns them (`InlineWorker.AdjustOpportunities`). Each row was measured as the width of `width: min-content` text in Chrome 156 (`testdata/chrome-probes/breaks`, `slash`).

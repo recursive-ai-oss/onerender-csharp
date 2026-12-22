@@ -65,4 +65,22 @@ public class RealPageInlineTests
         page.SetAttribute(Ix.Id(page, "a"), "style", "display:block;height:30px");
         Assert.Equal((0, 30), (page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Width, page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Height));
     }
+
+    // HTML rendering 15.4.1, as the reference browser lays it out: an image that failed to load is replaced content only when both of its
+    // dimensions are given. Otherwise it is an ordinary box, holding a 16 px icon when it has no alt attribute.
+    [Theory]
+    [InlineData("<img src=x width=40>", 16, 16)]
+    [InlineData("<img src=x style='width:100%'>", 16, 16)]
+    [InlineData("<img src=x width=40 height=30>", 40, 30)]
+    [InlineData("<img src=x width=40 style='display:block'>", 40, 16)]
+    [InlineData("<img src=x height=40 style='display:block'>", 800, 40)]
+    [InlineData("<img src=x alt='' style='display:block'>", 800, 0)]
+    [InlineData("<img src=x alt='' height=40 style='display:inline-block'>", 0, 40)]
+    [InlineData("<img src=x alt='' width=40>", 0, 0)]
+    public void ABrokenImageMissingADimensionIsAnOrdinaryBox(string body, double width, double height)
+    {
+        ElementBox box = Lay(body)["0/1/0"];
+        Assert.Equal(width, box.Width, 3);
+        Assert.Equal(height, box.Height, 3);
+    }
 }

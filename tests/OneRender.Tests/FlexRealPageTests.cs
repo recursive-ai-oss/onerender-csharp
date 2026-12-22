@@ -31,8 +31,9 @@ public class FlexRealPageTests
     [Fact]
     public void AnImageStretchesToAHeightThatComesFromTheAspectRatio()
     {
-        const string Image = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
-        string dump = Layout("<section style='display:flex;width:400px;aspect-ratio:2/1'><img src=\"" + Image + "\"></section>");
+        var store = new ImageStore(_ => "<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>"u8.ToArray());
+        string dump = InteractivePage.Create("<!DOCTYPE html><style>body{margin:0}</style><section style='display:flex;width:400px;aspect-ratio:2/1'><img src=a.svg></section>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Replaced = store }).Page.Fragments.Dump();
         Assert.Contains("200 x 200]", dump);
     }
 }

@@ -225,10 +225,41 @@ public sealed partial class HtmlFrontEnd
             return table.Derive(style, in v);
         }
 
+        // Without both dimensions, outside quirks mode, the broken image is not replaced content but an ordinary box, holding the icon when there is
+        // no alt attribute and nothing when it is empty: a block fills its container, and an inline one takes no width or height.
+        bool hasSource = NamesAnImage(element);
+        if (!(widthGiven && heightGiven) && hasSource && _tree.SourceDocument?.Mode != RecursiveAI.OneHtml.QuirksMode.Quirks)
+        {
+            bool icon = !HasAttributeNamed(element, "alt");
+            v.BrokenImage = icon ? (byte)3 : (byte)5;
+            if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+            {
+                v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                v.Width = v.Height = Length.Auto;
+                v.AspectRatioAuto = false;
+                v.AspectRatioWidth = v.AspectRatioHeight = 0;
+            }
+
+            if (icon)
+            {
+                double side = 16 * v.Zoom;
+                if ((v.Width.IsAuto || v.Width.IsPercentage) && v.MinWidth.IsAuto)
+                {
+                    v.MinWidth = Length.FromPx(v.MaxWidth.Kind == LengthKind.Px ? Math.Min(side, v.MaxWidth.Value) : side);
+                }
+
+                if ((v.Height.IsAuto || v.Height.IsPercentage) && v.MinHeight.IsAuto)
+                {
+                    v.MinHeight = Length.FromPx(v.MaxHeight.Kind == LengthKind.Px ? Math.Min(side, v.MaxHeight.Value) : side);
+                }
+            }
+
+            return table.Derive(style, in v);
+        }
+
         // HTML rendering §15.4.1: without alt text a broken image is its own box when both sizes are given, with a 1 px border and the icon
         // when the box is at least 18 px each way. An axis left open is the icon's 16 px if the author wrote no alt attribute at all (an empty
         // alt makes it nothing).
-        bool hasSource = NamesAnImage(element);
         if (widthGiven && heightGiven)
         {
             if (hasSource)
