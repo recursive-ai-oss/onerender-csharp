@@ -1,3 +1,4 @@
+using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Style;
@@ -123,6 +124,12 @@ internal sealed class PositionTryRules
         var stack = new Stack<IEnumerator<CssNode>>();
         foreach (StyleSheetInfo info in styles.Sheets)
         {
+            // Most pages have no such rule, and walking every sheet for one reads each media query again.
+            if (!info.Sheet.Mentions("position-try"))
+            {
+                continue;
+            }
+
             stack.Push(((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator());
             while (stack.Count > 0)
             {

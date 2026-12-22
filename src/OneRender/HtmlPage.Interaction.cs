@@ -490,9 +490,9 @@ public sealed partial class HtmlPage
     {
         foreach (StyleSheetInfo info in styles.Sheets)
         {
-            string t = info.Sheet.Text;
-            faces |= t.Contains("@font-face", StringComparison.OrdinalIgnoreCase);
-            conditional |= info.IsImport || t.Contains("@media", StringComparison.OrdinalIgnoreCase);
+            Stylesheet t = info.Sheet;
+            faces |= t.Mentions("@font-face");
+            conditional |= info.IsImport || t.Mentions("@media");
         }
     }
 
@@ -656,10 +656,10 @@ public sealed partial class HtmlPage
                 continue;
             }
 
-            string t = info.Sheet.Text;
+            Stylesheet t = info.Sheet;
             foreach (string name in OtherPseudoElementNames)
             {
-                if (t.Contains(name, StringComparison.OrdinalIgnoreCase))
+                if (t.Mentions(name))
                 {
                     return false;
                 }
@@ -667,7 +667,7 @@ public sealed partial class HtmlPage
 
             foreach (string name in SliderPartNames)
             {
-                if (t.Contains(name, StringComparison.OrdinalIgnoreCase))
+                if (t.Mentions(name))
                 {
                     slider = true;
                 }
@@ -694,9 +694,9 @@ public sealed partial class HtmlPage
                     continue;
                 }
 
-                string t = info.Sheet.Text;
-                if (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase) || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("first-l", StringComparison.OrdinalIgnoreCase)
-                    || t.Contains("counter", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase))
+                Stylesheet t = info.Sheet;
+                if (t.Mentions("before") || t.Mentions("after") || t.Mentions("marker") || t.Mentions("first-l")
+                    || t.Mentions("counter") || t.Mentions("content"))
                 {
                     _generatedRules = true;
                     break;

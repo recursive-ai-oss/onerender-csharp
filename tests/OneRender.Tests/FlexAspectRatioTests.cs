@@ -36,6 +36,17 @@ public class FlexAspectRatioTests
     public void ContentThatIsTallerThanTheRatioStretchesTheContainer() =>
         Assert.Equal(260, HeightOf("display:flex;width:300px;aspect-ratio:2", "<div style='height:260px'></div>"));
 
+    [Theory]
+    [InlineData("", "<div id=i></div>", 225)]
+    [InlineData("", "<div id=i><div style='height:400px'></div></div>", 225)]
+    [InlineData("align-items:flex-start;", "<div id=i><div style='height:400px'></div></div>", 400)]
+    public void AStretchedItemTakesTheRatiosHeightAndWhatItHoldsDoesNotAddToIt(string extra, string inner, double expected)
+    {
+        InteractivePage p = Ix.Page("<div style='width:400px'><div id=c style='display:flex;" + extra + "aspect-ratio:16/9'>" + inner + "</div></div>", 600, 600);
+        Assert.Equal(expected, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Height);
+        Assert.Equal(expected, p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Height);
+    }
+
     [Fact]
     public void APaddedBorderBoxContainerKeepsTheRatioOfItsBorderBox() =>
         Assert.Equal(100, HeightOf("display:flex;box-sizing:border-box;width:200px;padding:10px;aspect-ratio:2"));

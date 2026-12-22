@@ -1,6 +1,7 @@
 using System.Text;
 using OneRender.Forms;
 using OneRender.Tree;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
@@ -282,7 +283,7 @@ public sealed partial class InteractivePage
     {
         foreach (StyleSheetInfo info in _view.Sheets)
         {
-            if (info.Sheet.Text.Contains(":empty", StringComparison.OrdinalIgnoreCase) || info.Sheet.Text.Contains(":has(", StringComparison.OrdinalIgnoreCase))
+            if (info.Sheet.Mentions(":empty") || info.Sheet.Mentions(":has("))
             {
                 return true;
             }
@@ -301,7 +302,7 @@ public sealed partial class InteractivePage
             _emptySelector = false;
             foreach (StyleSheetInfo info in sheets)
             {
-                if (info.Sheet.Text.Contains(":empty", StringComparison.OrdinalIgnoreCase))
+                if (info.Sheet.Mentions(":empty"))
                 {
                     _emptySelector = true;
                     break;
