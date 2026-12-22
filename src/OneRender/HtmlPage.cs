@@ -75,10 +75,16 @@ public sealed class HtmlPageOptions
 
     /// <summary>
     /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
-    /// <c>height</c> attributes (the engine draws no canvas content), and a <c>noscript</c> element is not rendered. False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
-    /// unknown inline element and its fallback content is shown, as is a <c>noscript</c> element.
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>
+    /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
+    /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// </summary>
+    public bool HostRunsScripts { get; init; }
 
     /// <summary>The layout to run; null uses <see cref="BlockLayoutEngine"/>.</summary>
     public ILayoutEngine? Layout { get; init; }
@@ -223,6 +229,7 @@ public sealed class HtmlPageOptions
         PrintMedia = PrintMedia,
         Scrollbars = Scrollbars,
         ScriptingEnabled = ScriptingEnabled,
+        HostRunsScripts = HostRunsScripts,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = Media,
@@ -252,6 +259,7 @@ public sealed class HtmlPageOptions
         PrintMedia = PrintMedia,
         Scrollbars = Scrollbars,
         ScriptingEnabled = ScriptingEnabled,
+        HostRunsScripts = HostRunsScripts,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = replaceEnvironment ? media : Media,
@@ -772,7 +780,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
-        var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
+        var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, HostRunsScripts = options.HostRunsScripts, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
         front.BuildFor(styles, document, cancellationToken);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
