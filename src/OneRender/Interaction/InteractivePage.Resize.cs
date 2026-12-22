@@ -64,7 +64,7 @@ public sealed partial class InteractivePage
         for (int f = hitFragment; f >= 0; f = _hits.ContainingOf(f))
         {
             Box box = _page.Boxes.Make(_page.Fragments.Make(f).Box.Index);
-            if (box.IsNull || box.Node.IsNull)
+            if (box.IsNull || box.Node.IsNull || box.Node.Kind != StyledNodeKind.Element)
             {
                 continue;
             }

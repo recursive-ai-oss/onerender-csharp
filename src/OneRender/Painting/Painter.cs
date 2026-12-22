@@ -943,7 +943,10 @@ public sealed partial class Painter
         bool zApplies = positioned || item;
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
-            || v.TopLayerOrder > 0;
+            || v.TopLayerOrder > 0
+            // The resize handle of a scroll container lies above its content, positioned and composited descendants included, as browsers
+            // draw it: such a box paints them inside its own context.
+            || (v.Ext.Resize != 0 && v.Control != Forms.ControlKind.TextArea && (_flags[i] & FlagScroller) != 0 && !_noResizeHandle);
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
