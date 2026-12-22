@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-22
+
+### Fixed
+
+- Content slotted into a modal dialog that sits in a shadow tree can be clicked and focused. Opening such a dialog with `showModal()` made the slotted content inert along with the page behind it, because the check for what is inside the dialog did not follow slots (since 1.8.0).
+
 ## [1.8.1] - 2026-12-14
 
 ### Changed
