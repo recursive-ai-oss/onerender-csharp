@@ -742,10 +742,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!double.IsNaN(t.RatioH))
         {
-            // CSS Sizing 4 §5: an auto block size with a definite inline size follows the preferred aspect ratio; unless the box scrolls or
-            // has an explicit min-height, its content size is the automatic minimum.
-            bool contentMinimum = (t.Flags & FrameFlags.ScrollContainer) == 0 && _boxes.Make(t.Box).Values.MinHeight.Kind == LengthKind.Auto;
-            contentH = Math.Max(t.MinH, Math.Min(t.MaxH, contentMinimum ? Math.Max(t.RatioH, contentH) : t.RatioH));
+            contentH = RatioSize(in t, contentH);
         }
 
         if (double.IsNaN(t.InflowEnd))
@@ -969,6 +966,14 @@ public sealed partial class BlockLayoutEngine
 
             _memo[i] = m;
         }
+    }
+
+    // CSS Sizing 4 §5: an auto block size with a definite inline size follows the preferred aspect ratio; unless the box scrolls or has
+    // an explicit min-height, its content size is the automatic minimum.
+    private double RatioSize(in Frame t, double content)
+    {
+        bool contentMinimum = (t.Flags & FrameFlags.ScrollContainer) == 0 && _boxes.Make(t.Box).Values.MinHeight.Kind == LengthKind.Auto;
+        return Math.Max(t.MinH, Math.Min(t.MaxH, contentMinimum ? Math.Max(t.RatioH, content) : t.RatioH));
     }
 
     /// <summary>The border-box size of a replaced item that the flex algorithm has resized (the ratio carries the other side).</summary>

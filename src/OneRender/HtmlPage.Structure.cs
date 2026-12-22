@@ -39,9 +39,9 @@ public sealed partial class HtmlPage
             _generatedPseudoRules = false;
             foreach (StyleSheetInfo info in styles.Sheets)
             {
-                string t = info.Sheet.Text;
-                if (info.Origin == StyleOrigin.Author && (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase)
-                    || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                Stylesheet t = info.Sheet;
+                if (info.Origin == StyleOrigin.Author && (t.Mentions("before") || t.Mentions("after")
+                    || t.Mentions("marker") || t.Mentions("counter")))
                 {
                     _generatedPseudoRules = true;
                     break;

@@ -12,12 +12,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Building a page no longer reads the whole text of its style sheets again each time.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
 - Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.
 
 ### Fixed
 
+- A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
 - Tab and Shift+Tab move into and out of frames, `InsertText` reaches the focused frame, a wheel turn a frame cannot use scrolls the page without a `wheel` event there, and a removed frame no longer keeps focus.
 - A frame added by a script to a page that had none takes input, and a frame shows its caret and open drop-down list.

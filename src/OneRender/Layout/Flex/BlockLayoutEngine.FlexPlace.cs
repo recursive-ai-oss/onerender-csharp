@@ -130,7 +130,7 @@ public sealed partial class BlockLayoutEngine
                 double outer = it.HypoCross + it.CS + it.CE;
                 if ((it.Flags & BaselineFlag) == 0)
                 {
-                    if (it.Align != AlignKind.Stretch || !double.IsNaN(it.CrossStyle) || (it.AutoMask & 12) != 0 || !(row && !fx.Wrap && !double.IsNaN(fx.CrossSize)))
+                    if (it.Align != AlignKind.Stretch || !double.IsNaN(it.CrossStyle) || (it.AutoMask & 12) != 0 || !(row && !fx.Wrap && (!double.IsNaN(fx.CrossSize) || !double.IsNaN(fx.RatioCross))))
                     {
                         maxOuter = Math.Max(maxOuter, outer);
                     }
@@ -196,6 +196,13 @@ public sealed partial class BlockLayoutEngine
                 if (!fx.Wrap)
                 {
                     line.Cross = Clamp(line.Cross, fx.MinCross, fx.MaxCross);
+
+                    // CSS Sizing 4 §5: a row's height that follows the preferred aspect ratio is known before its items are stretched, and
+                    // what a stretched item holds does not make it taller (measured in Chrome).
+                    if (fx.Row && !double.IsNaN(fx.RatioCross))
+                    {
+                        line.Cross = RatioSize(in _frames[fx.FrameIdx], line.Cross);
+                    }
                 }
             }
 
