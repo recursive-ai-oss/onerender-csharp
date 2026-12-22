@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- For hosts that run these steps themselves: `InteractivePage.HostRunsInvokers` (off by default) stops a click from running `popovertarget` and `commandfor` activation, and a `SetSelection` overload can skip the `select` event.
 - Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
 
