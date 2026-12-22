@@ -489,7 +489,9 @@ public sealed partial class BlockLayoutEngine
             // automatic minimum, which Flexbox §4.5 clamps).
             it.Flags |= MinKeywordFlag;
         }
-        if (it.Align == AlignKind.Stretch && double.IsNaN(crossS) && (row ? iv.Height : iv.Width).Kind is not (LengthKind.Auto or LengthKind.Stretch))
+        if (it.Align == AlignKind.Stretch && double.IsNaN(crossS) && (row ? iv.Height : iv.Width) is var cross
+            && !(row ? iv.HeightIsIntrinsic : iv.WidthIsIntrinsic)
+            && (cross.Kind is LengthKind.Percent or LengthKind.Calc || (cross.IsIntrinsicKeyword && cross.Kind != LengthKind.Stretch)))
         {
             // Flexbox §8.3: stretch needs a computed cross size of auto; a percentage that behaves as auto (its basis is indefinite) is not auto,
             // and neither is a sizing keyword such as fit-content.
