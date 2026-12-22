@@ -554,7 +554,7 @@ public sealed partial class BlockLayoutEngine
 
             if ((boxes.BarsOf(parentBox) & ScrollbarBits.Vertical) != 0)
             {
-                cbw -= ScrollbarBits.Thickness(in ppv);
+                cbw -= ScrollbarBits.Width(in ppv);
             }
         }
 

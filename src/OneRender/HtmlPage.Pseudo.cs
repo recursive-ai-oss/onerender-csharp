@@ -214,6 +214,11 @@ public sealed partial class HtmlPage
                 }
             }
 
+            if (st.KindOf(node) == (byte)StyledNodeKind.Element && _front is not null && _front.ScrollbarMoved(st, styles, node))
+            {
+                st.MarkStyleDirty(node);
+            }
+
             if (st.KindOf(node) == (byte)StyledNodeKind.Element && st.SourceIndexOf(node) >= 0 && ComparePseudoBoxes(st, styles, node, false) == PseudoChange.Rebuild)
             {
                 (stale ??= []).Add(node);

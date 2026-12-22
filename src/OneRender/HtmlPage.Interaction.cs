@@ -638,7 +638,7 @@ public sealed partial class HtmlPage
 
     private static readonly string[] SliderPartNames = ["slider-thumb", "slider-track", "slider-fill", "slider-runnable-track", "range-thumb", "range-track", "range-progress"];
 
-    private static readonly string[] OtherPseudoElementNames = ["before", "after", "marker", "placeholder", "selection", "first-line", "first-letter", "backdrop", "file-selector"];
+    private static readonly string[] OtherPseudoElementNames = ["before", "after", "marker", "placeholder", "selection", "first-line", "first-letter", "backdrop", "file-selector", "-webkit-scrollbar"];
 
     // True when the author sheets mention range parts and no other pseudo-element. A text scan: a false "no" only costs the in-place path.
     internal static bool DynamicPseudoRulesAreSliderOnly(StyleSource styles)

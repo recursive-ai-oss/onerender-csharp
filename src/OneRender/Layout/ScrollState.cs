@@ -397,19 +397,19 @@ public sealed class ScrollState
 
         // The viewport's scrollbars take room from the area the document is shown in.
         byte bars = fragments.Boxes.ViewportBars;
-        double thickness = bars == 0 ? 0 : ScrollbarBits.Thickness(in fragments.Boxes.Root.Values);
+        (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(fragments.Boxes);
         // The root's overflow is in the root's own space; its margins put that space away from the canvas origin.
         Rect ov = fragments.OverflowOf(0);
         Rect rootBox = fragments.BorderBoxOf(0);
         ov = new Rect(ov.X + rootBox.X, ov.Y + rootBox.Y, ov.Width, ov.Height);
-        double maxY = ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? thickness : 0));
+        double maxY = ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
         if (ViewportOverflow.StartsAtRight(fragments.Boxes))
         {
             // The page starts at the right edge: what lies past it cannot be reached, what lies to the left can (negative positions).
             return new ScrollRange(Math.Min(0, ov.X), 0, 0, maxY);
         }
 
-        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? thickness : 0)), 0, maxY);
+        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? barWidth : 0)), 0, maxY);
     }
 
     /// <summary>A scroll container's position after clamping to what it can reach.</summary>
