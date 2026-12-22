@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
             {
                 string t = info.Sheet.Text;
                 if (info.Origin == StyleOrigin.Author && (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase)
-                    || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                    || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("counter", StringComparison.OrdinalIgnoreCase) || t.Contains("-webkit-scrollbar", StringComparison.OrdinalIgnoreCase)))
                 {
                     _generatedPseudoRules = true;
                     break;
@@ -443,6 +443,11 @@ public sealed partial class HtmlPage
             foreach (int index in pseudoMayDiffer ?? [.. restyled])
             {
                 StyledNode sn = st.FindBySource(index);
+                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front.ScrollbarMoved(st, styles, sn.Index))
+                {
+                    st.MarkStyleDirty(sn.Index);
+                }
+
                 if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && ComparePseudoBoxes(st, styles, sn.Index, edited?.Contains(index) == true) == PseudoChange.Rebuild)
                 {
                     (stalePseudo ??= []).Add(sn.Index);

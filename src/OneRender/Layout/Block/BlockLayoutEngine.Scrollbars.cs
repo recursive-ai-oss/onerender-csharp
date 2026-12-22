@@ -95,7 +95,7 @@ public sealed partial class BlockLayoutEngine
         {
             ViewportOverflow.Resolve(boxes, out OverflowKind vox, out OverflowKind voy, out _);
             ref readonly ComputedValues rv = ref boxes.Root.Values;
-            double t = ScrollbarBits.Thickness(in rv);
+            (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(boxes);
             byte used = boxes.ViewportBars;
             // The root's overflow is in the root's own space; its margins put that space away from the canvas origin.
             Rect rootBox = output.BorderBoxOf(0);
@@ -106,7 +106,7 @@ public sealed partial class BlockLayoutEngine
             double clientH = input.AvailableHeight - vgb;
             // A page that starts at the right edge (a right-to-left direction) can only be scrolled toward the left.
             bool exceedsX = ViewportOverflow.StartsAtRight(boxes) ? ov.X < vgl - 0.001 : ov.Right > clientW + 0.001;
-            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, t, ov.Bottom > clientH + 0.001, exceedsX);
+            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, barWidth, barHeight, ov.Bottom > clientH + 0.001, exceedsX);
         }
         else
         {
@@ -177,7 +177,7 @@ public sealed partial class BlockLayoutEngine
         bool exceedsX = !fitsWithoutBars && (rtl
             ? t.OvL < border.Left + t.GutL - 0.001
             : t.OvR > t.W - border.Right - t.GutR + 0.001);
-        SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
+        SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
     }
 
     // Overflow 3 §2.2: an absolutely positioned descendant is placed after its containing block has closed, so the bars the box wants are
@@ -211,6 +211,6 @@ public sealed partial class BlockLayoutEngine
             && (rtl ? ov.X >= border.Left + stableL - 0.001 : ov.Right <= bb.Width - border.Right - stableR + 0.001);
         bool exceedsY = !fitsWithoutBars && (up ? ov.Y < border.Top - 0.001 : ov.Bottom > bb.Height - border.Bottom - gb + 0.001);
         bool exceedsX = !fitsWithoutBars && (rtl ? ov.X < border.Left + gl - 0.001 : ov.Right > bb.Width - border.Right - gr + 0.001);
-        SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
+        SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
     }
 }
