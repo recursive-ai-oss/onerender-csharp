@@ -175,6 +175,12 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 - Modified: these are Latin subsets in WOFF2 as served for the web, not the upstream release files, and are kept only as test inputs.
 - SHA-256: `newsreader-latin-opsz-normal.woff2` 6e4f2958…ef401d101, `newsreader-latin-opsz-italic.woff2` 5dfcd10d…fc9597506, `schibsted-grotesk-latin-arrows-wght.woff2` 9e0c6062…df4004194 (full values: `sha256sum testdata/fonts/variable/*`).
 
+`testdata/fonts/variable/noto-sans/` holds one more variable font used by those tests, with its OFL.txt; it is never part of any package.
+
+- `NotoSans-Variable-Subset.ttf`: Noto Sans (variable `wdth` and `wght`), copyright 2022 The Noto Project Authors, <https://github.com/notofonts/latin-greek-cyrillic>, SIL Open Font License 1.1 (`OFL.txt` in that folder).
+- Modified: a subset of the upstream font with fewer glyphs, kept only as a test input.
+- SHA-256: 0d3fe0787b88bf4606b9a317a51dc02ad872cb5bd9151d93d3d324db9f1052f7.
+
 ## Sample style sheet
 
 `samples/InvoiceApp/wwwroot/css/app.css` is compiled by the Tailwind CSS v4.3.3 standalone CLI (MIT, Copyright (c) Tailwind Labs, Inc.,

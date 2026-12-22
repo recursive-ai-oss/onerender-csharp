@@ -7,8 +7,10 @@ namespace OneRender.Tests;
 /// <summary>Sizes around buttons, fixed-layout tables and aspect-ratio boxes that pages lean on.</summary>
 public class FlexRealPageTests
 {
+    private static readonly ImageStore Images = new(_ => null);
+
     private static string Layout(string body) =>
-        InteractivePage.Create("<!DOCTYPE html><style>body{margin:0}</style>" + body, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 })
+        InteractivePage.Create("<!DOCTYPE html><style>body{margin:0}</style>" + body, new HtmlPageOptions(FontProviders.CreateDefault()) { Images = Images, Replaced = Images, ViewportWidth = 400, ViewportHeight = 300 })
             .Page.Fragments.Dump();
 
     // HTML section 15.5.2: the content of a button is centred as a whole, so a percentage height inside it is a share of the button's own.
