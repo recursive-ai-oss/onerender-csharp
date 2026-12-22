@@ -13,7 +13,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A wavy text decoration keeps one wave across the elements inside the box that declares it, and an overline skips glyph ink as an underline does.
 - A vertical right-to-left document starts at its right edge and scrolls to the content left of it.
 - An SVG `foreignObject` is not a size query container.
-- A `::scroll-marker-group` is size contained whatever its `contain` says.
 - A list item without a `dir` attribute aligns its text by its parent's direction (`text-align: match-parent`).
 - No resize handle on generated content, and the handle stays above composited content of its box.
 - A colour bitmap glyph scaled down is averaged straight onto the device pixels, so its ink no longer spreads up to a pixel past where the glyph is.
