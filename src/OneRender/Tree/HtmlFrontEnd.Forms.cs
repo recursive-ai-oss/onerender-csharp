@@ -150,11 +150,12 @@ public sealed partial class HtmlFrontEnd
         return value > 0;
     }
 
-    // HTML Standard §15.4.1: an img that failed to load. With an empty alt text it represents nothing: it keeps a box only when both of its
-    // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis.
-    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line, and
-    // width and height attributes (which are not what the box is sized by) are dropped.
-    private StyleId AdjustBrokenImage(Node element, StyleId style)
+    // HTML Standard §15.4.1: an img that failed to load. In line, with an empty alt text it represents nothing: it keeps a box only when both of its
+    // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis. With an
+    // alt text it is a box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line. An inline one is sized
+    // by its content, so width and height (not the minimum and maximum sizes) do not apply to it. A block or inline-block one, or a flex or grid
+    // item, is an ordinary box: it keeps its sizes and the ratio its size attributes map to, whatever its alt text.
+    private StyleId AdjustBrokenImage(Node element, StyleId style, StyleId parentStyle)
     {
         if (IsImageWithoutSource(element, style))
         {
@@ -173,10 +174,13 @@ public sealed partial class HtmlFrontEnd
         ComputedValues v = table[style];
         bool widthGiven = v.Width.Kind != LengthKind.Auto || !AttributeSpan(element, "width").IsEmpty;
         bool heightGiven = v.Height.Kind != LengthKind.Auto || !AttributeSpan(element, "height").IsEmpty;
+        bool quirks = _tree.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
+        // A flex or grid item is blockified (CSS Display 3 section 2.7), though its display still reads inline here.
+        bool item = !parentStyle.IsNone && table[parentStyle].Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid;
+        bool inline = !item && v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow;
         if (hasAlt)
         {
             v.BrokenImage = 3;
-            bool quirks = _tree.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
             if (quirks && (widthGiven || heightGiven))
             {
                 // HTML rendering §15.4.1: in quirks mode a given dimension makes the image a replaced box of that size; an axis left
@@ -191,31 +195,20 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
-            if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+            if (inline)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
                 if (!quirks || !(widthGiven || heightGiven))
                 {
                     // In no-quirks mode the alt text is an ordinary inline, which width and height do not apply to (CSS2 §10.3.1,
-                    // §10.6.1). A block keeps them.
+                    // §10.6.1), nor a ratio. A block keeps them.
                     v.Width = v.Height = Length.Auto;
-                    v.MinWidth = v.MinHeight = Length.Auto;
-                    v.MaxWidth = v.MaxHeight = Length.None;
+                    v.AspectRatioAuto = false;
+                    v.AspectRatioWidth = v.AspectRatioHeight = 0;
                 }
             }
 
-            // The icon is 16 px high and the box holds it.
-            if (v.Height.IsAuto && v.MinHeight.IsAuto)
-            {
-                v.MinHeight = Length.FromPx(16 * v.Zoom);
-            }
-
-            if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
-            {
-                // The ratio the size attributes map to belongs to the image, not to the box holding its alt text.
-                v.AspectRatioAuto = false;
-                v.AspectRatioWidth = v.AspectRatioHeight = 0;
-            }
+            SetIconHeight(ref v);
 
             // The icon takes 16 px at the start of the first line of the content, where the text is pushed along by an indent: the lines
             // after the first start at the content edge, as they do beside an inline icon.
@@ -229,6 +222,7 @@ public sealed partial class HtmlFrontEnd
         // when the box is at least 18 px each way. An axis left open is the icon's 16 px if the author wrote no alt attribute at all (an empty
         // alt makes it nothing).
         bool hasSource = NamesAnImage(element);
+        bool altAttribute = HasAttributeNamed(element, "alt");
         if (widthGiven && heightGiven)
         {
             if (hasSource)
@@ -240,8 +234,34 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        if (!HasAttributeNamed(element, "alt") && hasSource)
+        if (!quirks && !inline && (altAttribute || hasSource))
         {
+            if (altAttribute)
+            {
+                v.BrokenImage = 5; // an empty box: nothing is drawn
+            }
+            else
+            {
+                // The box holds the icon, which is all it has to say.
+                v.BrokenImage = 3;
+                SetIconHeight(ref v);
+                if (v.Width.IsAuto && v.MinWidth.IsAuto && !HasRatio(in v))
+                {
+                    v.MinWidth = Length.FromPx(16 * v.Zoom);
+                }
+            }
+
+            return table.Derive(style, in v);
+        }
+
+        if (!altAttribute && hasSource)
+        {
+            if (!quirks && inline)
+            {
+                // Width and height do not apply to the icon in line, as with alt text.
+                v.Width = v.Height = Length.Auto;
+            }
+
             // The icon's own size is the image's natural size (set where the replaced content is made), so contain: size and max sizes still apply.
             v.BrokenImage = 2;
             return table.Derive(style, in v);
@@ -250,6 +270,19 @@ public sealed partial class HtmlFrontEnd
         v.Width = Length.FromPx(0);
         v.Height = Length.FromPx(0);
         return table.Derive(style, in v);
+    }
+
+    private static bool HasRatio(in ComputedValues v) => v.AspectRatioWidth > 0 && v.AspectRatioHeight > 0;
+
+    // The 16 px icon is the least the content of the box is high. A box with a ratio takes its height from its width instead, and its
+    // content still holds it open (CSS Sizing 4 §5.2); a smaller maximum height wins.
+    private static void SetIconHeight(ref ComputedValues v)
+    {
+        double icon = 16 * v.Zoom;
+        if (v.Height.IsAuto && v.MinHeight.IsAuto && !HasRatio(in v))
+        {
+            v.MinHeight = Length.FromPx(v.MaxHeight.Kind == LengthKind.Px ? Math.Min(icon, v.MaxHeight.Value) : icon);
+        }
     }
 
     // HTML §4.8.4.3 and rendering §15.4.1: an img with no source and no alternative text represents nothing and never started loading.
@@ -852,7 +885,7 @@ public sealed partial class HtmlFrontEnd
 
             if (IsHtmlTag(element, "img"))
             {
-                return AdjustBrokenImage(element, style);
+                return AdjustBrokenImage(element, style, parentStyle);
             }
 
             if ((IsHtmlTag(element, "audio") && !MediaHasControls(element)) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))

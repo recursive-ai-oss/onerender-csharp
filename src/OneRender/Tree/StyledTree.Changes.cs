@@ -371,6 +371,9 @@ public sealed partial class StyledTree
         _chg[node] |= bits;
     }
 
+    // A broken image is replaced content in one form and an ordinary box in another, so a change between them makes the element anew.
+    internal bool BrokenImageChanged(int node) => Styles[OldStyleOf(node)].BrokenImage != Styles[StyleOf(node)].BrokenImage;
+
     // Replaced content (the markup of an inline svg) changed without the node's style changing.
     internal void NoteReplaced(int node) => Note(node, (byte)NodeChanges.Replaced);
 
