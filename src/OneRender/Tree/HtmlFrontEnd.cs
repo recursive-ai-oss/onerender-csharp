@@ -461,6 +461,11 @@ public sealed partial class HtmlFrontEnd
     /// <summary>True when the host now answers differently for an img element than when its box was made.</summary>
     internal bool ImageChanged(Node element, int idx, IResourceResolver resolver)
     {
+        if (ShowsNothing(element))
+        {
+            return _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 4; // still nothing, unless the box showed an image before
+        }
+
         ReadOnlySpan<char> src = ImageSourceOf(element, ReplacedKind.Image);
         bool found = resolver.TryGetNaturalSize(ReplacedKind.Image, src, out double width, out double height);
         if (_tree.ReplacedOf(idx) != ReplacedKind.Image)
@@ -468,7 +473,7 @@ public sealed partial class HtmlFrontEnd
             return found; // the box holding the alt text of a missing image
         }
 
-        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage is not (0 or 4);
+        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
         if (!found)
         {
             return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
