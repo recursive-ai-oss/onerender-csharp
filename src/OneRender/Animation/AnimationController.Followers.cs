@@ -179,7 +179,7 @@ internal sealed partial class AnimationController
         return true;
     }
 
-    private static bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
+    private bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
     {
         byte kind = tree.KindOf(d);
         // A list marker inherits from its item like any child (CSS Lists 3 section 3.1), so an animated list-style-type reaches it.
@@ -189,9 +189,22 @@ internal sealed partial class AnimationController
         }
 
         ref readonly ComputedValues v = ref table[tree.StyleOf(d)];
-        if (kind == (byte)StyledNodeKind.Element && (HasTransitionsConfigured(in v) || v.HasAnimations))
+        // A descendant with animations, or with a running transition, writes its own row. One that only declares transitions still inherits,
+        // except for a property a transition of its own would ease; visibility shows as soon as either end is visible, so it is taken at once.
+        if (kind == (byte)StyledNodeKind.Element && (v.HasAnimations || _effects.ContainsKey(KeyOf(tree, d))))
         {
             return false;
+        }
+
+        if (kind == (byte)StyledNodeKind.Element && HasTransitionsConfigured(in v))
+        {
+            foreach (PropertyId id in inherited)
+            {
+                if (id != PropertyId.Visibility && TransitionListed(in v, id))
+                {
+                    return false;
+                }
+            }
         }
 
         for (int i = 0; i < inherited.Length; i++)

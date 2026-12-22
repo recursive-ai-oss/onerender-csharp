@@ -1,0 +1,42 @@
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.Painting;
+using OneRender.TestSupport;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>An inherited property a CSS animation drives reaches descendants that declare transitions of other properties (CSS Cascade 4 §7.1).</summary>
+public class AnimatedInheritanceTests
+{
+    [Theory]
+    [InlineData("background-color .3s, color .3s")]
+    [InlineData("all .3s")]
+    public void ADescendantWithTransitionsBecomesVisibleWithItsAnimatedAncestor(string transition)
+    {
+        string html = Ix.Head.Replace("</style>",
+            "#a{visibility:hidden;animation:show 1s linear .5s forwards}@keyframes show{to{visibility:visible}}#b{transition:" + transition + "}</style>", StringComparison.Ordinal)
+            + "<div id=a><div id=b><p id=c>text</p></div></div></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
+        Assert.Equal(0, Glyphs(p));
+        for (int t = 0; t <= 3000; t += 250)
+        {
+            p.Advance(t);
+        }
+
+        Assert.Equal(1, Glyphs(p));
+    }
+
+    private static int Glyphs(InteractivePage p)
+    {
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        int n = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            n += list[i].Kind == ItemKind.GlyphRun ? 1 : 0;
+        }
+
+        return n;
+    }
+}
