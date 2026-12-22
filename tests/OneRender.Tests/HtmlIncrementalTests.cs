@@ -96,6 +96,28 @@ public class HtmlIncrementalTests
         }
     }
 
+    // Rules for ::before, ::after and ::marker that read a state: boxes that only change style, boxes that come and go, content that changes,
+    // reached through descendants, later siblings and :has().
+    private const string PseudoPage =
+        "<!DOCTYPE html><html><head><style>body{margin:0;font:14px Liberation Sans}a{margin:8px}a::after{content:'';display:block;height:2px;background:#000;opacity:0}" +
+        "a:hover::after{opacity:1;height:4px}.t:hover::before{content:'> '}.c::before{content:'-'}.c:hover::before{content:'+'}.p:hover .kid::after{content:'!';color:red}" +
+        ".s:hover ~ .n::before{content:'next ';font-weight:bold}li::marker{color:#333}li:hover::marker{color:#f00}.d::after{content:'d'}.d:hover::after{display:none}" +
+        ".m .dd{display:none}.m:hover .dd{display:block}input:focus::placeholder{color:#f00}input:focus + span::before{content:'typing'}</style></head><body>" +
+        "<div><a href=#a>link</a></div><div class=t>title</div><div class=c>code</div><div class=p><span class=kid>kid</span> here</div>" +
+        "<div class=s>first</div><div class=n>second</div><ul><li>one</li><li>two</li></ul><div class=d>dd </div>" +
+        "<div class=m>Menu<div class=dd><p>Item <span class=c>1</span></p><a href=#b>two</a></div></div><div><input placeholder=name><span></span></div></body></html>";
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<style>.q:has(:hover)::before{content:'?'}</style><div class=q><span>has</span></div>")]
+    public void StateRulesForPseudoElementsEqualARebuild(string extra)
+    {
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            Drive(PseudoPage + extra, 300, 260, seed, 150);
+        }
+    }
+
     [Fact]
     public void StateFlipsOnTheGameUiPageEqualARebuild()
     {

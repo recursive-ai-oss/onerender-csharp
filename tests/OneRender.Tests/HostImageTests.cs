@@ -156,6 +156,33 @@ public class HostImageTests
         Assert.Equal(40, Box(p, "after").Y - before); // the empty alt-text box became the 40 px image
     }
 
+    [Theory]
+    [InlineData("<img src=late.png alt='a picture'>")]
+    [InlineData("<img src=late.png alt=''>")]
+    [InlineData("<img src=late.png>")]
+    [InlineData("<img src=late.png width=30 height=20>")]
+    [InlineData("<img src=late.png width=30 alt=x style='display:block'>")]
+    [InlineData("<div style='display:flex'><img src=late.png alt=y><img src=here.png><img src=never.png alt=z></div>")]
+    [InlineData("<ol><li><img src=late.png>one<li>two</ol><style>li{counter-increment:c}li::before{content:counter(c)}</style>")]
+    [InlineData("<ul style='list-style-image:url(late.png)'><li>one</ul>")]
+    [InlineData("<style>p::before{content:url(late.png)}</style><p>x")]
+    public void ALateImageLeavesThePageAsBuildingItAgainDoes(string body)
+    {
+        var host = new Host();
+        host.Images["here.png"] = (1, 10, 10);
+        string html = body + "<p id=after>after</p>";
+        InteractivePage fast = Page(html, host), slow = Page(html, host);
+        slow.DisableInPlaceRestyle = true;
+        Paint(fast);
+        host.Images["late.png"] = (9, 60, 40);
+        fast.ImageAvailable();
+        slow.ImageAvailable();
+        Assert.Equal(Describe(slow), Describe(fast));
+        Assert.Equal(Images(Paint(slow)).ConvertAll(i => (i.Image.Value, i.RootBounds)), Images(Paint(fast)).ConvertAll(i => (i.Image.Value, i.RootBounds)));
+    }
+
+    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + p.Page.Boxes.Dump() + p.Page.Fragments.Dump();
+
     [Fact]
     public void ALateCanvasBitmapIsDrawnAfterTheHostSaysItIsAvailable()
     {

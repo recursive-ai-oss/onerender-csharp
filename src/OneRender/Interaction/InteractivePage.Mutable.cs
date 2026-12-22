@@ -590,7 +590,9 @@ public sealed partial class InteractivePage
 
         // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
         // overrides of nodes that stay move through the node map instead of running the cascade again.
-        LiveDocumentStyles live = LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
+        // After a full recompute the page is built again from the new cascade, which already holds the interaction state: live styles made now
+        // would compute every style a second time, so they are made when a state next changes.
+        LiveDocumentStyles? live = rs.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
 
         LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
@@ -613,15 +615,15 @@ public sealed partial class InteractivePage
         DocumentStyles view = rs.Styles;
         _view = view;
         _live = live;
-        _viewStale = true;
+        _viewStale = live is not null;
         _snapshot = null;
         if (_page.Form.HasStyleState)
         {
             // Form state the page keeps for nodes the live styles do not know (a removed node that came back) is applied again.
-            live.ApplyFormState(FormStyleChanges(to.Document));
+            live!.ApplyFormState(FormStyleChanges(to.Document));
         }
 
-        StyleSource source = new(live);
+        StyleSource source = live is null ? new(view) : new(live);
         int[] restyled = Merge(rs, _live);
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;

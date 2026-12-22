@@ -552,6 +552,8 @@ public sealed partial class InteractivePage : IDisposable
         return default;
     }
 
+    private int[] _stateRoots = [];
+
     private InputOutcome FlushStatesCore(CancellationToken ct)
     {
         if (!_statesDirty)
@@ -629,7 +631,24 @@ public sealed partial class InteractivePage : IDisposable
 
         if (live.ChangedElementCount > 0 || live.HasInteractivePseudoElementRules)
         {
-            outcome |= ShowStyles(new StyleSource(live), live.ChangedElementIndices, false, false, -1, null, ct);
+            // Rules for ::before and the like that read a state can move boxes the cascade does not list: they are looked for around these elements.
+            ReadOnlySpan<int> roots = default;
+            if (live.HasInteractivePseudoElementRules)
+            {
+                if (_stateRoots.Length < _changeCount)
+                {
+                    _stateRoots = new int[_changes.Length];
+                }
+
+                for (int i = 0; i < _changeCount; i++)
+                {
+                    _stateRoots[i] = _changes[i].Element.Index;
+                }
+
+                roots = new ReadOnlySpan<int>(_stateRoots, 0, _changeCount);
+            }
+
+            outcome |= ShowStyles(new StyleSource(live), live.ChangedElementIndices, false, false, -1, null, ct, stateRoots: roots);
         }
 
         return outcome;
@@ -640,10 +659,10 @@ public sealed partial class InteractivePage : IDisposable
     private InputOutcome ShowStyles(DocumentStyles styles, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false) =>
         ShowStyles(new StyleSource(styles), all ? [] : [.. styles.ChangedElements], all, edit, textElement, text, ct, rebuild);
 
-    private InputOutcome ShowStyles(StyleSource styles, ReadOnlySpan<int> changed, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false)
+    private InputOutcome ShowStyles(StyleSource styles, ReadOnlySpan<int> changed, bool all, bool edit, int textElement, string? text, CancellationToken ct, bool rebuild = false, ReadOnlySpan<int> stateRoots = default)
     {
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (!rebuild && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(styles, changed, all, ct, _motionNow, edit, textElement, text))
+        if (!rebuild && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(styles, changed, all, ct, _motionNow, edit, textElement, text, stateRoots: stateRoots))
         {
             // The page object stays; its trees were updated in place, so the hit tester reads the new fragments. A restyle that changed only what
             // paint reads (a background on :hover) left every fragment where it was, and the index with it.

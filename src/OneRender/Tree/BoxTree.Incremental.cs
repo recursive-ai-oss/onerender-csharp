@@ -545,6 +545,17 @@ public sealed partial class BoxTree
             {
                 if (_node[c] >= 0)
                 {
+                    // The generated string of a ::before, ::after or ::marker is a box of the same node, in the same style.
+                    if (_node[c] == _node[p] && (BoxKind)_kind[c] == BoxKind.Text && _style[c] != _style[p])
+                    {
+                        Touch(c);
+                        _style[c] = _style[p];
+                        if (layout)
+                        {
+                            MarkOwn(c);
+                        }
+                    }
+
                     continue;
                 }
 

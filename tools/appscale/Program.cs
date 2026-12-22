@@ -99,6 +99,15 @@ PointerInput Ptr(PointerAction a, double x, double y, double t) => new()
     Action = a, X = x, Y = y, Button = 0, Buttons = a == PointerAction.Up ? MouseButtons.None : MouseButtons.Primary, PointerId = 1, Time = t,
 };
 
+if (mode == "load")
+{
+    // load <page.html>... : what opening a real page costs. Per page: create, a script element appended (a loader at work), every image
+    // arriving, and a class put on the body; median milliseconds and megabytes allocated of five runs after one warm-up, then a hash of
+    // the fragment tree at the end, to compare between two builds.
+    LoadPages.Run(args[1..]);
+    return;
+}
+
 var sw = new Stopwatch();
 // A host that answers every paragraph with one misspelled word, a batch at a time, as a background checker would.
 var spellHost = new QueueSpeller();
