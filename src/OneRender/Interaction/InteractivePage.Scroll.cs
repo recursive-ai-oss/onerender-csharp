@@ -277,7 +277,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (_hits.ViewportRange.CanScroll)
+        if (_hits.ViewportRange.CanScroll && !_hits.IsFixedToViewport(f))
         {
             Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
             ViewportOffset(out double vx, out double vy);

@@ -770,7 +770,7 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// Tells the page that an image it could not show before is available now, or that the host chose another image or canvas bitmap for
+    /// Tells the page that an image it could not show before is available now, or that the host chose another image, canvas bitmap or video frame for
     /// an element (<see cref="Painting.IImageSource.TryGetElementSource"/>, <see cref="Painting.IImageSource.TryGetCanvas"/>): the host's
     /// image source is asked again for every image and canvas, so a late image gets its natural size, a broken-image box with alt text
     /// becomes the image (HTML §4.8.4.3, §15.4.3), and the boxes of the images whose answer changed are

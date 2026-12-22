@@ -2072,18 +2072,63 @@ public sealed partial class HtmlFrontEnd
     {
         byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0));
         _tree.SetMediaFlags(idx, flags);
-        if (Form is not null && Form.TryGetMedia(element, out Interaction.HtmlMediaElement m) && !tag.Equals("audio", StringComparison.Ordinal) && m.VideoWidth > 0 && m.VideoHeight > 0)
+        if (tag.Equals("audio", StringComparison.Ordinal))
         {
-            _tree.SetNatural(idx, m.VideoWidth, m.VideoHeight);
-            _tree.SetNaturalRatio(idx, (double)m.VideoWidth / m.VideoHeight);
+            return;
         }
-        else if (!tag.Equals("audio", StringComparison.Ordinal) && Images is not null && element.GetAttribute("poster") is { Length: > 0 } poster
+
+        bool hasFrame = TryVideoFrame(element, out Painting.ImageInfo frame);
+        _tree.SetCanvasHandle(idx, hasFrame ? frame.Handle : null);
+        if (TryVideoSize(element, hasFrame, in frame, out double width, out double height))
+        {
+            _tree.SetNatural(idx, width, height);
+            _tree.SetNaturalRatio(idx, width / height);
+        }
+        else if (Images is not null && element.GetAttribute("poster") is { Length: > 0 } poster
             && Images.TryGetImage(poster, true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
         {
             // HTML §15.4.2: until a frame is known, the video is as large as its poster.
             _tree.SetNatural(idx, info.Width, info.Height);
             _tree.SetNaturalRatio(idx, (double)info.Width / info.Height);
         }
+    }
+
+    // The frame the image source holds for a video element, asked for like a canvas's bitmap; here the reported size is the natural size.
+    private bool TryVideoFrame(Node element, out Painting.ImageInfo frame)
+    {
+        frame = default;
+        return Images is not null && Images.TryGetCanvas(element, out frame) && frame.Width > 0 && frame.Height > 0;
+    }
+
+    // The size of the video's picture: the frame of its media player, else the image source's frame, else the size the player's metadata gave.
+    private bool TryVideoSize(Node element, bool hasFrame, in Painting.ImageInfo frame, out double width, out double height)
+    {
+        Interaction.HtmlMediaElement? m = Form is not null && Form.TryGetMedia(element, out Interaction.HtmlMediaElement found) ? found : null;
+        bool player = m is { VideoWidth: > 0, VideoHeight: > 0 };
+        if (hasFrame && !(player && m!.HasFrame))
+        {
+            (width, height) = (frame.Width, frame.Height);
+            return true;
+        }
+
+        (width, height) = player ? (m!.VideoWidth, m.VideoHeight) : (0, 0);
+        return player;
+    }
+
+    /// <summary>
+    /// Asks the host again for the frame of a video. True when only what is painted changes: there is a frame and the picture keeps its size.
+    /// </summary>
+    internal bool RefreshVideoFrame(Node element, int idx)
+    {
+        if (_tree.ReplacedOf(idx) != ReplacedKind.Video || !TryVideoFrame(element, out Painting.ImageInfo frame)
+            || !TryVideoSize(element, true, in frame, out double width, out double height)
+            || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height))
+        {
+            return false;
+        }
+
+        _tree.SetCanvasHandle(idx, frame.Handle);
+        return true;
     }
 
     private static bool TryParseDimension(ReadOnlySpan<char> text, out double value)

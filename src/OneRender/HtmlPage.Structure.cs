@@ -215,6 +215,11 @@ public sealed partial class HtmlPage
             return Fail("full restyle");
         }
 
+        if (!fullRestyle && LineRulesMayChange(styles, pseudoMayDiffer, restyled))
+        {
+            return Fail("first line or letter");
+        }
+
         _front.CurrentStyles = styles;
         // Before anything is built: an edit may add, remove or change something an svg takes from elsewhere in the document.
         _front.RefreshSvgCopies(styles);
@@ -650,6 +655,34 @@ public sealed partial class HtmlPage
         {
             set.Add(node.IsShadowRoot ? node.Host.Index : node.Index);
         }
+    }
+
+    // A first line or letter is split off its text when the boxes are made, which nothing here does or undoes: a page that has one,
+    // or a change after which an element asks for one (CSS Pseudo-Elements 4 section 2), is built again. The cascade names the
+    // elements whose pseudo-element rules may match differently.
+    private bool LineRulesMayChange(StyleSource styles, IReadOnlyList<int>? pseudoMayDiffer, ReadOnlySpan<int> restyled)
+    {
+        if (!_lineRules)
+        {
+            return false;
+        }
+
+        if (Styled.HasSplitText)
+        {
+            return true;
+        }
+
+        int count = pseudoMayDiffer?.Count ?? restyled.Length;
+        for (int i = 0; i < count; i++)
+        {
+            Node node = styles.Document.GetNode(pseudoMayDiffer is null ? restyled[i] : pseudoMayDiffer[i]);
+            if (node.IsElement && (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Whether no host, slot or shadow tree is at or above a node: its place among its light tree neighbours is its place in the flat tree.

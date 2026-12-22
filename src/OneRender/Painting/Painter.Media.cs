@@ -96,7 +96,7 @@ public sealed partial class Painter
             return;
         }
 
-        if (controls && !cr.IsEmpty && (m is null || !m.HasFrame) && !HasMediaPoster(n.ReplacedSource))
+        if (controls && !cr.IsEmpty && (m is null || !m.HasFrame) && n.Tree?.TryGetCanvasHandle(n.Index, out _) != true && !HasMediaPoster(n.ReplacedSource))
         {
             // Chrome shows an empty video with controls on a dark ground (nothing is letterboxed or transparent there).
             _list.FillRect(Id2(f, MediaItemKind, 0), cr, Rgb(51, 51, 51));
