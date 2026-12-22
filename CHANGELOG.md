@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A block or inline-block image that failed to load and has alt text keeps the aspect ratio of its `width` and `height` attributes, as do flex and grid items.
 - An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
 - Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
 - Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).

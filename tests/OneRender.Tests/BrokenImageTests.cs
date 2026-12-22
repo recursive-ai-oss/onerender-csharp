@@ -63,4 +63,39 @@ public class BrokenImageTests
         byte[] blank = Pixels("<span></span>");
         Assert.True(Pixels(img).AsSpan().SequenceEqual(blank));
     }
+
+    // Sizes measured on Chrome 156, standards mode, in a 400 px wide block.
+    [Theory]
+    [InlineData("<img alt=hi width=800 height=800 style='display:block;max-width:100%;height:auto'>", 400, 400)]
+    [InlineData("<img alt=hi width=200 height=50 style='display:block;width:100%;height:auto'>", 400, 100)]
+    [InlineData("<img alt=hi width=143 height=90 style='display:inline-block'>", 143, 90)]
+    [InlineData("<img alt=hi width=143 height=90 style='display:block;width:auto;height:auto'>", 400, 251.7)]
+    [InlineData("<img alt=hi width=200 height=100 style='float:left;width:100px;height:auto'>", 100, 50)]
+    [InlineData("<img alt=hi width=200 height=100 style='display:block;width:100px;height:auto;padding:5px;border:2px solid'>", 114, 64)]
+    public void ABlockOrInlineBlockImageWithAltTextKeepsTheRatioOfItsSizeAttributes(string img, double width, double height)
+    {
+        InteractivePage p = Ix.Page("<!doctype html><body style='margin:0;font:12px/20px Arial'><div style='width:400px'>" + img.Replace("<img", "<img id=i src=missing.png", StringComparison.Ordinal) + "</div>", 600, 600);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        Assert.Equal(width, r.Width, 0.5);
+        Assert.Equal(height, r.Height, 0.5);
+    }
+
+    [Fact]
+    public void AFlexOrGridItemKeepsTheRatioAlsoWhenItsContainerChangesLater()
+    {
+        const string Html = "<!doctype html><body style='margin:0;font:12px/20px Arial'><div id=p style='width:400px'>"
+            + "<img id=i src=missing.png alt=hi width=200 height=100 style='width:100px;height:auto'></div>";
+        InteractivePage p = Ix.Page(Html, 600, 600);
+        Layout.Rect Image() => p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        double inline = Image().Height;
+        Assert.Equal(20, inline, 0.5);
+        foreach (string display in new[] { "flex;align-items:flex-start", "grid;justify-items:start" })
+        {
+            p.SetAttribute(p.Page.Document.GetElementById("p"), "style", "width:400px;display:" + display);
+            Assert.Equal(100, Image().Width, 0.5);
+            Assert.Equal(50, Image().Height, 0.5);
+            p.SetAttribute(p.Page.Document.GetElementById("p"), "style", "width:400px");
+            Assert.Equal(inline, Image().Height, 0.01);
+        }
+    }
 }

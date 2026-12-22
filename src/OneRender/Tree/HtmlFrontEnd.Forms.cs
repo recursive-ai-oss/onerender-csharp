@@ -152,9 +152,9 @@ public sealed partial class HtmlFrontEnd
 
     // HTML Standard §15.4.1: an img that failed to load. With an empty alt text it represents nothing: it keeps a box only when both of its
     // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis.
-    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line, and
-    // width and height attributes (which are not what the box is sized by) are dropped.
-    private StyleId AdjustBrokenImage(Node element, StyleId style)
+    // With an alt text it is a box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line. An inline one is
+    // sized by its content, so width and height do not apply to it; a block or inline-block one keeps them and the ratio they map to.
+    private StyleId AdjustBrokenImage(Node element, StyleId style, StyleId parentStyle)
     {
         if (IsImageWithoutSource(element, style))
         {
@@ -191,7 +191,9 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
-            if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+            // A flex or grid item is blockified (CSS Display 3 section 2.7), though its display still reads inline here.
+            bool item = !parentStyle.IsNone && table[parentStyle].Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid;
+            if (!item && v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
                 if (!quirks || !(widthGiven || heightGiven))
@@ -202,19 +204,20 @@ public sealed partial class HtmlFrontEnd
                     v.MinWidth = v.MinHeight = Length.Auto;
                     v.MaxWidth = v.MaxHeight = Length.None;
                 }
+
+                if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
+                {
+                    // The ratio the size attributes map to belongs to the image, not to the inline box holding its alt text.
+                    v.AspectRatioAuto = false;
+                    v.AspectRatioWidth = v.AspectRatioHeight = 0;
+                }
             }
 
-            // The icon is 16 px high and the box holds it.
-            if (v.Height.IsAuto && v.MinHeight.IsAuto)
+            // A block or inline-block box keeps the ratio the size attributes map to (CSS Sizing 4 §5.1); it then takes its height from
+            // its width, and its content still holds it open (§5.2). Otherwise the box is as high as its content, at least the 16 px icon.
+            if (v.Height.IsAuto && v.MinHeight.IsAuto && !(v.AspectRatioWidth > 0 && v.AspectRatioHeight > 0))
             {
                 v.MinHeight = Length.FromPx(16 * v.Zoom);
-            }
-
-            if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
-            {
-                // The ratio the size attributes map to belongs to the image, not to the box holding its alt text.
-                v.AspectRatioAuto = false;
-                v.AspectRatioWidth = v.AspectRatioHeight = 0;
             }
 
             // The icon takes 16 px at the start of the first line of the content, where the text is pushed along by an indent: the lines
@@ -852,7 +855,7 @@ public sealed partial class HtmlFrontEnd
 
             if (IsHtmlTag(element, "img"))
             {
-                return AdjustBrokenImage(element, style);
+                return AdjustBrokenImage(element, style, parentStyle);
             }
 
             if ((IsHtmlTag(element, "audio") && !MediaHasControls(element)) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
