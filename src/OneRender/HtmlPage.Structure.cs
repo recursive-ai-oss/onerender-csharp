@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -20,6 +21,29 @@ public sealed partial class HtmlPage
     private static bool CustomElementAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
+    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    private bool BoxesIgnore(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+        && (name.Contains('-', StringComparison.Ordinal)
+            || (name == "popover" && Form.TopLayerCount == 0)
+            || (name == "value" && ValueIsNotShown(element)));
+
+    // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
+    private static bool ValueIsNotShown(Node element) => element.LocalName switch
+    {
+        "li" or "progress" or "meter" => false,
+        "input" => HtmlFrontEnd.Classify(element) is ControlKind.Checkbox or ControlKind.Radio,
+        _ => true,
+    };
+
+    // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
+    // value also decides the direction, so such a field is built again.
+    private static bool FieldShowsValue(Node element, string name) =>
+        name == "value" && element.Namespace == ElementNamespace.Html && element.LocalName == "input"
+        && HtmlFrontEnd.Classify(element) is ControlKind.TextField or ControlKind.Password
+        && !string.Equals(element.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase);
 
     // What an img's box is made from, besides its style.
     private static bool ImageAttribute(Node element, string name) =>
@@ -159,6 +183,7 @@ public sealed partial class HtmlPage
 
         // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
         List<int>? images = null;
+        List<(Node Element, int Styled)>? fields = null;
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
@@ -188,7 +213,11 @@ public sealed partial class HtmlPage
                     return Fail("counters");
                 }
 
-                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName))
+                if (FieldShowsValue(el, d.LocalName))
+                {
+                    (fields ??= []).Add((el, st.FindBySource(el.Index).Index));
+                }
+                else if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName) && !BoxesIgnore(el, d.LocalName))
                 {
                     if (!ImageAttribute(el, d.LocalName))
                     {
@@ -447,6 +476,15 @@ public sealed partial class HtmlPage
                 {
                     (stalePseudo ??= []).Add(sn.Index);
                 }
+            }
+        }
+
+        foreach ((Node element, int styled) in fields ?? [])
+        {
+            // An element built again above already shows it, and its old slot is free.
+            if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
+            {
+                _front.RefreshFieldText(element, styled);
             }
         }
 
