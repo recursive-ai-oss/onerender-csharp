@@ -428,6 +428,7 @@ public sealed partial class InteractivePage
         // (An edited parsed page keeps its edits in a second snapshot with the same node numbering; the order reads that one.)
         H.ShadowDom.SequentialFocusOrder(Snapshot.Root, _tabScratch, _isFocusableFn ??= IsFocusableNode);
         ApplyReadingFlow(_tabScratch);
+        _tabScratch.RemoveAll(static n => FocusRules.IsHtml(n, "dialog") && !FocusRules.TryGetTabIndex(n, out _));
         int count = _tabScratch.Count;
         if (_order.Length < count)
         {

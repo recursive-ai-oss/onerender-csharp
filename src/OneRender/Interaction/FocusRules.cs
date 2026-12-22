@@ -298,6 +298,12 @@ internal static class FocusRules
             return false;
         }
 
+        // An open dialog takes focus from a script or a press, as in the reference browser; without a tabindex it is no tab stop.
+        if (IsHtml(n, "dialog") && HasAttribute(n, "open"))
+        {
+            return true;
+        }
+
         if (TryGetTabIndex(n, out _))
         {
             return !((IsHtml(n, "button") || IsHtml(n, "input") || IsHtml(n, "select") || IsHtml(n, "textarea")) && IsDisabled(n));
