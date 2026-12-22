@@ -12,7 +12,7 @@ namespace OneRender.Tests;
 
 /// <summary>
 /// Rendering that differs from a browser's in small ways: gradient stops with two positions, the shades of inset and outset borders (a default
-/// button's black frame), hyphenation patterns of other languages, synthesized small capitals, find in page and moving selected text in a field.
+/// button's black frame), hyphenation patterns of other languages, synthesized small capitals and superscripts, find in page and moving selected text in a field.
 /// Expected numbers were read from captures of a reference browser at the same size.
 /// </summary>
 public class NicheRenderingTests
@@ -175,10 +175,11 @@ public class NicheRenderingTests
     }
 
     [Fact]
-    public void SuperscriptPositionIsNotSynthesized()
+    public void SuperscriptPositionIsSynthesizedWhereTheFontHasNoForms()
     {
-        // A font without superscript forms is drawn as it is, as in a browser; synthesizing the shift and size is the page's choice.
-        Assert.Equal(WidthOf("", "sup 12"), WidthOf("font-variant-position:super", "sup 12"), 3);
+        // CSS Fonts 4 (font-variant-position): the run is drawn smaller and shifted unless the author turns synthesis off.
+        Assert.True(WidthOf("font-variant-position:super", "sup 12") < WidthOf("", "sup 12"));
+        Assert.Equal(WidthOf("", "sup 12"), WidthOf("font-variant-position:super;font-synthesis-position:none", "sup 12"), 3);
     }
 
     // ---------------------------------------------------------------- moving text in a field
