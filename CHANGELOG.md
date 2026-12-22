@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ScrollIntoViewOptions.OnlyIfNeeded`: leave what is already in sight and align only what is out of sight, as `scrollIntoViewIfNeeded()` does.
+
 ### Changed
 
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
@@ -14,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
+- Scrolling something in a fixed box into view no longer scrolls the document.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
