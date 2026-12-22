@@ -19,8 +19,10 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null)
     {
+        // A copy of a referenced element is written as a child is: nothing it inherits where it stands, so that it inherits from its use.
+        int rootIndex = referenced ? -1 : root.Index;
         sb.Clear();
         int nodes = 0, clips = 0;
         TransformReference(root, out double refW, out double refH);
@@ -44,7 +46,7 @@ internal static class SvgSerializer
                 // A CSS shape in clip-path on an SVG element becomes a <clipPath> written ahead of it.
                 string? shapeClip = null;
                 ComputedStyle? cascaded = !styles.IsNull && n.Namespace == ElementNamespace.Svg ? styles.GetStyle(n) : null;
-                if (n.Namespace == ElementNamespace.Svg && n.Index != root.Index)
+                if (n.Namespace == ElementNamespace.Svg && n.Index != rootIndex)
                 {
                     string? written = null;
                     if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
@@ -71,7 +73,7 @@ internal static class SvgSerializer
                     }
                 }
 
-                if (n.Index != root.Index && IsContents(n, styles))
+                if (n.Index != rootIndex && IsContents(n, styles))
                 {
                     AppendHoisted(sb, n, cascaded, rootColor, dark);
                     Node firstChild = n.FirstChild;
@@ -93,7 +95,7 @@ internal static class SvgSerializer
                 // the element's own transform (Transforms 2 §6: offset comes before transform).
                 // The matrix already includes the transform origin, so the renderer's own transform-origin handling is switched off.
                 string? offsetTransform = null;
-                if (motion is not null && !styles.IsNull && n.Index != root.Index && n.Namespace == ElementNamespace.Svg)
+                if (motion is not null && !styles.IsNull && n.Index != rootIndex && n.Namespace == ElementNamespace.Svg)
                 {
                     ComputedStyle cs = styles.GetStyle(n);
                     if (cs.IsDeclared("offset-path") || cs.IsDeclared("offset"))
@@ -108,7 +110,7 @@ internal static class SvgSerializer
                 bool cssTransformDeclared = false;
                 bool originApplied = false;
                 List<(string Name, string Value)>? geometry = null;
-                if (cascaded is not null && n.Index != root.Index)
+                if (cascaded is not null && n.Index != rootIndex)
                 {
                     cssTransformDeclared = CssTransform(cascaded, refW, refH, out cssTransform, out originApplied);
                     geometry = CssGeometry(cascaded, n.LocalName);
@@ -117,11 +119,19 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != rootIndex && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
                 }
 
                 foreach (Attr a in n.Attributes)
                 {
+                    if (idOverride is not null && n.Index == root.Index && a.QualifiedName == "id")
+                    {
+                        sb.Append(" id=\"");
+                        Escape(sb, idOverride, true);
+                        sb.Append('"');
+                        continue;
+                    }
+
                     if (geometry is not null && IsOverridden(geometry, a.QualifiedName))
                     {
                         continue;
@@ -138,7 +148,7 @@ internal static class SvgSerializer
                         continue;
                     }
 
-                    if (!styled && cssTransformDeclared && n.Index != root.Index && a.QualifiedName == "style")
+                    if (!styled && cssTransformDeclared && n.Index != rootIndex && a.QualifiedName == "style")
                     {
                         // The attribute written below carries the transform; the renderer would apply the raw declaration on top of it.
                         string rest = WithoutDeclaration(a.Value.ToString(), "transform");
@@ -169,7 +179,7 @@ internal static class SvgSerializer
                     }
 
                     // A filter's region is resolved by the painter against the filtered box, then written back in user units.
-                    if (skipFilterRegion && n.Index == root.Index && a.QualifiedName is "x" or "y" or "width" or "height" or "filterUnits")
+                    if (skipFilterRegion && n.Index == rootIndex && a.QualifiedName is "x" or "y" or "width" or "height" or "filterUnits")
                     {
                         continue;
                     }
@@ -181,7 +191,7 @@ internal static class SvgSerializer
                     }
 
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
-                    string? lowered = lengths is not null && cascaded is not null && IsLengthAttribute(a.QualifiedName, n.Index == root.Index)
+                    string? lowered = lengths is not null && cascaded is not null && IsLengthAttribute(a.QualifiedName, n.Index == rootIndex)
                         ? lengths.Lower(a.Value.ToString(), a.QualifiedName == "font-size" ? cascaded.Parent?.FontSizePx ?? lengths.FontSize : cascaded.FontSizePx)
                         : null;
                     Escape(sb, lowered ?? a.Value.ToString(), true);
@@ -220,7 +230,7 @@ internal static class SvgSerializer
                 }
 
                 // HTML's parser leaves xlink:href in its own namespace without a declaration; the XML the renderer reads needs one.
-                if (n.Index == root.Index && !n.HasAttribute("xmlns:xlink"))
+                if (n.Index == rootIndex && !n.HasAttribute("xmlns:xlink"))
                 {
                     sb.Append(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
                 }
@@ -240,7 +250,7 @@ internal static class SvgSerializer
             else if (n.Kind == NodeKind.Text)
             {
                 // A text element that display: contents hoisted leaves bare character data in a container, which is not rendered.
-                if (!(n.Parent.Kind == NodeKind.Element && n.Parent.Index != root.Index && n.Parent.LocalName == "text" && IsContents(n.Parent, styles)))
+                if (!(n.Parent.Kind == NodeKind.Element && n.Parent.Index != rootIndex && n.Parent.LocalName == "text" && IsContents(n.Parent, styles)))
                 {
                     Escape(sb, n.Data, false);
                 }
@@ -268,7 +278,7 @@ internal static class SvgSerializer
                 }
 
                 n = n.Parent;
-                sb.Append("</").Append(n.Index != root.Index && IsContents(n, styles) ? HoistedName(n) : n.LocalName).Append('>');
+                sb.Append("</").Append(n.Index != rootIndex && IsContents(n, styles) ? HoistedName(n) : n.LocalName).Append('>');
                 if (n.Index == root.Index)
                 {
                     return sb.ToString();
@@ -733,13 +743,13 @@ internal static class SvgSerializer
         name is "x" or "y" or "cx" or "cy" or "r" or "rx" or "ry" or "x1" or "x2" or "y1" or "y2" or "dx" or "dy" or "stroke-width" or "stroke-dasharray"
             or "stroke-dashoffset" or "font-size" or "letter-spacing" or "word-spacing" || (!isRoot && name is "width" or "height");
 
-    private static readonly ColorParseOptions DarkOptions = new() { DarkScheme = true };
+    internal static readonly ColorParseOptions DarkOptions = new() { DarkScheme = true };
 
     private static bool IsColorProperty(string name) =>
         name is "color" or "fill" or "stroke" or "stop-color" or "flood-color" or "lighting-color";
 
     // A parsed colour as sRGB; system colours take their value under the used scheme (CSS Color Adjust 1 §2.2).
-    private static ColorValue ToColorValue(in CssColor c, bool dark)
+    internal static ColorValue ToColorValue(in CssColor c, bool dark)
     {
         if (c.SystemName is { } system && SystemColors.TryResolve(system, dark, out ColorValue resolved))
         {
@@ -763,7 +773,7 @@ internal static class SvgSerializer
         return "rgba(" + rgb + ", " + Math.Round(Math.Clamp(c.A, 0f, 1f), 3).ToString("0.###", CultureInfo.InvariantCulture) + ")";
     }
 
-    private static void Escape(StringBuilder sb, ReadOnlySpan<char> text, bool attribute)
+    internal static void Escape(StringBuilder sb, ReadOnlySpan<char> text, bool attribute)
     {
         foreach (char c in text)
         {

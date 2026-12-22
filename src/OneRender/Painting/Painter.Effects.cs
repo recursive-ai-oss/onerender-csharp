@@ -1067,7 +1067,6 @@ public sealed partial class Painter
             return;
         }
 
-        markup = WithDefsOfOtherSvgs(f, markup);
         var cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         bool clip = (!g.ContentRadii.IsZero || g.Shape != 0) && _scopes < MaxScopes;
         if (clip)
@@ -1122,6 +1121,6 @@ public sealed partial class Painter
             return;
         }
 
-        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, WithDefsOfOtherSvgs(host, markup), new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A));
+        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, markup, new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A));
     }
 }

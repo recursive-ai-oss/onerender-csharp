@@ -2,6 +2,7 @@ using System.Globalization;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
+using OneRender.Tree;
 using OneRender.Text;
 using RecursiveAI.OneHtml;
 
@@ -642,6 +643,11 @@ internal sealed class SvgHitScene
     {
         for (int a = i; a >= 0; a = _nodes[a].Parent)
         {
+            if (_nodes[a].Name == "defs" && Attr(a, HtmlFrontEnd.SvgCopyMarker) is not null)
+            {
+                return true;
+            }
+
             if (_nodes[a].Name == "defs" && _nodes[a].FirstChild is int c && c >= 0 && _nodes[c].Name == "clipPath" && Attr(c, "id") is { } id && id.StartsWith("or-shape-clip-", StringComparison.Ordinal))
             {
                 return true;

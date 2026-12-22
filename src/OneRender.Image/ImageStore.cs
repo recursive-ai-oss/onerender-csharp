@@ -290,6 +290,25 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    /// <summary>The source of an SVG file for a <c>use</c> element that names it, from the same byte lookup as images.</summary>
+    /// <param name="address">The address of the file.</param>
+    /// <param name="svg">The source, decoded as UTF-8 (a byte order mark is dropped).</param>
+    /// <returns>True when the host has an SVG document at the address.</returns>
+    public bool TryGetSvg(string address, out string? svg)
+    {
+        svg = null;
+        ArgumentNullException.ThrowIfNull(address);
+        byte[]? bytes = _resources(address);
+        if (bytes is null || bytes.Length == 0 || !SvgMarkup.LooksLikeSvg(bytes))
+        {
+            return false;
+        }
+
+        int start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        svg = System.Text.Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        return true;
+    }
+
     // Not one of the image formats the store decodes, and no NUL bytes.
     private static bool IsText(byte[] b)
     {

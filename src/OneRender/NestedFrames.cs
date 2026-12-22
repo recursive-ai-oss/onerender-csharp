@@ -518,6 +518,12 @@ internal sealed class NestedFrames
             return resolver is not null && resolver.TryGetImageAlpha(ResourceAddress.Resolve(baseUrl, address.ToString()), out width, out height, out alpha);
         }
 
+        public bool TryGetSvg(string address, out string? svg)
+        {
+            svg = null;
+            return resolver is not null && resolver.TryGetSvg(ResourceAddress.Resolve(baseUrl, address), out svg);
+        }
+
         public bool TryGetDocument(string address, out string? html)
         {
             html = null;

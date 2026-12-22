@@ -553,6 +553,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             return replaced is not null && replaced.TryGetImageAlpha(address.IsEmpty ? address : ResourceAddress.Resolve(baseUrl, address.ToString()).AsSpan(), out width, out height, out alpha);
         }
 
+        public bool TryGetSvg(string address, out string? svg)
+        {
+            svg = null;
+            return replaced is not null && replaced.TryGetSvg(ResourceAddress.Resolve(baseUrl, address), out svg);
+        }
+
         private static bool Fail(out ImageInfo image)
         {
             image = default;
@@ -779,7 +785,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.ForcedColors = options.ForcedColors;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
-        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
+        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), DocumentAddress = options.BaseUrl, PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
         var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, HostRunsScripts = options.HostRunsScripts, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
         front.BuildFor(styles, document, cancellationToken);
 
