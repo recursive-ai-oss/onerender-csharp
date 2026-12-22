@@ -199,12 +199,6 @@ internal sealed partial class InlineWorker
         double leading = l - (a + d);
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
-        if (m.Central != 0 || CentralBaseline(in v))
-        {
-            // A line on the central baseline is centred on it, so its two halves of leading are equal (Inline 3 §3.2).
-            m.HL = leading / 2;
-        }
-
         m.HB = leading - m.HL;
         if (v.Ext.EmphasisShape != 0 && v.OwnFrame != FlowFrame.HorizontalTb)
         {
