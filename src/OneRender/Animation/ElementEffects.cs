@@ -240,6 +240,9 @@ internal sealed class ElementEffects
 
     /// <summary>The styled node whose descendants were walked for <see cref="Inherited"/>.</summary>
     public int FollowedNode;
+
+    /// <summary>The last <c>RefollowChanged</c> that walked this element's descendants.</summary>
+    public int FollowStamp;
     public int[] FollowerNodes = [];
     public StyleId[] FollowerRows = [];
 

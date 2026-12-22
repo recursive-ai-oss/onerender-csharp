@@ -66,6 +66,48 @@ public class AnimatedInheritanceTests
         Assert.Equal(1, Glyphs(p));
     }
 
+    [Theory]
+    [InlineData(100, "sheet")]
+    [InlineData(1000, "sheet")]
+    [InlineData(3000, "sheet")]
+    [InlineData(3000, "class")]
+    [InlineData(100, "class")]
+    public void ARestyleUnderAnAnimatedElementKeepsTheValueItShows(int changedAt, string change)
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>#a{visibility:hidden;animation:show 1s linear .5s forwards}@keyframes show{to{visibility:visible}}"
+            + "#b{transition:color .3s}.k{margin:0}</style></head><body><div id=a><div id=b><p id=c>text</p></div></div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
+        for (int t = 0; t <= changedAt; t += 100)
+        {
+            p.Advance(t);
+        }
+
+        MutableNode html = md.Root.FirstChild;
+        while (html.Kind != NodeKind.Element)
+        {
+            html = html.NextSibling;
+        }
+
+        if (change == "sheet")
+        {
+            MutableNode style = md.CreateElement("style");
+            style.AppendChild(md.CreateTextNode("p{margin:1px}"));
+            html.FirstChild.AppendChild(style);
+        }
+        else
+        {
+            html.LastChild.FirstChild.FirstChild.SetAttribute("class", "k");
+        }
+
+        p.Flush();
+        for (int t = changedAt; t <= 3200; t += 100)
+        {
+            p.Advance(t);
+        }
+
+        Assert.Equal(1, Glyphs(p));
+    }
+
     private static int Glyphs(InteractivePage p)
     {
         var list = new DisplayList();

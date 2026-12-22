@@ -105,21 +105,32 @@ internal sealed partial class AnimationController
         e.FollowerOriginals = originals.ToArray();
     }
 
-    // Nodes put into the tree since an element's last style change took their inherited values from what it showed then. They are found
-    // again here and given what it shows now, which for a filled animation that has ended is the only time they get it.
-    internal void Refollow(StyledTree tree)
+    // A descendant that was put into the tree or restyled by itself took its inherited values from what its animated ancestor showed then,
+    // or from the ancestor's cascaded ones. The walk below each such ancestor is made again and given what the ancestor shows now, which
+    // for a filled animation that has ended is the only time the descendant gets it.
+    internal void RefollowChanged(StyledTree tree)
     {
-        foreach (KeyValuePair<int, ElementEffects> kv in _effects)
+        if (_effects.Count == 0)
         {
-            ElementEffects e = kv.Value;
-            if (!e.HasRow || (e.Inherited.Length == 0 && !e.CustomDriven) || e.FollowedNode >= tree.Count || KeyOf(tree, e.FollowedNode) != e.Key)
-            {
-                continue;
-            }
+            return;
+        }
 
-            RestoreFollowers(tree, e);
-            BuildFollowers(tree, e, e.FollowedNode);
-            PropagateToFollowers(tree.Styles, e);
+        _followStamp++;
+        for (int k = 0; k < tree.PendingCount; k++)
+        {
+            for (int n = tree.PendingNode(k); n >= 0; n = tree.ParentOf(n))
+            {
+                if (!IsAnimatable(tree.KindOf(n)) || !_effects.TryGetValue(KeyOf(tree, n), out ElementEffects? e)
+                    || e.FollowStamp == _followStamp || !e.HasRow || (e.Inherited.Length == 0 && !e.CustomDriven) || e.FollowedNode != n)
+                {
+                    continue;
+                }
+
+                e.FollowStamp = _followStamp;
+                RestoreFollowers(tree, e);
+                BuildFollowers(tree, e, n);
+                PropagateToFollowers(tree.Styles, e);
+            }
         }
     }
 
