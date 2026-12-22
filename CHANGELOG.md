@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
+- Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
 - Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).
 - A `table-layout: fixed` table with a percentage width no longer collapses inside a flex item or another shrink-to-fit parent.
 - Flexbox: an image stretched in a container whose height comes from `aspect-ratio` takes its width from that height; an image's own minimum no longer inflates its flex base size.
