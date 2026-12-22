@@ -762,6 +762,44 @@ public sealed partial class InteractivePage
     /// </summary>
     public bool HostRunsInvokers { get; set; }
 
+    /// <summary>
+    /// True when the host runs the page's scripts: <c>noscript</c> is then not rendered (HTML section 15.3.1). Starts as
+    /// <see cref="HtmlPageOptions.HostRunsScripts"/> (default false). Setting another value builds the page's boxes again in place, keeping focus,
+    /// hover, form state, scroll positions and node identity, so paint again afterwards. Frames of the page are not affected. Call on the thread
+    /// that owns the page.
+    /// </summary>
+    public bool HostRunsScripts
+    {
+        get => _options.HostRunsScripts;
+        set
+        {
+            if (value == _options.HostRunsScripts)
+            {
+                return;
+            }
+
+            FlushPending();
+            FlushStates(default);
+            _options = _options.WithEnvironmentValues(_options.Environment, value);
+            _page.Options = _options;
+
+            // Always built again, also with no noscript yet: one inserted later must follow the new value.
+            HtmlPage old = _page;
+            Rebuild(default);
+            _page.Scroll.Remap(old.Styled, _page.Styled);
+            SettleContainers(default);
+            ClampScrollPositions();
+            RefreshHover();
+            if (!_focused.IsNull && !IsFocusableNode(_focused))
+            {
+                SetFocus(default, FocusReason.Script, false);
+            }
+
+            NoteFontFaces();
+            FlushStates(default);
+        }
+    }
+
     // HTML "popover target attribute activation behavior": a click that no listener canceled on a button with popovertarget shows, hides or
     // toggles the popover it names, as popovertargetaction says.
     private InputOutcome RunPopoverInvoker(Node clicked, CancellationToken ct)

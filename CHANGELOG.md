@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.HostRunsScripts` sets the same on a live page, which hides or shows `noscript` in place; an open `dialog` can be focused with `Focus`.
 - `HostRunsScripts` on `HtmlPageOptions` and `PagedOptions` (off by default): a host that runs the page's scripts turns it on, and `noscript` is then not rendered (HTML section 15.3.1).
 - For hosts that run these steps themselves: `InteractivePage.HostRunsInvokers` (off by default) stops a click from running `popovertarget` and `commandfor` activation, and a `SetSelection` overload can skip the `select` event.
 - Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).

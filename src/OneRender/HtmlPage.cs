@@ -214,7 +214,7 @@ public sealed class HtmlPageOptions
     };
 
     // The same options with other env() values.
-    internal HtmlPageOptions WithEnvironmentValues(EnvironmentValues environment) => new(Fonts)
+    internal HtmlPageOptions WithEnvironmentValues(EnvironmentValues environment, bool? hostRunsScripts = null) => new(Fonts)
     {
         ViewportWidth = ViewportWidth,
         ViewportHeight = ViewportHeight,
@@ -229,7 +229,7 @@ public sealed class HtmlPageOptions
         PrintMedia = PrintMedia,
         Scrollbars = Scrollbars,
         ScriptingEnabled = ScriptingEnabled,
-        HostRunsScripts = HostRunsScripts,
+        HostRunsScripts = hostRunsScripts ?? HostRunsScripts,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         Media = Media,

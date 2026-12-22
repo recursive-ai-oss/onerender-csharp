@@ -444,6 +444,19 @@ public sealed partial class HtmlFrontEnd
     }
 
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
+    // HTML section 15.3.1: where scripts run, noscript is display: none !important. Without them its content is the page's fallback.
+    private StyleId HideNoscript(Node element, StyleId style)
+    {
+        if (!HostRunsScripts || element.Namespace != ElementNamespace.Html || !element.LocalName.Equals("noscript", StringComparison.Ordinal) || _tree.Styles[style].Display.IsNone)
+        {
+            return style;
+        }
+
+        ComputedValues v = _tree.Styles[style];
+        v.Display = DisplayType.None;
+        return _tree.Styles.Derive(style, in v);
+    }
+
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
         SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
@@ -616,13 +629,7 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
-        if (HostRunsScripts && element.Namespace == ElementNamespace.Html && tag.Equals("noscript", StringComparison.Ordinal) && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
-        {
-            // HTML section 15.3.1: where scripts run, noscript is display: none !important. Without them its content is the page's fallback.
-            ComputedValues nv = _tree.Styles[_tree.StyleOf(idx)];
-            nv.Display = DisplayType.None;
-            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nv));
-        }
+        _tree.ReplaceStyle(idx, HideNoscript(element, _tree.StyleOf(idx)));
 
         if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
         {

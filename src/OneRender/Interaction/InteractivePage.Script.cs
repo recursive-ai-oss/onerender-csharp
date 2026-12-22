@@ -158,6 +158,13 @@ public sealed partial class InteractivePage
             return used;
         }
 
+        // HTML section 15.3.1: the engine's own rule, which the cascade does not hold, also for a noscript that has no styled node.
+        if (HostRunsScripts && pseudo == PseudoElementTarget.None && element.Namespace == ElementNamespace.Html && element.LocalName == "noscript"
+            && property.Equals("display", StringComparison.OrdinalIgnoreCase))
+        {
+            return "none";
+        }
+
         // No styled node (display: none, or a pseudo-element that generates nothing), or a property the engine does not compute.
         StyleSource styles = _live is not null ? new StyleSource(_live) : new StyleSource(_view);
         ComputedStyle? computed = pseudo == PseudoElementTarget.None
