@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
 - Tab and Shift+Tab move into and out of frames, `InsertText` reaches the focused frame, a wheel turn a frame cannot use scrolls the page without a `wheel` event there, and a removed frame no longer keeps focus.

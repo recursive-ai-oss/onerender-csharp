@@ -1009,7 +1009,10 @@ public sealed partial class BlockLayoutEngine
             bool crossAuto = double.IsNaN(it.CrossStyle);
             bool stretches = it.Align == AlignKind.Stretch && crossAuto && (it.AutoMask & 12) == 0;
             bool lineIsContainer = !fx.Wrap && !double.IsNaN(fx.CrossSize);
-            if (baseline || (crossAuto && !(stretches && lineIsContainer)))
+
+            // A trial has no final layouts to take baselines from, and the first item lends the container its own (Flexbox §8.5).
+            bool lendsBaseline = fx.Trial && i == s;
+            if (baseline || lendsBaseline || (crossAuto && !(stretches && lineIsContainer)))
             {
                 it.Flags |= NeedCrossTrial;
             }
