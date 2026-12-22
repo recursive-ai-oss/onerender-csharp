@@ -91,6 +91,7 @@ public sealed partial class BlockLayoutEngine
 
         public double CW;
         public double SpecH;
+        public double RatioCross; // the content height the preferred aspect ratio gives an auto-height container, else NaN
         public double PctH;
         public double MinH;
         public double MaxH;

@@ -6,11 +6,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- For hosts that run these steps themselves: `InteractivePage.HostRunsInvokers` (off by default) stops a click from running `popovertarget` and `commandfor` activation, and a `SetSelection` overload can skip the `select` event.
 - Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
 
 ### Fixed
 
+- An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
+- Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
+- Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).
+- A `table-layout: fixed` table with a percentage width no longer collapses inside a flex item or another shrink-to-fit parent.
+- Flexbox: an image stretched in a container whose height comes from `aspect-ratio` takes its width from that height; an image's own minimum no longer inflates its flex base size.
+- `safe` alignment of an absolutely positioned flex or grid child at its static position follows the flex axes and the writing mode (CSS Box Alignment 3 section 4.4).
 - Flexbox: tables as flex items (captions, content floor), `visibility: collapse` items, baselines of wrapped and orthogonal items, stretched replaced items with an aspect ratio, intrinsic sizes of wrapping columns, safe and writing-mode-relative alignment, automatic minimums of form controls, and scrollable overflow that holds item margins (CSS Flexbox 1).
 - Grid: a grid takes its first baseline from a subgrid in its first row (CSS Grid 2 section 6.2).
 - Gap decorations: rules in grid lanes, subgrids and multi-column rows under right-to-left, reversed filling, spanners and `column-height` rows (CSS Gaps 1); an absolutely positioned box stays off the scroll bars of its containing block.

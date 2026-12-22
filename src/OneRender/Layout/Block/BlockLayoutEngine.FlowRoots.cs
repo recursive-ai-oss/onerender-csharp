@@ -308,6 +308,10 @@ public sealed partial class BlockLayoutEngine
                     a.FracX = v.OwnFrame == FlowFrame.VerticalRl ? 1 - blockFrac : blockFrac;
                     a.FracY = v.OwnFrame == FlowFrame.SidewaysLr ? 1 - inlineFrac : inlineFrac;
                     a.ParentRtl = false;
+                    bool inlineEnd = a.StartRight, blockEnd = a.StartBottom;
+                    (a.SafeX, a.SafeY) = (a.SafeY, a.SafeX);
+                    a.StartRight = v.OwnFrame == FlowFrame.VerticalRl ? !blockEnd : blockEnd;
+                    a.StartBottom = v.OwnFrame == FlowFrame.SidewaysLr ? !inlineEnd : inlineEnd;
                 }
 
                 continue;

@@ -575,6 +575,23 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The min-content and max-content widths of a table box (content box), asked by shrink-to-fit parents (CSS Sizing 3 §5).</summary>
+    private const double FixedPercentTableMaxContent = 1_000_000;
+
+    // Inside a cell the same request would widen the outer table's column without end, so it is not made there.
+    private static bool InsideTableCell(Box table)
+    {
+        int depth = 0;
+        for (Box p = table.Parent; !p.IsNull && depth < 64; p = p.Parent, depth++)
+        {
+            if (p.Context == FormattingContext.TableCell)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool TableIntrinsicSizes(Box table, out double min, out double max)
     {
         min = max = 0;
@@ -604,6 +621,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             max = Math.Max(min, max);
+            if (table.Values.TableLayout == TableLayoutKind.Fixed && table.Values.Width.IsPercentage && !InsideTableCell(table))
+            {
+                // A fixed-layout table with a percentage width asks for all the room there is, as browsers have it, so a shrink-to-fit parent
+                // or a flex item around it does not collapse to the table's (often empty) content.
+                max = Math.Max(max, FixedPercentTableMaxContent);
+            }
+
             return true;
         }
         finally

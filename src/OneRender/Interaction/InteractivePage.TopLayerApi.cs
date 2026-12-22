@@ -756,6 +756,12 @@ public sealed partial class InteractivePage
                 || t.Equals("submit", StringComparison.OrdinalIgnoreCase) || t.Equals("image", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// True when the host runs the activation behavior of <c>popovertarget</c> and <c>commandfor</c> buttons itself: a click then dispatches as
+    /// usual, and the page shows, hides and commands nothing for it. Default false.
+    /// </summary>
+    public bool HostRunsInvokers { get; set; }
+
     // HTML "popover target attribute activation behavior": a click that no listener canceled on a button with popovertarget shows, hides or
     // toggles the popover it names, as popovertargetaction says.
     private InputOutcome RunPopoverInvoker(Node clicked, CancellationToken ct)
@@ -770,7 +776,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (button.IsNull || SubmitsOrResets(button) || IsDisabledControl(button))
+        if (HostRunsInvokers || button.IsNull || SubmitsOrResets(button) || IsDisabledControl(button))
         {
             return InputOutcome.None;
         }

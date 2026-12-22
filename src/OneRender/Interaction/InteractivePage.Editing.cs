@@ -475,7 +475,17 @@ public sealed partial class InteractivePage
     /// <param name="start">The anchor offset.</param>
     /// <param name="end">The focus offset (before the anchor selects backward).</param>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome SetSelection(Node control, int start, int end)
+    public InputOutcome SetSelection(Node control, int start, int end) => SetSelection(control, start, end, fireSelectEvent: true);
+
+    /// <summary>
+    /// <see cref="SetSelection(Node, int, int)"/> for a host that fires the <c>select</c> event itself, for example from a queued task.
+    /// </summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <param name="start">The anchor offset.</param>
+    /// <param name="end">The focus offset (before the anchor selects backward).</param>
+    /// <param name="fireSelectEvent">False to change the selection without firing <c>select</c>.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome SetSelection(Node control, int start, int end, bool fireSelectEvent)
     {
         TextEditSession? s = SessionFor(control, create: true);
         if (s is null)
@@ -488,7 +498,7 @@ public sealed partial class InteractivePage
         s.UpdateView(_lastTime);
         bool changed = anchor != s.Editor.Anchor || focus != s.Editor.Focus;
         InputOutcome outcome = control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
-        if (changed)
+        if (changed && fireSelectEvent)
         {
             FireSimple("select", true, false, control, _lastTime);
             outcome |= FlushStates(default);
