@@ -32,6 +32,7 @@ public sealed partial class BlockLayoutEngine
     private readonly double[] _stY = new double[MaxStructAdded];
     private readonly int[] _stBefore = new int[MaxStructAdded];
     private readonly int[] _stBox = new int[MaxStructAdded];
+    private readonly int[] _stOrder = new int[MaxStructAdded];
     private int[] _stGoneFrag = new int[64];
     private int[] _stRunFirst = new int[16];
     private double[] _stRunDy = new double[16];
@@ -248,7 +249,8 @@ public sealed partial class BlockLayoutEngine
                     _stY[k] = newCur;
                     _stBefore[k] = -2;
                     newCur += mh;
-                    addSeen++;
+                    // The box tree lists the new rows in the order it made them, which two edits of one change need not share with the page.
+                    _stOrder[addSeen++] = k;
                     unresolved++;
                     afterEdit = true;
                     nbx = boxes.NextSiblingOf(nbx);
@@ -331,11 +333,11 @@ public sealed partial class BlockLayoutEngine
 
                 if (unresolved > 0)
                 {
-                    for (int k = 0; k < addSeen; k++)
+                    for (int i = 0; i < addSeen; i++)
                     {
-                        if (_stBefore[k] == -2)
+                        if (_stBefore[_stOrder[i]] == -2)
                         {
-                            _stBefore[k] = of;
+                            _stBefore[_stOrder[i]] = of;
                         }
                     }
 
@@ -530,8 +532,10 @@ public sealed partial class BlockLayoutEngine
             Delta.AddShift(cf, _stRunFirst[r], _stRunDy[r]);
         }
 
-        for (int k = 0; k < added; k++)
+        for (int i = 0; i < added; i++)
         {
+            // In page order, so that rows going before the same fragment keep theirs.
+            int k = _stOrder[i];
             output.InsertChildSubtree(_structMinis[k]!, cf, _stBefore[k], _stX[k], _stY[k]);
         }
 
