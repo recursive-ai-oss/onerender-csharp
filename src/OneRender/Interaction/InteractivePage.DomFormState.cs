@@ -55,8 +55,8 @@ public sealed partial class InteractivePage
     // The modal dialogs, the one added first first. The topmost makes the rest of the document inert (HTML "blocked by a modal dialog").
     private readonly List<MutableNode> _modals = [];
 
-    // Whether a modal dialog blocks the node: there is one, and the node is not an inclusive descendant of the topmost (shadow trees count
-    // through their host).
+    // Whether a modal dialog blocks the node: there is one, and the node is not a flat-tree inclusive descendant of the topmost, so light
+    // children slotted into a dialog in a shadow tree are inside it (HTML "blocked by a modal dialog").
     private bool BlockedByModal(Node node)
     {
         WorkingSnapshot snap = _bridge.Snap;
@@ -66,9 +66,9 @@ public sealed partial class InteractivePage
         }
 
         MutableNode top = _modals[^1];
-        for (MutableNode m = snap.ToMutable(node); !m.IsNull; m = m.Parent.IsNull ? m.Host : m.Parent)
+        for (Node n = node; !n.IsNull; n = n.FlatParent)
         {
-            if (m == top)
+            if (snap.ToMutable(n) == top)
             {
                 return false;
             }
