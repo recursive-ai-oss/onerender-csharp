@@ -1571,6 +1571,14 @@ internal sealed partial class InlineWorker
             return;
         }
 
+        if (b.Kind == BoxKind.Replaced && bv.BrokenImage == 1)
+        {
+            // A broken image drawn as a frame of its given size sits on the bottom of its content box, not of its margin box (probed
+            // against the reference browser).
+            e.Base = m.Top + bb.Height - f.Border.Bottom - f.Padding.Bottom;
+            return;
+        }
+
         if (bv.IsFlowRoot)
         {
             // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).

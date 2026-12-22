@@ -825,6 +825,9 @@ public sealed class TextShaper
                 // OpenType space fallbacks give (Liberation Mono has a space and no U+202F).
                 bool narrowSpace = cl == 1 && text[start + cs] == '\u202F' && face.Face.GetGlyphIndex(0x202F) == 0 && face.Face.GetGlyphIndex(' ') != 0;
                 clusterMissing &= !narrowSpace;
+                // An ideographic space no font has still takes its one em (Unicode East Asian Width: a wide character), set as the space.
+                bool wideSpace = cl == 1 && text[start + cs] == '\u3000' && face.Face.GetGlyphIndex(0x3000) == 0 && face.Face.GetGlyphIndex(' ') != 0;
+                clusterMissing &= !wideSpace;
                 for (int gi = c.GlyphStart; gi < c.GlyphStart + c.GlyphCount; gi++)
                 {
                     ViewGlyph g = _vg[gi];
@@ -848,8 +851,8 @@ public sealed class TextShaper
                     // a tag character the font maps, Segoe UI Emoji's U+FE0F is 1.4 em wide) draws nothing and takes no room.
                     // A glyph a ligature made from the joiner and the character after it (Segoe UI Emoji's second figure of a family) is not the joiner's own glyph.
                     bool ignorable = !formatChar && IsDefaultIgnorableOrigin(g.Cp) && (g.Id == 0 || g.Id == face.Face.GetGlyphIndex(g.Cp));
-                    int sepGlyph = !c.Missing && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : narrowSpace ? face.Face.GetGlyphIndex(' ') : 0;
-                    float adv = formatChar || lostSelector || ignorable ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale * (narrowSpace ? 0.5f : 1f) : g.XAdvance * scale;
+                    int sepGlyph = !c.Missing && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : narrowSpace || wideSpace ? face.Face.GetGlyphIndex(' ') : 0;
+                    float adv = formatChar || lostSelector || ignorable ? 0 : wideSpace && sepGlyph != 0 ? face.Face.UnitsPerEm * scale : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale * (narrowSpace ? 0.5f : 1f) : g.XAdvance * scale;
                     run.AddGlyph(formatChar || ignorable ? 0 : sepGlyph != 0 ? sepGlyph : g.Id, adv, ignorable ? 0 : g.XOffset * scale, ignorable ? 0 : -g.YOffset * scale, start + cs);
                     clusterAdvance += adv;
                 }

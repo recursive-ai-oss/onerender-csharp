@@ -141,4 +141,45 @@ public class RealPageBoxTests
         page.SetAttribute(Ix.Id(page, "a"), "contenteditable", "false");
         Assert.Equal(0, Height());
     }
+
+    // A browser keeps the outside marker on the first baseline: a first line from a smaller block inside the item moves the content down.
+    [Theory]
+    [InlineData("<ul><li><div style='font-size:8px'>a</div></li></ul>", 7, 16)]
+    [InlineData("<ul><li><h5 style='font-size:13.28px;margin:0'>a</h5></li></ul>", 2, 18)]
+    [InlineData("<ul><li><div style='font-size:8px;padding-top:3px'>a</div></li></ul>", 4, 16)]
+    [InlineData("<ul><li><p style='font-size:24px;margin:0'>a</p></li></ul>", 0, 27)]
+    [InlineData("<ul><li style='list-style:none'><div style='font-size:8px'>a</div></li></ul>", 0, 9)]
+    public void AShorterFirstLineInABlockInsideAListItemIsMovedDownToTheMarker(string body, double top, double height)
+    {
+        Dictionary<string, ElementBox> m = Lay(body);
+        Assert.Equal(top, m["0/1/0/0/0"].Y - m["0/1/0/0"].Y, 3);
+        Assert.Equal(height, m["0/1/0/0"].Height, 3);
+    }
+
+    // A broken image drawn at its given size has its baseline on its content box, so bottom padding hangs below the text's baseline.
+    [Fact]
+    public void ABrokenImageOfAGivenSizeSitsOnTheBaselineByItsContentBox() =>
+        Assert.Equal(55, Lay("<div>t<img src=x.png alt='' width=60 height=45 style='padding:5px'>t</div>")["0/1/0"].Height, 3);
+
+    // U+3000 takes one em also where no font has a glyph for it.
+    [Fact]
+    public void AnIdeographicSpaceWithoutAGlyphIsOneEmWide() =>
+        Assert.Equal(16, Lay("<div><span>\u3000|</span></div><div><span>|</span></div>")["0/1/0/0"].Width - Lay("<div><span>|</span></div>")["0/1/0/0"].Width, 0.1);
+
+    [Fact]
+    public void TheRoomMadeForAMarkerFollowsChangesInsideTheItem()
+    {
+        static string Html(string style) => "<!DOCTYPE html><body style='margin:0;font-family:serif'><ul><li id=li><div id=outer><div id=a style='" + style + "'>a</div></div></li><li id=n>b</li></ul>";
+
+        static string Describe(InteractivePage p) =>
+            p.Layout.GetBoundingClientRect(Ix.Id(p, "li")) + " " + p.Layout.GetBoundingClientRect(Ix.Id(p, "a")) + " " + p.Layout.GetBoundingClientRect(Ix.Id(p, "n"));
+
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 };
+        InteractivePage edited = InteractivePage.Create(Html("font-size:8px"), options);
+        foreach (string style in new[] { "font-size:12px", "font-size:30px", "font-size:8px;height:20px", "font-size:8px;contain:strict;height:9px", "font-size:10px;contain:strict;height:9px", "font-size:8px" })
+        {
+            edited.SetAttribute(edited.Page.Document.GetElementById("a"), "style", style);
+            Assert.Equal(Describe(InteractivePage.Create(Html(style), options)), Describe(edited));
+        }
+    }
 }

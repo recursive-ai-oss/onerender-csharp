@@ -323,18 +323,18 @@ public sealed partial class BlockLayoutEngine
 
     // CSS Lists 3 §3.1: an outside marker sits beside the first line box of its item, wherever the item's block children put it (a flow-root
     // item's child margins, say, do not collapse through the item). The marker was placed at the item's content top, before the children.
-    private void AlignMarkerToFirstLine(int itemFrag)
+    private bool AlignMarkerToFirstLine(int itemFrag)
     {
         int marker = _out.FirstChildOf(itemFrag);
         if (marker < 0 || (FragmentKind)_out.KindOf(marker) != FragmentKind.Box || _out.BoxOf(marker) < 0)
         {
-            return;
+            return false;
         }
 
         Box mb = _boxes.Make(_out.BoxOf(marker));
         if (mb.Kind != BoxKind.Marker || (mb.Flags & BoxTraits.OutsideMarker) == 0)
         {
-            return;
+            return false;
         }
 
         // Where the first line, or the first box that is not block flow (a flex or grid container, a table, an atomic box), starts below the item's content
@@ -348,7 +348,7 @@ public sealed partial class BlockLayoutEngine
             if (kind == FragmentKind.Line)
             {
                 MoveMarkerTo(marker, off + _out.BorderBoxOf(cur).Y);
-                return;
+                return true;
             }
 
             if (kind == FragmentKind.Box && _out.BoxOf(cur) >= 0)
@@ -359,7 +359,7 @@ public sealed partial class BlockLayoutEngine
                     if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || b.Values.IsScrollContainer)
                     {
                         MoveMarkerTo(marker, off + _out.BorderBoxOf(cur).Y);
-                        return;
+                        return false;
                     }
 
                     int child = _out.FirstChildOf(cur);
@@ -377,7 +377,7 @@ public sealed partial class BlockLayoutEngine
             {
                 if (depth == 0)
                 {
-                    return;
+                    return false;
                 }
 
                 cur = _out.ParentOf(cur);
@@ -387,6 +387,37 @@ public sealed partial class BlockLayoutEngine
 
             cur = _out.NextSiblingOf(cur);
         }
+
+        return false;
+    }
+
+    // CSS Lists 3 §3.1 leaves the marker's alignment open. A browser puts it on the baseline of the first line, and where that line, made by
+    // a block inside the item, is too short for the marker's own ascent, it moves the item's content down instead of the marker up.
+    private void MakeRoomForMarker(ref Frame t)
+    {
+        int marker = _out.FirstChildOf(t.Frag);
+        ref readonly ComputedValues v = ref _boxes.Make(_out.BoxOf(marker)).Values;
+        FontMetricsInfo m = _fonts.GetMetrics(in v);
+        double a = Math.Round(m.Ascent), d = Math.Round(m.Descent);
+        double baseline = t.ContentTop + Math.Floor((MarkerLineHeight(in v) - a - d) / 2) + a;
+        double push = baseline - t.FirstBaseline;
+        if (!(push >= 0.5))
+        {
+            return;
+        }
+
+        for (int c = _out.NextSiblingOf(marker); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect r = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(r.X, r.Y + push, r.Width, r.Height));
+        }
+
+        // The marker may have followed the line's top down; the content has moved to the marker instead.
+        Rect mr = _out.BorderBoxOf(marker);
+        _out.SetBorderBox(new Fragment(_out, marker), new Rect(mr.X, t.ContentTop, mr.Width, mr.Height));
+        t.Cursor += push;
+        t.FirstBaseline += push;
+        t.OvB += push;
     }
 
     private void MoveMarkerTo(int marker, double top)
@@ -405,7 +436,10 @@ public sealed partial class BlockLayoutEngine
         ref Frame t = ref _frames[ti];
         if (t.Box >= 0 && t.Frag >= 0 && _boxes.Make(t.Box) is { ChildLayout: ChildLayout.Block } itemBox && (itemBox.Flags & BoxTraits.ListItem) != 0 && !itemBox.Values.IsMulticol)
         {
-            AlignMarkerToFirstLine(t.Frag);
+            if (AlignMarkerToFirstLine(t.Frag))
+            {
+                MakeRoomForMarker(ref t);
+            }
         }
 
         GiveLinelessBoxALine(ti);
