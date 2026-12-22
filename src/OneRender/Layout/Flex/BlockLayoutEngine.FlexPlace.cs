@@ -519,9 +519,29 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        int pick = FlexBaselineItem(fi);
+        ref FlexItem it = ref _items[pick];
+        double b = fx.Trial || double.IsNaN(it.FinalBase) ? it.TrialBase : it.FinalBase;
+        if (double.IsNaN(b))
+        {
+            // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
+            b = fx.Row ? SynthesizedBaseline(in it, it.Cross, _boxes.Make(fx.BoxIdx).Values.OwnFrame != FlowFrame.HorizontalTb) : it.Cross;
+            if (!fx.Row)
+            {
+                b = it.Target + it.PBMain;
+            }
+        }
+
+        fx.Baseline = it.Y + b;
+    }
+
+    // The item the container takes its first baseline from; the container has at least one line.
+    private int FlexBaselineItem(int fi)
+    {
+        ref readonly FlexFrame fx = ref _fx[fi];
         // Flexbox 1 §8.5: the baseline of the items that share one on the first line, else that of the startmost item. With wrap-reverse the
         // first line is the one at the physical start of the cross axis, the last in order (observed in Chrome 156).
-        ref FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
+        ref readonly FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
         int pick = -1;
         if (fx.Row)
         {
@@ -551,19 +571,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        ref FlexItem it = ref _items[pick];
-        double b = fx.Trial || double.IsNaN(it.FinalBase) ? it.TrialBase : it.FinalBase;
-        if (double.IsNaN(b))
-        {
-            // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
-            b = fx.Row ? SynthesizedBaseline(in it, it.Cross, _boxes.Make(fx.BoxIdx).Values.OwnFrame != FlowFrame.HorizontalTb) : it.Cross;
-            if (!fx.Row)
-            {
-                b = it.Target + it.PBMain;
-            }
-        }
-
-        fx.Baseline = it.Y + b;
+        return pick;
     }
 
     /// <summary>Gives the absolutely positioned children of a container the alignment of a sole flex item (Flexbox §4.1).</summary>
