@@ -27,6 +27,12 @@ public enum FlexWrapKind : byte
 
     /// <summary><c>wrap-reverse</c>: lines stack from the cross end to the cross start.</summary>
     WrapReverse,
+
+    /// <summary><c>balance</c> (alone or with <c>wrap</c>): a multi-line container that balances the lengths of its lines (Flexbox 2 §5.2).</summary>
+    Balance,
+
+    /// <summary><c>balance</c> with <c>wrap-reverse</c>.</summary>
+    BalanceReverse,
 }
 
 /// <summary>
