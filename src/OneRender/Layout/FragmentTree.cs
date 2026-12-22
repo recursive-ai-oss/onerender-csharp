@@ -639,6 +639,12 @@ public sealed partial class FragmentTree
     internal bool TryGetBlockContinuation(Fragment piece, int index, out Rect rect)
     {
         rect = default;
+        if (piece.IsNull)
+        {
+            // A piece in content that made no line has no fragment.
+            return false;
+        }
+
         Fragment up = piece.Parent;
         while (!up.IsNull && (up.Kind == FragmentKind.Line || (up.Kind == FragmentKind.Box && up.Box.Kind == BoxKind.Inline)))
         {
