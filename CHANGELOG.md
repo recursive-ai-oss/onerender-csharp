@@ -85,6 +85,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
 - `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 
+### Changed
+
+- A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
+
 ## [1.8.1] - 2026-12-14
 
 ### Changed

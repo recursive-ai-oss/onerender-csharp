@@ -55,9 +55,9 @@ public sealed partial class HtmlPage
     /// <returns>False when the change reaches something that is only built as a whole (a control's content, generated content that the change
     /// can create or drop, a display that came or went); the page is then stale and the caller builds a new one with <see cref="Rebuild"/>.</returns>
     internal MutationResult TryApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false)
     {
-        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, cancellationToken);
+        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, cancellationToken);
         return new MutationResult(ok, ok ? null : MutationFallbackReason);
     }
 
@@ -73,7 +73,7 @@ public sealed partial class HtmlPage
     }
 
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
         Document doc = to.Document;
@@ -119,9 +119,9 @@ public sealed partial class HtmlPage
             return Fail("no incremental pipeline");
         }
 
-        // Edits to the light tree under a host or slot are placed through the flat tree, which the placement code below does not follow:
-        // those batches build the page again. A batch that only changes which nodes a host or slot shows (attach, assign, fallback) is
-        // applied by building those elements again, below.
+        // Nodes are placed by their neighbours in the light tree. Where a host, a slot or a shadow tree is above a change the flat tree
+        // differs from it, which the placement code below does not follow: those batches build the page again. A batch that only changes
+        // which nodes a host or slot shows (attach, assign, fallback) is applied by building those elements again, below.
         // The lists also name ordinary parents of inserted nodes; only hosts and slots change what the flat tree holds.
         var again = new SortedSet<int>();
         foreach (MutableNode m in changes.FlatChildrenChanged)
@@ -140,7 +140,8 @@ public sealed partial class HtmlPage
         }
 
         bool flatChanged = again.Count > 0;
-        if ((flatChanged || _front.HasShadowContent) && (changes.Inserted.Count > 0 || changes.Removed.Count > 0 || changes.Moved.Count > 0 || changes.ChildListChanged.Count > 0))
+        if ((flatChanged || _front.HasShadowContent) && (changes.Inserted.Count > 0 || changes.Removed.Count > 0 || changes.Moved.Count > 0 || changes.ChildListChanged.Count > 0)
+            && !ChangesOnlyLightTrees(changes, from, to, again))
         {
             return Fail("shadow content");
         }
@@ -325,7 +326,7 @@ public sealed partial class HtmlPage
             }
             else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
             {
-                if (_front.HasShadowContent)
+                if (_front.HasShadowContent && !InLightTree(n.Parent))
                 {
                     return Fail("text placed in shadow content");
                 }
@@ -362,6 +363,19 @@ public sealed partial class HtmlPage
 
         LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (fullRestyle)
+        {
+            // Every computed style may differ: every styled node is computed again and compared, generated boxes and control parts included.
+            _front.MarkRangePartsDirty();
+            for (int i = 0; i < st.Count; i++)
+            {
+                if (!st.IsFreeSlot(i))
+                {
+                    st.MarkStyleDirty(i);
+                }
+            }
+        }
+
         foreach (int index in restyled)
         {
             StyledNode sn = st.FindBySource(index);
@@ -594,6 +608,72 @@ public sealed partial class HtmlPage
         {
             set.Add(node.IsShadowRoot ? node.Host.Index : node.Index);
         }
+    }
+
+    // Whether no host, slot or shadow tree is at or above a node: its place among its light tree neighbours is its place in the flat tree.
+    private static bool InLightTree(Node node)
+    {
+        for (Node a = node; !a.IsNull; a = a.Parent)
+        {
+            if (a.IsShadowRoot || a.IsShadowHost || a.IsSlot)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Whether every node that came, went or moved did so where the flat tree follows the light tree, and every host or slot that shows
+    // other nodes is inside a subtree that is built anyway.
+    private static bool ChangesOnlyLightTrees(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, SortedSet<int> flatChanged)
+    {
+        var inserted = new HashSet<int>();
+        foreach (InsertedNode n in changes.Inserted)
+        {
+            Node now = to.ToNode(n.Node);
+            if (!now.IsNull)
+            {
+                inserted.Add(now.Index);
+            }
+        }
+
+        foreach (int index in flatChanged)
+        {
+            Node host = to.Document.GetNode(index);
+            if (!inserted.Contains(index) && !InsideInserted(host, inserted))
+            {
+                return false;
+            }
+        }
+
+        foreach (InsertedNode n in changes.Inserted)
+        {
+            Node now = to.ToNode(n.Node);
+            if (!now.IsNull && !InsideInserted(now, inserted) && !InLightTree(now.Parent))
+            {
+                return false;
+            }
+        }
+
+        foreach (RemovedNode n in changes.Removed)
+        {
+            if (from.Contains(n.Node) && !InLightTree(from.ToNode(n.Node).Parent))
+            {
+                return false;
+            }
+        }
+
+        foreach (MovedNode n in changes.Moved)
+        {
+            Node was = from.ToNode(n.Node), now = to.ToNode(n.Node);
+            if ((!was.IsNull && !InLightTree(was.Parent)) || (!now.IsNull && !InLightTree(now.Parent)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Whether a removed or restyled node has a box that could set, reset or increment a counter.

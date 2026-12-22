@@ -47,6 +47,68 @@ public sealed partial class HtmlPage
         }
     }
 
+    /// <summary>
+    /// Whether a view in which any style may differ can be shown by computing every styled node again. Rules for pseudo-elements that
+    /// this does not follow keep a page from it only when the page has something they could apply to.
+    /// </summary>
+    internal bool CanTakeFullRestyle(DocumentStyles view)
+    {
+        if (Styled.HasSplitText || Form.TopLayerCount > 0)
+        {
+            return false;
+        }
+
+        bool lines = false, files = false;
+        foreach (StyleSheetInfo info in view.Sheets)
+        {
+            if (info.Origin != StyleOrigin.Author)
+            {
+                continue;
+            }
+
+            string text = info.Sheet.Text;
+            foreach (string name in s_builtWithBoxes)
+            {
+                if (text.Contains(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            lines |= text.Contains(":first-line", StringComparison.OrdinalIgnoreCase) || text.Contains(":first-letter", StringComparison.OrdinalIgnoreCase);
+            files |= text.Contains("::file-selector", StringComparison.OrdinalIgnoreCase) || text.Contains("::-webkit-file-upload", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (!lines && !files)
+        {
+            return true;
+        }
+
+        Document document = view.Document;
+        for (int i = 0; i < document.NodeCount; i++)
+        {
+            Node node = document.GetNode(i);
+            if (!node.IsElement)
+            {
+                continue;
+            }
+
+            if (files && node.LocalName == "input" && string.Equals(node.GetAttribute("type"), "file", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (lines && (view.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || view.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column", "::picker", "::checkmark"];
+
     private enum PseudoChange
     {
         None,
