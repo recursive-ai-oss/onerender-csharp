@@ -1094,9 +1094,10 @@ public sealed partial class BlockLayoutEngine
                     return double.NaN;
                 }
 
-                if (l.Kind == LengthKind.Percent)
+                if (l.Kind == LengthKind.Percent && v != containing)
                 {
-                    // A percentage of a length is cut to the layout grid like any computed length.
+                    // A percentage of a length is cut to the layout grid like any computed length. The whole of it is left as it is: a
+                    // width that shrink-wrapped text is off the grid, and 100% of it must still hold the text.
                     v = LayoutUnits.Floor(v);
                 }
 

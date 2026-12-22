@@ -366,7 +366,7 @@ public sealed partial class Painter
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0)
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, v.OwnFrame == FlowFrame.HorizontalTb ? SnapBaseline(oy) : oy, text, color);
+            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
         }
 
         if (decorators > 0)
@@ -1022,10 +1022,27 @@ public sealed partial class Painter
             }
         }
 
-        // Glyph positions carry the raise or lowering of the box they belong to, so the first glyph's offset is where the text's own
-        // baseline sits; a box between the text and the decorator that moved it is not the decorator's concern.
+        // Glyph positions carry the raise or lowering of the box they belong to; a box between the text and the decorator that moved it is not
+        // the decorator's concern. Single glyphs also have offsets of their own (marks and cursive joining move them off the baseline), so the
+        // offset most of the glyphs share is the text's.
         ReadOnlySpan<double> ys = _tree.GlyphY(in run);
-        return best == f && ys.Length > 0 ? _baseY[f] + ys[0] : _baseY[f];
+        if (best != f || ys.Length == 0)
+        {
+            return _baseY[f];
+        }
+
+        double shared = ys[0];
+        for (int i = 0, votes = 0; i < ys.Length; i++)
+        {
+            if (votes == 0)
+            {
+                shared = ys[i];
+            }
+
+            votes += ys[i] == shared ? 1 : -1;
+        }
+
+        return _baseY[f] + shared;
     }
 
     private static bool IsZeroLength(Length l) => l.Kind == LengthKind.Px && l.Value == 0;
