@@ -621,6 +621,14 @@ public sealed partial class BlockLayoutEngine
         else if (replaced)
         {
             baseSize = row ? rw : rh;
+            // Flexbox 1 section 9.2: the flex base size is not held by the item's own minimum. With nothing but a main minimum in the way, it is
+            // the natural size; the minimum then applies to the hypothetical size and to the flexed one.
+            double natural = row ? k.Node.ScaledNaturalWidth : k.Node.ScaledNaturalHeight;
+            if (double.IsNaN(mainS) && double.IsNaN(crossS) && it.MinC == 0 && double.IsPositiveInfinity(it.MaxC) && minMain > natural && natural > 0
+                && iv.Frame == FlowFrame.HorizontalTb && !iv.HasSizeContainment && !k.Node.NaturalIsDefault)
+            {
+                baseSize = natural;
+            }
         }
         else if (ratio > 0 && !double.IsNaN(crossForRatio))
         {
