@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A zero width joiner or non-joiner at the start of a text run stays with the letter after it, so that letter takes its joined form.
+- Decorations under text with marks or cursive joining (Arabic) sit on the text's baseline, not on the offset of the first glyph.
 - A wavy text decoration keeps one wave across the elements inside the box that declares it, and an overline skips glyph ink as an underline does.
 - A vertical right-to-left document starts at its right edge and scrolls to the content left of it.
 - An SVG `foreignObject` is not a size query container.
