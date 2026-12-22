@@ -92,6 +92,39 @@ public class HostImageTests
         return r;
     }
 
+    // An image the host has still to get (a lazy one far from the viewport, or one still loading) is a replaced box with no natural size:
+    // no alt text, nothing read from src, and an aspect ratio applies (HTML §15.4.2, an img that is expected to represent an image).
+    [Theory]
+    [InlineData("style='width:100%'", 400, 0)]
+    [InlineData("style='width:100%;aspect-ratio:16/9'", 400, 225)]
+    [InlineData("", 0, 0)]
+    [InlineData("width=30 height=20", 30, 20)]
+    public void AnImageStillToComeShowsNoAltText(string attrs, double w, double h)
+    {
+        var host = new Host();
+        host.Chosen["i"] = string.Empty;
+        InteractivePage p = Page("<img id=i alt=text src=later.png " + attrs + ">", host);
+        Rect r = Box(p, "i");
+        Assert.Equal(w, r.Width);
+        Assert.Equal(h, r.Height);
+        Assert.Equal(0, host.Misses);
+    }
+
+    [Fact]
+    public void AMissingImageThatTurnsOutToBeStillToComeLosesItsAltText()
+    {
+        var host = new Host();
+        InteractivePage p = Page("<img id=i alt=text src=later.png style='width:100px;aspect-ratio:2'>", host);
+        host.Chosen["i"] = string.Empty;
+        p.ImageAvailable();
+        Assert.Equal(50, Box(p, "i").Height);
+
+        // It fails after all: the alt text is back.
+        host.Chosen.Remove("i");
+        p.ImageAvailable();
+        Assert.NotEqual(50, Box(p, "i").Height);
+    }
+
     [Theory]
     [InlineData("width=\"  100px\" height=\"abc\"", 100, 150)]
     [InlineData("width=-1 height=-1", 300, 150)]

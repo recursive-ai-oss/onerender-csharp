@@ -47,7 +47,8 @@ public interface IImageSource
     /// </summary>
     /// <param name="element">The <c>img</c> element of the document.</param>
     /// <param name="address">The address to look up through <see cref="TryGetImage(string, out ImageInfo)"/> instead of the <c>src</c> attribute. The <see cref="ImageInfo.Width"/> and <see cref="ImageInfo.Height"/> that lookup returns are the natural size, so a host that chose a <c>2x</c> candidate returns the density-corrected size (HTML §4.8.4.3, "density-corrected natural width").</param>
-    /// <returns>False (the default) to read the <c>src</c> attribute.</returns>
+    /// <returns>False (the default) to read the <c>src</c> attribute. True with an empty address for an image that is still to come (a lazy one not yet
+    /// near the viewport, or one still loading): the element is then an empty replaced box with no natural size, and neither <c>alt</c> text nor <c>src</c> is used.</returns>
     bool TryGetElementSource(Node element, out string address)
     {
         address = string.Empty;

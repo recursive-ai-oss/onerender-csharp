@@ -157,7 +157,7 @@ public sealed partial class HtmlFrontEnd
     // item, is an ordinary box: it keeps its sizes and the ratio its size attributes map to, whatever its alt text.
     private StyleId AdjustBrokenImage(Node element, StyleId style, StyleId parentStyle)
     {
-        if (IsImageWithoutSource(element, style))
+        if (IsImageWithoutSource(element, style) || IsImageStillToCome(element, style))
         {
             // It has no natural size (0 by 0), so each dimension is what the style or the size attributes say.
             ComputedValues none = _tree.Styles[style];
@@ -319,6 +319,14 @@ public sealed partial class HtmlFrontEnd
 
         hasAlt = !AttributeSpan(element, "alt").IsEmpty;
         return true;
+    }
+
+    // The host chose no address yet because it has still to get the image, which is not the same as an image that failed.
+    private bool IsImageStillToCome(Node element, StyleId style)
+    {
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && Images is not null && element.LocalName.Equals("img", StringComparison.Ordinal)
+            && Images.TryGetElementSource(element, out string chosen) && chosen.Length == 0;
     }
 
     // HTML §4.8.4.3: an img names a resource through src, srcset or the choice the host made for it (sizes, picture).
