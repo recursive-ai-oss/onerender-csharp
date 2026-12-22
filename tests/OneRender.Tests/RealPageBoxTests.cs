@@ -93,6 +93,28 @@ public class RealPageBoxTests
         Assert.Equal((width, height), (img.Width, img.Height));
     }
 
+    // The ratio the size attributes map to still applies once a width or height is given (CSS Sizing 4 section 5.1).
+    [Theory]
+    [InlineData("width:100%;height:auto", 600, 300)]
+    [InlineData("width:auto;height:50px", 100, 50)]
+    [InlineData("width:auto;height:auto", 0, 0)]
+    [InlineData("max-width:100%;height:auto", 400, 200)]
+    [InlineData("height:100px;width:auto", 200, 100)]
+    public void AnImageWithoutASourceKeepsTheRatioOfItsSizeAttributes(string style, double width, double height)
+    {
+        ElementBox img = Lay("<div style='width:600px'><img width=400 height=200 style='display:block;" + style + "'></div>")["0/1/0/0"];
+        Assert.Equal((width, height), (img.Width, img.Height));
+    }
+
+    [Theory]
+    [InlineData("src=''")]
+    [InlineData("alt=''")]
+    public void AnEmptySourceOrAltKeepsTheRatioToo(string attribute)
+    {
+        ElementBox img = Lay("<div style='width:300px'><img width=400 height=200 " + attribute + " style='max-width:100%;height:auto'></div>")["0/1/0/0"];
+        Assert.Equal((300d, 150d), (img.Width, img.Height));
+    }
+
     // SVG 2 section 5.5: definitions are never rendered; they, and graphics elements that draw nothing, still report empty boxes.
     [Fact]
     public void SvgElementsThatDrawNothingHaveEmptyBoxes()
