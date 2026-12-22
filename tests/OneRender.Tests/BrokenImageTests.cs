@@ -64,7 +64,7 @@ public class BrokenImageTests
         Assert.True(Pixels(img).AsSpan().SequenceEqual(blank));
     }
 
-    // Sizes measured on Chrome 156, standards mode, in a 400 px wide block.
+    // Sizes measured on Chrome 149, standards mode, in a 400 px wide block.
     [Theory]
     [InlineData("<img alt=hi width=800 height=800 style='display:block;max-width:100%;height:auto'>", 400, 400)]
     [InlineData("<img alt=hi width=200 height=50 style='display:block;width:100%;height:auto'>", 400, 100)]
