@@ -366,7 +366,7 @@ public sealed partial class Painter
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0)
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, v.OwnFrame == FlowFrame.HorizontalTb ? SnapBaseline(oy) : oy, text, color);
+            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
         }
 
         if (decorators > 0)

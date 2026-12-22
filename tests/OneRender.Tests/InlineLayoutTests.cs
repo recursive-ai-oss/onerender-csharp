@@ -170,7 +170,7 @@ public class InlineLayoutTests
     {
         Lay l = Run("<div id=a style='white-space:pre-line'>a    b\nc</div>");
         Assert.Equal(2, l.Lines("a").Count);
-        Assert.Equal(W("a b"), l.Lines("a")[0].BorderBox.Width > 0 ? Lay.Texts(l.Lines("a")[0])[0].F.BorderBox.Width : 0, 0.02); // box widths are on the 1/64 px grid
+        Assert.Equal(W("a b"), l.Lines("a")[0].BorderBox.Width > 0 ? Lay.Texts(l.Lines("a")[0])[0].F.BorderBox.Width : 0, 2);
     }
 
     [Fact]
@@ -212,9 +212,9 @@ public class InlineLayoutTests
         double sp = W(" ");
         double w4 = W("\tx", "tab-size:4");
         double w8 = W("\tx", "tab-size:8");
-        Assert.Equal(4 * sp, w8 - w4, 0.05); // box widths are on the 1/64 px grid, so four spaces gather up to four units
+        Assert.Equal(4 * sp, w8 - w4, 2);
         // A length is used as it is.
-        Assert.Equal(W("x") + 40, W("\tx", "tab-size:40px"), 0.02); // box widths are on the 1/64 px grid
+        Assert.Equal(W("x") + 40, W("\tx", "tab-size:40px"), 2);
     }
 
     [Fact]
@@ -563,7 +563,7 @@ public class InlineLayoutTests
 
         Lay c = Run("<div id=a style='width:300px;text-align:center'>hello</div>");
         (double cl, double cr) = Extent(c, c.Lines("a")[0]);
-        Assert.Equal((300 - w) / 2, cl, 0.02); // box widths are on the 1/64 px grid
+        Assert.Equal((300 - w) / 2, cl, 2);
         Assert.Equal(300 - cr, cl, 2);
 
         // start/end follow direction; left/right do not.
