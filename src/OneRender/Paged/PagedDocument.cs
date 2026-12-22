@@ -45,8 +45,8 @@ public sealed class PagedOptions
 
     /// <summary>
     /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
-    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
-    /// unknown inline element and its fallback content is shown.
+    /// <c>height</c> attributes (the engine draws no canvas content), and a <c>noscript</c> element is not rendered. False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown, as is a <c>noscript</c> element.
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
 
