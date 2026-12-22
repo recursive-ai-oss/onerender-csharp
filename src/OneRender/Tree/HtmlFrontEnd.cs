@@ -468,7 +468,7 @@ public sealed partial class HtmlFrontEnd
             return found; // the box holding the alt text of a missing image
         }
 
-        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
+        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage is not (0 or 4);
         if (!found)
         {
             return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
