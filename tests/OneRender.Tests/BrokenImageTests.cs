@@ -98,4 +98,50 @@ public class BrokenImageTests
             Assert.Equal(inline, Image().Height, 0.01);
         }
     }
+
+    [Theory]
+    [InlineData("<img alt='' style='display:block;width:100%'>", 400, 0)]
+    [InlineData("<img width=100>", 16, 16)]
+    [InlineData("<img alt='' style='display:block;height:50px'>", 400, 50)]
+    [InlineData("<img alt='' style='display:inline-block;width:100px'>", 100, 0)]
+    [InlineData("<img style='display:block;width:100px'>", 100, 16)]
+    [InlineData("<img style='display:block;max-width:100%'>", 400, 16)]
+    [InlineData("<img alt=hi style='display:block;max-height:5px'>", 400, 5)]
+    [InlineData("<img alt='some alt' style='min-height:90px'>", -1, 90)]
+    [InlineData("<img alt='some alt' style='max-width:40px'>", 40, -1)]
+    [InlineData("<img alt='some alt' style='width:200px;min-width:100px'>", 100, -1)]
+    [InlineData("<img alt='some alt' style='aspect-ratio:2;width:100%'>", -1, 20)]
+    public void SizesThatApplyToAnImageThatFailedToLoad(string img, double width, double height)
+    {
+        InteractivePage p = Ix.Page("<!doctype html><body style='margin:0;font:12px/20px Arial'><div style='width:400px'>" + img.Replace("<img", "<img id=i src=missing.png", StringComparison.Ordinal) + "</div>", 600, 600);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        if (width >= 0)
+        {
+            Assert.Equal(width, r.Width, 0.5);
+        }
+
+        if (height >= 0)
+        {
+            Assert.Equal(height, r.Height, 0.5);
+        }
+    }
+
+    [Theory]
+    [InlineData("alt=''")]
+    [InlineData("alt='Ab'")]
+    [InlineData("")]
+    public void AnImageThatStopsBeingABlockIsAsInAFreshPage(string alt)
+    {
+        static string Html(string alt, string style) => "<!doctype html><body style='margin:0;font:12px/20px Arial'><div id=p style='width:400px'><img id=i src=missing.png "
+            + alt + " style='" + style + "'><span id=s>x</span></div>";
+
+        static string Describe(InteractivePage p) => p.Layout.GetBoundingClientRect(Ix.Id(p, "i")) + " " + p.Layout.GetBoundingClientRect(Ix.Id(p, "s"));
+
+        InteractivePage edited = Ix.Page(Html(alt, "width:100px"), 600, 600);
+        foreach (string style in new[] { "display:block;width:100px", "width:100px", "display:inline-block;height:30px", "display:none", "display:block;height:30px", "width:100px" })
+        {
+            edited.SetAttribute(edited.Page.Document.GetElementById("i"), "style", style);
+            Assert.Equal(Describe(Ix.Page(Html(alt, style), 600, 600)), Describe(edited));
+        }
+    }
 }
