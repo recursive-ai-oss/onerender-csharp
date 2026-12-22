@@ -249,7 +249,16 @@ public sealed class TextShaper
         _segCount = 0;
         ResolvedFace primary = list.PrimaryFace!;
         ResolvedFace? previous = null;
-        int pos = 0;
+        // Joiners that open the run (a ZWJ at the start of a line asks the letter after it for its joined form) belong to the face of that
+        // letter: in the primary face they would be a segment of their own and the letter would be shaped without them.
+        int lead = 0;
+        while (lead < text.Length && (text[lead] == (char)0x200C || text[lead] == (char)0x200D))
+        {
+            lead++;
+        }
+
+        int pos = lead < text.Length ? lead : 0;
+        bool attach = pos > 0;
         while (pos < text.Length)
         {
             int length = TextSegmentation.GetGraphemeLength(text[pos..]);
@@ -260,6 +269,12 @@ public sealed class TextShaper
 
             previous = ChooseForCluster(text.Slice(pos, length), pos, list, primary, previous);
             pos += length;
+            if (attach && _segCount > 0)
+            {
+                _segLength[0] += _segStart[0];
+                _segStart[0] = 0;
+                attach = false;
+            }
         }
     }
 
