@@ -1595,12 +1595,31 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        if (!isTable && IsUserAgentPadding(in v))
+        // cellpadding pads each side of a cell the author left alone: one side styled by the author keeps only that side.
+        if (tag is "td" or "th" && TablePaddingHint(idx) is var pad and >= 0)
         {
-            double pad = TablePaddingHint(idx);
-            if (pad >= 0)
+            Length hint = new(LengthKind.Px, pad);
+            if (TakesCellPadding(idx, "padding-top", v.PaddingTop))
             {
-                v.PaddingTop = v.PaddingRight = v.PaddingBottom = v.PaddingLeft = new Length(LengthKind.Px, pad);
+                v.PaddingTop = hint;
+                changed = true;
+            }
+
+            if (TakesCellPadding(idx, "padding-right", v.PaddingRight))
+            {
+                v.PaddingRight = hint;
+                changed = true;
+            }
+
+            if (TakesCellPadding(idx, "padding-bottom", v.PaddingBottom))
+            {
+                v.PaddingBottom = hint;
+                changed = true;
+            }
+
+            if (TakesCellPadding(idx, "padding-left", v.PaddingLeft))
+            {
+                v.PaddingLeft = hint;
                 changed = true;
             }
         }
@@ -1920,9 +1939,10 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private static bool IsUserAgentPadding(in ComputedValues v) =>
-        v.PaddingTop.Kind == LengthKind.Px && v.PaddingTop.Value == 1 && v.PaddingRight.Kind == LengthKind.Px && v.PaddingRight.Value == 1
-        && v.PaddingBottom.Kind == LengthKind.Px && v.PaddingBottom.Value == 1 && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 1;
+    // A side takes cellpadding unless the author or the user declared it. Without a cascade to ask, the user agent's 1px stands for that.
+    private bool TakesCellPadding(int idx, string property, Length side) => _tree.ComputedSourceOf(idx) is { } source
+        ? source.GetSource(property) is not { Origin: RecursiveAI.OneHtml.Css.StyleOrigin.Author or RecursiveAI.OneHtml.Css.StyleOrigin.User }
+        : side.Kind == LengthKind.Px && side.Value == 1;
 
     // The cellpadding of the nearest table ancestor, or -1.
     private double TablePaddingHint(int idx)
