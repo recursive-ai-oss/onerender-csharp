@@ -57,4 +57,12 @@ public class RealPageInlineTests
     [InlineData("\u3072\u3083", 2)]
     public void TextBreaksWhereTheReferenceBrowserBreaksIt(string text, int lines) =>
         Assert.Equal(lines * 20, Lay("<div style='width:min-content;line-height:20px'>" + text + "</div>")["0/1/0"].Height, 3);
+
+    [Fact]
+    public void ARestyledImageWithoutASourceStaysSizeless()
+    {
+        InteractivePage page = InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><img id=a>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        page.SetAttribute(Ix.Id(page, "a"), "style", "display:block;height:30px");
+        Assert.Equal((0, 30), (page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Width, page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Height));
+    }
 }

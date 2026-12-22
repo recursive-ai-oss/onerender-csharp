@@ -257,7 +257,7 @@ public sealed partial class HtmlFrontEnd
     {
         ref readonly ComputedValues v = ref _tree.Styles[style];
         return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && AttributeSpan(element, "alt").IsEmpty
-            && !HasAttributeNamed(element, "src") && !NamesAnImage(element)
+            && !NamesAnImage(element)
             && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
     }
 

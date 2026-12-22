@@ -672,16 +672,7 @@ public sealed partial class HtmlFrontEnd
             }
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
-            if (!_tree.SetDefaultNaturalSize(idx, replaced, src) && replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None
-                && IsHtmlTag(element, "img") && !NamesAnImage(element))
-            {
-                // HTML rendering §15.4.1: an image with no src that the host cannot supply represents nothing, so it has no size of its own.
-                _tree.SetNatural(idx, 0, 0);
-                ComputedValues nothing = _tree.Styles[_tree.StyleOf(idx)];
-                nothing.BrokenImage = 4;
-                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nothing));
-            }
-
+            _tree.SetDefaultNaturalSize(idx, replaced, src);
             if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
             {
                 // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
