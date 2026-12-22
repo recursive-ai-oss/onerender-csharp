@@ -106,7 +106,9 @@ public class FrontEndAgreementTests
         StyledNode a = FindByTag(html.Styled, "img");
         StyledNode b = FindByTag(built, "img");
         Assert.Equal(a.Replaced, b.Replaced);
-        Assert.Equal((a.NaturalWidth, a.NaturalHeight).ToString(), (b.NaturalWidth, b.NaturalHeight).ToString());
+        // An HTML img with no source has a natural size of zero (HTML section 15.4.1); in a built tree the size is the host's to set.
+        Assert.Equal((0d, 0d), (a.NaturalWidth, a.NaturalHeight));
+        Assert.True(double.IsNaN(b.NaturalWidth) && double.IsNaN(b.NaturalHeight));
         Assert.Equal(20, a.Values.FontSize);
         Assert.Equal(20, b.Values.FontSize);
     }

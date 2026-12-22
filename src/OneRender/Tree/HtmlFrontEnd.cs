@@ -56,6 +56,9 @@ public sealed partial class HtmlFrontEnd
     /// <summary>False renders a <c>canvas</c> as an unknown inline element showing its fallback content (HTML §15.4.2). Default true.</summary>
     public bool ScriptingEnabled { get; init; } = true;
 
+    /// <summary>True makes <c>noscript</c> <c>display: none !important</c>, for a host that runs scripts (HTML §15.3.1). Default false.</summary>
+    public bool HostRunsScripts { get; init; }
+
     /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
     /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
     public HtmlFrontEnd(StyledTree tree)
@@ -606,9 +609,9 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
-        if (ScriptingEnabled && element.Namespace == ElementNamespace.Html && tag.Equals("noscript", StringComparison.Ordinal) && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+        if (HostRunsScripts && element.Namespace == ElementNamespace.Html && tag.Equals("noscript", StringComparison.Ordinal) && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
-            // HTML section 15.3.1: where scripting is enabled, noscript is display: none !important.
+            // HTML section 15.3.1: where scripts run, noscript is display: none !important. Without them its content is the page's fallback.
             ComputedValues nv = _tree.Styles[_tree.StyleOf(idx)];
             nv.Display = DisplayType.None;
             _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nv));

@@ -45,10 +45,16 @@ public sealed class PagedOptions
 
     /// <summary>
     /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
-    /// <c>height</c> attributes (the engine draws no canvas content), and a <c>noscript</c> element is not rendered. False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
-    /// unknown inline element and its fallback content is shown, as is a <c>noscript</c> element.
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>
+    /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
+    /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// </summary>
+    public bool HostRunsScripts { get; init; }
 
     /// <summary>
     /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
@@ -283,6 +289,7 @@ public sealed partial class PagedDocument
             DevicePixelRatio = 1,
             Layout = options.Layout,
             ScriptingEnabled = options.ScriptingEnabled,
+            HostRunsScripts = options.HostRunsScripts,
             Environment = options.Environment,
             PrintMedia = true,
             DeferRootFlowMap = true,
