@@ -176,7 +176,8 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         // The painter and the queries read the cascaded style the part was made from, so it follows the state.
         tree.SetComputedSource(node, ps);
         StyleId resolved = Resolve(ps, inheritFrom, true, false);
-        return partKind == StyledNodeKind.ScrollButtonSibling ? ScrollButtonLook(resolved, ps, cn, tree.PseudoOf(node), styles) : resolved;
+        return partKind == StyledNodeKind.ScrollButtonSibling ? ScrollButtonLook(resolved, ps, cn, tree.PseudoOf(node), styles)
+            : partKind == StyledNodeKind.ScrollMarkerGroup ? ScrollMarkerGroupLook(resolved) : resolved;
     }
 
     StyleId INodeStyler.ComputeOther(StyledTree tree, int node, StyleId parentStyle)
