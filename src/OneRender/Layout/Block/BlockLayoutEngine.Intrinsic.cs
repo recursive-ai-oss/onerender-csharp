@@ -31,6 +31,15 @@ public sealed partial class BlockLayoutEngine
 
         // The main-end margin of the last flex item so far when the container trims it (CSS Box 4 section 3.3), taken off the total at the end.
         public double LastTrim;
+
+        // A balancing container with a minimum line count: where its items' contributions start on the balance stack and how many lines it makes.
+        public int BalStart;
+        public int Lines;
+
+        // A wrapping column with a definite block size (kind 6): that size, the gap between its lines, and whether an item had no definite main size.
+        public double MainLimit;
+        public double CrossGap;
+        public bool Unknown;
     }
 
     private int _atomicMeasureDepth;
@@ -339,7 +348,7 @@ public sealed partial class BlockLayoutEngine
             Array.Resize(ref _istack, _istack.Length * 2);
         }
 
-        _istack[_isp++] = new IntrinsicFrame { Box = b.Index, Next = b.FirstChild.IsNull ? -1 : b.FirstChild.Index, Flex = FlexIntrinsicKind(b), Gap = FlexIntrinsicGap(b) };
+        _istack[_isp++] = new IntrinsicFrame { Box = b.Index, Next = b.FirstChild.IsNull ? -1 : b.FirstChild.Index, Flex = FlexIntrinsicKind(b, out int balLines, out double mainLimit), Gap = FlexIntrinsicGap(b), Lines = balLines, BalStart = _ibalTop, MainLimit = mainLimit, CrossGap = FlexIntrinsicCrossGap(b) };
     }
 
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>

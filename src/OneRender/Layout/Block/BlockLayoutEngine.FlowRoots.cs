@@ -97,10 +97,12 @@ public sealed partial class BlockLayoutEngine
         b.Kind == BoxKind.Container && b.Values.IsFlowRoot && (b.Values.Frame == FlowFrame.HorizontalTb) != (b.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(b.Context);
 
     /// <summary>The physical width of an orthogonal flow root from its lines alone: its specified width is ignored (it is the root's block size).</summary>
-    private double OrthogonalContentWidth(Box root)
+    private double OrthogonalContentWidth(Box root, double line = double.NaN)
     {
         int saved = _contentBlockRoot;
+        double savedLine = _orthoLine;
         _contentBlockRoot = root.Index;
+        _orthoLine = line;
         try
         {
             return OrthogonalContentWidthCore(root);
@@ -108,8 +110,13 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _contentBlockRoot = saved;
+            _orthoLine = savedLine;
         }
     }
+
+    // The content-box line length (the height of a vertical box) a content measurement fills when the style leaves it auto: a stretched flex
+    // item's cross size is definite, so percentages inside it resolve against it (Flexbox 1 §9.8).
+    private double _orthoLine = double.NaN;
 
     private int _contentBlockRoot = -1;
 
@@ -141,6 +148,11 @@ public sealed partial class BlockLayoutEngine
         // contentWidth asks for the size the lines alone give (the content size suggestion of Flexbox 1 section 4.5), not the specified width.
         double sw = contentWidth ? double.NaN : double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
         double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        if (contentWidth && double.IsNaN(sh) && !double.IsNaN(_orthoLine))
+        {
+            sh = _orthoLine;
+        }
+
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);
         double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);

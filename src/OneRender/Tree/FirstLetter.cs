@@ -115,7 +115,7 @@ public sealed partial class HtmlFrontEnd
         if (l.TabSize.Kind == LengthKind.Number)
         {
             double ls = o.LetterSpacing.Kind == LengthKind.Px ? o.LetterSpacing.Value : 0;
-            double ws = o.WordSpacing.Kind == LengthKind.Px ? o.WordSpacing.Value : 0;
+            double ws = o.WordSpacing.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? o.WordSpacing.Resolve(o.FontSize) : 0;
             l.TabSize = Length.FromPx(Math.Max(0, l.TabSize.Value) * (fonts.Shape(" ", in o).Width + ls + ws));
         }
 

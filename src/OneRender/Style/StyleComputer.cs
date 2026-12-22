@@ -762,6 +762,13 @@ internal sealed partial class StyleComputer
             if (!legacyClamp)
             {
                 _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+                // -webkit-box-align is the legacy box's cross-axis alignment, and its children's align-self does not apply (Compatibility
+                // Standard section 3.4.2).
+                _r.Ext.LegacyBox = true;
+                _r.AlignItems = _r.Ext.BoxAlign switch { 1 => AlignKind.FlexStart, 2 => AlignKind.Center, 3 => AlignKind.FlexEnd, 4 => AlignKind.Baseline, _ => AlignKind.Stretch };
+                _r.AlignItemsOverflow = AlignOverflowKind.Default;
+                // The legacy box never wraps its children onto lines, whatever flex-wrap says (Compatibility Standard section 3.4).
+                _r.FlexWrap = FlexWrapKind.NoWrap;
                 // -webkit-box-orient is the legacy box's axis (Compatibility Standard section 3.4.4); only a legacy box reads it.
                 if (_r.Ext.BoxOrientVertical)
                 {

@@ -56,7 +56,8 @@ public sealed partial class HtmlPage
             }
 
             ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
-            if (!v.IsQueryContainer)
+            // An SVG foreignObject is not a size query container (CSS Conditional 5, size containers).
+            if (!v.IsQueryContainer || st.Make(i).TagName.Equals("foreignObject", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
