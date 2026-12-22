@@ -755,7 +755,7 @@ internal sealed partial class InlineWorker
                 marker = tbx.Kind == BoxKind.Marker || (tbx.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) != 0;
             }
             int j = i + 1;
-            while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
+            while (j < _elN && _el[j].Kind is EK.Open or EK.Close or EK.Float)
             {
                 j++;
             }
@@ -915,6 +915,11 @@ internal sealed partial class InlineWorker
             {
                 between += Math.Abs(e.W) + Math.Abs(e.Outer);
                 continue;
+            }
+
+            if (e.Kind == EK.Float)
+            {
+                continue; // a float or absolutely positioned box is out of the line: the texts on both sides still shape as one
             }
 
             if (e.Kind == EK.Text && e.Len > 0 && !e.Leader)
