@@ -23,7 +23,9 @@ public class BlockLayoutTests
 
         public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false) => throw new NotSupportedException();
 
-        public FontMetricsInfo GetMetrics(in ComputedValues style) => throw new NotSupportedException();
+        // An outside marker's line is as tall as its font says.
+        public FontMetricsInfo GetMetrics(in ComputedValues style) =>
+            new((float)style.FontSize, (float)style.FontSize * 0.8f, (float)style.FontSize * 0.2f, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     }
 
     private sealed class FixedImages(double w, double h) : IResourceResolver
@@ -343,7 +345,8 @@ public class BlockLayoutTests
     [Fact]
     public void AnImageWithoutANaturalSizeIs300By150()
     {
-        Lay l = Run("<img id=a style='display:block'>");
+        // The image loaded and has no size of its own, unlike one with no source, which is 0 by 0 (HTML section 15.4.1).
+        Lay l = Run("<img id=a src=a.svg style='display:block'>", images: new FixedImages(0, 0));
         Assert.Equal(new Size(300, 150), Sz(l["a"]));
     }
 

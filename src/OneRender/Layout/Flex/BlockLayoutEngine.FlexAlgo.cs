@@ -133,6 +133,7 @@ public sealed partial class BlockLayoutEngine
         fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : fr.SpecH;
         fx.MinH = fr.MinH;
         fx.MaxH = fr.MaxH;
+        fx.RatioCross = Math.Max(fr.MinH, Math.Min(fr.MaxH, fr.RatioH));
         bool rtl = v.Direction == DirectionKind.Rtl;
         FlexDirectionKind dir = v.FlexDirection;
         bool row = dir is FlexDirectionKind.Row or FlexDirectionKind.RowReverse;
@@ -504,7 +505,8 @@ public sealed partial class BlockLayoutEngine
         double rw = 0, rh = 0;
         if (replaced)
         {
-            double stretchH = row && !double.IsNaN(fx.SpecH) ? Math.Max(0, fx.SpecH - marginsV - pv) : double.NaN;
+            double definiteH = double.IsNaN(fx.SpecH) && !fx.Wrap ? fx.RatioCross : fx.SpecH;
+            double stretchH = row && !double.IsNaN(definiteH) ? Math.Max(0, definiteH - marginsV - pv) : double.NaN;
             ReplacedContentSize(k, in iv, cw, fx.SpecH, ph, pv, availInner, out rw, out rh, stretchH);
         }
 
@@ -578,7 +580,9 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(crossForRatio) && ratio > 0 && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
         {
             // Flexbox §9.8 (definite sizes): the stretched cross size of a single-line container with a definite cross size is definite.
-            double contCross = row ? fx.SpecH : cw;
+            // A height that comes from the container's preferred aspect ratio is just as definite for an image, whose size does not
+            // depend on its content (CSS Sizing 4 section 5.1).
+            double contCross = row ? (double.IsNaN(fx.SpecH) && !fx.Wrap && replaced ? fx.RatioCross : fx.SpecH) : cw;
             if (!double.IsNaN(contCross))
             {
                 double boxCross = Math.Max(0, contCross - it.CS - it.CE);
@@ -623,6 +627,14 @@ public sealed partial class BlockLayoutEngine
         else if (replaced)
         {
             baseSize = row ? rw : rh;
+            // Flexbox 1 section 9.2: the flex base size is not held by the item's own minimum. With nothing but a main minimum in the way, it is
+            // the natural size; the minimum then applies to the hypothetical size and to the flexed one.
+            double natural = row ? k.Node.ScaledNaturalWidth : k.Node.ScaledNaturalHeight;
+            if (double.IsNaN(mainS) && double.IsNaN(crossS) && it.MinC == 0 && double.IsPositiveInfinity(it.MaxC) && minMain > natural && natural > 0
+                && iv.Frame == FlowFrame.HorizontalTb && !iv.HasSizeContainment && !k.Node.NaturalIsDefault)
+            {
+                baseSize = natural;
+            }
         }
         else if (ratio > 0 && !double.IsNaN(crossForRatio))
         {

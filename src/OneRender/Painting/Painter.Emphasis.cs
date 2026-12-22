@@ -159,10 +159,8 @@ public sealed partial class Painter
                                     gx = Math.Round(dx) / _dpr;
                                 }
 
-                                if (Math.Abs(dy - Math.Round(dy)) <= 0.125)
-                                {
-                                    gy = Math.Round(dy) / _dpr;
-                                }
+                                // The row's baseline is snapped to a whole device pixel, as the baseline of a text run is.
+                                gy = Math.Round(dy, MidpointRounding.AwayFromZero) / _dpr;
                             }
 
                             if (!hasBase)

@@ -136,7 +136,8 @@ public sealed partial class LayoutQueries
                 return 0; // a wbr has a box (getBoundingClientRect) but no client rects, as in Chrome
             }
 
-            if (TryLeafRects(principal, rects, out int leaves))
+            // An empty inline has no leaves, and still has the one rectangle of its own box, as wide as nothing (CSSOM View, getClientRects).
+            if (TryLeafRects(principal, rects, out int leaves) && leaves > 0)
             {
                 return leaves;
             }
@@ -156,6 +157,11 @@ public sealed partial class LayoutQueries
                     }
                 }
             }
+        }
+
+        if (n == 0 && rects.Length > 0 && TryLinelessInline(principal, out Rect lineless))
+        {
+            rects[n++] = lineless;
         }
 
         return n;
@@ -312,7 +318,49 @@ public sealed partial class LayoutQueries
             }
         }
 
-        return anyNonEmpty ? nonEmpty : (any ? all : default);
+        if (!any)
+        {
+            return TryLinelessInline(BoxOf(element), out Rect empty) ? empty : default;
+        }
+
+        return anyNonEmpty ? nonEmpty : all;
+    }
+
+    // An inline box in content that made no line (only out-of-flow boxes beside it) has no fragment, yet it exists and has one rectangle of no
+    // size at the start of its container's content box, like the boxes of a phantom line (CSS Inline 3 section 2.2).
+    private bool TryLinelessInline(Box box, out Rect rect)
+    {
+        rect = default;
+        if (box.IsNull || box.Kind != BoxKind.Inline)
+        {
+            return false;
+        }
+
+        Box container = box.Parent;
+        while (!container.IsNull && container.Kind == BoxKind.Inline)
+        {
+            container = container.Parent;
+        }
+
+        FragmentTree tree = _fragments;
+        Fragment f = container.IsNull ? default : tree.FragmentOf(container);
+        if (f.IsNull)
+        {
+            return false;
+        }
+
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Line)
+            {
+                return false;
+            }
+        }
+
+        Insets border = tree.BorderOf(f.Index), padding = tree.PaddingOf(f.Index);
+        Rect outer = _hits.AbsoluteBox(f.Index);
+        rect = _hits.ToViewport(f, new Rect(outer.X + border.Left + padding.Left, outer.Y + border.Top + padding.Top, 0, 0));
+        return true;
     }
 
     internal Rect ViewportRectOf(Node element) => GetBoundingClientRect(StyledOf(element));

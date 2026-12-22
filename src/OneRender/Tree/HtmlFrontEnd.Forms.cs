@@ -156,6 +156,14 @@ public sealed partial class HtmlFrontEnd
     // width and height attributes (which are not what the box is sized by) are dropped.
     private StyleId AdjustBrokenImage(Node element, StyleId style)
     {
+        if (IsImageWithoutSource(element, style))
+        {
+            // It has no natural size (0 by 0), so each dimension is what the style or the size attributes say.
+            ComputedValues none = _tree.Styles[style];
+            none.BrokenImage = 4;
+            return _tree.Styles.Derive(style, in none);
+        }
+
         if (!IsBrokenImage(element, style, out bool hasAlt))
         {
             return style;
@@ -242,6 +250,15 @@ public sealed partial class HtmlFrontEnd
         v.Width = Length.FromPx(0);
         v.Height = Length.FromPx(0);
         return table.Derive(style, in v);
+    }
+
+    // HTML §4.8.4.3 and rendering §15.4.1: an img with no source and no alternative text represents nothing and never started loading.
+    private bool IsImageWithoutSource(Node element, StyleId style)
+    {
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && AttributeSpan(element, "alt").IsEmpty
+            && !HasAttributeNamed(element, "src") && !NamesAnImage(element)
+            && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
     }
 
     // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
@@ -958,12 +975,12 @@ public sealed partial class HtmlFrontEnd
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
                 if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
-                    // Padding stands in for the centring of one line of text; an image in it, whose height may be a
-                    // percentage of the button's, is centred by layout instead, once its own height is known.
+                    // Padding stands in for the centring of one line of text; an element in it, whose height may be a
+                    // percentage of the button's content height, is centred by layout instead, once its own height is known.
                     bool elementContent = false;
                     for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
                     {
-                        elementContent = c.IsElement && (IsHtmlTag(c, "img") || IsHtmlTag(c, "canvas") || IsHtmlTag(c, "picture") || IsHtmlTag(c, "video"));
+                        elementContent = c.IsElement;
                     }
 
                     if (!elementContent)
