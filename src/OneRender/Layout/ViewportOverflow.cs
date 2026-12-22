@@ -87,13 +87,18 @@ internal static class ViewportOverflow
             {
                 if (c.Kind == BoxKind.Container && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
                 {
-                    return c.Values.WritingMode == WritingModeKind.HorizontalTb && ScrollRange.RightToLeftOrigin(in c.Values);
+                    return FlowsLeft(in c.Values);
                 }
             }
         }
 
-        return v.WritingMode == WritingModeKind.HorizontalTb && ScrollRange.RightToLeftOrigin(in v);
+        return FlowsLeft(in v);
     }
+
+    // A vertical-rl page starts at its right edge whatever its direction (CSSOM View section 6); a horizontal one by its direction.
+    private static bool FlowsLeft(in ComputedValues v) => v.WritingMode == WritingModeKind.HorizontalTb
+        ? ScrollRange.RightToLeftOrigin(in v)
+        : v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl;
 
     /// <summary>The <c>contain</c> values that stop the body's overflow and background from reaching the viewport and canvas.</summary>
     internal const ContainParts PropagationBlockers = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
