@@ -257,10 +257,10 @@ public sealed partial class LayoutQueries
     internal Rect ViewportRect()
     {
         byte bars = _boxes.ViewportBars;
-        double t = bars == 0 ? 0 : ScrollbarBits.Thickness(in _boxes.Root.Values);
+        (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(_boxes);
         double gl = _boxes.ViewportGutterLeft, gr = _boxes.ViewportGutterRight;
-        double right = (bars & ScrollbarBits.Vertical) != 0 ? Math.Max(t, gr) : gr;
-        return new Rect(gl, 0, Math.Max(0, ViewportWidth - gl - right), Math.Max(0, ViewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? t : 0)));
+        double right = (bars & ScrollbarBits.Vertical) != 0 ? Math.Max(barWidth, gr) : gr;
+        return new Rect(gl, 0, Math.Max(0, ViewportWidth - gl - right), Math.Max(0, ViewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0)));
     }
 
     // The scrollport of a clipping box in viewport coordinates: its padding box without the scrollbars' gutters.

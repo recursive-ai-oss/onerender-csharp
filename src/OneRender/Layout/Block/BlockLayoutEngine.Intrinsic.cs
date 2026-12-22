@@ -1120,7 +1120,7 @@ public sealed partial class BlockLayoutEngine
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
-        else if (c.Kind == BoxKind.Replaced && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
+        else if ((c.Kind == BoxKind.Replaced || v.BrokenImage != 0) && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
         {
             // CSS Sizing 3 §5.2.2: a compressible replaced box (percentage maximum width) contributes nothing to a min-content size.
             a = 0;

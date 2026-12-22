@@ -45,6 +45,10 @@ internal readonly struct StyleSource
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind) =>
         _live is not null ? _live.GetPseudoStyle(element, kind) : _snapshot!.GetPseudoStyle(element, kind);
 
+    /// <summary>The style of one box of an element's custom scrollbar, or null when no rule styles it.</summary>
+    public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind, ScrollbarState state) =>
+        _live is not null ? _live.GetPseudoStyle(element, kind, state) : _snapshot!.GetPseudoStyle(element, kind, state);
+
     /// <summary>
     /// The style of the container's <c>::column::scroll-marker</c> as a marker that is, or is not, the current one: the cascade has one style per
     /// container, so the variant the other state gives is read from the same cascade with the container added to or taken out of the set that

@@ -121,6 +121,15 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        // Transitions and animations see the restyled elements before boxes are touched. When any of them has effects, its style row now
+        // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
+        // than compared; the walk over the styles and the cascade are still skipped. This comes before anything below gives up on the page in place:
+        // the full build that follows compares against this tree, whose styles are already the new ones, so a transition not started here is lost.
+        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
+        }
+
         for (int k = 0; k < st.PendingCount; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
@@ -138,7 +147,7 @@ public sealed partial class HtmlPage
             // A box that comes or goes changes which nodes exist: the element alone is built again.
             if (before.IsNone != after.IsNone || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
-                if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element)
+                if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || Motion?.NeedsRebuildToToggle(st, node) == true)
                 {
                     return false;
                 }
@@ -159,14 +168,6 @@ public sealed partial class HtmlPage
         }
 
         _front.CurrentStyles = styles;
-
-        // Transitions and animations see the restyled elements before boxes are touched. When any of them has effects, its style row now
-        // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
-        // than compared; the walk over the styles and the cascade are still skipped.
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
-        {
-            _updater.InvalidateBoxes();
-        }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
@@ -637,7 +638,7 @@ public sealed partial class HtmlPage
 
     private static readonly string[] SliderPartNames = ["slider-thumb", "slider-track", "slider-fill", "slider-runnable-track", "range-thumb", "range-track", "range-progress"];
 
-    private static readonly string[] OtherPseudoElementNames = ["before", "after", "marker", "placeholder", "selection", "first-line", "first-letter", "backdrop", "file-selector"];
+    private static readonly string[] OtherPseudoElementNames = ["before", "after", "marker", "placeholder", "selection", "first-line", "first-letter", "backdrop", "file-selector", "-webkit-scrollbar"];
 
     // True when the author sheets mention range parts and no other pseudo-element. A text scan: a false "no" only costs the in-place path.
     internal static bool DynamicPseudoRulesAreSliderOnly(StyleSource styles)

@@ -204,6 +204,23 @@ public class HostImageTests
     }
 
     [Fact]
+    public void AnImageWithAnEmptyChosenSourceTakesNoRoomUntilOneIsChosen()
+    {
+        // HTML §4.8.4.3: a lazy image not fetched yet shows nothing; one that loaded without a size of its own is 300 by 150.
+        var host = new Host();
+        host.Images["a.svg"] = (1, 0, 0);
+        host.Chosen["i"] = "";
+        host.Chosen["s"] = "";
+        InteractivePage p = Page("<img id=i src=a.svg alt=cover style='display:block'><img id=s src=a.svg width=40 height=30>", host);
+        Assert.Equal((0d, 0d), (Box(p, "i").Width, Box(p, "i").Height));
+        Assert.Equal((40d, 30d), (Box(p, "s").Width, Box(p, "s").Height));
+        Assert.Empty(Images(Paint(p)));
+        host.Chosen["i"] = "a.svg";
+        p.ImageAvailable();
+        Assert.Equal((300d, 150d), (Box(p, "i").Width, Box(p, "i").Height));
+    }
+
+    [Fact]
     public void ALateImageSizesAndPaintsAfterTheHostSaysItIsAvailable()
     {
         var host = new Host();

@@ -46,6 +46,8 @@ public sealed partial class Painter
     private const int BarThumbMove = 3;
     private const int BarThumb = 4;
     private const int BarCorner = 5;
+    private const int BarCustomTrack = 6;
+    private const int BarThumbBorder = 7;
 
     // The look of Chrome's classic scrollbars, measured from its output: light and dark schemes.
     private static readonly PaintColor LightTrack = PaintColor.FromBytes(252, 252, 252);
@@ -84,7 +86,7 @@ public sealed partial class Painter
         double w = Math.Max(0, bb.Width - border.Horizontal), h = Math.Max(0, bb.Height - border.Vertical);
         ScrollbarBits.Gutters(in v, bars, out double gl, out double gr, out double gb);
         ScrollRange range = ScrollRange.Of(_tree, f, in v);
-        ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Thickness(in v), x, y, w, h, gl, gr, gb, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
+        ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), v.CustomScrollbar, x, y, w, h, gl, gr, gb, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
         BarColors(in v, out PaintColor track, out PaintColor thumb);
         if ((bars & ScrollbarBits.Vertical) != 0)
         {
@@ -100,7 +102,8 @@ public sealed partial class Painter
         {
             double t = vertical.Thickness;
             double cx = v.Direction == DirectionKind.Rtl ? horizontal.X - t : horizontal.X + horizontal.Length;
-            _list.FillRect(Id2(f, PartScrollbar, BarCorner), new RectF(C(cx), C(horizontal.Y), C(t), C(t)), track);
+            PaintColor corner = v.CustomScrollbar is { } custom ? ToColor(custom.Corner, PaintColor.Black) : track;
+            _list.FillRect(Id2(f, PartScrollbar, BarCorner), new RectF(C(cx), C(horizontal.Y), C(t), C(horizontal.Thickness)), corner);
         }
     }
 
@@ -116,9 +119,10 @@ public sealed partial class Painter
 
         ref readonly ComputedValues v = ref _boxes.Root.Values;
         ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
-        double t = ScrollbarBits.Thickness(in v);
+        (double t, double th) = ScrollbarBits.ViewportSize(_boxes);
+        CustomScrollbar? custom = ScrollbarBits.ViewportCustom(_boxes);
         bool rtl = v.Direction == DirectionKind.Rtl;
-        ScrollbarGeometry.Place(bars, rtl, t, 0, 0, _vw, _vh, (bars & ScrollbarBits.Vertical) != 0 && rtl ? t : 0, (bars & ScrollbarBits.Vertical) != 0 && !rtl ? t : 0, (bars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
+        ScrollbarGeometry.Place(bars, rtl, t, th, custom, 0, 0, _vw, _vh, (bars & ScrollbarBits.Vertical) != 0 && rtl ? t : 0, (bars & ScrollbarBits.Vertical) != 0 && !rtl ? t : 0, (bars & ScrollbarBits.Horizontal) != 0 ? th : 0, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
         BarColors(in v, out PaintColor track, out PaintColor thumb);
         if ((bars & ScrollbarBits.Vertical) != 0)
         {
@@ -133,7 +137,7 @@ public sealed partial class Painter
         if ((bars & (ScrollbarBits.Vertical | ScrollbarBits.Horizontal)) == (ScrollbarBits.Vertical | ScrollbarBits.Horizontal))
         {
             double cx = rtl ? horizontal.X - t : horizontal.X + horizontal.Length;
-            _list.FillRect(Id2(0, PartViewportScrollbar, BarCorner), new RectF(C(cx), C(horizontal.Y), C(t), C(t)), track);
+            _list.FillRect(Id2(0, PartViewportScrollbar, BarCorner), new RectF(C(cx), C(horizontal.Y), C(t), C(th)), custom is null ? track : ToColor(custom.Corner, PaintColor.Black));
         }
     }
 
@@ -142,6 +146,12 @@ public sealed partial class Painter
         int idBase = axisIndex * 16;
         double t = a.Thickness;
         double bw = a.Vertical ? t : a.Length, bh = a.Vertical ? a.Length : t;
+        if (a.Look is { } look)
+        {
+            PaintCustomBar(owner, part, axisIndex, in a, in range, box, viewport, look, new RectF(C(a.X), C(a.Y), C(bw), C(bh)));
+            return;
+        }
+
         _list.FillRect(Id2(owner, part, idBase + BarTrack), new RectF(C(a.X), C(a.Y), C(bw), C(bh)), track);
         bool thin = t < 15;
         if (a.HasButtons)
@@ -172,26 +182,79 @@ public sealed partial class Painter
             ? new RectF(C(a.X + cross), C(a.Y + along), C(thumbW), C(a.ThumbLength))
             : new RectF(C(a.X + along), C(a.Y + cross), C(a.ThumbLength), C(thumbW));
         var radii = CornerRadii.Uniform(C(thumbW / 2));
-        bool moves = _scroll is not null && _scopes < MaxScopes;
-        if (moves)
+        bool moves = PushThumbMove(owner, part, axisIndex, in a, in range, box, viewport);
+        _list.FillRoundedRect(Id2(owner, part, idBase + BarThumb), thumbRect, radii, thumb);
+        PopThumbMove(moves);
+    }
+
+    // A bar styled by ::-webkit-scrollbar: its background, the track's over it, and a thumb across the whole bar.
+    private void PaintCustomBar(int owner, int part, int axisIndex, in ScrollbarAxis a, in ScrollRange range, int box, bool viewport, ScrollbarLook look, in RectF bar)
+    {
+        int idBase = axisIndex * 16;
+        if (look.Background.A > 0)
         {
-            ItemId tid = Id2(owner, part, idBase + BarThumbMove);
-            int k = AddEntry(PatchThumbKind, box, tid.Value);
-            ref PatchEntry e = ref _patch[k];
-            e.Range = range;
-            e.Axis = (byte)axisIndex;
-            e.OnViewport = viewport;
-            e.TrackLength = a.TrackLength;
-            e.ThumbLength = a.ThumbLength;
-            ComputeEntry(k, out float tx, out float ty);
-            e.LastX = tx;
-            e.LastY = ty;
-            _list.PushTransform(tid, Matrix3x2.CreateTranslation(tx, ty));
-            _scopes++;
+            _list.FillRect(Id2(owner, part, idBase + BarTrack), bar, ToColor(look.Background, PaintColor.Black));
         }
 
-        _list.FillRoundedRect(Id2(owner, part, idBase + BarThumb), thumbRect, radii, thumb);
-        if (moves)
+        if (look.Track.A > 0)
+        {
+            _list.FillRect(Id2(owner, part, idBase + BarCustomTrack), bar, ToColor(look.Track, PaintColor.Black));
+        }
+
+        double min = a.Vertical ? range.MinY : range.MinX, max = a.Vertical ? range.MaxY : range.MaxX;
+        bool fill = look.Thumb.A > 0, edge = look.ThumbBorder.A > 0 && look.ThumbBorderWidth > 0;
+        if (!(max > min) || !(a.ThumbLength > 0) || !(fill || edge))
+        {
+            return;
+        }
+
+        double along = a.ThumbStart(0);
+        double x = a.Vertical ? a.X : a.X + along, y = a.Vertical ? a.Y + along : a.Y;
+        double w = a.Vertical ? a.Thickness : a.ThumbLength, h = a.Vertical ? a.ThumbLength : a.Thickness;
+        double inset = look.ThumbFillInset;
+        bool moves = PushThumbMove(owner, part, axisIndex, in a, in range, box, viewport);
+        if (fill && w > 2 * inset && h > 2 * inset)
+        {
+            _list.FillRoundedRect(Id2(owner, part, idBase + BarThumb), new RectF(C(x + inset), C(y + inset), C(w - (2 * inset)), C(h - (2 * inset))),
+                CornerRadii.Uniform(C(Math.Max(0, look.ThumbRadius - inset))), ToColor(look.Thumb, PaintColor.Black));
+        }
+
+        if (edge)
+        {
+            var side = new BorderSide(C(look.ThumbBorderWidth), BorderStyle.Solid, ToColor(look.ThumbBorder, PaintColor.Black));
+            _list.DrawBorder(Id2(owner, part, idBase + BarThumbBorder), new RectF(C(x), C(y), C(w), C(h)), CornerRadii.Uniform(C(look.ThumbRadius)), side, side, side, side);
+        }
+
+        PopThumbMove(moves);
+    }
+
+    // Puts the thumb under a translation the painter can patch when the box is scrolled; false when there is nothing to scroll with.
+    private bool PushThumbMove(int owner, int part, int axisIndex, in ScrollbarAxis a, in ScrollRange range, int box, bool viewport)
+    {
+        if (_scroll is null || _scopes >= MaxScopes)
+        {
+            return false;
+        }
+
+        ItemId tid = Id2(owner, part, (axisIndex * 16) + BarThumbMove);
+        int k = AddEntry(PatchThumbKind, box, tid.Value);
+        ref PatchEntry e = ref _patch[k];
+        e.Range = range;
+        e.Axis = (byte)axisIndex;
+        e.OnViewport = viewport;
+        e.TrackLength = a.TrackLength;
+        e.ThumbLength = a.ThumbLength;
+        ComputeEntry(k, out float tx, out float ty);
+        e.LastX = tx;
+        e.LastY = ty;
+        _list.PushTransform(tid, Matrix3x2.CreateTranslation(tx, ty));
+        _scopes++;
+        return true;
+    }
+
+    private void PopThumbMove(bool pushed)
+    {
+        if (pushed)
         {
             _list.PopTransform();
             _scopes--;

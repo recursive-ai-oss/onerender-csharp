@@ -157,7 +157,7 @@ public sealed partial class HtmlFrontEnd
     // item, is an ordinary box: it keeps its sizes and the ratio its size attributes map to, whatever its alt text.
     private StyleId AdjustBrokenImage(Node element, StyleId style, StyleId parentStyle)
     {
-        if (IsImageWithoutSource(element, style))
+        if (IsImageWithoutSource(element, style) || IsImageNotFetched(element, style))
         {
             // It has no natural size (0 by 0), so each dimension is what the style or the size attributes say.
             ComputedValues none = _tree.Styles[style];
@@ -293,6 +293,17 @@ public sealed partial class HtmlFrontEnd
             && !NamesAnImage(element)
             && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
     }
+
+    // An img whose chosen source the host leaves empty shows no image yet, such as a lazy one it has not fetched (HTML §4.8.4.3). An image
+    // that did load and has no size of its own is another case: it takes the default size of replaced content.
+    private bool IsImageNotFetched(Node element, StyleId style)
+    {
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && ShowsNothing(element);
+    }
+
+    private bool ShowsNothing(Node element) =>
+        Images is not null && element.LocalName.Equals("img", StringComparison.Ordinal) && Images.TryGetElementSource(element, out string chosen) && chosen.Length == 0;
 
     // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
     // counts when it names a resource (an absent src is an image that never started loading).
