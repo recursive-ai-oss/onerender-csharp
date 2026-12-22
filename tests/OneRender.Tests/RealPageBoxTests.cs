@@ -79,6 +79,19 @@ public class RealPageBoxTests
         }
     }
 
+    // HTML rendering section 15.4.1: an img with no src represents nothing; only given dimensions size it.
+    [Theory]
+    [InlineData("<img>", 0, 0)]
+    [InlineData("<img src=''>", 0, 0)]
+    [InlineData("<img data-src=x>", 0, 0)]
+    [InlineData("<img width=100>", 100, 0)]
+    [InlineData("<img width=100 height=50>", 100, 50)]
+    public void AnImageWithoutASourceHasNoSizeOfItsOwn(string body, double width, double height)
+    {
+        ElementBox img = Lay(body)["0/1/0"];
+        Assert.Equal((width, height), (img.Width, img.Height));
+    }
+
     // SVG 2 section 5.5: definitions are never rendered; they, and graphics elements that draw nothing, still report empty boxes.
     [Fact]
     public void SvgElementsThatDrawNothingHaveEmptyBoxes()
