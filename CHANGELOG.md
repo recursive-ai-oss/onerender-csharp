@@ -19,6 +19,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `getClientRects` of an inline that blocks split no longer throws `NullReferenceException` when one of its pieces made no line.
+- `getBoundingClientRect` of an inline that only holds blocks of no height is its first, empty rectangle, as in browsers.
 - A flex item with `height: fit-content`, `min-content` or `max-content` (or the width keywords in a column) is no longer stretched across its line.
 - A transition of `display` that a state such as `:focus` starts runs again when it hides an element; the in-place restyle hid the box at once. Elements with such a transition, a CSS animation or running effects are restyled with the whole page when they show or hide.
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
