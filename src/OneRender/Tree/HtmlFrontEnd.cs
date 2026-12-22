@@ -465,17 +465,13 @@ public sealed partial class HtmlFrontEnd
         bool found = resolver.TryGetNaturalSize(ReplacedKind.Image, src, out double width, out double height);
         if (_tree.ReplacedOf(idx) != ReplacedKind.Image)
         {
-            return found || IsImageStillToCome(element, _tree.StyleOf(idx)); // the box holding the alt text of a missing image
+            return found; // the box holding the alt text of a missing image
         }
 
         bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
         if (!found)
         {
-            // An image still to come is made as one without a source (code 4); one that then fails needs its alt text.
-            byte code = _tree.Styles[_tree.StyleOf(idx)].BrokenImage;
-            return IsImageStillToCome(element, _tree.StyleOf(idx))
-                ? code != 4
-                : (code == 4 && NamesAnImage(element)) || (!broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0));
+            return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
         }
 
         double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
