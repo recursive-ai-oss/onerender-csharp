@@ -90,6 +90,11 @@ public sealed partial class HtmlFrontEnd
         _ranges.Clear();
         _alignHint.Clear();
         _tableBorder.Clear();
+        _svgOutsideIds.Clear();
+        _svgBorrowers.Clear();
+        _svgCopiedChars = 0;
+        _svgCopies.Clear();
+        _spriteFiles.Clear();
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
@@ -344,6 +349,7 @@ public sealed partial class HtmlFrontEnd
         _styles = styles;
         _current = styles;
         _columnStyles.Clear();
+        _svgCopies.Clear();
         // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
         _listCounts.Clear();
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
@@ -447,6 +453,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion, lengths: SvgLengthsOf(_tree, _tree.StyleOf(idx)), visitedStyle: VisitedSvgStyles(element, styles));
+        markup = WithSvgReferences(element, idx, markup, styles, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");

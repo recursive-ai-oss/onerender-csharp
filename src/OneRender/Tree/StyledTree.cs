@@ -119,6 +119,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The host's resource resolver, used for the natural size of replaced content. Null means no sizes are known.</summary>
     public IResourceResolver? Resolver { get; set; }
 
+    /// <summary>The address of the document itself, which is its origin; a <c>base</c> element does not change it.</summary>
+    internal string? DocumentAddress { get; set; }
+
     /// <summary>The <c>@position-try</c> rules of the document, or null when it has none.</summary>
     internal PositionTryRules? PositionTryRules { get; set; }
 

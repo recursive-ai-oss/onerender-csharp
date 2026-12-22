@@ -198,6 +198,8 @@ public sealed partial class HtmlPage
         }
 
         _front.CurrentStyles = styles;
+        // Before anything is built: an edit may add, remove or change something an svg takes from elsewhere in the document.
+        _front.RefreshSvgCopies(styles);
         if (styles.HasInteractivePseudoElementRules)
         {
             _front.MarkRangePartsDirty();

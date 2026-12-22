@@ -89,6 +89,19 @@ public interface IResourceResolver
     }
 
     /// <summary>
+    /// Supplies the source of an SVG file that a <c>use</c> element of an inline svg names (<c>href="icons.svg#name"</c>). The engine asks only for
+    /// files of the document's own origin, never for <c>data:</c> addresses, and asks while it builds the page.
+    /// </summary>
+    /// <param name="address">The reference resolved against the document's base address, without its fragment; as written when there is no base.</param>
+    /// <param name="svg">The file's source decoded to text; at most 2,097,152 characters are read.</param>
+    /// <returns>False when the host has no SVG file at the address. The default implementation returns false, so such a <c>use</c> draws nothing.</returns>
+    bool TryGetSvg(string address, out string? svg)
+    {
+        svg = null;
+        return false;
+    }
+
+    /// <summary>
     /// Looks up the aspect ratio of embedded content that has a ratio but no size of its own, such as an SVG document with a <c>viewBox</c> and no
     /// <c>width</c> or <c>height</c>. The host then answers <see cref="double.PositiveInfinity"/> from <see cref="TryGetNaturalSize"/> for that content.
     /// </summary>

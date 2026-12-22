@@ -104,8 +104,8 @@ public sealed partial class HtmlFrontEnd
 
         ComputedValues sv = _tree.Styles[style];
         SvgLengthEnv lengths = SvgLengthsOf(_tree, style);
-        string? Piece(int after, int upTo) => SvgSerializer.Serialize(svg, _svgText, styles, sv.Color, sv.DarkScheme, motion, lengths: lengths, visitedStyle: VisitedSvgStyles(svg, styles),
-            rootChildFilter: n => IsSvgDefinition(n.LocalName) || (order.TryGetValue(n.Index, out int k) && k > after && k <= upTo));
+        string? Piece(int after, int upTo) => WithSvgReferences(svg, idx, SvgSerializer.Serialize(svg, _svgText, styles, sv.Color, sv.DarkScheme, motion, lengths: lengths, visitedStyle: VisitedSvgStyles(svg, styles),
+            rootChildFilter: n => IsSvgDefinition(n.LocalName) || (order.TryGetValue(n.Index, out int k) && k > after && k <= upTo)), styles, sv.DarkScheme);
         _tree.SetPaintSource(idx, Piece(-1, tops[0]));
         for (int i = 0; i < tops.Length; i++)
         {
