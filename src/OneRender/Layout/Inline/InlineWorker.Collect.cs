@@ -466,7 +466,7 @@ internal sealed partial class InlineWorker
                         // Intrinsic sizes count a float like an atomic inline on the line (CSS Sizing 3 §5.2).
                         int fp = Put('￼', -1, 0);
                         AddRaw(EK.Atomic, ch.Index, fb, fp, 1);
-                        _prevSpace = false;
+                        // The float does not come between the white space around it (CSS Text 3 section 4.1.1).
                         break;
                     }
 

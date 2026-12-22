@@ -83,4 +83,12 @@ public class RealPageInlineTests
         Assert.Equal(width, box.Width, 3);
         Assert.Equal(height, box.Height, 3);
     }
+
+    // CSS Text 3 section 4.1: a float does not come between white space, so the space before one at the end of a line is removed, and
+    // the two around one collapse, in the shrink-to-fit width as on the line.
+    [Theory]
+    [InlineData("floated text <span style='float:right'>r</span>", "floated text<span style='float:right'>r</span>")]
+    [InlineData("text <span style='float:right'>r</span> more", "text more<span style='float:right'>r</span>")]
+    public void SpaceAroundAFloatDoesNotWidenItsContainer(string spaced, string plain) =>
+        Assert.Equal(Lay("<div style='float:left'>" + plain + "</div>")["0/1/0"].Width, Lay("<div style='float:left'>" + spaced + "</div>")["0/1/0"].Width, 3);
 }

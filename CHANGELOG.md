@@ -33,6 +33,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `font-variant-position: sub | super` synthesizes a smaller, shifted run again when the font lacks the glyphs, as CSS Fonts 4 requires (`font-synthesis-position: none` turns it off).
 - Lines break where the reference browser breaks them: between printable ASCII characters by its pair table (`c++` and `a}b` stay whole, `-ab` breaks after the hyphen), and under `line-break: auto` before small kana and the prolonged sound mark.
 - Emphasis marks land on the same device pixel row as the same marks drawn as ruby annotations.
+- A container that shrinks to its content is no longer wider than it by the space before a float.
 - A percentage width or maximum width inside a box that shrink-wraps its text no longer wraps the text: 100% of an off-grid width is no longer cut to the 1/64 px layout grid.
 - An image that failed to load and lacks a width or a height is an ordinary box outside quirks mode, as in the reference browser: a block fills its container and an inline one takes no width or height (16 px icon with no `alt`, nothing with an empty one); it was a replaced 16 px square or nothing.
 - An `img` with no source and no alternative text has no natural size (it was 300 by 150, as lazily loaded images were); its width and height are what the style or attributes say.

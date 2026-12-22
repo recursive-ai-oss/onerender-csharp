@@ -116,6 +116,9 @@ internal sealed partial class InlineWorker
         // Preserved spaces and tabs just before a forced break or the end of the block hang only conditionally (CSS Text 4 section 4.3.2): they
         // are left out of the fit, but the max-content size counts them (section 9.2).
         double condTail = 0;
+        // The max-content size adds the floats beside the line to the text as it is trimmed: a space that ends the line stays removed
+        // with a float after it.
+        double floats = 0;
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -125,7 +128,7 @@ internal sealed partial class InlineWorker
 
             if (e >= _elN)
             {
-                SetEnd(e, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
+                SetEnd(e, 0, true, false, wTrim - trailLs + floats + (_measureWhich == 2 ? condTail : 0));
                 return;
             }
 
@@ -186,6 +189,14 @@ internal sealed partial class InlineWorker
                     }
 
                     double aw = AtomicWidth(in el);
+                    if (_measureWhich == 2 && (_boxes.Make(el.Box).Flags & BoxTraits.OutOfFlow) != 0)
+                    {
+                        floats += aw;
+                        e++;
+                        c = 0;
+                        break;
+                    }
+
                     if (placed > 0 && w + aw > avail + Eps && candE >= 0)
                     {
                         SetEnd(candE, candC, false, candHy, candW);
@@ -248,7 +259,7 @@ internal sealed partial class InlineWorker
                     break;
                 }
                 case EK.Newline:
-                    SetEnd(e + 1, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
+                    SetEnd(e + 1, 0, true, false, wTrim - trailLs + floats + (_measureWhich == 2 ? condTail : 0));
                     return;
                 default:
                 {
