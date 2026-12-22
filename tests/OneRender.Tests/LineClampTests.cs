@@ -131,4 +131,67 @@ public class LineClampTests
         Assert.Equal(b, a);
         Assert.StartsWith("1|2|3|", a, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ABlockEllipsisThatEndsInAClosingBracketHangsWithHangingPunctuationLast()
+    {
+        // CSS Overflow 4 section 4.2 and CSS Text 4 section 9.2: the block ellipsis is affected by hanging-punctuation, so its ")" hangs
+        // and the text before it may fill the whole line.
+        string css = "font:16px monospace;width:20ch;line-clamp:1 ')';";
+        string hung = Texts(Page($"<div style=\"{css}hanging-punctuation:last\">aaaaaaaaaa bbbbbbbbb cccc dddd</div>"));
+        string plain = Texts(Page($"<div style=\"{css}\">aaaaaaaaaa bbbbbbbbb cccc dddd</div>"));
+        Assert.Contains("bbbbbbbbb", hung, StringComparison.Ordinal);
+        Assert.DoesNotContain("bbbbbbbbb", plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APreservedTabAtTheEndOfTheLastLineGoesBeforeTheBlockEllipsis()
+    {
+        // CSS Overflow 4 section 4.2: the ellipsis takes the place of hanging white space, so the tab is removed and the ellipsis follows the text.
+        InteractivePage p = Page("<div id=c style=\"font:16px monospace;white-space:pre;tab-size:4;line-clamp:1\">ab\t\nsecond</div>");
+        string t = Texts(p);
+        Assert.StartsWith("ab|", t, StringComparison.Ordinal);
+        Assert.DoesNotContain("second", t, StringComparison.Ordinal);
+        // The ellipsis follows "ab" directly: no tab advance (2 columns here) between them.
+        var list = new OneRender.Painting.DisplayList();
+        p.Page.Paint(list);
+        float abRight = 0, ellLeft = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind != OneRender.Painting.ItemKind.GlyphRun)
+            {
+                continue;
+            }
+
+            if (list[i].GlyphRun.Text.ToString() == "ab")
+            {
+                abRight = list[i].RootBounds.Right - 4f;
+            }
+            else if (ellLeft == 0)
+            {
+                ellLeft = list[i].RootBounds.X + 4f;
+            }
+        }
+
+        Assert.True(ellLeft - abRight < 12f, abRight + " " + ellLeft);
+    }
+
+    [Fact]
+    public void AutoClampsBetweenTwoFlowRootsThatFollowEachOther()
+    {
+        // CSS Overflow 4 section 5.3.1: a point between two in-flow blocks is a clamp opportunity, and the lines inside an independent
+        // formatting context are not the container's own. 4 lines (80) + the first flow-root (40) fit 120; the second does not.
+        InteractivePage p = Page("<div id=c style='line-clamp:auto;max-height:120px'>1<br>2<br>3<br>4<br><div id=a style='display:flow-root'>5<br>6</div><div id=b style='display:flow-root'>7<br>8</div></div>");
+        Assert.Equal(120, Height(p, "c"));
+        Assert.Equal(40, Height(p, "a"));
+        Assert.Equal(0, Height(p, "b"));
+    }
+
+    [Fact]
+    public void AutoCountsTheFullHeightOfABlockThatClosesAtTheClampPoint()
+    {
+        // A block with its own height keeps it when the clamp point is inside it, so the point inside it does not fit.
+        InteractivePage p = Page("<div id=c style='line-clamp:auto;max-height:120px'>1<br>2<br>3<br>4<div style='height:60px'>5<br>6</div>7</div>");
+        Assert.Equal(80, Height(p, "c"));
+    }
 }
