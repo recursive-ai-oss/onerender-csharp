@@ -399,6 +399,10 @@ internal sealed partial class StyleComputer
         {
             _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1) * _zoom;
         }
+        else if (MonospaceRebase() is var rebase && rebase != 1)
+        {
+            _r.FontSize *= rebase;
+        }
     }
 
     /// <summary>
@@ -407,6 +411,19 @@ internal sealed partial class StyleComputer
     /// keyword table to the user agent; the ratio is what Chrome's black-box output shows (<c>docs/layout-conventions.md</c>).
     /// </summary>
     internal const double MonospaceScale = 13.0 / 16.0;
+
+    // A size that is still relative to a keyword (a percentage or em of it) follows the family across the bare-monospace boundary, both
+    // when it is inherited and when em and percentages resolve against it; a length-based size does not.
+    private double MonospaceRebase()
+    {
+        if (!_parent.FontSizeRelative)
+        {
+            return 1;
+        }
+
+        bool mono = IsMonospaceOnly(_r.FontFamily);
+        return mono == IsMonospaceOnly(_parent.FontFamily) ? 1 : mono ? MonospaceScale : 1 / MonospaceScale;
+    }
 
     private static bool IsMonospaceOnly(FontFamilyList f) => f.Count == 1 && f.IsGeneric(0) && string.Equals(f[0], "monospace", StringComparison.Ordinal);
 

@@ -26,11 +26,17 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Hit-test stacking contexts are the painter's.** An element forms a stacking context for hit testing exactly when it does for painting: `isolation: isolate`, filters, `clip-path`, masks and blend modes included, not only opacity, transforms and positioned elements with a `z-index`. Evidence: reference page `hit/z-index-negative` (a negative `z-index` child of an `isolation: isolate` parent is painted over the parent's background).
 
+**An item with no line of its own is one marker line tall.** A list item with an outside marker whose content makes no line box (nothing, empty inline elements, floats, empty blocks) is at least as tall as the marker's line (CSS Lists 3 section 3.1 puts the marker in the item's first line box). Evidence: Chrome 156 probes, `<li></li>` and `<li><div></div></li>` are 18 px at 16 px Liberation Serif; with `list-style: none` they are 0.
+
+**A `wbr` makes a line.** A line holding only a `wbr` exists and is as tall as the strut; the element is a zero width space (HTML rendering). Evidence: `<div><wbr></div>` is 18 px.
+
+**SVG elements that are not drawn still have a box.** `defs`, `symbol`, `clipPath`, `mask`, `marker`, `pattern`, gradients and filters report an empty box at the document origin; a graphics element that draws nothing (a `use` with a missing target, an empty `g` or `path`) reports an empty box at the origin of its `svg`. The specifications define no geometry for them.
+
 ## Fonts
 
 **Generic `monospace` size.** A `font-family` list that is exactly the generic keyword `monospace` takes a size 13/16 of what the other lists take, wherever the size comes from a keyword (the default `medium` included). `monospace, monospace` and `"Courier New", monospace` are lists and keep the full size. CSS Fonts 4 §2.5 leaves the keyword table to the user agent.
 
-- A size given as a length (`font-size: 20px`, `1.2em`) is never scaled, and a length size that is only inherited keeps its value when the family changes.
+- A size written as a length (`font-size: 20px`, `1.2em` of one) is never scaled, and keeps its value when the family changes. A size that is still relative to a keyword (percentages and `em` only, down from `medium` or another keyword) is converted when it crosses into or out of the bare list, both when inherited and before `em` or `%` resolves against it: `<code>` in an `h5` (`.83em`) is 10.79 px, and `font-size: 1em` on `<code>` under `80%` is 10.4 px.
 - An inherited keyword size is recomputed in the child's own family, so a proportional `span` inside a monospace block returns to the full size.
 - Keyword sizes inside a bare monospace list scale by the same 13/16 (the table is 9, 10, 13, 16, 18, 24, 32, 48 px at medium 16 px).
 - Evidence: `<code>` and `<pre>` heights on `essay`; `<span style="font-family:monospace">` inside `font-size:20px` is 20 px (no scaling), inside a keyword size it is scaled.

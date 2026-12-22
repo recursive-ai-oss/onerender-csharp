@@ -1214,6 +1214,7 @@ internal sealed partial class InlineWorker
         }
 
         // Trailing collapsible spaces are removed, also those before the end edges of inline boxes (§4.1.2).
+        bool wordBreak = false;
         int t = _pn - 1;
         while (t >= 0)
         {
@@ -1246,6 +1247,7 @@ internal sealed partial class InlineWorker
                 bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
                 while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
                 {
+                    wordBreak |= (ClusterFlags(p.Elem, p.Cb - 1) & CfWbr) != 0;
                     p.Cb--;
                 }
 
@@ -1309,7 +1311,8 @@ internal sealed partial class InlineWorker
             AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, ellLevel);
         }
 
-        bool content = false;
+        // HTML rendering: a wbr is a zero width space in the text, so a line holding nothing else still exists, as browsers make it.
+        bool content = wordBreak;
         int m = 0;
         for (int j = 0; j < _pn; j++)
         {

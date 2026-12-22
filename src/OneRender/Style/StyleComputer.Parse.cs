@@ -921,7 +921,9 @@ internal sealed partial class StyleComputer
         }
 
         // Absolute-size keywords of a generic-monospace list scale from the smaller monospace medium (see MonospaceScale).
-        double px = fs.ResolvePx(in _parentCtx, IsMonospaceOnly(_r.FontFamily) ? 16 * MonospaceScale : 16);
+        double rebase = MonospaceRebase();
+        var basis = rebase == 1 ? _parentCtx : _parentCtx with { FontSize = _parentCtx.FontSize * rebase };
+        double px = fs.ResolvePx(in basis, IsMonospaceOnly(_r.FontFamily) ? 16 * MonospaceScale : 16);
         if (double.IsNaN(px))
         {
             return false;
