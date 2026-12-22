@@ -44,4 +44,17 @@ public class NoscriptTests
             new OneRender.Paged.PagedOptions(FontProviders.CreateDefault()) { HostRunsScripts = runsScripts });
         Assert.Equal(pages, document.PageCount);
     }
+
+    [Fact]
+    public void NoscriptStaysHiddenThroughARestyle()
+    {
+        var md = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse(
+            "<!DOCTYPE html><style>.a{color:red}p{margin:0;height:50px}</style><body style=margin:0><div><noscript><p>x</p></noscript></div><div id=d style='height:1px'></div>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, HostRunsScripts = true });
+        var body = md.Root.LastChild.LastChild;
+        double Y() => p.Layout.GetBoundingClientRect(p.NodeOf(body.LastChild)).Y;
+        Assert.Equal(0, Y(), 0.5);
+        body.FirstChild.FirstChild.SetAttribute("class", "a");
+        Assert.Equal(0, Y(), 0.5);
+    }
 }

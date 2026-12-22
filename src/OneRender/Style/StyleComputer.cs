@@ -483,6 +483,7 @@ internal sealed partial class StyleComputer
         v.WhiteSpaceCollapse = p.WhiteSpaceCollapse;
         v.TextWrapMode = p.TextWrapMode;
         v.TextAlign = p.TextAlign;
+        v.TextAlignBlocks = p.TextAlignBlocks;
         v.TextIndent = p.TextIndent;
         v.TextIndentHanging = p.TextIndentHanging;
         v.TextIndentEachLine = p.TextIndentEachLine;
@@ -617,7 +618,7 @@ internal sealed partial class StyleComputer
             case PropertyId.BaselineShift: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
             case PropertyId.WhiteSpaceCollapse: d.WhiteSpaceCollapse = s.WhiteSpaceCollapse; break;
             case PropertyId.TextWrapMode: d.TextWrapMode = s.TextWrapMode; break;
-            case PropertyId.TextAlign: d.TextAlign = s.TextAlign; break;
+            case PropertyId.TextAlign: d.TextAlign = s.TextAlign; d.TextAlignBlocks = s.TextAlignBlocks; break;
             case PropertyId.TextIndent: d.TextIndent = s.TextIndent; d.TextIndentHanging = s.TextIndentHanging; d.TextIndentEachLine = s.TextIndentEachLine; break;
             case PropertyId.LetterSpacing: d.LetterSpacing = s.LetterSpacing; break;
             case PropertyId.WordSpacing: d.WordSpacing = s.WordSpacing; break;
@@ -734,6 +735,7 @@ internal sealed partial class StyleComputer
         if (_r.TextAlign == TextAlignKind.MatchParent)
         {
             bool parentRtl = _parent.Direction == DirectionKind.Rtl;
+            _r.TextAlignBlocks = _hasParent && _parent.TextAlignBlocks;
             _r.TextAlign = !_hasParent ? TextAlignKind.Start : _parent.TextAlign switch
             {
                 TextAlignKind.Start => parentRtl ? TextAlignKind.Right : TextAlignKind.Left,

@@ -89,7 +89,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         }
 
         string tag = tree.TagNameOf(node);
-        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
+        if (element.Namespace == ElementNamespace.Html && HasTableHints(tag))
         {
             // The presentational hints read the node's current style and may derive a new one; the tree keeps its old style until the caller compares.
             StyleId old = tree.StyleOf(node);
@@ -126,6 +126,15 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             {
                 resolved = ForeignHostStyle(resolved);
             }
+        }
+
+        if (element.Namespace == ElementNamespace.Html && tag is "noscript" or "div")
+        {
+            StyleId old = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplyElementHints(element, node, tag);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, old);
         }
 
         if (parent >= 0 && IsForeignObject(element) && tree.ReplacedOf(parent) == ReplacedKind.Svg)

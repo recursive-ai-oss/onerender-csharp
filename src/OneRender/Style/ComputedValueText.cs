@@ -168,7 +168,7 @@ internal static partial class ComputedValueText
             case PropertyId.VerticalAlign: return v.VerticalAlign == VerticalAlignKind.Length ? v.VerticalAlignOffset.ToCss() : v.VerticalAlign == VerticalAlignKind.Center ? "center" : VerticalAligns[(int)v.VerticalAlign];
             case PropertyId.WhiteSpaceCollapse: return Collapses[(int)v.WhiteSpaceCollapse];
             case PropertyId.TextWrapMode: return v.TextWrapMode == TextWrapModeKind.NoWrap ? "nowrap" : "wrap";
-            case PropertyId.TextAlign: return Aligns[(int)v.TextAlign];
+            case PropertyId.TextAlign: return v.TextAlignBlocks ? "-webkit-" + Aligns[(int)v.TextAlign] : Aligns[(int)v.TextAlign];
             case PropertyId.TextIndent:
                 return v.TextIndent.ToCss() + (v.TextIndentHanging ? " hanging" : string.Empty) + (v.TextIndentEachLine ? " each-line" : string.Empty);
             case PropertyId.LetterSpacing: return v.LetterSpacing is { Kind: LengthKind.Px, Value: 0 } ? "normal" : v.LetterSpacing.ToCss();

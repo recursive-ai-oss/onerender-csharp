@@ -103,14 +103,16 @@ public sealed partial class HtmlFrontEnd
             v.PaddingBottom = Length.Zero;
         }
 
+        // Chrome 156 computes one pixel of padding at the inline start of these inputs (on the right in a right-to-left page).
+        bool rtl = v.Direction == DirectionKind.Rtl;
         if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-left"))
         {
-            v.PaddingLeft = Length.Zero;
+            v.PaddingLeft = rtl ? Length.Zero : Length.FromPx(v.Zoom);
         }
 
         if (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "padding-right"))
         {
-            v.PaddingRight = Length.Zero;
+            v.PaddingRight = rtl ? Length.FromPx(v.Zoom) : Length.Zero;
         }
 
         if (!v.DarkScheme && element.Matches(DisabledSelector) && (authored is null || !AppearanceDisabling.IsAuthorDeclared(authored, "color")))
@@ -150,7 +152,8 @@ public sealed partial class HtmlFrontEnd
 
         double line = FormMetrics.UsedLineHeight(fonts, in v);
         double inner = IconHeight(type, line, in v);
-        SetContentWidth(ref v, Math.Floor(width * 64) / 64, borderBox);
+        // The measured width counts the pixel of padding.
+        SetContentWidth(ref v, Math.Floor((width - v.Zoom) * 64) / 64, borderBox);
         SetContentHeight(ref v, inner + (2 * v.Zoom), borderBox, stretchable: true);
         // An author height taller than the row centers the row in it, as Chrome does.
         CenterVertically(ref v, inner + (2 * v.Zoom), borderBox);
@@ -434,16 +437,6 @@ public sealed partial class HtmlFrontEnd
         w.Direction = DirectionKind.Ltr;
         double zoom = owner.Zoom;
         w.PaddingTop = w.PaddingBottom = Length.FromPx(zoom);
-        // The pixel before the fields is padding on the inline start of the control, so it lies on the right in a right-to-left page.
-        if (owner.Direction == DirectionKind.Rtl)
-        {
-            w.PaddingRight = Length.FromPx(zoom);
-        }
-        else
-        {
-            w.PaddingLeft = Length.FromPx(zoom);
-        }
-
         w.AlignItems = AlignKind.Center;
         w.Width = Length.FromPercent(100);
         w.Height = Length.FromPx(icon + (2 * zoom));
