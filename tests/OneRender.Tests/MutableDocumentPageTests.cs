@@ -99,6 +99,53 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
+    public void ImageAttributesAndPseudoElementRulesAreShownWithoutBuildingThePageAgain()
+    {
+        const string body = "<style>.on::before{content:'on '}.k::after{content:attr(data-v)}.red::before{color:red}p::before{content:'* '}.h{display:none}.blue{color:blue}</style>" +
+            "<p id=a>a</p><p id=b class=k data-v=1>b</p><div>m<div id=c><p>c</p></div></div><img id=i src=x.png width=10 height=10 alt=i></body></html>";
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html><html><head></head><body>", body);
+        void Set(string id, string name, string value, string where)
+        {
+            Find(md, id).SetAttribute(name, value);
+            AssertSameAsFresh(p, md, where);
+        }
+
+        Set("a", "class", "blue", "element color");
+        Set("c", "class", "h", "display none first");
+        Set("c", "class", "", "display back first");
+        Set("a", "class", "red", "style of a box");
+        Set("b", "data-v", "2", "attr()");
+        Set("c", "class", "on", "a box appears");
+        Set("c", "class", "h", "display none");
+        Set("c", "class", "on", "display back");
+        Set("i", "src", "y.png", "image source");
+        Set("i", "width", "30", "image width");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
+    public void HiddenContentComesAndGoesInPlaceOnAPageThatCounts()
+    {
+        const string body = "<style>body{counter-reset:n}p{counter-increment:n}p::before{content:counter(n)}.gone{display:none}</style><p>a</p><div id=d><p>b</p></div></body></html>";
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html><html><head></head><body>", body);
+        MutableNode d = Find(md, "d");
+        MutableNode script = md.CreateElement("script");
+        d.AppendChild(script);
+        MutableNode hidden = md.CreateElement("p");
+        hidden.SetAttribute("class", "gone");
+        d.InsertBefore(hidden, d.FirstChild);
+        AssertSameAsFresh(p, md, "inserted");
+        script.Remove();
+        hidden.Remove();
+        AssertSameAsFresh(p, md, "removed");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+
+        d.AppendChild(md.CreateElement("p"));
+        AssertSameAsFresh(p, md, "counted");
+        Assert.Equal("counters", p.LastMutationRebuildReason);
+    }
+
+    [Fact]
     public void InsertingARemovingAMovingAndEditingTextAreShownInPlaceAndEqualAFreshPage()
     {
         (MutableDocument md, InteractivePage p) = Make(Head, Body);
@@ -124,7 +171,7 @@ public class MutableDocumentPageTests
         Find(md, "tail").SetAttribute("title", "t");
         Find(md, "fl").SetStyleProperty("height", "40px");
         AssertSameAsFresh(p, md, "class, attribute, style");
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         Assert.True(p.MutationFlushCount >= 7);
     }
 
@@ -146,7 +193,7 @@ public class MutableDocumentPageTests
         Assert.True(p.HasPendingChanges);
         AssertSameAsFresh(p, md, "merged");
         Assert.Equal(1, p.MutationFlushCount);
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
     [Fact]
@@ -176,7 +223,7 @@ public class MutableDocumentPageTests
 
         md.DocumentElement.LastChild.InsertBefore(md.CreateElement("p"), md.DocumentElement.LastChild.FirstChild);
         p.Flush();
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         Assert.Equal(input, p.MutableNodeOf(p.FocusedElement));
         Assert.Equal("typed", p.GetValue(p.NodeOf(input)));
         Assert.True(p.IsChecked(p.NodeOf(box)));
@@ -358,7 +405,7 @@ public class MutableDocumentPageTests
         li.AppendChild(md.CreateTextNode("first"));
         Find(md, "list").PrependChild(li);
         p.Advance(750);
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         // The rows moved down under a still pointer, so the hover follows the pointer to the row that is there now, as after a scroll.
         Assert.Equal(one, p.MutableNodeOf(p.HoveredElement));
         Assert.InRange(p.OffsetWidth(box), 249, 251);
@@ -386,7 +433,7 @@ public class MutableDocumentPageTests
         Assert.StartsWith("first ", log[0], StringComparison.Ordinal);
         Assert.Equal("bubbled to div", log[1]);
         AssertSameAsFresh(p, md, "after listener edit");
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
     [Fact]
@@ -411,13 +458,13 @@ public class MutableDocumentPageTests
         list.RemoveChild(victim);
         p.Flush();
         md.Release(victim);
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         AssertSameAsFresh(p, md, "released after");
         MutableNode early = list.FirstChild.NextSibling;
         list.RemoveChild(early);
         md.Release(early);
         p.Flush();
-        Assert.Equal(0, p.MutationRebuildCount);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         AssertSameAsFresh(p, md, "released before");
 
         // The page takes commits made with edits pending, and the next query commits what is pending.
@@ -637,7 +684,7 @@ public class MutableDocumentPageTests
 
         if (!generatedContent)
         {
-            Assert.Equal(0, p.MutationRebuildCount);
+            Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         }
     }
 }

@@ -46,7 +46,7 @@ public sealed partial class HtmlFrontEnd
         _gc ??= new GeneratedContent();
         if (!_gcConfigured)
         {
-            _gc.Configure(_styles!, References ?? _ownRefs);
+            _gc.Configure(_styles!, References ?? _ownRefs, _use);
             _gcConfigured = true;
         }
 
@@ -82,7 +82,21 @@ public sealed partial class HtmlFrontEnd
     // (same node indices) as the document the page was made from.
     internal void BuildFor(DocumentStyles styles, Document identity, CancellationToken cancellationToken)
     {
+        _forceCounting = false;
+        BuildOnce(styles, identity, cancellationToken);
+        if (NeedsCounters)
+        {
+            // Only met while building: a list item that plain numbering cannot number. Build again with the counters on.
+            _forceCounting = true;
+            BuildOnce(styles, identity, cancellationToken);
+        }
+    }
+
+    private void BuildOnce(DocumentStyles styles, Document identity, CancellationToken cancellationToken)
+    {
         Document doc = styles.Document;
+        _inSubtree = false;
+        _counted.Clear();
         _tree.Clear();
         _resetsAtBuild = _tree.Styles.Resets;
         _generatedStale = false;
@@ -103,12 +117,22 @@ public sealed partial class HtmlFrontEnd
         HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
-        bool markup = GeneratedContent.MentionsInMarkup(doc);
-        if (References is not null || markup || GeneratedContent.Mentions(styles))
+        // A paged build (References) is never updated in place; it goes by the sheet text, which covers the page margin boxes.
+        _use = GeneratedContent.UseOf(styles, textOnly: References is not null);
+        bool markup = _forceCounting || GeneratedContent.MentionsInMarkup(doc);
+        _counting = markup || (_use & (SheetUse.Counters | SheetUse.Targets)) != 0;
+        NeedsCounters = false;
+        bool strings = (_use & SheetUse.Strings) != 0;
+        _numbers = References is not null || _counting || strings || (_use & SheetUse.Quotes) != 0;
+        if (References is not null || _counting || strings || (_use & SheetUse.CounterStyle) != 0)
         {
             _gc ??= new GeneratedContent();
             _gc.ForceCounters = markup;
             Generated();
+        }
+        else if (_gc is not null)
+        {
+            _gc.ForceCounters = false;
         }
 
         _tree.AuthorCounterStyles = _gcConfigured ? _gc!.User : null;
@@ -354,6 +378,8 @@ public sealed partial class HtmlFrontEnd
         _svgCopies.Clear();
         // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
         _listCounts.Clear();
+        _inSubtree = true;
+        int uses = CounterUses;
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
         int idx = AddElement(styles, element, parentIdx, depth);
         if (idx >= 0 && ShouldDescend(idx))
@@ -386,6 +412,7 @@ public sealed partial class HtmlFrontEnd
 
         _pendingForeign = null;
         _popupParent = -1;
+        CountedInSubtree = CounterUses != uses;
         return idx;
     }
 
@@ -412,7 +439,48 @@ public sealed partial class HtmlFrontEnd
     }
 
     /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>
-    internal bool UsesCounters => _gc is not null;
+    internal bool UsesCounters => _numbers;
+
+    /// <summary>
+    /// Set when something was built that a page without counters cannot number; a page being updated in place must then be built again,
+    /// as a full build turns the counters on for it.
+    /// </summary>
+    internal bool NeedsCounters { get; private set; }
+
+    private SheetUse _use;
+    private bool _counting;
+    private bool _forceCounting;
+    private bool _inSubtree;
+
+    // Set when something numbers or names through the whole document: counters, string-set, targets or quotes.
+    private bool _numbers;
+
+    /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
+    internal bool UsesStyleImages { get; private set; }
+
+    /// <summary>True when the host now answers differently for an img element than when its box was made.</summary>
+    internal bool ImageChanged(Node element, int idx, IResourceResolver resolver)
+    {
+        ReadOnlySpan<char> src = ImageSourceOf(element, ReplacedKind.Image);
+        bool found = resolver.TryGetNaturalSize(ReplacedKind.Image, src, out double width, out double height);
+        if (_tree.ReplacedOf(idx) != ReplacedKind.Image)
+        {
+            return found; // the box holding the alt text of a missing image
+        }
+
+        bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
+        if (!found)
+        {
+            return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
+        }
+
+        double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
+        return broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio);
+    }
+
+    /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
+    internal void RefreshCanvas(Node element, int idx) =>
+        _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
@@ -540,6 +608,11 @@ public sealed partial class HtmlFrontEnd
             _ => ReplacedKind.None,
         };
         _tree.SetElementInfo(idx, tag, replaced);
+        if (_inSubtree && !_counting && GeneratedContent.MarkupCounts(element))
+        {
+            NeedsCounters = true;
+        }
+
         if (element.GetAttribute("lang") is { } lang)
         {
             _tree.SetLanguage(idx, lang);
@@ -583,7 +656,9 @@ public sealed partial class HtmlFrontEnd
 
         if (_gcConfigured && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
+            int uses = CounterUses;
             _gc!.Enter(cs, element, depth, false);
+            NoteCounted(idx, uses);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Length is 2 or 3 or 5 or 8 && IsSpanTag(tag))
@@ -609,6 +684,7 @@ public sealed partial class HtmlFrontEnd
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
+        UsesStyleImages |= contentImage.Kind == ImageSourceKind.Url;
         if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video or ReplacedKind.Canvas)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
@@ -767,7 +843,12 @@ public sealed partial class HtmlFrontEnd
 
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
+            int uses = CounterUses;
             _listOrdinal = NextListOrdinal(element, parentIdx);
+            if (!_counting && (_use & SheetUse.ListItemText) != 0 && ShowsNumber(in table[_tree.StyleOf(idx)]) && !IsInList(element, parentIdx))
+            {
+                NeedsCounters = true;
+            }
             ComputedStyle? marker = styles.GetPseudoStyle(element, PseudoElementKind.Marker);
             if (marker is null)
             {
@@ -780,6 +861,8 @@ public sealed partial class HtmlFrontEnd
             {
                 CreatePseudoNode(StyledNodeKind.Marker, marker, idx, element, depth + 1);
             }
+
+            NoteCounted(idx, uses);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Equals("details", StringComparison.Ordinal))
@@ -956,8 +1039,7 @@ public sealed partial class HtmlFrontEnd
             int ordinal = NextListOrdinal(el, listIdx);
             ref readonly ComputedValues li = ref _tree.Styles[_tree.StyleOf(c)];
             string type = li.ListStyleType;
-            if (li.ListStyleTypeIsString || li.ListStyleImage.Kind != ImageSourceKind.None || type.Equals("none", StringComparison.OrdinalIgnoreCase) || type.Equals("disc", StringComparison.OrdinalIgnoreCase)
-                || type.Equals("circle", StringComparison.OrdinalIgnoreCase) || type.Equals("square", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type))
+            if (!ShowsNumber(in li))
             {
                 continue; // the marker does not show the item's number
             }
@@ -984,6 +1066,22 @@ public sealed partial class HtmlFrontEnd
         }
 
         return true;
+    }
+
+    // Whether the marker text of a list item depends on its number.
+    private bool ShowsNumber(in ComputedValues li)
+    {
+        string type = li.ListStyleType;
+        return !(li.ListStyleTypeIsString || li.ListStyleImage.Kind != ImageSourceKind.None || type.Equals("none", StringComparison.OrdinalIgnoreCase) || type.Equals("disc", StringComparison.OrdinalIgnoreCase)
+            || type.Equals("circle", StringComparison.OrdinalIgnoreCase) || type.Equals("square", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type));
+    }
+
+    // A child of an ol, ul or menu that makes a box: there plain numbering and the list-item counter agree.
+    private bool IsInList(Node element, int parentIdx)
+    {
+        Node parent = element.Parent;
+        return parentIdx >= 0 && !parent.IsNull && parent.Namespace == ElementNamespace.Html && parent.LocalName is "ol" or "ul" or "menu"
+            && _tree.SourceIndexOf(parentIdx) == parent.Index && !_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents;
     }
 
     private string OrdinalText(int ordinal, string type, int mode)
@@ -1051,6 +1149,7 @@ public sealed partial class HtmlFrontEnd
         bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type0));
         rich |= !symbol;
+        UsesStyleImages |= li.ListStyleImage.Kind == ImageSourceKind.Url;
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
         // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
         bool contentGiven = marker is not null && marker.IsDeclared("content");
@@ -1215,12 +1314,18 @@ public sealed partial class HtmlFrontEnd
         {
             _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
+            int uses = CounterUses;
             if (_gcConfigured)
             {
                 _gc!.Enter(cs, owner, depth, true);
             }
 
             int textTarget = idx;
+            if (v.Display.IsListItem && !_counting && (_use & SheetUse.ListItemText) != 0)
+            {
+                NeedsCounters = true; // a generated list item gets its marker from the counters
+            }
+
             if (v.Display.IsListItem && _gcConfigured && _gc!.CountersOn)
             {
                 // CSS Lists 3 section 3: a pseudo-element with display: list-item is a list item, so it has a marker of its own, first in its box;
@@ -1270,6 +1375,7 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
+            NoteCounted(idx, uses);
             if (_gcConfigured)
             {
                 _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
@@ -1325,6 +1431,7 @@ public sealed partial class HtmlFrontEnd
 
     private void AddContentImage(int boxIdx, ImageSpec image)
     {
+        UsesStyleImages = true;
         // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
         if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
         {
@@ -1374,6 +1481,7 @@ public sealed partial class HtmlFrontEnd
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {
+            _counted.Remove(idx);
             _tree.SetComputedSource(idx, cs);
         }
 

@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
+- Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
+- `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
+- The bounding rectangle of an inline box that holds a block covers the block, and text after a block image (or other block with no children) inside an inline box keeps the inline box's style (CSS2 section 9.2.1.1).
+- Interactive pages update far more in place: hover and other states on pages whose `::before`, `::after` or `::marker` rules read them, class and attribute changes that move those boxes, `display` changing to or from `none`, `img` attributes, late images, and scripts or hidden content coming and going on pages with counters no longer lay the whole page out again. A recomputed cascade is computed once, and still images are decoded when first drawn.
+- A page whose style sheets only spell words such as `counter`, `list-item` or `-quote` in class names or comments, or make ordinary list items with `display: list-item`, now updates in place after script changes; counters are decided from the declarations. Pages that do use counters or quotation marks update in place too, unless the change reaches a box that counts or what one counts.
+
 ## [1.9.0] - 2026-12-22
 
 ### Added
@@ -19,11 +28,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Images that fail to load are sized as browsers size them: a block or inline-block one (or a flex or grid item) keeps its width, height and the ratio of its size attributes, also with empty or no alt text, and an inline one keeps its minimum and maximum sizes.
-- Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
-- `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
-- The bounding rectangle of an inline box that holds a block covers the block, and text after a block image (or other block with no children) inside an inline box keeps the inline box's style (CSS2 section 9.2.1.1).
 - An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
 - Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
 - Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).

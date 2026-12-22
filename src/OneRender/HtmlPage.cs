@@ -817,7 +817,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         {
             motion.ReferenceBoxes = page;
         }
-        page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
+        page.ReadPseudoRules(new StyleSource(styles));
         if (reusing is not null)
         {
             boxes.ClearDirty();

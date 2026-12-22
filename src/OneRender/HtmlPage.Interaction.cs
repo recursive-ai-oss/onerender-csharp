@@ -41,15 +41,16 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default)
     {
         if (all || edit)
         {
             // The sheets may differ from the ones the page was built with.
-            _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
+            ReadPseudoRules(styles);
         }
 
-        if (_updater is null || _front is null || NeedsRebuildForPseudoRules(styles) || Styled.HasUntrackedText)
+        bool comparePseudo = NeedsRebuildForPseudoRules(styles);
+        if (_updater is null || _front is null || comparePseudo && (all || edit || !_pseudoComparable) || Styled.HasUntrackedText)
         {
             return false;
         }
@@ -101,6 +102,12 @@ public sealed partial class HtmlPage
 
         // A restyle of the whole tree records no old styles, so the display kinds are read before and after.
         byte[]? displays = checkAllDisplays ? DisplayKinds(st, ref _displayScratch) : null;
+        List<int>? stale = null;
+        if (comparePseudo)
+        {
+            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
+        }
+
         _updater.Restyle();
         if (_front.TakeGeneratedStale())
         {
@@ -114,14 +121,6 @@ public sealed partial class HtmlPage
             return false;
         }
 
-        // Transitions and animations see the restyled elements before boxes are touched. When any of them has effects, its style row now
-        // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
-        // than compared; the walk over the styles and the cascade are still skipped.
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
-        {
-            _updater.InvalidateBoxes();
-        }
-
         for (int k = 0; k < st.PendingCount; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
@@ -131,15 +130,42 @@ public sealed partial class HtmlPage
 
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
+            if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents)
             {
                 return false;
+            }
+
+            // A box that comes or goes changes which nodes exist: the element alone is built again.
+            if (before.IsNone != after.IsNone || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
+            {
+                if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element)
+                {
+                    return false;
+                }
+
+                (stale ??= []).Add(node);
             }
         }
 
         if (displays is not null && DisplayKindsDiffer(st, displays))
         {
             return false;
+        }
+
+        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
+        {
+            _front.CurrentStyles = styles;
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+
+        // Transitions and animations see the restyled elements before boxes are touched. When any of them has effects, its style row now
+        // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
+        // than compared; the walk over the styles and the cascade are still skipped.
+        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
