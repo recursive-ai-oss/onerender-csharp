@@ -55,13 +55,17 @@ public interface IImageSource
     }
 
     /// <summary>
-    /// Supplies the bitmap of a <c>canvas</c> element (HTML §4.12.5). Asked when the page is built, only while scripting is enabled. The bitmap is drawn in
+    /// Supplies the bitmap of a <c>canvas</c> element (HTML §4.12.5) or the current frame of a <c>video</c> element (HTML §4.8.9). Asked when the
+    /// page is built; for a canvas only while scripting is enabled. A video's frame is drawn instead of its poster, with the element's
+    /// <c>object-fit</c> (<c>contain</c> by default) and <c>object-position</c>, and the <see cref="ImageInfo.Width"/> and
+    /// <see cref="ImageInfo.Height"/> given here are the element's natural size; a frame of its media player (<c>HtmlMediaElement</c>) comes first.
+    /// After a video's first frame or a change of its size call <c>ImageAvailable</c> on the page. A canvas's bitmap is drawn in
     /// the content box with <c>object-fit</c> and <c>object-position</c> like an <c>img</c> (CSS Images 3 §5.5, §5.6); its size is the
     /// element's natural size, from the <c>width</c> and <c>height</c> attributes (300 by 150 by default), whatever <see cref="ImageInfo"/> says.
     /// </summary>
-    /// <param name="element">The <c>canvas</c> element of the document.</param>
+    /// <param name="element">The <c>canvas</c> or <c>video</c> element of the document.</param>
     /// <param name="image">The handle the display list draws. The host changes the pixels behind it and calls <c>InvalidateImage</c> on the page; no layout or paint runs.</param>
-    /// <returns>False (the default) when the host has no bitmap: the canvas is an empty box of its natural size.</returns>
+    /// <returns>False (the default) when the host has no bitmap: a canvas is an empty box of its natural size, a video shows its poster.</returns>
     bool TryGetCanvas(Node element, out ImageInfo image)
     {
         image = default;

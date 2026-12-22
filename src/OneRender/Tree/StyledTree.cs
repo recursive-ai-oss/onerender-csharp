@@ -316,8 +316,8 @@ public sealed partial class StyledTree : IStyleHolder
 
     private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
 
-    /// <summary>Sets the bitmap a <c>canvas</c> element shows. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
-    /// <param name="node">A <c>canvas</c> element of this tree.</param>
+    /// <summary>Sets the bitmap a <c>canvas</c> element shows, or the frame of a <c>video</c> element. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
+    /// <param name="node">A <c>canvas</c> or <c>video</c> element of this tree.</param>
     /// <param name="image">The handle the display list draws; null removes the bitmap (zero is a valid handle).</param>
     /// <exception cref="ArgumentException">The node does not belong to this tree.</exception>
     public void SetCanvasImage(StyledNode node, Painting.ImageHandle? image)

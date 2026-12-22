@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `ScrollIntoViewOptions.OnlyIfNeeded`: leave what is already in sight and align only what is out of sight, as `scrollIntoViewIfNeeded()` does.
+- A `video` element draws the frame `IImageSource.TryGetCanvas` supplies, in place of its poster and at the frame’s size, with `object-fit` and `object-position`.
 
 ### Changed
 
