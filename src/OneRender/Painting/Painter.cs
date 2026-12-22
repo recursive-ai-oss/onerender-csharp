@@ -2504,7 +2504,7 @@ public sealed partial class Painter
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
             // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
             Box entryBox = _boxes.Make(_tree.BoxOf(entry));
-            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
+            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values) || (entryBox.Values.Position == PositionKind.Absolute && ContainingBlockOf(entry) == a));
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)

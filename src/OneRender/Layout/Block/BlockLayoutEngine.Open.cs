@@ -674,9 +674,11 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite)
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite
+            && !(v.FlexGrow == 0 && v.FlexShrink == 0 && !v.FlexBasisContent && v.FlexBasis.IsPx))
         {
-            // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
+            // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for
+            // percentages, except a fully inflexible item, whose main size is its definite flex basis.
             flags |= FrameFlags.PercentHeightIndefinite;
         }
 
@@ -777,6 +779,7 @@ public sealed partial class BlockLayoutEngine
             BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
+            WrapperHeight = parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && c.Context == FormattingContext.Table,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
             Flags = flags,
             X = x,

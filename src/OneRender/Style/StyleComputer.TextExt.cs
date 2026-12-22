@@ -361,6 +361,28 @@ internal sealed partial class StyleComputer
 
                 return true;
             }
+            case PropertyId.WebkitBoxAlign:
+            {
+                if (!Word(v, ["stretch", "start", "center", "end", "baseline"], out int ba))
+                {
+                    return false;
+                }
+
+                _r.Ext.BoxAlign = (byte)ba;
+                return true;
+            }
+
+            case PropertyId.FlexLineCount:
+            {
+                // Flexbox 2 section 6.1: <integer [1,∞]>.
+                if (!SinglePart(v, out ComponentValue lc) || lc.Kind != ComponentValueKind.Token || lc.Token.Kind != CssTokenKind.Number || double.IsInfinity(lc.Token.NumberValue) || lc.Token.NumberValue != Math.Floor(lc.Token.NumberValue) || lc.Token.NumberValue < 1)
+                {
+                    return false;
+                }
+
+                _r.Ext.FlexLineCountM1 = (int)Math.Min(lc.Token.NumberValue, 1_000_000) - 1;
+                return true;
+            }
             case PropertyId.MathStyle:
             {
                 // MathML Core section 3.2.2: normal | compact.
