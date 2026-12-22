@@ -4,14 +4,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ScrollIntoViewOptions.OnlyIfNeeded`: leave what is already in sight and align only what is out of sight, as `scrollIntoViewIfNeeded()` does.
+- `HtmlPageOptions.FrameHost` (`IFrameHost`) supplies the pages of `iframe`, `object` and `embed` elements, which are painted, hit tested and given input like the engine's own frames; `InteractivePage.InvalidateFrame` paints one again without layout.
+- A `video` element draws the frame `IImageSource.TryGetCanvas` supplies, in place of its poster and at the frame’s size, with `object-fit` and `object-position`.
+
 ### Changed
 
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
+- A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
 - Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.
 
 ### Fixed
 
 - A flex item with `height: fit-content`, `min-content` or `max-content` (or the width keywords in a column) is no longer stretched across its line.
+- A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
+- Tab and Shift+Tab move into and out of frames, `InsertText` reaches the focused frame, a wheel turn a frame cannot use scrolls the page without a `wheel` event there, and a removed frame no longer keeps focus.
+- A frame added by a script to a page that had none takes input, and a frame shows its caret and open drop-down list.
+- A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
+- Scrolling something in a fixed box into view no longer scrolls the document.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.

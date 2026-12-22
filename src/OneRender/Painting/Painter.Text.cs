@@ -1855,6 +1855,7 @@ public sealed partial class Painter
         }
 
         ImageInfo info;
+        bool hostFrame = false;
         if (box.Node.Replaced == ReplacedKind.Canvas)
         {
             // HTML §4.12.5: the bitmap is as large as the width and height attributes say, which is the canvas's natural size.
@@ -1869,6 +1870,12 @@ public sealed partial class Painter
         {
             info = new ImageInfo(frameHandle, frameWidth, frameHeight);
         }
+        else if (box.Node.Replaced == ReplacedKind.Video && !cr.IsEmpty && box.Node.Tree is { } tree && tree.TryGetCanvasHandle(box.Node.Index, out ImageHandle picture))
+        {
+            // The image source's frame takes the poster's place (HTML §4.8.9); it is as large as the video's natural size.
+            info = new ImageInfo(picture, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
+            hostFrame = true;
+        }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
         {
             if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
@@ -1879,7 +1886,7 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Node.Replaced != ReplacedKind.Canvas && frame is null && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
+        if (box.Node.Replaced != ReplacedKind.Canvas && !hostFrame && frame is null && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
         {
             // CSS Images 3 §5.3: an image with a ratio and no size of its own has the concrete size of the largest box of that ratio the
             // element's content box holds; the size the host reported for it only stands for the ratio.

@@ -43,6 +43,8 @@ public sealed partial class HtmlPage
 
             switch (element.LocalName)
             {
+                case "video" when _front.RefreshVideoFrame(element, i):
+                    break;
                 case "object" or "embed" or "video":
                     return false;
                 case "input" when string.Equals(element.GetAttribute("type"), "image", System.StringComparison.OrdinalIgnoreCase):

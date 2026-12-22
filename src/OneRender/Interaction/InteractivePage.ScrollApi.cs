@@ -294,7 +294,8 @@ public sealed partial class InteractivePage
             done = options.Container == ScrollIntoViewContainer.Nearest;
         }
 
-        if (!done && _hits.ViewportRange.CanScroll)
+        // Scrolling the viewport cannot move what a fixed box holds (CSSOM View, "scroll a target into view").
+        if (!done && _hits.ViewportRange.CanScroll && !_hits.IsFixedToViewport(f))
         {
             any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
         }
@@ -394,6 +395,20 @@ public sealed partial class InteractivePage
         var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
         // The inline axis runs right to left in a box whose direction is rtl, so its start edge is the right one.
         ScrollLogicalPosition inlineX = v.Direction == DirectionKind.Rtl ? Flip(inline) : inline;
+        if (options.OnlyIfNeeded)
+        {
+            // Partly in sight: the least scroll is enough.
+            if (target.Right > snapport.X && target.X < snapport.Right)
+            {
+                inlineX = ScrollLogicalPosition.Nearest;
+            }
+
+            if (target.Bottom > snapport.Y && target.Y < snapport.Bottom)
+            {
+                block = ScrollLogicalPosition.Nearest;
+            }
+        }
+
         double dx = AlignDelta(target.X, target.Right, snapport.X, snapport.Right, inlineX);
         double dy = AlignDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom, block);
         BoxScrollState(viewport, fragment, out double ox, out double oy, out _);

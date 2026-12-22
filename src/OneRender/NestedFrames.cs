@@ -17,11 +17,14 @@ internal sealed class NestedFrames
     // A document can contain itself through its own frame; nesting stops here, and the number of frames of one page is bounded too.
     private const int MaxDepth = 4;
     private const int MaxFramesPerPage = 64;
+
+    // Pages from the host's IFrameHost nest deeper; the bound ends a chain of pages that lead back to each other.
+    internal const int MaxHostDepth = 10;
     private const double MaxViewport = 100_000;
 
     private Func<HtmlPageOptions> _options;
     private Func<RecursiveAI.OneHtml.Document?> _document;
-    private readonly int _depth;
+    private int _depth;
 
     // Whether the embedding page is interactive: its frames then take input and run their own animations, on the clock of the embedding page.
     internal bool Interactive { get; init; }
@@ -67,7 +70,8 @@ internal sealed class NestedFrames
     internal bool TryGetContentHeight(StyledNode node, double width, out double height)
     {
         height = 0;
-        if (!TryGet(node, width, 150, out HtmlPage? page) || page is null || !HasResponsiveMeta(page.Document))
+        // Layout does not ask the host: a frame it supplies has the size the element's style gives.
+        if (!Resolve(node, width, 150, false, out HtmlPage? page, out _, out _) || page is null || !HasResponsiveMeta(page.Document))
         {
             return false;
         }
@@ -109,10 +113,15 @@ internal sealed class NestedFrames
     }
 
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
-    internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page)
+    internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page) => Resolve(node, width, height, true, out page, out _, out _);
+
+    // The host's page for the element when it has one, else the engine's own document: "live" when input reaches it, "entry" for the engine's own.
+    private bool Resolve(StyledNode node, double width, double height, bool askHost, out HtmlPage? page, out Interaction.InteractivePage? live, out Entry? entry)
     {
         page = null;
-        if (_depth >= MaxDepth || !(width > 0) || !(height > 0))
+        live = null;
+        entry = null;
+        if (!(width > 0) || !(height > 0))
         {
             return false;
         }
@@ -125,6 +134,17 @@ internal sealed class NestedFrames
         int source = node.SourceIndex;
         if (source >= 0 && _document() is { } document && document.GetNode(source) is { IsNull: false } element)
         {
+            if (askHost && _depth < MaxHostDepth && element.LocalName is "iframe" or "object" or "embed" && _options().FrameHost is { } host
+                && host.TryGetFrame(element, width, height, out Interaction.InteractivePage hosted) && hosted is not null
+                && !ReferenceEquals(hosted.Page.NestedFrames, this))
+            {
+                _entries.Remove(node.Index); // the engine's own document for the element, if it had one, is over
+                page = hosted.Page;
+                page.NestedFrames._depth = _depth + 1;
+                live = hosted;
+                return true;
+            }
+
             if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
             {
                 srcDoc = element.GetAttribute("srcdoc");
@@ -150,7 +170,7 @@ internal sealed class NestedFrames
             dark = tree.Styles[tree.StyleOf(root)].DarkScheme;
         }
 
-        if (srcDoc is null && string.IsNullOrWhiteSpace(src))
+        if (_depth >= MaxDepth || (srcDoc is null && string.IsNullOrWhiteSpace(src)))
         {
             return false;
         }
@@ -158,7 +178,9 @@ internal sealed class NestedFrames
         if (_entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation && e.Width == width && e.Height == height
             && e.NoScroll == noScroll && e.Dark == dark && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
         {
-            page = e.Live is { } live ? live.Page : e.Page;
+            live = e.Live;
+            entry = e;
+            page = live is not null ? live.Page : e.Page;
             return page is not null;
         }
 
@@ -182,6 +204,8 @@ internal sealed class NestedFrames
         e.Height = height;
         e.Page = Make(src, srcDoc, noScroll, dark, width, height, out e.Live);
         e.Hits = null;
+        live = e.Live;
+        entry = e;
         page = e.Page;
         return page is not null;
     }
@@ -222,13 +246,13 @@ internal sealed class NestedFrames
     internal bool TryGetHits(StyledNode node, double width, double height, out HtmlPage? page, out Interaction.HitTester? hits)
     {
         hits = null;
-        if (!TryGet(node, width, height, out page) || page is null || !_entries.TryGetValue(node.Index, out Entry? e))
+        if (!Resolve(node, width, height, true, out page, out Interaction.InteractivePage? live, out Entry? e) || page is null)
         {
             return false;
         }
 
         // An interactive frame keeps its own hit tester, which follows its restyles.
-        hits = e.Live is { } live ? live.Hits : e.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
+        hits = live is not null ? live.Hits : e!.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
         return true;
     }
 
@@ -236,13 +260,7 @@ internal sealed class NestedFrames
     internal bool TryGetLive(StyledNode node, double width, double height, out Interaction.InteractivePage? live)
     {
         live = null;
-        if (!Interactive || !TryGet(node, width, height, out _) || !_entries.TryGetValue(node.Index, out Entry? e))
-        {
-            return false;
-        }
-
-        live = e.Live;
-        return live is not null;
+        return Interactive && Resolve(node, width, height, true, out _, out live, out _) && live is not null;
     }
 
     /// <summary>The interactive page already made for the element, whatever its size; false when there is none.</summary>
@@ -286,19 +304,6 @@ internal sealed class NestedFrames
         }
 
         return any;
-    }
-
-    internal bool Contains(Interaction.InteractivePage page)
-    {
-        foreach (KeyValuePair<int, Entry> kv in _entries)
-        {
-            if (ReferenceEquals(kv.Value.Live, page))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // An address as the resolver sees it: absolute, without the fragment.

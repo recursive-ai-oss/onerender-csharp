@@ -44,7 +44,11 @@ public sealed partial class Painter
     private bool PaintNestedFrame(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
         RectF cr = g.Content;
-        if (_frames is null || cr.IsEmpty || _scopes + 2 > MaxScopes || !_frames.TryGet(box.Node, cr.Width, cr.Height, out HtmlPage? child) || child is null)
+        // The frame's viewport is the content box before pixel snapping, the size hit testing and input use.
+        Rect bb = _tree.BorderBoxOf(f);
+        Insets border = _tree.BorderOf(f), padding = _tree.PaddingOf(f);
+        if (_frames is null || cr.IsEmpty || _scopes + 2 > MaxScopes
+            || !_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child) || child is null)
         {
             return false;
         }
@@ -70,6 +74,10 @@ public sealed partial class Painter
         _childPainter ??= new Painter();
         var options = new PaintOptions(cr.Width, cr.Height)
         {
+            Form = child.Form,
+            Editing = child.Form.ActiveView,
+            HostEditing = child.Form.HostView,
+            Spelling = child.Form.Spelling,
             Scroll = child.Scroll,
             Images = child.Options.Images,
             Fonts = child.Options.Fonts,

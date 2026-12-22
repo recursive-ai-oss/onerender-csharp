@@ -48,7 +48,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = element.IsNull ? InputOutcome.None : LeaveFrameFocus(cancellationToken);
+        InputOutcome outcome = LeaveFrameFocus(cancellationToken);
         outcome |= SetFocus(element, reason, scrollIntoView);
         return outcome | FlushStates(cancellationToken);
     }
@@ -142,16 +142,56 @@ public sealed partial class InteractivePage
     {
         FlushPending();
         _lastInputWasPointer = false;
-        Node from = _focused.IsNull ? _navigationStart : _focused;
+        if (_focused.IsNull && FocusedFrame() is { } inner)
+        {
+            // Sequential navigation goes on inside the frame that has focus, and comes back out past its first or last stop.
+            inner._inFrameTab = true;
+            inner._leftByTab = false;
+            InputOutcome within;
+            try
+            {
+                within = FromFrame(inner.MoveFocus(forward, cancellationToken));
+            }
+            finally
+            {
+                inner._inFrameTab = false;
+            }
+
+            return inner._leftByTab ? within | LeaveFrameByTab(forward, cancellationToken) : within;
+        }
+
+        return MoveFocusFrom(default, forward, cancellationToken);
+    }
+
+    // Tab left the focused frame: navigation goes on from the frame's element.
+    private InputOutcome LeaveFrameByTab(bool forward, CancellationToken cancellationToken)
+    {
+        Node holder = Renode(_focusHolder);
+        return LeaveFrameFocus(cancellationToken) | MoveFocusFrom(holder, forward, cancellationToken);
+    }
+
+    private InputOutcome MoveFocusFrom(Node exited, bool forward, CancellationToken cancellationToken)
+    {
+        Node from = !exited.IsNull ? exited : _focused.IsNull ? _navigationStart : _focused;
         bool wasBlurred = _pageBlurred && _focused.IsNull;
         Node next = NextTabStop(from, forward);
         InputOutcome o;
-        if (next.IsNull && !_focused.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
+        if (next.IsNull && _inFrameTab)
+        {
+            // Past the end of a frame's document: the embedding page takes over.
+            _leftByTab = true;
+            _navigationStart = default;
+            return SetFocus(default, FocusReason.Keyboard, scroll: false) | FlushStates(cancellationToken);
+        }
+
+        Node current = exited.IsNull ? _focused : exited;
+        if (next.IsNull && !current.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
         {
             // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
             // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
             // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
-            Node leaving = _focused;
+            Node leaving = current;
+            _navigationStart = default;
             o = SetFocus(default, FocusReason.Keyboard, scroll: false);
             FireWindowFocus("blur", _lastTime);
             _pageBlurred = true;
@@ -162,8 +202,12 @@ public sealed partial class InteractivePage
                 FireWindowFocus("focus", _lastTime);
                 _pageBlurred = false;
                 next = _order[_orderCount - 1];
+                if (TryTabIntoFrame(next, forward, cancellationToken, out InputOutcome entered))
+                {
+                    return o | entered;
+                }
+
                 o |= SetFocus(next, FocusReason.Keyboard, scroll: true);
-                _navigationStart = default;
                 EnterScrollParts(next, forward);
             }
 
@@ -176,6 +220,11 @@ public sealed partial class InteractivePage
         }
 
         _pageBlurred = false;
+        if (TryTabIntoFrame(next, forward, cancellationToken, out InputOutcome into))
+        {
+            return into;
+        }
+
         o = SetFocus(next, FocusReason.Keyboard, scroll: true);
         if (!next.IsNull)
         {
@@ -625,7 +674,7 @@ public sealed partial class InteractivePage
             return _order[next];
         }
 
-        if (!_io.WrapTabNavigation)
+        if (!_io.WrapTabNavigation || _inFrameTab)
         {
             return default;
         }

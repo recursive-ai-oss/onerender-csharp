@@ -565,6 +565,12 @@ public sealed partial class InteractivePage
     public InputOutcome InsertText(string text, double time = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
+        FlushPending();
+        if (_focused.IsNull && FocusedFrame() is { } frame)
+        {
+            return FromFrame(frame.InsertText(text, time, cancellationToken));
+        }
+
         if (_suppressText)
         {
             _suppressText = false;

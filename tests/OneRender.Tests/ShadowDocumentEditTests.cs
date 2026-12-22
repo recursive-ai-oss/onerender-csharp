@@ -116,6 +116,21 @@ public class ShadowDocumentEditTests
         AssertSameAsFresh(p, md, "a slotted child leaves");
     }
 
+    [Theory]
+    [InlineData("::first-letter")]
+    [InlineData("::first-line")]
+    public void AClassThatStartsOrStopsAFirstLineOrLetterRuleIsShown(string pseudo)
+    {
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><style>html,body{margin:0}body{font:14px Liberation Sans}.on p" + pseudo + "{color:red;font-size:30px}</style>"
+            + "<div id=d><p>words in a paragraph</p></div>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        md.GetElementById("d").SetAttribute("class", "on");
+        AssertSameAsFresh(p, md, "starts");
+        md.GetElementById("d").SetAttribute("class", "off");
+        AssertSameAsFresh(p, md, "stops");
+    }
+
     [Fact]
     public void ARuleThatNowSplitsAFirstLetterBuildsThePageAgain()
     {

@@ -11,6 +11,17 @@ The engine never fetches. The host answers `IResourceResolver.TryGetDocument(add
 - `data:` addresses show a document only for the media types `text/html` and `application/xhtml+xml`; other `data:` resources are images.
 - `about:` addresses and empty sources show nothing.
 
+## Pages the host supplies
+
+A host that loads and runs frame documents itself sets `HtmlPageOptions.FrameHost`. `IFrameHost.TryGetFrame(element, width, height, out page)` is asked first, for every `iframe`, `object` and `embed` (with or without `src`); when it returns false, `srcdoc` and `TryGetDocument` apply as above. The returned `InteractivePage` is painted, hit tested and given input like a frame of the engine's own.
+
+- The host owns the page: the engine never disposes it, reloads it (`ReloadFrames`), changes its environment or advances its clock, and `IsAnimating` does not include it.
+- The call happens while painting, hit testing, routing input and moving focus, so it returns a ready page without running script or changing the embedder. When the size differs, the host resizes the page in the call and fires `resize` later in the frame's own task.
+- The host calls `InteractivePage.InvalidateFrame(element)` on the embedder after the frame's content changed or another page took its place. The next `Repaint` paints the whole list; nothing is laid out.
+- The frame is painted into the embedder's display list, so both pages must use image handles and fonts that one renderer resolves.
+- Layout does not ask the host, so `responsive-embedded-sizing` does not apply to these frames.
+- Host pages nest 10 deep, with no limit on their number. Documents the engine makes itself keep the limits below and do not ask the host.
+
 ## Layout and paint
 
 - The nested page is a page of its own: viewport and media-query size are the element's content box (clamped to 1 to 100,000 px per axis), it has its own initial containing block, root scroll state and viewport scroll bars (`ScrollbarMode` of the embedder; none when the iframe has `scrolling="no"`).
@@ -35,13 +46,14 @@ The engine never fetches. The host answers `IResourceResolver.TryGetDocument(add
 
 - In an `InteractivePage` each frame's document is an interactive page of its own (`TryGetFramePage`), with its own listeners, hover, focus, scroll state and animations. It lives as long as the frame's address and size stay, and survives restyles of the embedder.
 - A pointer inside a frame's content box is moved into the frame's viewport coordinates and handled by the frame's page; the embedder only marks the frame's element as hovered. A press that starts in a frame keeps routing to it until release. Leaving the frame sends it a `Leave`.
-- A press in a frame gives that frame keyboard focus and clears focus in the embedder (and the reverse); key input goes to the focused frame.
-- A wheel turn over a frame scrolls the frame; when it cannot scroll, the turn chains to the embedder.
+- A press in a frame gives that frame keyboard focus and clears focus in the embedder (and the reverse); key input and `InsertText` go to the focused frame. A frame that is removed, or whose page is replaced, loses that focus.
+- Tab and Shift+Tab (and `MoveFocus`) go from the embedder into a frame's document and out again at its ends; a document with nothing to focus is one stop itself.
+- A wheel turn over a frame scrolls the frame; when it cannot scroll, the turn scrolls the embedder, which receives no `wheel` event.
 - `Advance` moves every frame's animations on the same clock; `IsAnimating` includes them.
 - A frame that changed reports `Relaid` (and `Animated` from `Advance`) on the embedder, because the frame is painted into the embedder's list, which is repainted in full.
 
 ## Known gaps
 
 - `frame-sizing: content-height` (CSS Sizing 4 section 6) is done for documents with a `<meta name=responsive-embedded-sizing>` in the head: the frame is as tall as the document laid out at the frame's used width (the root's scrollable overflow, rounded up), within min and max height, unless `height` is set. The origin check of `allow-origins` is not made, and changes to the meta made by script are out of scope.
-- Tab order does not cross frame boundaries: Tab inside a frame wraps within it.
+- Copy, cut, paste, `SelectAll` and composition called on the embedder do not reach the focused frame, and `GetCursor` over a frame reports the embedder's cursor. A host calls these on the frame's page (`TryGetFramePage`).
 - An absolutely positioned box whose static position lies just before a forced page break is placed on the next page (fragmentation).

@@ -3657,6 +3657,21 @@ public sealed class HitTester
         return _containing[fragment];
     }
 
+    /// <summary>Whether the fragment is, or sits in, a fixed box whose containing block is the viewport, so that scrolling the viewport does not move it.</summary>
+    internal bool IsFixedToViewport(int fragment)
+    {
+        EnsureBuilt();
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>A viewport point in a fragment's own layout space (undoing the scrolls and transforms above it); false when a clip above excludes it.</summary>
     internal bool MapPoint(int fragment, double x, double y, out double qx, out double qy)
     {
