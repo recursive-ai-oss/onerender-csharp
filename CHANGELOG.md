@@ -70,6 +70,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Moves to OneHtml 1.11.0, which matches selectors and restyles large pages much faster and with less memory.
 - Letter-spaced text is slightly wider: spacing now follows every character, the last one of a line and of an inline box included, and lies on the right of right-to-left letters, as in the reference browser. Shrink-wrapped boxes grow by one spacing, right-aligned and centred lines move, and lines may wrap sooner. Compare output with this in mind.
 - Building a page no longer reads the whole text of its style sheets again each time.
+- The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
 - Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.

@@ -87,6 +87,7 @@ public sealed class HtmlPageOptions
     /// <summary>
     /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
     /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// It also sets the <c>scripting</c> media feature: <c>enabled</c> when true, <c>none</c> otherwise, whatever <see cref="Media"/> says.
     /// </summary>
     public bool HostRunsScripts { get; init; }
 
@@ -546,7 +547,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         Height = options.MediaHeight ?? options.ViewportHeight,
         DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1,
         Type = options.PrintMedia ? MediaType.Print : MediaType.Screen,
+        Scripting = Scripting(options.HostRunsScripts),
     };
+
+    // Media Queries 5 section scripting: "enabled" exactly when the host runs the page's scripts.
+    internal static string Scripting(bool hostRunsScripts) => hostRunsScripts ? "enabled" : "none";
 
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
