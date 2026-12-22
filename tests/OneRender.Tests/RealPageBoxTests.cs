@@ -182,4 +182,15 @@ public class RealPageBoxTests
             Assert.Equal(Describe(InteractivePage.Create(Html(style), options)), Describe(edited));
         }
     }
+
+    // A button sits on the baseline of its text whatever its overflow; an ordinary scrolling inline-block sits on its bottom edge.
+    [Theory]
+    [InlineData("<button style='width:50px;height:50px;border:0;padding:0;overflow:hidden'>Go</button>", true)]
+    [InlineData("<button style='width:50px;height:50px;border:0;padding:0;overflow:auto;text-indent:-5000px'>Go</button>", true)]
+    [InlineData("<span style='display:inline-block;width:50px;height:50px;overflow:hidden'>Go</span>", false)]
+    public void AButtonThatClipsSitsOnItsTextBaseline(string body, bool onText)
+    {
+        double line = Lay("<div>" + body + "</div>")["0/1/0"].Height;
+        Assert.Equal(onText, line < 50.5);
+    }
 }
