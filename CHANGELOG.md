@@ -17,6 +17,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The bounding rectangle of an inline box that holds a block covers the block, and text after a block image (or other block with no children) inside an inline box keeps the inline box's style (CSS2 section 9.2.1.1).
 - Interactive pages update far more in place: hover and other states on pages whose `::before`, `::after` or `::marker` rules read them, class and attribute changes that move those boxes, `display` changing to or from `none`, `img` attributes, late images, and scripts or hidden content coming and going on pages with counters no longer lay the whole page out again. A recomputed cascade is computed once, and still images are decoded when first drawn.
 - A page whose style sheets only spell words such as `counter`, `list-item` or `-quote` in class names or comments, or make ordinary list items with `display: list-item`, now updates in place after script changes; counters are decided from the declarations. Pages that do use counters or quotation marks update in place too, unless the change reaches a box that counts or what one counts.
+- A container that shrinks to its content is no longer wider than it by the space before a float.
+- Letter-spaced text is slightly wider: spacing now follows every character, the last one of a line and of an inline box included, and lies on the right of right-to-left letters, as in the reference browser. Shrink-wrapped boxes grow by one spacing, right-aligned and centred lines move, and lines may wrap sooner. Compare output with this in mind.
+- An image that failed to load and lacks a width or a height is an ordinary box outside quirks mode, as in the reference browser: a block fills its container and an inline one takes no width or height (16 px icon with no `alt`, nothing with an empty one); it was a replaced 16 px square or nothing.
 
 ## [1.9.0] - 2026-12-22
 

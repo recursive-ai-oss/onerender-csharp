@@ -172,8 +172,8 @@ public sealed partial class HtmlFrontEnd
 
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
-        bool widthGiven = v.Width.Kind != LengthKind.Auto || !AttributeSpan(element, "width").IsEmpty;
-        bool heightGiven = v.Height.Kind != LengthKind.Auto || !AttributeSpan(element, "height").IsEmpty;
+        bool widthGiven = v.Width.Kind != LengthKind.Auto || TryAttributeDimension(element, "width", out _);
+        bool heightGiven = v.Height.Kind != LengthKind.Auto || TryAttributeDimension(element, "height", out _);
         bool quirks = _tree.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
         // A flex or grid item is blockified (CSS Display 3 section 2.7), though its display still reads inline here.
         bool item = !parentStyle.IsNone && table[parentStyle].Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid;
@@ -290,7 +290,7 @@ public sealed partial class HtmlFrontEnd
     {
         ref readonly ComputedValues v = ref _tree.Styles[style];
         return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && AttributeSpan(element, "alt").IsEmpty
-            && !HasAttributeNamed(element, "src") && !NamesAnImage(element)
+            && !NamesAnImage(element)
             && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
     }
 

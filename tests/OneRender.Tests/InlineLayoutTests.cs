@@ -681,8 +681,8 @@ public class InlineLayoutTests
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");
-        // CSS Text 4: spacing goes between characters of one element, so five characters carry four gaps.
-        Assert.Equal(plain + 4 * 2, W("a b c", "letter-spacing:2px"), 2);
+        // As the reference browser spaces text, every character carries its spacing, the last one too.
+        Assert.Equal(plain + 5 * 2, W("a b c", "letter-spacing:2px"), 2);
         Assert.Equal(plain + 2 * 7, W("a b c", "word-spacing:7px"), 2);
     }
 

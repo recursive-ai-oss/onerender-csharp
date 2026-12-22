@@ -57,4 +57,51 @@ public class RealPageInlineTests
     [InlineData("\u3072\u3083", 2)]
     public void TextBreaksWhereTheReferenceBrowserBreaksIt(string text, int lines) =>
         Assert.Equal(lines * 20, Lay("<div style='width:min-content;line-height:20px'>" + text + "</div>")["0/1/0"].Height, 3);
+
+    [Fact]
+    public void ARestyledImageWithoutASourceStaysSizeless()
+    {
+        InteractivePage page = InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><img id=a>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        page.SetAttribute(Ix.Id(page, "a"), "style", "display:block;height:30px");
+        Assert.Equal((0, 30), (page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Width, page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Height));
+    }
+
+    // HTML rendering 15.4.1, as the reference browser lays it out: an image that failed to load is replaced content only when both of its
+    // dimensions are given. Otherwise it is an ordinary box, holding a 16 px icon when it has no alt attribute.
+    [Theory]
+    [InlineData("<img src=x width=40>", 16, 16)]
+    [InlineData("<img src=x width=auto height=auto>", 16, 16)]
+    [InlineData("<img src=x style='width:100%'>", 16, 16)]
+    [InlineData("<img src=x width=40 height=30>", 40, 30)]
+    [InlineData("<img src=x width=40 style='display:block'>", 40, 16)]
+    [InlineData("<img src=x height=40 style='display:block'>", 800, 40)]
+    [InlineData("<img src=x alt='' style='display:block'>", 800, 0)]
+    [InlineData("<img src=x alt='' height=40 style='display:inline-block'>", 0, 40)]
+    [InlineData("<img src=x alt='' width=40>", 0, 0)]
+    public void ABrokenImageMissingADimensionIsAnOrdinaryBox(string body, double width, double height)
+    {
+        ElementBox box = Lay(body)["0/1/0"];
+        Assert.Equal(width, box.Width, 3);
+        Assert.Equal(height, box.Height, 3);
+    }
+
+    // CSS Text 3 section 4.1: a float does not come between white space, so the space before one at the end of a line is removed, and
+    // the two around one collapse, in the shrink-to-fit width as on the line.
+    [Theory]
+    [InlineData("floated text <span style='float:right'>r</span>", "floated text<span style='float:right'>r</span>")]
+    [InlineData("text <span style='float:right'>r</span> more", "text more<span style='float:right'>r</span>")]
+    public void SpaceAroundAFloatDoesNotWidenItsContainer(string spaced, string plain) =>
+        Assert.Equal(Lay("<div style='float:left'>" + plain + "</div>")["0/1/0"].Width, Lay("<div style='float:left'>" + spaced + "</div>")["0/1/0"].Width, 3);
+
+    // Letter-spacing follows every character, the last one of a line and of an inline box included, as the reference browser spaces text.
+    [Theory]
+    [InlineData("<span>abc</span>")]
+    [InlineData("<span>ab<b style='letter-spacing:0;font-weight:400'></b>c</span>")]
+    [InlineData("<span>abc</span><i style='letter-spacing:0'></i>")]
+    public void LetterSpacingFollowsTheLastCharacterToo(string body)
+    {
+        double plain = Lay("<div style='float:left'>" + body + "</div>")["0/1/0"].Width;
+        double spaced = Lay("<div style='float:left;letter-spacing:10px'>" + body + "</div>")["0/1/0"].Width;
+        Assert.Equal(30, spaced - plain, 1);
+    }
 }
