@@ -38,6 +38,7 @@ public class RealPageBoxTests
     [InlineData("<div contenteditable> <!-- c --> </div>", 18)]
     [InlineData("<div contenteditable=plaintext-only style='display:flex'></div>", 18)]
     [InlineData("<div contenteditable style='display:inline-block'></div>", 18)]
+    [InlineData("<div contenteditable style='display:grid'></div>", 18)]
     [InlineData("<div contenteditable><div></div></div>", 0)]
     [InlineData("<div contenteditable=false></div>", 0)]
     public void AnEmptyEditingHostKeepsOneLine(string body, double height) => Assert.Equal(height, Lay(body)["0/1/0"].Height, 3);
@@ -101,6 +102,11 @@ public class RealPageBoxTests
         Assert.Equal(0, m["0/1/0/1"].Width);
         Assert.Equal(0, m["0/1/0/2"].Width);
     }
+
+    // The line of an empty grid host is along the block axis of its writing mode.
+    [Fact]
+    public void AnEmptyVerticalEditingHostGridKeepsOneLineOfWidth() =>
+        Assert.Equal(20, Lay("<div contenteditable style='display:grid;writing-mode:vertical-rl;height:100px;line-height:20px'></div>")["0/1/0"].Width, 3);
 
     [Fact]
     public void TogglingContentEditableOnALivePageMatchesAFreshLayout()

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `HostRunsScripts` on `HtmlPageOptions` and `PagedOptions` (off by default): a host that runs the page's scripts turns it on, and `noscript` is then not rendered (HTML section 15.3.1).
 - For hosts that run these steps themselves: `InteractivePage.HostRunsInvokers` (off by default) stops a click from running `popovertarget` and `commandfor` activation, and a `SetSelection` overload can skip the `select` event.
 - Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
@@ -13,7 +14,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - The bounding rectangle of an inline box that holds a block covers the block, and text after a block image (or other block with no children) inside an inline box keeps the inline box's style (CSS2 section 9.2.1.1).
-- `noscript` is not rendered while `ScriptingEnabled` is true, its default (HTML section 15.3.1).
 - An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
 - Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.
 - Buttons: element content is centred by layout, so a percentage height inside a button is a share of the button (HTML section 15.5.2).

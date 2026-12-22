@@ -201,7 +201,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         Box box = _boxes.Make(t.Box);
-        if (!(box.Values.EditingHost ? HasNoBoxInFlow(box) : IsItemWithMarker(box)))
+        // A flex container gives its own line along its own axis (see FlexClose).
+        if (!(box.Values.EditingHost ? box.Context != FormattingContext.Flex && HasNoBoxInFlow(box) : IsItemWithMarker(box)))
         {
             return;
         }
