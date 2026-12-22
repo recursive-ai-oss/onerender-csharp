@@ -16,6 +16,7 @@ public sealed partial class BlockLayoutEngine
     private const int PhaseCross = 2;
     private const int PhaseFinal = 3;
     private const int PhaseClose = 4;
+    private const int PhaseTrialBaseline = 5;
 
     // Item flags.
     private const int FrozenFlag = 1;
@@ -299,8 +300,16 @@ public sealed partial class BlockLayoutEngine
                         continue;
                     }
 
-                    _fx[fi].Phase = _fx[fi].Trial ? PhaseClose : PhaseFinal;
+                    _fx[fi].Phase = _fx[fi].Trial ? PhaseTrialBaseline : PhaseFinal;
                     _fx[fi].Cursor = 0;
+                    continue;
+                case PhaseTrialBaseline:
+                    if (!FlexRunBaselineTrial(top, fi))
+                    {
+                        return;
+                    }
+
+                    _fx[fi].Phase = PhaseClose;
                     continue;
                 case PhaseFinal:
                     if (!FlexRunFinals(top, fi))
@@ -355,6 +364,21 @@ public sealed partial class BlockLayoutEngine
         }
 
         return true;
+    }
+
+    // A container that is itself only being measured places no items, but its baseline still comes from one (Flexbox §8.5): when that item
+    // needed no layout for its size, it is laid out once, at the size it gets, to find its baseline.
+    private bool FlexRunBaselineTrial(int top, int fi)
+    {
+        if (_fx[fi].Cursor++ > 0 || _fx[fi].ItemCount == 0 || _fx[fi].LineCount == 0)
+        {
+            return true;
+        }
+
+        int pick = FlexBaselineItem(fi);
+        ref FlexItem it = ref _items[pick];
+        return (it.Flags & (NeedBaseTrial | NeedMinTrial | NeedCrossTrial | CollapsedFlag)) != 0 || _boxes.Make(it.Box).FirstChild.IsNull
+            || FlexLayoutItem(top, fi, pick, true, it.FinalW, it.FinalH);
     }
 
     private bool FlexRunFinals(int top, int fi)
@@ -619,6 +643,18 @@ public sealed partial class BlockLayoutEngine
                     best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
                 }
             }
+            else if (kind == FragmentKind.Box && !opposite && FlexOrGridBaseline(cur) is double own && !double.IsNaN(own))
+            {
+                // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
+                // inside it below replace this one.
+                best = off + cur.BorderBox.Y + own;
+                if (!cur.FirstChild.IsNull)
+                {
+                    off += cur.BorderBox.Y;
+                    cur = cur.FirstChild;
+                    continue;
+                }
+            }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {
                 off += cur.BorderBox.Y;
@@ -649,6 +685,20 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The most items of a column grid lanes container whose last baseline set is searched; larger ones fall back to the last line.</summary>
+    private double FlexOrGridBaseline(Fragment frag)
+    {
+        int box = _out.BoxOf(frag.Index);
+        if (box < 0)
+        {
+            return double.NaN;
+        }
+
+        Box b = _boxes.Make(box);
+        return !b.IsNull && b.Context is FormattingContext.Flex or FormattingContext.Grid && b.Values.OwnFrame == FlowFrame.HorizontalTb
+            ? frag.Baseline
+            : double.NaN;
+    }
+
     private const int MaxLanesBaselineItems = 2048;
 
     /// <summary>
