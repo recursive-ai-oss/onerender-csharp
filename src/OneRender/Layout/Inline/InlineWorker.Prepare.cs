@@ -1511,13 +1511,14 @@ internal sealed partial class InlineWorker
             // items to look at (evidence: docs/layout-conventions.md, inline flex baseline).
             e.Base = m.Top + f.Baseline;
         }
-        else if (b.Kind == BoxKind.Container && !b.Values.IsScrollContainer && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
+        else if (b.Kind == BoxKind.Container && (!b.Values.IsScrollContainer || bv.Control == OneRender.Forms.ControlKind.Button) && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
         {
             // CSS Containment 2 §3.2: a layout containment box has no baseline of its own, so it sits on its bottom margin edge (the default above); a button, a menu and the
             // other widgets keep the baseline they have (an empty button and a contained one align alike), but a text field and a fieldset do not.
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
+            // A button keeps the baseline of its text whatever its overflow, as browsers do for widgets that scroll nothing.
             // An inline-table sits on the bottom of its first row's content box; any other inline-block on its last line box.
             double last = b.Context == FormattingContext.Table ? FirstRowContentBottom(f) : LastLineBaseline(f);
             if (double.IsNaN(last) && b.Context == FormattingContext.Table)

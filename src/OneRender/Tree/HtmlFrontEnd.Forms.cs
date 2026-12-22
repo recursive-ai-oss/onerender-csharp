@@ -157,7 +157,7 @@ public sealed partial class HtmlFrontEnd
     // item, is an ordinary box: it keeps its sizes and the ratio its size attributes map to, whatever its alt text.
     private StyleId AdjustBrokenImage(Node element, StyleId style, StyleId parentStyle)
     {
-        if (IsImageWithoutSource(element, style))
+        if (IsImageWithoutSource(element, style) || IsImageOfNoSize(element, style))
         {
             // It has no natural size (0 by 0), so each dimension is what the style or the size attributes say.
             ComputedValues none = _tree.Styles[style];
@@ -292,6 +292,15 @@ public sealed partial class HtmlFrontEnd
         return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && AttributeSpan(element, "alt").IsEmpty
             && !NamesAnImage(element)
             && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
+    }
+
+    // An img the host says is 0 by 0, such as one it has not fetched yet: that is its size, not the default size of replaced content.
+    private bool IsImageOfNoSize(Node element, StyleId style)
+    {
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && _tree.Resolver is not null
+            && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, ImageSourceOf(element, ReplacedKind.Image), out double width, out double height)
+            && width == 0 && height == 0;
     }
 
     // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
