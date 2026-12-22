@@ -208,6 +208,52 @@ internal sealed partial class AnimationController : IStyleHolder
 
     private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After;
 
+    // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
+    // section 3) or a CSS animation holds or starts its box, or something under it is running and has to be cancelled. Only a restyle of the
+    // whole page against the tree it showed before brings all of those up to date.
+    internal bool NeedsRebuildToToggle(StyledTree tree, int node)
+    {
+        if (TransitionsDisplay(in tree.Styles[tree.OldStyleOf(node)]) || TransitionsDisplay(in tree.Styles[tree.StyleOf(node)]))
+        {
+            return true;
+        }
+
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)) && (tree.Styles[tree.StyleOf(i)].HasAnimations
+                || (_effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e) && (e.Transitions.Count > 0 || e.Animations.Count > 0))))
+            {
+                return true;
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        return false;
+    }
+
+    private static bool TransitionsDisplay(in ComputedValues v)
+    {
+        TransitionTarget[] props = v.TransitionProperty;
+        for (int i = 0; i < props.Length; i++)
+        {
+            if ((props[i].Kind == TransitionTargetKind.All || (props[i].Kind == TransitionTargetKind.Property && props[i].Property == PropertyId.Display))
+                && Pick(v.TransitionBehavior, i) && Pick(v.TransitionDuration, i) + Pick(v.TransitionDelay, i) > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static bool HasTransitionsConfigured(in ComputedValues v)
     {
         TransitionTarget[] props = v.TransitionProperty;
