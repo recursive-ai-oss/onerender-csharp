@@ -91,4 +91,16 @@ public class RealPageInlineTests
     [InlineData("text <span style='float:right'>r</span> more", "text more<span style='float:right'>r</span>")]
     public void SpaceAroundAFloatDoesNotWidenItsContainer(string spaced, string plain) =>
         Assert.Equal(Lay("<div style='float:left'>" + plain + "</div>")["0/1/0"].Width, Lay("<div style='float:left'>" + spaced + "</div>")["0/1/0"].Width, 3);
+
+    // Letter-spacing follows every character, the last one of a line and of an inline box included, as the reference browser spaces text.
+    [Theory]
+    [InlineData("<span>abc</span>")]
+    [InlineData("<span>ab<b style='letter-spacing:0;font-weight:400'></b>c</span>")]
+    [InlineData("<span>abc</span><i style='letter-spacing:0'></i>")]
+    public void LetterSpacingFollowsTheLastCharacterToo(string body)
+    {
+        double plain = Lay("<div style='float:left'>" + body + "</div>")["0/1/0"].Width;
+        double spaced = Lay("<div style='float:left;letter-spacing:10px'>" + body + "</div>")["0/1/0"].Width;
+        Assert.Equal(30, spaced - plain, 1);
+    }
 }

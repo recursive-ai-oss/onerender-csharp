@@ -1566,7 +1566,7 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[v];
             byte fl = hyphen ? (byte)0 : _cf[el.Start + cl.TextStart];
-            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl) + AutoAfter(in el, in cl);
+            double ex = hyphen ? el.Ls : SpacingAfter(in el, fl) + AutoAfter(in el, in cl);
             if ((fl & CfWordSep) != 0)
             {
                 ex += el.Ws;
@@ -1577,9 +1577,6 @@ internal sealed partial class InlineWorker
             }
 
             _clx[v - va] = cx;
-            // Spacing follows a character in its own reading direction, which puts it on the left of a right-to-left letter. A letter that
-            // is only reordered by a bidi override keeps its own left-to-right reading: its spacing stays on its right.
-            double shiftRtl = rtl && (hyphen || IsStrongRtl(_t[el.Start + cl.TextStart])) ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
             // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
             // differs between two markups that split the same text into different runs. Every glyph is placed from its cluster's exactly
@@ -1589,7 +1586,7 @@ internal sealed partial class InlineWorker
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + shiftRtl + inCluster + offs[g];
+                _gx[j] = cx + inCluster + offs[g];
                 inCluster += advs[g];
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;

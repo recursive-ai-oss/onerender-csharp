@@ -7,7 +7,8 @@ using Xunit;
 
 namespace OneRender.Tests;
 
-// CSS Text 4 section 8.2: the letter-spacing between two characters comes from their closest common ancestor.
+// Each character is followed by the letter-spacing of its own element, as the reference browser spaces text; CSS Text 4 section 8.2 would give
+// the spacing at a box boundary to the common ancestor (docs/layout-conventions.md).
 public class LetterSpacingAncestorTests
 {
     private static double WidthOf(string body)
@@ -20,19 +21,18 @@ public class LetterSpacingAncestorTests
     }
 
     [Fact]
-    public void TheSpacingBetweenTwoSiblingSpansIsTheParents()
+    public void TheSpansOwnSpacingCountsAtTheirBoundaryNotTheParents()
     {
-        // The parent carries spacing, the spans reset it: only the gap between them is the parent's.
-        double gap = WidthOf("<p id=p class=a><span class=z>AA</span><span class=z>BB</span></p>");
+        double spaced = WidthOf("<p id=p class=a><span class=z>AA</span><span class=z>BB</span></p>");
         double none = WidthOf("<p id=p class=z><span class=z>AA</span><span class=z>BB</span></p>");
-        Assert.Equal(10, gap - none, 3);
+        Assert.Equal(0, spaced - none, 3);
     }
 
     [Fact]
-    public void ASpanThatCarriesTheSpacingGivesItBetweenItsOwnCharactersOnly()
+    public void ASpanThatCarriesTheSpacingGivesItAfterEachOfItsCharacters()
     {
         double w = WidthOf("<p id=p class=z><span class=a>AA</span><span class=a>BB</span></p>");
         double none = WidthOf("<p id=p class=z><span class=z>AA</span><span class=z>BB</span></p>");
-        Assert.Equal(20, w - none, 3);
+        Assert.Equal(40, w - none, 3);
     }
 }

@@ -51,8 +51,6 @@ internal sealed partial class InlineWorker
         NoEdge = 64,
         Abs = 128,
 
-        /// <summary>The last character of this text has no letter-spacing after it: spacing goes between characters of one element only (CSS Text 4 letter-spacing).</summary>
-        LsEnd = 256,
     }
 
     private struct Elem
@@ -72,7 +70,6 @@ internal sealed partial class InlineWorker
         public double Ml;    // Atomic: left margin
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
-        public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
         public double Ws;    // word-spacing in px
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance

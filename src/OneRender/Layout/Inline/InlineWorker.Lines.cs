@@ -34,7 +34,7 @@ internal sealed partial class InlineWorker
         public int Seps;
         public int Seg;
         public double W;
-        public double LsTrim;  // text: the letter-spacing taken off W because the line ends after its last character
+        public double LsTrim;  // text: the text-autospace space taken off W because the line ends after its last character
         public double X;
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
@@ -1139,7 +1139,7 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[rtl ? k - 1 - i : i];
             byte fl = _cf[el.Start + cl.TextStart];
-            w += ClusterAdvance(in el, in cl, fl, i == k - 1);
+            w += ClusterAdvance(in el, in cl, fl);
             if ((fl & CfWordSep) != 0)
             {
                 seps++;
@@ -1373,20 +1373,12 @@ internal sealed partial class InlineWorker
 
                 p.W = TextWidth(p.Elem, p.Ca, p.Cb, out p.Seps);
                 ref Elem le = ref _el[p.Elem];
-                if ((ClusterFlags(p.Elem, p.Cb - 1) & CfNoLs) == 0 && (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0 || le.LsT > 0))
-                {
-                    // The line ends inside this text: no letter-spacing after its last character (CSS Text 4).
-                    double lastLs = p.Cb >= _shaped[p.Elem]!.Clusters.Length && (le.Flags & EF.LsEnd) != 0 ? le.LsT : le.Ls;
-                    p.W -= lastLs;
-                    p.LsTrim = lastLs;
-                }
-
                 // The space text-autospace adds after a character is not part of a line that ends there.
                 double autoTrim = AutoAfter(in le, in _shaped[p.Elem]!.Clusters[(le.Flags & EF.Rtl) != 0 ? _shaped[p.Elem]!.Clusters.Length - p.Cb : p.Cb - 1]);
                 if (autoTrim > 0)
                 {
                     p.W -= autoTrim;
-                    p.LsTrim += autoTrim;
+                    p.LsTrim = autoTrim;
                 }
             }
 
