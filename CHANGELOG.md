@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-22
+
 ### Added
 
 - `InteractivePage.HostRunsScripts` sets the same on a live page, which hides or shows `noscript` in place; an open `dialog` can be focused with `Focus`.
@@ -12,6 +14,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
 - Inline SVG: `use` of a symbol or shape in another svg of the document is drawn and has a box, and so is `use href="icons.svg#name"` when the host supplies the file (`IResourceResolver.TryGetSvg`, same origin only).
+- `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
+- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 
 ### Fixed
 
@@ -81,11 +85,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `LayoutQueries.GetRangeClientRects` for a collapsed range in a text node reports the first fragment whose text reaches the offset with its end included, as a browser does: the end of the first run at a change of direction, and the start of the next line after a space that hangs at a wrap. It reported the later fragment at every boundary.
 - A text control that takes focus from the keyboard fires `select` after the key's `keyup`, as the queued task of the HTML Standard runs, not inside `keydown`.
 - `InteractivePage.DocumentSelection` and `GetDocumentSelectionText` report the selection of a focused text control the way Chrome's `window.getSelection()` does: a point at the control's position in its parent, a range when text of the control is selected, and that text.
-
-### Added
-
-- `InputEvent.DataTransfer`: the pasted data of an `insertFromPaste` `beforeinput`, with its `text/plain` (Input Events 2, `dataTransfer`); null for every other event.
-- `InteractivePage.IsUserInvalid` and `IsUserValid` tell whether `:user-invalid` and `:user-valid` (Selectors 4 section 6.3) match a control: it is subject to constraint validation, the host marked it with `SetUserInteracted`, and it is invalid or valid by the host's `SetValidity` report or else `GetValidity`. A host could set the flags but not read the result.
 
 ## [1.8.1] - 2026-12-14
 
