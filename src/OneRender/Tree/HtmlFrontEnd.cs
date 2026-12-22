@@ -572,7 +572,7 @@ public sealed partial class HtmlFrontEnd
             bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
             if ((!isW && !a.LocalName.Equals("height", StringComparison.Ordinal)) || (isW ? v.Width : v.Height).Kind != LengthKind.Auto
                 || _tree.ComputedSourceOf(idx)?.GetSource(a.LocalName) is { Origin: RecursiveAI.OneHtml.Css.StyleOrigin.Author or RecursiveAI.OneHtml.Css.StyleOrigin.User }
-                || !TryParseSvgSize(a.Value, v.FontSize, out Length l))
+                || !TryParseSvgSize(a.Value, v.FontSize, v.Zoom, out Length l))
             {
                 continue;
             }
@@ -595,15 +595,17 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // A number is px; em and rem are resolved here, since the attribute never passes through the cascade.
-    private bool TryParseSvgSize(ReadOnlySpan<char> text, double fontSize, out Length size)
+    // A number is px; em and rem are resolved here, since the attribute never passes through the cascade. Lengths are multiplied by the
+    // element's zoom as the cascade's are (CSS Viewport 1, the zoom property); a font size has it already.
+    private bool TryParseSvgSize(ReadOnlySpan<char> text, double fontSize, double zoom, out Length size)
     {
         text = text.Trim();
         LengthKind kind = LengthKind.Px;
-        double scale = 1;
+        double scale = zoom;
         if (text.EndsWith("%", StringComparison.Ordinal))
         {
             kind = LengthKind.Percent;
+            scale = 1;
             text = text[..^1];
         }
         else if (text.EndsWith("px", StringComparison.OrdinalIgnoreCase))
@@ -612,7 +614,9 @@ public sealed partial class HtmlFrontEnd
         }
         else if (text.EndsWith("rem", StringComparison.OrdinalIgnoreCase))
         {
-            scale = _tree.Styles[_tree.StyleOf(0)].FontSize;
+            // The root em is the root's own font size, zoomed by this element's zoom instead of the root's.
+            ComputedValues root = _tree.Styles[_tree.StyleOf(0)];
+            scale = root.FontSize / root.Zoom * zoom;
             text = text[..^3];
         }
         else if (text.EndsWith("em", StringComparison.OrdinalIgnoreCase))
