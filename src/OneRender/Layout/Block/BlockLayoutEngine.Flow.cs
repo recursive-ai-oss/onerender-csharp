@@ -1,5 +1,6 @@
 using OneRender.Forms;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -184,8 +185,74 @@ public sealed partial class BlockLayoutEngine
         }
 
         ResolveStrut();
-        f.Cursor = Math.Max(f.Cursor, PlaceholderInlineLayout.LineHeight(in item.Values));
+        f.Cursor = Math.Max(f.Cursor, MarkerLineHeight(in item.Values));
         f.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
+    }
+
+    // The same holds for an item whose content made no line box at all (empty elements, floats, empty blocks): browsers make the item at
+    // least as tall as the marker's line. An editing host with no line and no child box in flow keeps one line too, so that it can be
+    // clicked into.
+    private void GiveLinelessBoxALine(int ti)
+    {
+        ref Frame t = ref _frames[ti];
+        if (t.Box < 0 || !double.IsNaN(t.FirstBaseline))
+        {
+            return;
+        }
+
+        Box box = _boxes.Make(t.Box);
+        // A flex container gives its own line along its own axis (see FlexClose).
+        if (!(box.Values.EditingHost ? box.Context != FormattingContext.Flex && HasNoBoxInFlow(box) : IsItemWithMarker(box)))
+        {
+            return;
+        }
+
+        double line = MarkerLineHeight(in box.Values);
+        if (t.Cursor >= line)
+        {
+            return;
+        }
+
+        if ((t.Flags & FrameFlags.TopPending) != 0)
+        {
+            ResolveStrut();
+        }
+
+        t = ref _frames[ti];
+        t.Cursor = line;
+        t.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
+    }
+
+    private static bool IsItemWithMarker(Box item)
+    {
+        Box marker = (item.Flags & BoxTraits.ListItem) != 0 && item.ChildLayout is ChildLayout.Block or ChildLayout.Inline ? item.FirstChild : default;
+        return !marker.IsNull && marker.Kind == BoxKind.Marker && !marker.NextSibling.IsNull
+            && (marker.Flags & (BoxTraits.OutsideMarker | BoxTraits.OutsideRichMarker)) != 0 && !item.Values.IsMulticol;
+    }
+
+    // Inline content that made no line (nothing, white space, empty inline boxes) and out-of-flow boxes do not count.
+    private static bool HasNoBoxInFlow(Box host)
+    {
+        if (host.ChildLayout is ChildLayout.Inline or ChildLayout.Empty)
+        {
+            return true;
+        }
+
+        for (Box c = host.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if ((c.Flags & (BoxTraits.OutOfFlow | BoxTraits.OutsideMarker)) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private double MarkerLineHeight(in ComputedValues v)
+    {
+        FontMetricsInfo m = _fonts.GetMetrics(in v);
+        return InlineWorker.LineHeightOf(in v, Math.Round(m.Ascent), Math.Round(m.Descent), Math.Round(m.LineGap));
     }
 
     private void PlaceOutsideMarker(int pi, Box marker)
@@ -203,14 +270,14 @@ public sealed partial class BlockLayoutEngine
         double lineEnd = f.ContentWidth;
         if (_bsp > 0)
         {
-            ((IExclusionSpace)this).Query(f.BfcTop, PlaceholderInlineLayout.LineHeight(in v), f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out double re, out _);
+            ((IExclusionSpace)this).Query(f.BfcTop, MarkerLineHeight(in v), f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out double re, out _);
             lineStart = Math.Max(0, rs - f.BfcLeft);
             lineEnd = Math.Max(0, re - f.BfcLeft);
         }
 
         // In a right-to-left item the first line starts at its right edge, so the marker hangs beyond that edge.
         double markerX = v.Direction == DirectionKind.Rtl ? lineEnd : lineStart - size;
-        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(markerX, f.ContentTop, size, PlaceholderInlineLayout.LineHeight(in v)));
+        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(markerX, f.ContentTop, size, MarkerLineHeight(in v)));
         _ = mf;
     }
 
@@ -341,6 +408,7 @@ public sealed partial class BlockLayoutEngine
             AlignMarkerToFirstLine(t.Frag);
         }
 
+        GiveLinelessBoxALine(ti);
         if (t.MemoRec)
         {
             MemoClose(in t);
@@ -1026,9 +1094,10 @@ public sealed partial class BlockLayoutEngine
                     return double.NaN;
                 }
 
-                if (l.Kind == LengthKind.Percent)
+                if (l.Kind == LengthKind.Percent && v != containing)
                 {
-                    // A percentage of a length is cut to the layout grid like any computed length.
+                    // A percentage of a length is cut to the layout grid like any computed length. The whole of it is left as it is: a
+                    // width that shrink-wrapped text is off the grid, and 100% of it must still hold the text.
                     v = LayoutUnits.Floor(v);
                 }
 
@@ -1155,7 +1224,8 @@ public sealed partial class BlockLayoutEngine
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
         // HTML §4.12.5: a canvas whose width or height attribute is 0 is that size, too.
-        bool svgZero = node.Replaced == ReplacedKind.Svg || node.Replaced == ReplacedKind.Canvas || contained;
+        bool svgZero = node.Replaced == ReplacedKind.Svg || node.Replaced == ReplacedKind.Canvas || contained
+            || (v.BrokenImage == 4 && !(v.AspectRatio > 0 && (v.Width.Kind != LengthKind.Auto || v.Height.Kind != LengthKind.Auto)));
         // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
         bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))

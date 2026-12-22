@@ -718,6 +718,7 @@ public sealed partial class BlockLayoutEngine
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
                 s.FracX = AbsFraction(in av, in cv, !cx.Swap, cx.Rtl);
                 s.FracY = AbsFraction(in av, in cv, cx.Swap, false);
+                AbsSafety(ref s, in cx, in av, in cv);
                 LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
             }
@@ -743,6 +744,7 @@ public sealed partial class BlockLayoutEngine
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
                 e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
                 e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+                AbsSafety(ref e, in cx, in av, in gcv);
                 LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
             }
@@ -751,6 +753,7 @@ public sealed partial class BlockLayoutEngine
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
             e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
             e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
+            AbsSafety(ref e, in cx, in av, in gcv);
             LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
@@ -867,6 +870,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         return start ? f : 1 - f;
+    }
+
+    private static void AbsSafety(ref AbsEntry e, in GCtx cx, in ComputedValues child, in ComputedValues container)
+    {
+        SelfAlign(in child, in container, !cx.Swap, out AlignOverflowKind x);
+        SelfAlign(in child, in container, cx.Swap, out AlignOverflowKind y);
+        e.SafeX = x == AlignOverflowKind.Safe;
+        e.SafeY = y == AlignOverflowKind.Safe;
+        e.StartRight = cx.Rtl;
     }
 
     internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch

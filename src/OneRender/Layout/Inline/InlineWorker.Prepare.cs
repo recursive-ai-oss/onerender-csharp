@@ -142,6 +142,13 @@ internal sealed partial class InlineWorker
     private static bool IsWordCharacter(char c) =>
         char.IsLetter(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
+    private static bool BreaksBetweenAscii(char a, char b) => a switch
+    {
+        '-' => char.IsAsciiLetter(b) || b is '"' or '#' or '%' or '&' or '\'' or '(' or '*' or '+' or '-' or '<' or '=' or '>' or '@' or '[' or '\\' or '^' or '_' or '`' or '{' or '|' or '~',
+        '?' => char.IsAsciiLetterOrDigit(b) || b is '#' or '$' or '%' or '&' or '(' or '*' or '+' or '-' or '<' or '=' or '>' or '@' or '[' or '\\' or '^' or '_' or '`' or '{' or '|' or '~',
+        _ => b is '(' or '<' or '[' or '{' && a is '!' or '"' or '#' or '%' or '&' or ')' or '*' or '+' or ',' or '.' or ':' or ';' or '=' or '>' or '\\' or ']' or '|' or '}' or '~',
+    };
+
     private void AdjustOpportunities()
     {
         int n = _n;
@@ -203,11 +210,14 @@ internal sealed partial class InlineWorker
                             _opp[p] = OppAllowed;
                         }
 
-                        if (v.WordBreak != WordBreakKind.BreakAll && _opp[p] == OppAllowed && p < n && _t[p - 1] is '/' or '|' or '!' && _t[p] < '\u2E80' && (char.IsLetterOrDigit(_t[p]) || _t[p] == '/'))
+                        if (v.WordBreak != WordBreakKind.BreakAll && p < n && _opp[p] != OppMandatory && _t[p - 1] is > ' ' and < '\u007F' && _t[p] is > ' ' and < '\u007F'
+                            && !(char.IsAsciiLetterOrDigit(_t[p - 1]) && char.IsAsciiLetterOrDigit(_t[p])) && !(_t[p - 1] == '-' && char.IsAsciiDigit(_t[p]))
+                            && (prev & CfShy) == 0 && !IsWbrBreak(p))
                         {
-                            // UAX #14 allows a break after "/" (SY), "|" (BA) and "!" (EX) before a letter. The reference browser does
-                            // not, which keeps paths, URLs and "and/or" in one piece (word-break: break-all keeps the UAX #14 break after "/"); "?" and "-" still break (evidence: docs/layout-conventions.md).
-                            _opp[p] = OppNone;
+                            // Between two printable ASCII characters the reference browser does not follow UAX #14 but a table of its own,
+                            // which keeps paths, URLs, "c++" and "and/or" in one piece (evidence: docs/layout-conventions.md). A hyphen
+                            // before a digit is decided above, and word-break: break-all keeps the UAX #14 breaks.
+                            _opp[p] = BreaksBetweenAscii(_t[p - 1], _t[p]) ? OppAllowed : OppNone;
                         }
 
                         if ((prev & CfBreakSpace) != 0 && p < n)
@@ -430,7 +440,7 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues v = ref V(e.Box);
-            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere or LineBreakKind.Auto)
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere)
             {
                 continue;
             }
@@ -450,7 +460,12 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
-                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70' or '\u301C' or '\u30A0';
+                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70';
+                if (!allow && b is '\u301C' or '\u30A0')
+                {
+                    // Under auto the reference browser breaks before these two in Chinese text only.
+                    allow = v.LineBreak != LineBreakKind.Auto || IsChinese(e.Box);
+                }
                 if (!allow && loose)
                 {
                     allow = b is '\u3005' or '\u303B' or '\u309D' or '\u309E' or '\u30FD' or '\u30FE'
@@ -467,6 +482,12 @@ internal sealed partial class InlineWorker
                 }
             }
         }
+    }
+
+    private bool IsChinese(int box)
+    {
+        StyledNode node = _boxes.Make(box).Node;
+        return !node.IsNull && node.Tree!.LanguageOf(node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsBidiControl(char c) => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';

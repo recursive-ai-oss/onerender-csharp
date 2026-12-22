@@ -51,6 +51,12 @@ public sealed class PagedOptions
     public bool ScriptingEnabled { get; init; } = true;
 
     /// <summary>
+    /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
+    /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// </summary>
+    public bool HostRunsScripts { get; init; }
+
+    /// <summary>
     /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
     /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400.
     /// </summary>
@@ -283,6 +289,7 @@ public sealed partial class PagedDocument
             DevicePixelRatio = 1,
             Layout = options.Layout,
             ScriptingEnabled = options.ScriptingEnabled,
+            HostRunsScripts = options.HostRunsScripts,
             Environment = options.Environment,
             PrintMedia = true,
             DeferRootFlowMap = true,

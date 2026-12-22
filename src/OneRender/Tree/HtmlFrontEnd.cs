@@ -56,6 +56,9 @@ public sealed partial class HtmlFrontEnd
     /// <summary>False renders a <c>canvas</c> as an unknown inline element showing its fallback content (HTML §15.4.2). Default true.</summary>
     public bool ScriptingEnabled { get; init; } = true;
 
+    /// <summary>True makes <c>noscript</c> <c>display: none !important</c>, for a host that runs scripts (HTML §15.3.1). Default false.</summary>
+    public bool HostRunsScripts { get; init; }
+
     /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
     /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
     public HtmlFrontEnd(StyledTree tree)
@@ -677,6 +680,14 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        if (HostRunsScripts && element.Namespace == ElementNamespace.Html && tag.Equals("noscript", StringComparison.Ordinal) && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            // HTML section 15.3.1: where scripts run, noscript is display: none !important. Without them its content is the page's fallback.
+            ComputedValues nv = _tree.Styles[_tree.StyleOf(idx)];
+            nv.Display = DisplayType.None;
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nv));
+        }
+
         if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
         {
             // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
@@ -735,11 +746,24 @@ public sealed partial class HtmlFrontEnd
             }
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
-            _tree.SetDefaultNaturalSize(idx, replaced, src);
+            if (!_tree.SetDefaultNaturalSize(idx, replaced, src) && replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None
+                && IsHtmlTag(element, "img") && !NamesAnImage(element))
+            {
+                // HTML rendering §15.4.1: an image with no src that the host cannot supply represents nothing, so it has no size of its own.
+                _tree.SetNatural(idx, 0, 0);
+                ComputedValues nothing = _tree.Styles[_tree.StyleOf(idx)];
+                nothing.BrokenImage = 4;
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nothing));
+            }
+
             if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
             {
                 // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
                 _tree.SetNatural(idx, 16, 16);
+            }
+            else if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 4)
+            {
+                _tree.SetNatural(idx, 0, 0);
             }
 
             UseStoredOrientationSize(idx, replaced, src);

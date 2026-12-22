@@ -590,6 +590,12 @@ public sealed partial class BlockLayoutEngine
             e.AreaH = double.IsNaN(h) ? 0 : h;
             e.FracX = fx.Row ? mf : cf;
             e.FracY = fx.Row ? cf : mf;
+            // The main axis takes its overflow position from justify-content and the cross axis from the item's own alignment; the fallback is
+            // the writing mode's start edge whichever way the flex flow runs.
+            bool safeMain = c.Values.JustifyContentOverflow == AlignOverflowKind.Safe, safeCross = crossOv == AlignOverflowKind.Safe;
+            e.SafeX = fx.Row ? safeMain : safeCross;
+            e.SafeY = fx.Row ? safeCross : safeMain;
+            e.StartRight = e.ParentRtl;
         }
     }
 }

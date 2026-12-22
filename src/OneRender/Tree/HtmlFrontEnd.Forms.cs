@@ -156,6 +156,14 @@ public sealed partial class HtmlFrontEnd
     // width and height attributes (which are not what the box is sized by) are dropped.
     private StyleId AdjustBrokenImage(Node element, StyleId style)
     {
+        if (IsImageWithoutSource(element, style))
+        {
+            // It has no natural size (0 by 0), so each dimension is what the style or the size attributes say.
+            ComputedValues none = _tree.Styles[style];
+            none.BrokenImage = 4;
+            return _tree.Styles.Derive(style, in none);
+        }
+
         if (!IsBrokenImage(element, style, out bool hasAlt))
         {
             return style;
@@ -168,19 +176,38 @@ public sealed partial class HtmlFrontEnd
         if (hasAlt)
         {
             v.BrokenImage = 3;
+            bool quirks = _tree.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
+            if (quirks && (widthGiven || heightGiven))
+            {
+                // HTML rendering §15.4.1: in quirks mode a given dimension makes the image a replaced box of that size; an axis left
+                // open takes the other one, the ratio of the icon.
+                if (v.Width.IsAuto && v.Height.Kind == LengthKind.Px)
+                {
+                    v.Width = v.Height;
+                }
+                else if (v.Height.IsAuto && v.Width.Kind == LengthKind.Px)
+                {
+                    v.Height = v.Width;
+                }
+            }
+
             if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                if (!quirks || !(widthGiven || heightGiven))
+                {
+                    // In no-quirks mode the alt text is an ordinary inline, which width and height do not apply to (CSS2 §10.3.1,
+                    // §10.6.1). A block keeps them.
+                    v.Width = v.Height = Length.Auto;
+                    v.MinWidth = v.MinHeight = Length.Auto;
+                    v.MaxWidth = v.MaxHeight = Length.None;
+                }
             }
 
-            if (TryAttributeDimension(element, "width", out double aw) && v.Width.Kind == LengthKind.Px && v.Width.Value == aw)
+            // The icon is 16 px high and the box holds it.
+            if (v.Height.IsAuto && v.MinHeight.IsAuto)
             {
-                v.Width = Length.Auto;
-            }
-
-            if (TryAttributeDimension(element, "height", out double ah) && v.Height.Kind == LengthKind.Px && v.Height.Value == ah)
-            {
-                v.Height = Length.Auto;
+                v.MinHeight = Length.FromPx(16 * v.Zoom);
             }
 
             if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
@@ -223,6 +250,15 @@ public sealed partial class HtmlFrontEnd
         v.Width = Length.FromPx(0);
         v.Height = Length.FromPx(0);
         return table.Derive(style, in v);
+    }
+
+    // HTML §4.8.4.3 and rendering §15.4.1: an img with no source and no alternative text represents nothing and never started loading.
+    private bool IsImageWithoutSource(Node element, StyleId style)
+    {
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        return !v.Display.IsNone && v.ContentImage.Kind == ImageSourceKind.None && AttributeSpan(element, "alt").IsEmpty
+            && !HasAttributeNamed(element, "src") && !NamesAnImage(element)
+            && !(_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, default, out _, out _));
     }
 
     // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
@@ -801,6 +837,14 @@ public sealed partial class HtmlFrontEnd
         ControlKind kind = ClassifyHere(element);
         if (kind == ControlKind.None)
         {
+            if (FocusRules.TryGetAttribute(element, "contenteditable", out ReadOnlySpan<char> editable)
+                && (editable.IsEmpty || editable.Equals("true", StringComparison.OrdinalIgnoreCase) || editable.Equals("plaintext-only", StringComparison.OrdinalIgnoreCase)))
+            {
+                ComputedValues ev = _tree.Styles[style];
+                ev.EditingHost = true;
+                style = _tree.Styles.Derive(style, in ev);
+            }
+
             if (IsHtmlTag(element, "option"))
             {
                 return AdjustOption(element, style);
@@ -917,7 +961,8 @@ public sealed partial class HtmlFrontEnd
                 AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
                 break;
             case ControlKind.ButtonInput:
-                if (v.MinHeight.IsAuto)
+                // The line a button keeps when its value is empty is content height: a specified height overrides it.
+                if (v.MinHeight.IsAuto && v.Height.IsAuto)
                 {
                     v.MinHeight = Length.FromPx(FormMetrics.UsedLineHeight(fonts, in v) + (borderBox ? FormMetrics.Extra(in v, false) : 0));
                 }
@@ -930,12 +975,12 @@ public sealed partial class HtmlFrontEnd
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
                 if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
-                    // Padding stands in for the centring of one line of text; an image in it, whose height may be a
-                    // percentage of the button's, is centred by layout instead, once its own height is known.
+                    // Padding stands in for the centring of one line of text; an element in it, whose height may be a
+                    // percentage of the button's content height, is centred by layout instead, once its own height is known.
                     bool elementContent = false;
                     for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
                     {
-                        elementContent = c.IsElement && (IsHtmlTag(c, "img") || IsHtmlTag(c, "canvas") || IsHtmlTag(c, "picture") || IsHtmlTag(c, "video"));
+                        elementContent = c.IsElement;
                     }
 
                     if (!elementContent)

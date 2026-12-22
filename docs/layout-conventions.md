@@ -26,11 +26,19 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Hit-test stacking contexts are the painter's.** An element forms a stacking context for hit testing exactly when it does for painting: `isolation: isolate`, filters, `clip-path`, masks and blend modes included, not only opacity, transforms and positioned elements with a `z-index`. Evidence: reference page `hit/z-index-negative` (a negative `z-index` child of an `isolation: isolate` parent is painted over the parent's background).
 
+**An item with no line of its own is one marker line tall.** A list item with an outside marker whose content makes no line box (nothing, empty inline elements, floats, empty blocks) is at least as tall as the marker's line (CSS Lists 3 section 3.1 puts the marker in the item's first line box). Evidence: Chrome 156 probes, `<li></li>` and `<li><div></div></li>` are 18 px at 16 px Liberation Serif; with `list-style: none` they are 0.
+
+**An empty editing host keeps one line.** A block, inline-block, flex, grid or table-cell box of an element whose `contenteditable` is true or plaintext-only, holding no line and no in-flow child box (nothing, a comment, collapsible white space, only floated or positioned content), has the content height of one line of its own `line-height`, so that it can be clicked into; a larger specified height wins. A host with an empty block child, a `display: table` host and an inline host get nothing. The specifications do not say this. Evidence: Chrome 156 probes (16 px Liberation Serif): `<div contenteditable></div>` is 18 px, `<div contenteditable><div></div></div>` 0. One difference: Chrome gives nothing to an empty host nested inside another editable element, where we keep the line.
+
+**A `wbr` makes a line.** A line holding only a `wbr` exists and is as tall as the strut; the element is a zero width space (HTML rendering). Evidence: `<div><wbr></div>` is 18 px.
+
+**SVG elements that are not drawn still have a box.** `defs`, `symbol`, `clipPath`, `mask`, `marker`, `pattern`, gradients and filters report an empty box at the document origin; a graphics element that draws nothing (a `use` with a missing target, an empty `g` or `path`) reports an empty box at the origin of its `svg`. The specifications define no geometry for them.
+
 ## Fonts
 
 **Generic `monospace` size.** A `font-family` list that is exactly the generic keyword `monospace` takes a size 13/16 of what the other lists take, wherever the size comes from a keyword (the default `medium` included). `monospace, monospace` and `"Courier New", monospace` are lists and keep the full size. CSS Fonts 4 §2.5 leaves the keyword table to the user agent.
 
-- A size given as a length (`font-size: 20px`, `1.2em`) is never scaled, and a length size that is only inherited keeps its value when the family changes.
+- A size written as a length (`font-size: 20px`, `1.2em` of one) is never scaled, and keeps its value when the family changes. A size that is still relative to a keyword (percentages and `em` only, down from `medium` or another keyword) is converted when it crosses into or out of the bare list, both when inherited and before `em` or `%` resolves against it: `<code>` in an `h5` (`.83em`) is 10.79 px, and `font-size: 1em` on `<code>` under `80%` is 10.4 px.
 - An inherited keyword size is recomputed in the child's own family, so a proportional `span` inside a monospace block returns to the full size.
 - Keyword sizes inside a bare monospace list scale by the same 13/16 (the table is 9, 10, 13, 16, 18, 24, 32, 48 px at medium 16 px).
 - Evidence: `<code>` and `<pre>` heights on `essay`; `<span style="font-family:monospace">` inside `font-size:20px` is 20 px (no scaling), inside a keyword size it is scaled.
@@ -64,6 +72,8 @@ Evidence: thirteen probe pages (float above, float reaching, margins 0/1/10/40, 
 
 Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser heights 76.78 for three lines, 25.59 per `li`), `testdata/templates/statement`; before the rule 1,117 and 330 elements of the two templates were off, after it none.
 
+**100% is not cut.** A percentage width is cut to the grid, except when the result equals its containing width: text advances are not on the grid, and cutting `width: 100%` or `max-width: 100%` of a box that shrink-wrapped its text made the child up to 1/64 px narrower than the text, which wrapped it. Evidence: Chrome 156 makes `<div style="display:inline-block"><div style="max-width:100%">Go now</div></div>` one line tall.
+
 ## Line breaking where the browser differs from UAX #14
 
 OneFont follows UAX #14. The browser breaks at a few more places and at a few fewer; the engine adjusts the opportunities after OneFont returns them (`InlineWorker.AdjustOpportunities`). Each row was measured as the width of `width: min-content` text in Chrome 156 (`testdata/chrome-probes/breaks`, `slash`).
@@ -71,14 +81,17 @@ OneFont follows UAX #14. The browser breaks at a few more places and at a few fe
 | Text | Browser | UAX #14 | Engine |
 |---|---|---|---|
 | `INV-2026-0418`, `1-2`, `Q1-2026`, `Net-30` (hyphen after a letter or digit, digits next) | breaks after each hyphen | no break (LB25 HY × NU) | breaks after the hyphen when the character before it is a letter or digit |
-| `-5`, `£12-3` start, `1.5%-2` (hyphen as a sign: at the start of a word or after `%`, `$`, `£`) | no break | no break | no break |
-| `a/b`, `and/or`, `a/1`, `http://x.test/a/b`, `dir/file.txt` | no break | break after `/` before a letter | no break after `/` when a letter, digit or `/` follows |
-| `a\|b`, `a!b` | no break | break after `\|`, break after `!` | no break when a letter or digit follows |
-| `a?b`, `a-b`, `a;b` | break after `?` and `-` | same | unchanged |
+| `-5` (a hyphen before a digit at the start of a word or after `%`, `$`, `£`) | no break | no break | no break |
 
-A URL therefore wraps after a `?` or a hyphen and nowhere else, and a long path overflows its box instead of breaking (CSS Text 3 §5.5 `overflow-wrap` still applies).
+**Between two printable ASCII characters** (U+0021 to U+007E, apart from a hyphen before a digit, above) the browser does not follow UAX #14. It breaks only here, and the engine does the same (not under `word-break: break-all`):
 
-Not adjusted: `a--b` (the browser breaks between the hyphens).
+- after `-`, before a letter or one of `" # % & ' ( * + - < = > @ [ \ ^ _ ` { | ~` (so `-ab` breaks after the hyphen);
+- after `?`, before a letter, digit or one of `# $ % & ( * + - < = > @ [ \ ^ _ ` { | ~`;
+- before `( < [ {`, after one of `! " # % & ) * + , . : ; = > \ ] | } ~` (and `-`, `?`).
+
+So `c++`, `a}b`, `a/b`, `and/or`, `a|b` and `http://x.test/a/b` stay whole: a URL wraps after a `?` or a hyphen and nowhere else, and a long path overflows its box instead of breaking (CSS Text 3 §5.5 `overflow-wrap` still applies). Evidence: the `width: min-content` width and height in Chrome 156 of every pair of a letter, a digit and the ASCII punctuation characters.
+
+**`line-break: auto`** breaks before small kana and the prolonged sound mark (U+30FC, U+FF70) as `normal` does, and before U+301C and U+30A0 in Chinese text only. CSS Text 3 §5.3 leaves `auto` to the user agent. Evidence: the same probe with each character after a hiragana letter, under `lang` empty, `ja`, `zh` and `en`.
 
 ## Tables and cells
 
