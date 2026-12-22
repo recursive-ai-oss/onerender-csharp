@@ -23,6 +23,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A frame added by a script to a page that had none takes input, and a frame shows its caret and open drop-down list.
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
+- A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image the host reports as 0 by 0 takes no room.
+- Items of a flex row stretch to a height that comes from the container’s aspect ratio.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.

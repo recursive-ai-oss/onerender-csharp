@@ -288,7 +288,8 @@ internal sealed partial class InlineWorker
                 shift = parent.D - (d + hb);
                 break;
             case VerticalAlignKind.Middle:
-                shift = -parent.XH / 2 - (d - a) / 2;
+                // The middle of the box with its half-leading, whose two halves differ where the top one was rounded down.
+                shift = -parent.XH / 2 - ((d + hb) - (a + hl)) / 2;
                 break;
             case VerticalAlignKind.Top:
                 mode = 1;
