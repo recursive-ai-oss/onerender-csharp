@@ -606,6 +606,14 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        if (ScriptingEnabled && element.Namespace == ElementNamespace.Html && tag.Equals("noscript", StringComparison.Ordinal) && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            // HTML section 15.3.1: where scripting is enabled, noscript is display: none !important.
+            ComputedValues nv = _tree.Styles[_tree.StyleOf(idx)];
+            nv.Display = DisplayType.None;
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in nv));
+        }
+
         if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
         {
             // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
