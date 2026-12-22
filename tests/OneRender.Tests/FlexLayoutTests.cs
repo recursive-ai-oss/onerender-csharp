@@ -483,4 +483,18 @@ public class FlexLayoutTests
         Lay l = Run("<div id=e contenteditable style='display:flex;writing-mode:vertical-rl;height:100px;line-height:20px'></div>");
         Assert.Equal(20, l["e"].Width, 6);
     }
+
+    [Theory]
+    [InlineData("", "<div id=i></div>", 200)]
+    [InlineData("", "<div id=i style='min-height:16px'></div>", 200)]
+    [InlineData("", "<div id=i><div style='height:300px'></div></div>", 200)]
+    [InlineData("overflow:hidden", "<div id=i><div style='height:300px'></div></div>", 200)]
+    [InlineData("align-items:flex-start", "<div id=i><div style='height:300px'></div></div>", 300)]
+    public void ItemsStretchToAHeightThatComesFromTheAspectRatio(string container, string item, double height)
+    {
+        Lay l = Run("<div id=c style='display:flex;width:400px;aspect-ratio:2/1;" + container + "'>" + item + "</div>");
+        Assert.Equal(height, l["i"].Height, 6);
+        Assert.Equal(height, l["c"].Height, 6);
+    }
 }
+

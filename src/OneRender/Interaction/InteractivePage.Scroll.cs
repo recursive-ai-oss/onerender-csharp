@@ -282,9 +282,9 @@ public sealed partial class InteractivePage
             Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
             ViewportOffset(out double vx, out double vy);
             byte vpBars = _page.Boxes.ViewportBars;
-            double vpThickness = vpBars == 0 ? 0 : ScrollbarBits.Thickness(in _page.Boxes.Root.Values);
-            double dx = NearestDelta(target.X, target.Right, 0, _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? vpThickness : 0));
-            double dy = NearestDelta(target.Y, target.Bottom, 0, _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? vpThickness : 0));
+            (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(_page.Boxes);
+            double dx = NearestDelta(target.X, target.Right, 0, _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? barWidth : 0));
+            double dy = NearestDelta(target.Y, target.Bottom, 0, _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
             if ((dx != 0 || dy != 0) && ScrollViewportRaw(vx + dx, vy + dy))
             {
                 any = true;

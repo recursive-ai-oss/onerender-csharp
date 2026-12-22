@@ -124,13 +124,15 @@ public sealed partial class BlockLayoutEngine
             // A baseline outside its item leaves a negative distance below it, which counts: it must not stretch the line (Flexbox 1 §9.4 step 8).
             line.MaxAbove = line.MaxBelow = line.MaxAboveLast = line.MaxBelowLast = double.NegativeInfinity;
             double maxOuter = 0;
+            // CSS Sizing 4 §5: a height that follows the preferred aspect ratio is the line's, as a specified one is, so items stretch to it.
+            bool fromRatio = row && !fx.Wrap && double.IsNaN(fx.CrossSize) && !double.IsNaN(fx.RatioCross);
             for (int i = line.First; i < line.First + line.Count; i++)
             {
                 ref FlexItem it = ref _items[i];
                 double outer = it.HypoCross + it.CS + it.CE;
                 if ((it.Flags & BaselineFlag) == 0)
                 {
-                    if (it.Align != AlignKind.Stretch || !double.IsNaN(it.CrossStyle) || (it.AutoMask & 12) != 0 || !(row && !fx.Wrap && (!double.IsNaN(fx.CrossSize) || !double.IsNaN(fx.RatioCross))))
+                    if (it.Align != AlignKind.Stretch || !double.IsNaN(it.CrossStyle) || (it.AutoMask & 12) != 0 || !(row && !fx.Wrap && !double.IsNaN(fx.CrossSize) || fromRatio))
                     {
                         maxOuter = Math.Max(maxOuter, outer);
                     }
@@ -196,14 +198,21 @@ public sealed partial class BlockLayoutEngine
                 if (!fx.Wrap)
                 {
                     line.Cross = Clamp(line.Cross, fx.MinCross, fx.MaxCross);
-
-                    // CSS Sizing 4 §5: a row's height that follows the preferred aspect ratio is known before its items are stretched, and
-                    // what a stretched item holds does not make it taller (measured in Chrome).
-                    if (fx.Row && !double.IsNaN(fx.RatioCross))
-                    {
-                        line.Cross = RatioSize(in _frames[fx.FrameIdx], line.Cross);
-                    }
                 }
+            }
+
+            // What the other items reach past a line of that height still makes the box taller, unless it scrolls or has a minimum
+            // height of its own (CSS Sizing 4 §5.2).
+            double past = 0;
+            if (fromRatio)
+            {
+                Box box = _boxes.Make(fx.BoxIdx);
+                if (!box.Values.IsScrollContainer && box.Values.MinHeight.Kind == LengthKind.Auto)
+                {
+                    past = Math.Max(0, line.Cross - fx.RatioCross);
+                }
+
+                line.Cross = fx.RatioCross;
             }
 
             if (fx.Round2)
@@ -218,7 +227,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            sumCross += line.Cross;
+            sumCross += line.Cross + past;
         }
 
         sumCross += fx.CrossGap * Math.Max(0, fx.LineCount - 1);

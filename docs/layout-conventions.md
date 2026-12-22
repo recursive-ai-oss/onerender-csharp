@@ -165,7 +165,16 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Differential.** The geometry differential keeps Chrome's `--hide-scrollbars` and lays the engine out Hidden; `GEOMDIFF_SCROLLBARS=classic` runs Chrome with its bars and the engine Classic. In-tolerance rates at 1280x800 and 390x844, Hidden against Classic: `text-block` 100% / 100% against 100% / 95.918%, `templates` 99.836% both against 99.836% both, `chrome-probes` 100% both against 100% both, `tailwind` 99.593% / 99.581% against 99.593% / 99.302%. The one `text-block` miss under Classic is a list item on `release-notes` at 390 px: the page width matches Chrome's (375 px under a bar), but the engine's text is about 0.01 px narrower per run, and at the narrower content width that crosses a wrap boundary, so one line stays on one line and everything below it shifts by a line. It is the text-advance difference that already exists, not a scrollbar rule.
 
-**Not done.** `::-webkit-scrollbar` and its parts, `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
+**`::-webkit-scrollbar`.** Not specified anywhere; the rules below are Chrome's output on small pages (Chrome 149).
+
+- A box has custom bars when a rule styles `::-webkit-scrollbar` itself and its `scrollbar-width` and `scrollbar-color` are both `auto`. A rule for the thumb, the track or `:vertical` alone turns nothing on.
+- `width` sizes the bar at the side and `height` the bar at the bottom, 15 px for `auto`; fractions are dropped, percentages give no bar, `min-*` and `max-*` apply, `display: none` removes a bar. Borders, padding and margins on the bar change nothing.
+- The viewport takes the body's custom bars when the body has any, else the root's.
+- A custom bar has no buttons. The bar, then the track, are painted with their background colours (transparent by default); the corner is its own background, white by default.
+- The thumb spans the bar. Its length is the share of the content in view, at least 17 px (or its `min-height`/`min-width`), or its own `height`/`width`; there is none when nothing scrolls. Its background colour, uniform solid border, `background-clip` (with a border) and radius are painted.
+- Not followed: background images and shadows on the parts, `:hover` and `:active` looks, buttons, track pieces and `::-webkit-resizer`.
+
+**Not done.** `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
 
 ## Effects
 

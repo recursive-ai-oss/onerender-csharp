@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
             {
                 Stylesheet t = info.Sheet;
                 if (info.Origin == StyleOrigin.Author && (t.Mentions("before") || t.Mentions("after")
-                    || t.Mentions("marker") || t.Mentions("counter")))
+                    || t.Mentions("marker") || t.Mentions("counter") || t.Mentions("-webkit-scrollbar")))
                 {
                     _generatedPseudoRules = true;
                     break;
@@ -443,6 +443,11 @@ public sealed partial class HtmlPage
             foreach (int index in pseudoMayDiffer ?? [.. restyled])
             {
                 StyledNode sn = st.FindBySource(index);
+                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front.ScrollbarMoved(st, styles, sn.Index))
+                {
+                    st.MarkStyleDirty(sn.Index);
+                }
+
                 if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && ComparePseudoBoxes(st, styles, sn.Index, edited?.Contains(index) == true) == PseudoChange.Rebuild)
                 {
                     (stalePseudo ??= []).Add(sn.Index);
@@ -478,6 +483,11 @@ public sealed partial class HtmlPage
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
+                if (before.IsNone != after.IsNone && Motion?.NeedsRebuildToToggle(st, node) == true)
+                {
+                    return Fail("display changed under motion");
+                }
+
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : node);
             }

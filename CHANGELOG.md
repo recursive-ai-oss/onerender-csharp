@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `::-webkit-scrollbar`, `-track`, `-thumb` and `-corner` rules size and paint scrollbars as Chrome does, so pages that style their scrollbars lay out at Chrome's widths.
 - `ScrollIntoViewOptions.OnlyIfNeeded`: leave what is already in sight and align only what is out of sight, as `scrollIntoViewIfNeeded()` does.
 - `HtmlPageOptions.FrameHost` (`IFrameHost`) supplies the pages of `iframe`, `object` and `embed` elements, which are painted, hit tested and given input like the engine's own frames; `InteractivePage.InvalidateFrame` paints one again without layout.
 - A `video` element draws the frame `IImageSource.TryGetCanvas` supplies, in place of its poster and at the frame’s size, with `object-fit` and `object-position`.
@@ -22,11 +23,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
 - A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
+- A flex item with `height: fit-content`, `min-content` or `max-content` (or the width keywords in a column) is no longer stretched across its line.
+- A transition of `display` that a state such as `:focus` starts runs again when it hides an element; the in-place restyle hid the box at once. Elements with such a transition, a CSS animation or running effects are restyled with the whole page when they show or hide.
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
 - Tab and Shift+Tab move into and out of frames, `InsertText` reaches the focused frame, a wheel turn a frame cannot use scrolls the page without a `wheel` event there, and a removed frame no longer keeps focus.
 - A frame added by a script to a page that had none takes input, and a frame shows its caret and open drop-down list.
+- An image that did not load and shows alternative text now lets the flex or table boxes around it shrink when it has a percentage `max-width`, like a loaded image.
+- An inline `<svg>`'s `width` and `height` attributes now set its CSS size where the author declares none, as in browsers: `width="1em"` icons no longer grow to fill their container, and a styled height no longer rescales the width.
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
+- A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image whose chosen source the host leaves empty (a lazy image not fetched yet) takes no room.
+- Items of a flex row stretch to a height that comes from the container’s aspect ratio.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
