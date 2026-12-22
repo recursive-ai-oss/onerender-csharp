@@ -121,6 +121,7 @@ internal sealed class GridTrackSizer
     private double[] _planned = [];
     private double[] _inc = [];
     private bool[] _infGrow = [];
+    private bool[] _reached = []; // tracks an item of this intrinsic maximums step spans
     private bool[] _frozen = [];
     private long[] _order = [];
     private long _work;
@@ -148,6 +149,7 @@ internal sealed class GridTrackSizer
             _planned = new double[size];
             _inc = new double[size];
             _infGrow = new bool[size];
+            _reached = new bool[size];
             _frozen = new bool[size];
         }
 
@@ -393,6 +395,7 @@ internal sealed class GridTrackSizer
         _ = flexOnly;
         int n = ax.Count;
         Array.Clear(_planned, 0, n);
+        Array.Clear(_reached, 0, n);
         bool any = false;
         bool limits = phase is Phase.IntrinsicMaximums or Phase.MaxContentMaximums;
         for (int k = from; k < to; k++)
@@ -436,6 +439,17 @@ internal sealed class GridTrackSizer
                 continue;
             }
 
+            if (phase == Phase.IntrinsicMaximums)
+            {
+                for (int t = it.Start; t < it.End; t++)
+                {
+                    _work++;
+                    _reached[t] |= !ax.Collapsed[t] && Affected(ax, t, phase, mode);
+                }
+
+                any = true;
+            }
+
             if (DistributeItem(ax, in it, contribution, phase, mode))
             {
                 any = true;
@@ -450,7 +464,10 @@ internal sealed class GridTrackSizer
         for (int t = 0; t < n; t++)
         {
             double inc = _planned[t];
-            if (inc <= 0)
+
+            // Grid 2 §11.5.1: an intrinsic maximum is made finite by the items that span it, even by one that already fits.
+            bool nowFinite = phase == Phase.IntrinsicMaximums && _reached[t] && double.IsPositiveInfinity(ax.Limit[t]);
+            if (inc <= 0 && !nowFinite)
             {
                 continue;
             }

@@ -30,16 +30,16 @@ public sealed partial class HtmlPage
                 continue;
             }
 
-            string text = info.Sheet.Text;
-            _sheetsUseHas |= text.Contains(":has(", StringComparison.OrdinalIgnoreCase);
+            Stylesheet sheet = info.Sheet;
+            _sheetsUseHas |= sheet.Mentions(":has(");
             foreach (string name in s_builtWithBoxes)
             {
-                _rulesBuiltWithBoxes |= text.Contains(name, StringComparison.OrdinalIgnoreCase);
+                _rulesBuiltWithBoxes |= sheet.Mentions(name);
             }
 
-            _lineRules |= text.Contains(":first-line", StringComparison.OrdinalIgnoreCase) || text.Contains(":first-letter", StringComparison.OrdinalIgnoreCase);
-            _fileButtonRules |= text.Contains("::file-selector", StringComparison.OrdinalIgnoreCase) || text.Contains("::-webkit-file-upload", StringComparison.OrdinalIgnoreCase);
-            _backdropRules |= text.Contains("::backdrop", StringComparison.OrdinalIgnoreCase);
+            _lineRules |= sheet.Mentions(":first-line") || sheet.Mentions(":first-letter");
+            _fileButtonRules |= sheet.Mentions("::file-selector") || sheet.Mentions("::-webkit-file-upload");
+            _backdropRules |= sheet.Mentions("::backdrop");
         }
 
         _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_lineRules && !_fileButtonRules && !_backdropRules;
