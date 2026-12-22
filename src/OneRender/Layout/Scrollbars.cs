@@ -1,4 +1,5 @@
 using OneRender.Style;
+using OneRender.Tree;
 
 namespace OneRender.Layout;
 
@@ -25,8 +26,16 @@ internal static class ScrollbarBits
     /// <summary>A horizontal scrollbar is shown.</summary>
     public const byte Horizontal = 2;
 
-    /// <summary>The thickness of a scrollbar in px: 15 for <c>auto</c>, 10 for <c>thin</c>, 0 for <c>none</c> (CSS Scrollbars 1 §3).</summary>
-    public static double Thickness(in ComputedValues v) => v.ScrollbarWidth switch
+    /// <summary>
+    /// The width in px of the bar at the side of a box: 15 for <c>auto</c>, 10 for <c>thin</c>, 0 for <c>none</c> (CSS Scrollbars 1 §3), or what
+    /// <c>::-webkit-scrollbar</c> gives it.
+    /// </summary>
+    public static double Width(in ComputedValues v) => v.CustomScrollbar is { } custom ? custom.Width : Standard(in v);
+
+    /// <summary>The height in px of the bar at the bottom of a box.</summary>
+    public static double Height(in ComputedValues v) => v.CustomScrollbar is { } custom ? custom.Height : Standard(in v);
+
+    private static double Standard(in ComputedValues v) => v.ScrollbarWidth switch
     {
         ScrollbarWidthKind.None => 0,
         ScrollbarWidthKind.Thin => 10,
@@ -34,26 +43,62 @@ internal static class ScrollbarBits
     };
 
     /// <summary>
+    /// The custom scrollbar of the viewport: the body's <c>::-webkit-scrollbar</c> when it has one, else the root's, unless the root's
+    /// <c>scrollbar-width</c> or <c>scrollbar-color</c> asks for the ordinary ones.
+    /// </summary>
+    public static CustomScrollbar? ViewportCustom(Tree.BoxTree boxes)
+    {
+        Box root = boxes.Root;
+        if (root.IsNull)
+        {
+            return null;
+        }
+
+        ref readonly ComputedValues rv = ref root.Values;
+        if (rv.ScrollbarWidth != ScrollbarWidthKind.Auto || !rv.ScrollbarColorAuto)
+        {
+            return null;
+        }
+
+        for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == BoxKind.Container && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
+            {
+                return c.Values.CustomScrollbar ?? rv.CustomScrollbar;
+            }
+        }
+
+        return rv.CustomScrollbar;
+    }
+
+    /// <summary>The width of the viewport's bar at the side and the height of its bar at the bottom, in px.</summary>
+    public static (double Width, double Height) ViewportSize(Tree.BoxTree boxes)
+    {
+        if (ViewportCustom(boxes) is { } custom)
+        {
+            return (custom.Width, custom.Height);
+        }
+
+        double t = boxes.Root.IsNull ? 0 : Standard(in boxes.Root.Values);
+        return (t, t);
+    }
+
+    /// <summary>
     /// Whether a box gets scrollbars at all. A text area scrolls its own text and keeps the space its column count already reserves,
     /// so it is left out here.
     /// </summary>
-    public static bool Applies(in ComputedValues v) => v.IsScrollContainer && v.Control != Forms.ControlKind.TextArea && Thickness(in v) > 0;
+    public static bool Applies(in ComputedValues v) => v.IsScrollContainer && v.Control != Forms.ControlKind.TextArea && (Width(in v) > 0 || Height(in v) > 0);
 
     /// <summary>The bars a box with these overflow values wants when its content does or does not extend beyond the scrollport on each axis.</summary>
-    public static byte Desired(OverflowKind overflowX, OverflowKind overflowY, double thickness, bool exceedsY, bool exceedsX)
+    public static byte Desired(OverflowKind overflowX, OverflowKind overflowY, double width, double height, bool exceedsY, bool exceedsX)
     {
-        if (!(thickness > 0))
-        {
-            return 0;
-        }
-
         byte bits = 0;
-        if (overflowY == OverflowKind.Scroll || (overflowY == OverflowKind.Auto && exceedsY))
+        if (width > 0 && (overflowY == OverflowKind.Scroll || (overflowY == OverflowKind.Auto && exceedsY)))
         {
             bits |= Vertical;
         }
 
-        if (overflowX == OverflowKind.Scroll || (overflowX == OverflowKind.Auto && exceedsX))
+        if (height > 0 && (overflowX == OverflowKind.Scroll || (overflowX == OverflowKind.Auto && exceedsX)))
         {
             bits |= Horizontal;
         }
@@ -69,8 +114,8 @@ internal static class ScrollbarBits
     public static void Gutters(in ComputedValues v, byte bars, out double left, out double right, out double bottom)
     {
         left = right = bottom = 0;
-        double t = Thickness(in v);
-        if (!(t > 0) || v.Control == Forms.ControlKind.TextArea)
+        double t = Width(in v), bt = Height(in v);
+        if (!(t > 0 || bt > 0) || v.Control == Forms.ControlKind.TextArea)
         {
             return;
         }
@@ -96,7 +141,7 @@ internal static class ScrollbarBits
 
         if ((bars & Horizontal) != 0)
         {
-            bottom = t;
+            bottom = bt;
         }
     }
 
@@ -108,8 +153,8 @@ internal static class ScrollbarBits
     {
         left = right = bottom = 0;
         ref readonly ComputedValues rv = ref boxes.Root.Values;
-        double t = Thickness(in rv);
-        if (!(t > 0))
+        (double t, double bt) = ViewportSize(boxes);
+        if (!(t > 0 || bt > 0))
         {
             return;
         }
@@ -128,7 +173,7 @@ internal static class ScrollbarBits
 
         if ((bars & Horizontal) != 0)
         {
-            bottom = t;
+            bottom = bt;
         }
     }
 

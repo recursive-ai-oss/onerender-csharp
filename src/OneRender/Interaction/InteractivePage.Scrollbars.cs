@@ -98,10 +98,12 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    private static void PlaceViewportBars(in ComputedValues rv, byte vpBars, double vw, double vh, in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
+    private void PlaceViewportBars(in ComputedValues rv, byte vpBars, double vw, double vh, in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
     {
-        double t = ScrollbarBits.Thickness(in rv);
-        ScrollbarGeometry.Place(vpBars, rv.Direction == DirectionKind.Rtl, t, 0, 0, vw, vh, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction == DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction != DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out vertical, out horizontal);
+        (double width, double height) = ScrollbarBits.ViewportSize(_page.Boxes);
+        bool v = (vpBars & ScrollbarBits.Vertical) != 0, rtl = rv.Direction == DirectionKind.Rtl;
+        ScrollbarGeometry.Place(vpBars, rtl, width, height, ScrollbarBits.ViewportCustom(_page.Boxes), 0, 0, vw, vh, v && rtl ? width : 0, v && !rtl ? width : 0,
+            (vpBars & ScrollbarBits.Horizontal) != 0 ? height : 0, in range, out vertical, out horizontal);
     }
 
     private void PlaceBoxBars(int f, Box box, byte bars, in ScrollRange range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal)
@@ -110,7 +112,7 @@ public sealed partial class InteractivePage
         Rect abs = _hits.AbsoluteBox(f);
         Insets border = _page.Fragments.Make(f).Border;
         ScrollbarBits.Gutters(in v, bars, out double gl, out double gr, out double gb);
-        ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Thickness(in v), abs.X + border.Left, abs.Y + border.Top, Math.Max(0, abs.Width - border.Horizontal), Math.Max(0, abs.Height - border.Vertical), gl, gr, gb, in range, out vertical, out horizontal);
+        ScrollbarGeometry.Place(bars, v.Direction == DirectionKind.Rtl, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), v.CustomScrollbar, abs.X + border.Left, abs.Y + border.Top, Math.Max(0, abs.Width - border.Horizontal), Math.Max(0, abs.Height - border.Vertical), gl, gr, gb, in range, out vertical, out horizontal);
     }
 
     // The square where two bars meet. A press there reaches no bar, but it is not content either.

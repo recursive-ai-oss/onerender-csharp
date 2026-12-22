@@ -398,6 +398,9 @@ public partial struct ComputedValues
     /// <summary>True for <c>scrollbar-color: auto</c> (the default look of the color scheme); inherited.</summary>
     public bool ScrollbarColorAuto { get; internal set; }
 
+    // What the ::-webkit-scrollbar rules make of this element's scrollbars; null for the ordinary ones. Not inherited.
+    internal CustomScrollbar? CustomScrollbar { get; set; }
+
     /// <summary>The thumb color of <c>scrollbar-color</c> (CSS Scrollbars 1 §2) when <see cref="ScrollbarColorAuto"/> is false; inherited. The arrows take it too.</summary>
     public ColorValue ScrollbarThumbColor { get; internal set; }
 

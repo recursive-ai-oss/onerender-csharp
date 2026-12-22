@@ -1466,7 +1466,7 @@ public sealed partial class HtmlFrontEnd
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
         if (kind == StyledNodeKind.Element)
         {
-            sid = WithOwnContainer(sid, sourceIndex);
+            sid = WithScrollbar(WithOwnContainer(sid, sourceIndex), sourceIndex);
         }
 
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);

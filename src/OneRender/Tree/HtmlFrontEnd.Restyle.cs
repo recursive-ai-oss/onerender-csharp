@@ -63,7 +63,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         ComputedStyle cascaded = styles.GetStyle(element);
         tree.SetComputedSource(node, cascaded);
         tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
-        StyleId resolved = WithOwnContainer(Resolve(cascaded, parentStyle, parent >= 0, parent < 0), source);
+        StyleId resolved = WithScrollbar(WithOwnContainer(Resolve(cascaded, parentStyle, parent >= 0, parent < 0), source), source);
         resolved = HideNoscript(element, resolved);
         resolved = AdjustControlStyle(element, SplitFieldset(element, node, resolved), parent < 0 ? default : tree.StyleOf(parent));
         tree.SetUnvisitedStyle(node, _unvisitedStyle);
