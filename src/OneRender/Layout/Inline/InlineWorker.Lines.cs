@@ -442,7 +442,9 @@ internal sealed partial class InlineWorker
                     // opportunity that leaves room for the ellipsis. Opportunities that overflow-wrap adds are ignored.
                     _ellW = _ellTotalW;
                     _ellNarrow = true;
+                    _ellDisplacing = true;
                     ScanLine(e, c, Math.Max(0, avail - _ellW + _ellHang), indent);
+                    _ellDisplacing = false;
                     _ellNarrow = false;
                     if (_lineW + _ellW - _ellHang > avail + Eps)
                     {
@@ -611,6 +613,10 @@ internal sealed partial class InlineWorker
     private double _ellHang; // the part of the block ellipsis that hangs past the line end (hanging-punctuation)
     private bool _ellAnywhere;
     private bool _ellNarrow;
+
+    // Set while content is displaced to make room for the block ellipsis: only soft wrap opportunities count then (CSS Overflow 4 section
+    // 4.2), and a wbr under nowrap or pre is none, though the line itself breaks there.
+    private bool _ellDisplacing;
     private bool _ellAll;
 
     private void PrepareBlockEllipsis(in InlineLayoutRequest request, in ComputedValues cv)
