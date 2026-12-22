@@ -1168,7 +1168,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         // Depth-first over elements with an explicit stack of (node, its path).
         var stack = new Stack<(Node Node, string Path)>();
         HitTester? svgHits = null;
-        var svgScenes = new Dictionary<int, (SvgHitScene? Scene, double X, double Y)>();
+        var svgScenes = new Dictionary<int, (SvgHitScene? Scene, double X, double Y, bool Drawn)>();
         stack.Push((root, "0"));
         int visited = 0;
         while (stack.Count > 0)
@@ -1258,9 +1258,13 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         return true;
     }
 
+    private static bool NeverRendered(string name) =>
+        name is "defs" or "symbol" or "clipPath" or "mask" or "marker" or "pattern" or "linearGradient" or "radialGradient" or "filter"
+        || name.StartsWith("fe", StringComparison.Ordinal);
+
     // An element inside an inline svg has no box of its own: its box is where the svg's drawing puts it (CSSOM View: the bounding box of the
     // element's geometry), in the svg's content box and so in layout space. The nearest svg that is a replaced element answers.
-    private bool TrySvgElementBox(Node element, ref HitTester? hits, Dictionary<int, (SvgHitScene? Scene, double X, double Y)> scenes, out Rect rect)
+    private bool TrySvgElementBox(Node element, ref HitTester? hits, Dictionary<int, (SvgHitScene? Scene, double X, double Y, bool Drawn)> scenes, out Rect rect)
     {
         rect = default;
         if (!element.IsElement || element.Namespace != ElementNamespace.Svg)
@@ -1275,7 +1279,15 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 continue;
             }
 
-            if (!scenes.TryGetValue(a.Index, out (SvgHitScene? Scene, double X, double Y) ctx))
+            if (NeverRendered(element.LocalName))
+            {
+                // SVG 2 §5.5: definitions are never rendered; browsers report an empty box at the origin for them.
+                StyledNode owner = Fragments.Boxes.Styled.FindBySource(a.Index);
+                rect = default;
+                return !owner.IsNull && !Fragments.FragmentOf(Fragments.Boxes.PrincipalBox(owner)).IsNull;
+            }
+
+            if (!scenes.TryGetValue(a.Index, out (SvgHitScene? Scene, double X, double Y, bool Drawn) ctx))
             {
                 ctx = default;
                 StyledNode svg = Fragments.Boxes.Styled.FindBySource(a.Index);
@@ -1288,26 +1300,35 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                         if (hits.SvgSceneOf(first.Index, svg, out double ox, out double oy) is { } scene)
                         {
                             Rect box = Fragments.AbsoluteBorderBox(first);
-                            ctx = (scene, box.X + ox, box.Y + oy);
+                            ctx = (scene, box.X + ox, box.Y + oy, true);
                         }
+                        else
+                        {
+                            Rect box = Fragments.AbsoluteBorderBox(first);
+                            ctx = (null, box.X, box.Y, true);
+                        }
+
                     }
                 }
 
                 scenes[a.Index] = ctx;
             }
 
-            if (ctx.Scene is null)
+            if (!ctx.Drawn)
             {
                 continue;
             }
 
-            if (!ctx.Scene.TryBounds(element, out double x, out double y, out double w, out double h))
+            if (ctx.Scene is not null && ctx.Scene.TryBounds(element, out double x, out double y, out double w, out double h))
             {
-                return false;
+                rect = new Rect(ctx.X + x, ctx.Y + y, w, h);
+                return true;
             }
 
-            rect = new Rect(ctx.X + x, ctx.Y + y, w, h);
-            return true;
+            // A graphics element that draws nothing (a use whose target is missing, an empty group) still has an empty box at the
+            // origin of its svg.
+            rect = new Rect(ctx.X, ctx.Y, 0, 0);
+            return element.LocalName is "use" or "g" || (element.LocalName == "path" && element.GetAttribute("d") is null);
         }
 
         return false;

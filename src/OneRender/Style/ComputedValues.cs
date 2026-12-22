@@ -541,9 +541,12 @@ public partial struct ComputedValues
 
     /// <summary>
     /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
-    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text. Set by the front end.
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text, 4 nothing at all: no source, so a natural size of zero. Set by the front end.
     /// </summary>
     internal byte BrokenImage { get; set; }
+
+    /// <summary>The element's own <c>contenteditable</c> state is true or plaintext-only: empty, its box still keeps one line. Set by the front end.</summary>
+    internal bool EditingHost { get; set; }
 
     /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,

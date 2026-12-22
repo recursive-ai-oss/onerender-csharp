@@ -1040,7 +1040,7 @@ public sealed partial class BlockLayoutEngine
                     return false;
                 }
             }
-            else if (cur.Kind != BoxKind.Inline || !ZeroInlineAxisEdges(in cur.Values))
+            else if (cur.Kind != BoxKind.Inline || (cur.Flags & BoxTraits.Wbr) != 0 || !ZeroInlineAxisEdges(in cur.Values))
             {
                 return false;
             }

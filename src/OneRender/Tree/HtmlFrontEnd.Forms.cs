@@ -168,19 +168,38 @@ public sealed partial class HtmlFrontEnd
         if (hasAlt)
         {
             v.BrokenImage = 3;
+            bool quirks = _tree.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
+            if (quirks && (widthGiven || heightGiven))
+            {
+                // HTML rendering §15.4.1: in quirks mode a given dimension makes the image a replaced box of that size; an axis left
+                // open takes the other one, the ratio of the icon.
+                if (v.Width.IsAuto && v.Height.Kind == LengthKind.Px)
+                {
+                    v.Width = v.Height;
+                }
+                else if (v.Height.IsAuto && v.Width.Kind == LengthKind.Px)
+                {
+                    v.Height = v.Width;
+                }
+            }
+
             if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                if (!quirks || !(widthGiven || heightGiven))
+                {
+                    // In no-quirks mode the alt text is an ordinary inline, which width and height do not apply to (CSS2 §10.3.1,
+                    // §10.6.1). A block keeps them.
+                    v.Width = v.Height = Length.Auto;
+                    v.MinWidth = v.MinHeight = Length.Auto;
+                    v.MaxWidth = v.MaxHeight = Length.None;
+                }
             }
 
-            if (TryAttributeDimension(element, "width", out double aw) && v.Width.Kind == LengthKind.Px && v.Width.Value == aw)
+            // The icon is 16 px high and the box holds it.
+            if (v.Height.IsAuto && v.MinHeight.IsAuto)
             {
-                v.Width = Length.Auto;
-            }
-
-            if (TryAttributeDimension(element, "height", out double ah) && v.Height.Kind == LengthKind.Px && v.Height.Value == ah)
-            {
-                v.Height = Length.Auto;
+                v.MinHeight = Length.FromPx(16 * v.Zoom);
             }
 
             if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
@@ -801,6 +820,14 @@ public sealed partial class HtmlFrontEnd
         ControlKind kind = ClassifyHere(element);
         if (kind == ControlKind.None)
         {
+            if (FocusRules.TryGetAttribute(element, "contenteditable", out ReadOnlySpan<char> editable)
+                && (editable.IsEmpty || editable.Equals("true", StringComparison.OrdinalIgnoreCase) || editable.Equals("plaintext-only", StringComparison.OrdinalIgnoreCase)))
+            {
+                ComputedValues ev = _tree.Styles[style];
+                ev.EditingHost = true;
+                style = _tree.Styles.Derive(style, in ev);
+            }
+
             if (IsHtmlTag(element, "option"))
             {
                 return AdjustOption(element, style);
@@ -917,7 +944,8 @@ public sealed partial class HtmlFrontEnd
                 AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
                 break;
             case ControlKind.ButtonInput:
-                if (v.MinHeight.IsAuto)
+                // The line a button keeps when its value is empty is content height: a specified height overrides it.
+                if (v.MinHeight.IsAuto && v.Height.IsAuto)
                 {
                     v.MinHeight = Length.FromPx(FormMetrics.UsedLineHeight(fonts, in v) + (borderBox ? FormMetrics.Extra(in v, false) : 0));
                 }
