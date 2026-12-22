@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A flex item with `height: fit-content`, `min-content` or `max-content` (or the width keywords in a column) is no longer stretched across its line.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
