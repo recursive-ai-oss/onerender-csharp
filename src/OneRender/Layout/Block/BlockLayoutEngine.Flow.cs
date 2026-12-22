@@ -190,8 +190,9 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The same holds for an item whose content made no line box at all (empty elements, floats, empty blocks): browsers make the item at
-    // least as tall as the marker's line.
-    private void GiveLinelessItemALine(int ti)
+    // least as tall as the marker's line. An editing host with no line and no child box in flow keeps one line too, so that it can be
+    // clicked into.
+    private void GiveLinelessBoxALine(int ti)
     {
         ref Frame t = ref _frames[ti];
         if (t.Box < 0 || !double.IsNaN(t.FirstBaseline))
@@ -199,15 +200,13 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        Box item = _boxes.Make(t.Box);
-        Box marker = (item.Flags & BoxTraits.ListItem) != 0 && item.ChildLayout is ChildLayout.Block or ChildLayout.Inline ? item.FirstChild : default;
-        if (marker.IsNull || marker.Kind != BoxKind.Marker || marker.NextSibling.IsNull
-            || (marker.Flags & (BoxTraits.OutsideMarker | BoxTraits.OutsideRichMarker)) == 0 || item.Values.IsMulticol)
+        Box box = _boxes.Make(t.Box);
+        if (!(box.Values.EditingHost ? HasNoBoxInFlow(box) : IsItemWithMarker(box)))
         {
             return;
         }
 
-        double line = MarkerLineHeight(in item.Values);
+        double line = MarkerLineHeight(in box.Values);
         if (t.Cursor >= line)
         {
             return;
@@ -221,6 +220,32 @@ public sealed partial class BlockLayoutEngine
         t = ref _frames[ti];
         t.Cursor = line;
         t.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
+    }
+
+    private static bool IsItemWithMarker(Box item)
+    {
+        Box marker = (item.Flags & BoxTraits.ListItem) != 0 && item.ChildLayout is ChildLayout.Block or ChildLayout.Inline ? item.FirstChild : default;
+        return !marker.IsNull && marker.Kind == BoxKind.Marker && !marker.NextSibling.IsNull
+            && (marker.Flags & (BoxTraits.OutsideMarker | BoxTraits.OutsideRichMarker)) != 0 && !item.Values.IsMulticol;
+    }
+
+    // Inline content that made no line (nothing, white space, empty inline boxes) and out-of-flow boxes do not count.
+    private static bool HasNoBoxInFlow(Box host)
+    {
+        if (host.ChildLayout is ChildLayout.Inline or ChildLayout.Empty)
+        {
+            return true;
+        }
+
+        for (Box c = host.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if ((c.Flags & (BoxTraits.OutOfFlow | BoxTraits.OutsideMarker)) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private double MarkerLineHeight(in ComputedValues v)
@@ -382,7 +407,7 @@ public sealed partial class BlockLayoutEngine
             AlignMarkerToFirstLine(t.Frag);
         }
 
-        GiveLinelessItemALine(ti);
+        GiveLinelessBoxALine(ti);
         if (t.MemoRec)
         {
             MemoClose(in t);

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using OneRender.Image;
+using OneRender.Interaction;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -31,6 +32,15 @@ public class RealPageBoxTests
     [Fact]
     public void AListItemWithoutAMarkerAndContentHasNoHeight() =>
         Assert.Equal(0, Lay("<ul style='list-style:none'><li></li></ul>")["0/1/0/0"].Height, 3);
+
+    [Theory]
+    [InlineData("<div contenteditable></div>", 18)]
+    [InlineData("<div contenteditable> <!-- c --> </div>", 18)]
+    [InlineData("<div contenteditable=plaintext-only style='display:flex'></div>", 18)]
+    [InlineData("<div contenteditable style='display:inline-block'></div>", 18)]
+    [InlineData("<div contenteditable><div></div></div>", 0)]
+    [InlineData("<div contenteditable=false></div>", 0)]
+    public void AnEmptyEditingHostKeepsOneLine(string body, double height) => Assert.Equal(height, Lay(body)["0/1/0"].Height, 3);
 
     // HTML: a wbr is a zero width space in the text, so it alone makes a line.
     [Theory]
@@ -77,5 +87,17 @@ public class RealPageBoxTests
         Assert.Equal((0, 0, 0, 0), (m["0/1/0/0"].X, m["0/1/0/0"].Y, m["0/1/0/0"].Width, m["0/1/0/0"].Height));
         Assert.Equal(0, m["0/1/0/1"].Width);
         Assert.Equal(0, m["0/1/0/2"].Width);
+    }
+
+    [Fact]
+    public void TogglingContentEditableOnALivePageMatchesAFreshLayout()
+    {
+        InteractivePage page = InteractivePage.Create("<!DOCTYPE html><body style='margin:0;font-family:serif'><div id=a></div><div>after</div>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        double Height() => page.Layout.GetBoundingClientRect(Ix.Id(page, "a")).Height;
+        Assert.Equal(0, Height());
+        page.SetAttribute(Ix.Id(page, "a"), "contenteditable", "true");
+        Assert.Equal(18, Height(), 3);
+        page.SetAttribute(Ix.Id(page, "a"), "contenteditable", "false");
+        Assert.Equal(0, Height());
     }
 }

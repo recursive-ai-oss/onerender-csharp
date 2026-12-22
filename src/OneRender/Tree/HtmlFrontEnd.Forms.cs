@@ -820,6 +820,14 @@ public sealed partial class HtmlFrontEnd
         ControlKind kind = ClassifyHere(element);
         if (kind == ControlKind.None)
         {
+            if (FocusRules.TryGetAttribute(element, "contenteditable", out ReadOnlySpan<char> editable)
+                && (editable.IsEmpty || editable.Equals("true", StringComparison.OrdinalIgnoreCase) || editable.Equals("plaintext-only", StringComparison.OrdinalIgnoreCase)))
+            {
+                ComputedValues ev = _tree.Styles[style];
+                ev.EditingHost = true;
+                style = _tree.Styles.Derive(style, in ev);
+            }
+
             if (IsHtmlTag(element, "option"))
             {
                 return AdjustOption(element, style);

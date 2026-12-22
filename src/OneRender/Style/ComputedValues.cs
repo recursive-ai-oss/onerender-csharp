@@ -545,6 +545,9 @@ public partial struct ComputedValues
     /// </summary>
     internal byte BrokenImage { get; set; }
 
+    /// <summary>The element's own <c>contenteditable</c> state is true or plaintext-only: empty, its box still keeps one line. Set by the front end.</summary>
+    internal bool EditingHost { get; set; }
+
     /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
     /// list box, meter or progress element, so it is drawn as a plain box and not with its native look, as if <c>appearance</c> were <c>none</c>.
