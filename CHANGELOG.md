@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The bounding rectangle of an inline box that holds a block covers the block, and text after a block image (or other block with no children) inside an inline box keeps the inline box's style (CSS2 section 9.2.1.1).
 - `noscript` is not rendered while `ScriptingEnabled` is true, its default (HTML section 15.3.1).
 - An empty inline box in content that makes no line (for example beside a popover) has a client rectangle (CSSOM View).
 - Content slotted into a modal dialog in a shadow tree is part of the dialog, so it takes clicks and focus.

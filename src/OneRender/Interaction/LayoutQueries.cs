@@ -307,13 +307,14 @@ public sealed partial class LayoutQueries
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
-                Rect r = _hits.ToViewport(f, _hits.AbsoluteBox(f.Index));
-                all = any ? all.Union(r) : r;
-                any = true;
-                if (r.Width > 0 || r.Height > 0)
+                Add(_hits.ToViewport(f, _hits.AbsoluteBox(f.Index)));
+                if (f.NextOfBox.IsNull && !box.NextPiece.IsNull)
                 {
-                    nonEmpty = anyNonEmpty ? nonEmpty.Union(r) : r;
-                    anyNonEmpty = true;
+                    // The blocks that split an inline are rectangles of it too, as in getClientRects (CSS2 §9.2.1.1).
+                    for (int i = 0; tree.TryGetBlockContinuation(f, i, out Rect continuation); i++)
+                    {
+                        Add(_hits.ToViewport(f, continuation));
+                    }
                 }
             }
         }
@@ -324,6 +325,17 @@ public sealed partial class LayoutQueries
         }
 
         return anyNonEmpty ? nonEmpty : all;
+
+        void Add(Rect r)
+        {
+            all = any ? all.Union(r) : r;
+            any = true;
+            if (r.Width > 0 || r.Height > 0)
+            {
+                nonEmpty = anyNonEmpty ? nonEmpty.Union(r) : r;
+                anyNonEmpty = true;
+            }
+        }
     }
 
     // An inline box in content that made no line (only out-of-flow boxes beside it) has no fragment, yet it exists and has one rectangle of no

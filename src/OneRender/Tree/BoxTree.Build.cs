@@ -403,6 +403,7 @@ public sealed partial class BoxTree
             _flags[placeParent] |= (ushort)BoxTraits.RubyOrphans;
         }
 
+        int leafBlockFrame = _top + 1;
         MakeFirstLineTwin(b, st.FirstLineOf(s), s);
         if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
         {
@@ -450,6 +451,11 @@ public sealed partial class BoxTree
                     MakeFirstLineTwin(gt, st.FirstLineOf(s), s);
                 }
             }
+        }
+        else if (splitBase >= 0)
+        {
+            // A block with no frame of its own (an img, say) splits the inline boxes as soon as it is generated.
+            MakeContinuations(splitBase, leafBlockFrame);
         }
     }
 
