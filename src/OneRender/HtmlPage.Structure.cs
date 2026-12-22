@@ -551,6 +551,11 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        if (again2 is not null || insertedRoot.Count > 0 || changes.Moved.Count > 0)
+        {
+            Motion?.Refollow(st);
+        }
+
         LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);

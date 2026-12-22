@@ -16,6 +16,7 @@ internal sealed partial class AnimationController
     // follows exactly; em lengths of element descendants are not recomputed.
     private void BuildFollowers(StyledTree tree, ElementEffects e, int node)
     {
+        e.FollowedNode = node;
         e.FollowerNodes = [];
         e.FollowerRows = [];
         e.FollowerOriginals = [];
@@ -102,6 +103,24 @@ internal sealed partial class AnimationController
         e.FollowerNodes = nodes.ToArray();
         e.FollowerRows = rows.ToArray();
         e.FollowerOriginals = originals.ToArray();
+    }
+
+    // Nodes put into the tree since an element's last style change took their inherited values from what it showed then. They are found
+    // again here and given what it shows now, which for a filled animation that has ended is the only time they get it.
+    internal void Refollow(StyledTree tree)
+    {
+        foreach (KeyValuePair<int, ElementEffects> kv in _effects)
+        {
+            ElementEffects e = kv.Value;
+            if (!e.HasRow || (e.Inherited.Length == 0 && !e.CustomDriven) || e.FollowedNode >= tree.Count || KeyOf(tree, e.FollowedNode) != e.Key)
+            {
+                continue;
+            }
+
+            RestoreFollowers(tree, e);
+            BuildFollowers(tree, e, e.FollowedNode);
+            PropagateToFollowers(tree.Styles, e);
+        }
     }
 
     // Puts the descendants that followed an animated inherited value back on the styles they had, then frees their private rows. A
@@ -209,7 +228,7 @@ internal sealed partial class AnimationController
 
         for (int i = 0; i < inherited.Length; i++)
         {
-            if (!PropertyAnimator.ValuesEqual(table, inherited[i], in v, in e.Base))
+            if (!PropertyAnimator.ValuesEqual(table, inherited[i], in v, in e.Base) && !PropertyAnimator.ValuesEqual(table, inherited[i], in v, in table[e.Row]))
             {
                 return false;
             }

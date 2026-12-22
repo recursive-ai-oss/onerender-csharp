@@ -2,6 +2,8 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -20,6 +22,43 @@ public class AnimatedInheritanceTests
         InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
         Assert.Equal(0, Glyphs(p));
         for (int t = 0; t <= 3000; t += 250)
+        {
+            p.Advance(t);
+        }
+
+        Assert.Equal(1, Glyphs(p));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(1000)]
+    [InlineData(3000)]
+    public void ContentInsertedIntoAnAnimatedElementInheritsTheValueItShows(int insertedAt)
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>#a{visibility:hidden;animation:show 1s linear .5s forwards}@keyframes show{to{visibility:visible}}"
+            + "#b{transition:color .3s}</style></head><body><div id=a></div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
+        for (int t = 0; t <= insertedAt; t += 100)
+        {
+            p.Advance(t);
+        }
+
+        MutableNode body = md.Root.FirstChild;
+        while (body.Kind != NodeKind.Element)
+        {
+            body = body.NextSibling;
+        }
+
+        MutableNode a = body.LastChild.FirstChild;
+        MutableNode b = md.CreateElement("div");
+        b.SetAttribute("id", "b");
+        MutableNode c = md.CreateElement("p");
+        c.AppendChild(md.CreateTextNode("text"));
+        b.AppendChild(c);
+        a.AppendChild(b);
+        p.Flush();
+        Assert.Equal(insertedAt > 500 ? 1 : 0, Glyphs(p));
+        for (int t = insertedAt; t <= 3200; t += 100)
         {
             p.Advance(t);
         }

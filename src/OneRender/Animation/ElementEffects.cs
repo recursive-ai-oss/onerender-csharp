@@ -237,6 +237,9 @@ internal sealed class ElementEffects
 
     /// <summary>Inherited properties among <see cref="Touched"/>, and the descendants whose private rows receive them.</summary>
     public PropertyId[] Inherited = [];
+
+    /// <summary>The styled node whose descendants were walked for <see cref="Inherited"/>.</summary>
+    public int FollowedNode;
     public int[] FollowerNodes = [];
     public StyleId[] FollowerRows = [];
 
