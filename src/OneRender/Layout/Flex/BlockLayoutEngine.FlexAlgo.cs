@@ -429,7 +429,9 @@ public sealed partial class BlockLayoutEngine
             it.Flags |= ReplacedFlag;
         }
 
-        bool scroll = iv.IsScrollContainer;
+        // An element whose content is an image (CSS Content 3 §2) is drawn by browsers as a block container around the image, so a scroll
+        // value of overflow does not take its automatic minimum size down to 0 (Flexbox 1 §4.5); svg and img items still do.
+        bool scroll = iv.IsScrollContainer && !(replaced && iv.ContentImage.Kind != ImageSourceKind.None);
         if (scroll)
         {
             it.Flags |= ScrollFlag;

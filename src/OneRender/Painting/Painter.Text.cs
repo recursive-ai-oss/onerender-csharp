@@ -862,6 +862,7 @@ public sealed partial class Painter
             // percentage lengths still follow the font size itself.
             double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
+            _waveOrigin = _absX[_decorators[d]];
             PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {
@@ -955,25 +956,14 @@ public sealed partial class Painter
                     }
                 }
 
-                // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
-                // marker-text-decoration-skip-ink sets it on ::marker and expects it to apply to the decoration under the marker).
-                Box textBox = _boxes.Make(_tree.BoxOf(f));
-                byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
-                if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
-                {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, skipInk == 2);
-                }
-                else
-                {
-                    DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
-                }
+                DrawInkLine(f, d * 3, in run, in dv, lx, top, lw, thick, baseline, scale, color);
             }
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
                 // When the underline is on the right the overline takes the left, where an underline would sit (Text Decoration 4 section 3.3).
-                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline - (ulPos * scale) - (thick / 2) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                DrawInkLine(f, (d * 3) + 1, in run, in dv, lx, flipSides ? baseline - (ulPos * scale) - (thick / 2) : baseline - (asc * scale) - thick, lw, thick, baseline, scale, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
@@ -985,6 +975,7 @@ public sealed partial class Painter
             }
         }
 
+        _waveOrigin = double.NaN;
         _ = textColor;
     }
 
@@ -1123,6 +1114,23 @@ public sealed partial class Painter
         LengthKind.Auto => thick,
         _ => l.Resolve(basis),
     };
+
+    // An underline or overline, interrupted around the glyphs' ink (Text Decoration 4 section 2.10.4 applies skip-ink to both). The
+    // section names the decorating box's value; a list marker's text takes its own (css-pseudo marker-text-decoration-skip-ink sets it on
+    // ::marker and expects it to apply to the decoration under the marker).
+    private void DrawInkLine(int f, int index, in GlyphRun run, in ComputedValues dv, double x, double top, double w, double thick, double baseline, double scale, PaintColor color)
+    {
+        Box textBox = _boxes.Make(_tree.BoxOf(f));
+        byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
+        if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+        {
+            DrawSkippingInk(f, index, in run, x, top, w, thick, baseline, scale, color, skipInk == 2);
+        }
+        else
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, dv.TextDecorationStyle, color);
+        }
+    }
 
     private static void FontFaceMetrics(FontFace face, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
     {
@@ -1318,6 +1326,8 @@ public sealed partial class Painter
         }
     }
 
+    private double _waveOrigin = double.NaN;
+
     // A smooth wave band. Text Decoration 4 §2.4 does not fix its shape; Chrome 156 draws a stroke of the line's thickness whose
     // centerline rises and falls by about 3.2 thicknesses with a period of about 8 thicknesses (measured at 15 and 28 px), the top of
     // the wave on the row an underline would occupy.
@@ -1339,11 +1349,13 @@ public sealed partial class Painter
             _wavCoords = new float[(points + 1) * 2];
         }
 
+        // The wave is the decorating box's: its phase runs from that box's edge, so pieces drawn for one inline element after another join.
+        double origin = double.IsNaN(_waveOrigin) ? x : _waveOrigin;
         int c = 0;
         for (int i = 0; i <= n; i++)
         {
             double px = Math.Min(x + w, x + (i * step));
-            WaveEdge(px - x, period, amp, thick, top, true, out double py);
+            WaveEdge(px - origin, period, amp, thick, top, true, out double py);
             _wavVerbs[c / 2] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);
@@ -1353,7 +1365,7 @@ public sealed partial class Painter
         for (int i = n; i >= 0; i--)
         {
             double px = Math.Min(x + w, x + (i * step));
-            WaveEdge(px - x, period, amp, thick, top, false, out double py);
+            WaveEdge(px - origin, period, amp, thick, top, false, out double py);
             _wavVerbs[v++] = (byte)PathVerb.Line;
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);

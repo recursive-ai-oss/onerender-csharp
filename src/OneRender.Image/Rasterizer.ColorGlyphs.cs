@@ -12,25 +12,27 @@ internal sealed partial class Rasterizer
     // Decoded color bitmaps by face and glyph; null records a glyph the font has no usable bitmap for.
     private readonly Dictionary<(FontFace Face, int Glyph, int Ppem), RgbaImage?> _colorGlyphs = [];
 
-    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem, int Width, int Height), RgbaImage> _colorGlyphScaled = [];
+    private readonly Dictionary<(FontFace Face, int Glyph, int Ppem, double Width, double Height, int OffsetX, int OffsetY), RgbaImage> _colorGlyphScaled = [];
 
-    // Area average of premultiplied pixels: each target pixel takes every source pixel it covers, weighted by the covered fraction.
-    private static RgbaImage BoxDownscale(RgbaImage src, int tw, int th)
+    // Area average of premultiplied pixels: each target pixel takes every source pixel it covers, weighted by the covered fraction. Target
+    // pixel 0 starts (ox, oy) target pixels before the picture and the picture is w by h target pixels, so a part of a target pixel that lies
+    // outside the picture counts as transparent.
+    private static RgbaImage BoxDownscale(RgbaImage src, int tw, int th, double w0, double h0, double ox, double oy)
     {
         byte[] outPx = new byte[tw * th * 4];
-        double kx = (double)src.Width / tw, ky = (double)src.Height / th;
+        double kx = src.Width / w0, ky = src.Height / h0;
         byte[] sp = src.Pixels;
         for (int y = 0; y < th; y++)
         {
-            double y0 = y * ky, y1 = y0 + ky;
+            double y0 = (y - oy) * ky, y1 = y0 + ky;
             for (int x = 0; x < tw; x++)
             {
-                double x0 = x * kx, x1 = x0 + kx;
-                double r = 0, g = 0, b = 0, a = 0, wsum = 0;
-                for (int sy = (int)y0; sy < Math.Min(src.Height, (int)Math.Ceiling(y1)); sy++)
+                double x0 = (x - ox) * kx, x1 = x0 + kx;
+                double r = 0, g = 0, b = 0, a = 0;
+                for (int sy = Math.Max(0, (int)Math.Floor(y0)); sy < Math.Min(src.Height, (int)Math.Ceiling(y1)); sy++)
                 {
                     double wy = Math.Min(sy + 1, y1) - Math.Max(sy, y0);
-                    for (int sx = (int)x0; sx < Math.Min(src.Width, (int)Math.Ceiling(x1)); sx++)
+                    for (int sx = Math.Max(0, (int)Math.Floor(x0)); sx < Math.Min(src.Width, (int)Math.Ceiling(x1)); sx++)
                     {
                         double w = wy * (Math.Min(sx + 1, x1) - Math.Max(sx, x0));
                         int p = ((sy * src.Width) + sx) * 4;
@@ -39,17 +41,16 @@ internal sealed partial class Rasterizer
                         g += sp[p + 1] * al;
                         b += sp[p + 2] * al;
                         a += al;
-                        wsum += w;
                     }
                 }
 
                 int o = ((y * tw) + x) * 4;
-                if (a > 0 && wsum > 0)
+                if (a > 0)
                 {
                     outPx[o] = (byte)Math.Clamp((int)Math.Round(r / a), 0, 255);
                     outPx[o + 1] = (byte)Math.Clamp((int)Math.Round(g / a), 0, 255);
                     outPx[o + 2] = (byte)Math.Clamp((int)Math.Round(b / a), 0, 255);
-                    outPx[o + 3] = (byte)Math.Clamp((int)Math.Round(a / wsum * 255), 0, 255);
+                    outPx[o + 3] = (byte)Math.Clamp((int)Math.Round(a / (kx * ky) * 255), 0, 255);
                 }
             }
         }
@@ -98,20 +99,49 @@ internal sealed partial class Rasterizer
             // A strike is far larger than the glyph is drawn (109 px per em against 16 px text): averaging the covered pixels first
             // keeps the picture smooth where sampling a few of them would give hard stair steps.
             float scale = ScaleOf(_ctm);
-            int tw = Math.Max(1, (int)Math.Round(dst.Width * scale)), th = Math.Max(1, (int)Math.Round(dst.Height * scale));
-            if (img.Width >= 2 * tw || img.Height >= 2 * th)
+            double wide = dst.Width * scale, high = dst.Height * scale;
+            Brush brush;
+            if (wide >= 0.5 && high >= 0.5 && (img.Width >= 2 * wide || img.Height >= 2 * high))
             {
-                if (!_colorGlyphScaled.TryGetValue((face, ids[i], g.Ppem, tw, th), out RgbaImage? small))
+                // Unrotated, the average is taken straight onto the device pixels, so the glyph's ink stays inside the pixels it covers;
+                // scaling to a whole size first and sampling that again would smear it by up to a pixel.
+                bool aligned = _ctm.M12 == 0f && _ctm.M21 == 0f && _ctm.M11 > 0f && _ctm.M22 > 0f;
+                double devX = (dst.X * _ctm.M11) + _ctm.M31, devY = (dst.Y * _ctm.M22) + _ctm.M32;
+                int ox = aligned ? (int)Math.Round((devX - Math.Floor(devX)) * 16) : 0, oy = aligned ? (int)Math.Round((devY - Math.Floor(devY)) * 16) : 0;
+                if (aligned)
                 {
-                    small = BoxDownscale(img, tw, th);
-                    _colorGlyphScaled[(face, ids[i], g.Ppem, tw, th)] = small;
+                    wide = dst.Width * _ctm.M11;
+                    high = dst.Height * _ctm.M22;
+                }
+                else
+                {
+                    wide = Math.Max(1, Math.Round(wide));
+                    high = Math.Max(1, Math.Round(high));
                 }
 
-                img = small;
+                int tw = (int)Math.Ceiling(wide + (ox / 16.0)), th = (int)Math.Ceiling(high + (oy / 16.0));
+                if (!_colorGlyphScaled.TryGetValue((face, ids[i], g.Ppem, wide, high, ox, oy), out RgbaImage? small))
+                {
+                    small = BoxDownscale(img, tw, th, wide, high, ox / 16.0, oy / 16.0);
+                    _colorGlyphScaled[(face, ids[i], g.Ppem, wide, high, ox, oy)] = small;
+                }
+
+                Matrix3x2 toDevice = aligned
+                    ? new Matrix3x2(1, 0, 0, 1, (float)Math.Floor(devX), (float)Math.Floor(devY))
+                    : new Matrix3x2(dst.Width / small.Width, 0, 0, dst.Height / small.Height, dst.X, dst.Y) * _ctm;
+                if (aligned)
+                {
+                    dst = new RectF((float)((Math.Floor(devX) - _ctm.M31) / _ctm.M11), (float)((Math.Floor(devY) - _ctm.M32) / _ctm.M22), small.Width / _ctm.M11, small.Height / _ctm.M22);
+                }
+
+                brush = new ImageSamplerBrush(small, default, toDevice, smooth: true);
+            }
+            else
+            {
+                Matrix3x2 srcToLocal = new(dst.Width / img.Width, 0, 0, dst.Height / img.Height, dst.X, dst.Y);
+                brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
             }
 
-            Matrix3x2 srcToLocal = new(dst.Width / img.Width, 0, 0, dst.Height / img.Height, dst.X, dst.Y);
-            Brush brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero, Math.Clamp(run.Color.A, 0f, 1f));
         }
     }

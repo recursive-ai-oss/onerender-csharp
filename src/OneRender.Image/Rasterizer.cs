@@ -721,6 +721,11 @@ internal sealed partial class Rasterizer : IDisposable
         OneFont.FontMetrics fm = face.Metrics;
         float ascentUnits = fm.Ascender, descentUnits = -fm.Descender;
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
+        Brush solid = Brush.Solid(ToRgba(run.Color));
+        // Glyphs that overlap are composited one after the other, as a browser draws them, rather than as one union: where joined letters
+        // of a cursive script overlap, the edge pixels then come out the same whether the letters share a run or sit in neighbouring runs.
+        // Glyphs that merely touch (a monospaced test font's boxes) stay in one path.
+        float bx0 = float.PositiveInfinity, bx1 = float.NegativeInfinity, by0 = float.PositiveInfinity, by1 = float.NegativeInfinity;
         for (int i = 0; i < ids.Length; i++)
         {
             if (ids[i] == 0)
@@ -745,6 +750,29 @@ internal sealed partial class Rasterizer : IDisposable
             sink.BeginMeasure();
             outline.Write(sink, m);
             sink.EndMeasure();
+            if (run.Blur <= 0f && Math.Min(bx1, sink.MaxX) - Math.Max(bx0, sink.MinX) > 0.05f && Math.Min(by1, sink.MaxY) - Math.Max(by0, sink.MinY) > 0.05f)
+            {
+                Path batch = pb.Build();
+                if (!batch.IsEmpty)
+                {
+                    DrawPath(solid, batch, IntersectionRule.NonZero);
+                }
+
+                pb = new PathBuilder();
+                sink = new GlyphSink(pb);
+                sink.BeginMeasure();
+                outline.Write(sink, m);
+                sink.EndMeasure();
+                bx0 = float.PositiveInfinity;
+                bx1 = float.NegativeInfinity;
+                by0 = float.PositiveInfinity;
+                by1 = float.NegativeInfinity;
+            }
+
+            bx0 = Math.Min(bx0, sink.MinX);
+            bx1 = Math.Max(bx1, sink.MaxX);
+            by0 = Math.Min(by0, sink.MinY);
+            by1 = Math.Max(by1, sink.MaxY);
             sink.SetZones(baseline, ascentUnits * scale, descentUnits * scale);
             outline.Write(sink, m);
         }
@@ -772,7 +800,7 @@ internal sealed partial class Rasterizer : IDisposable
             return;
         }
 
-        Brush brush = Brush.Solid(ToRgba(run.Color));
+        Brush brush = solid;
         DrawPath(brush, path, IntersectionRule.NonZero);
         if (run.SyntheticBold)
         {
@@ -906,7 +934,7 @@ internal sealed partial class Rasterizer : IDisposable
         private bool _fit;
         private float _top, _topTo, _bottom, _bottomTo;
 
-        public float MinY = float.PositiveInfinity, MaxY = float.NegativeInfinity;
+        public float MinY = float.PositiveInfinity, MaxY = float.NegativeInfinity, MinX = float.PositiveInfinity, MaxX = float.NegativeInfinity;
 
         /// <summary>The y of the points' origin: points arrive relative to it and the grid fitting works on absolute rows.</summary>
         public float OffY;
@@ -918,6 +946,17 @@ internal sealed partial class Rasterizer : IDisposable
             _measure = true;
             MinY = float.PositiveInfinity;
             MaxY = float.NegativeInfinity;
+            MinX = float.PositiveInfinity;
+            MaxX = float.NegativeInfinity;
+        }
+
+        private void TrackX(float x)
+        {
+            if (_measure)
+            {
+                MinX = MathF.Min(MinX, x);
+                MaxX = MathF.Max(MaxX, x);
+            }
         }
 
         public void EndMeasure() => _measure = false;
@@ -960,6 +999,7 @@ internal sealed partial class Rasterizer : IDisposable
         public void MoveTo(float x, float y)
         {
             float t = Y(y);
+            TrackX(x);
             if (!_measure)
             {
                 b.MoveTo(x, t);
@@ -969,6 +1009,7 @@ internal sealed partial class Rasterizer : IDisposable
         public void LineTo(float x, float y)
         {
             float t = Y(y);
+            TrackX(x);
             if (!_measure)
             {
                 b.LineTo(x, t);
@@ -978,6 +1019,8 @@ internal sealed partial class Rasterizer : IDisposable
         public void QuadTo(float cx, float cy, float x, float y)
         {
             float c = Y(cy), t = Y(y);
+            TrackX(cx);
+            TrackX(x);
             if (!_measure)
             {
                 b.QuadraticBezierTo(cx, c, x, t);
@@ -987,6 +1030,9 @@ internal sealed partial class Rasterizer : IDisposable
         public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y)
         {
             float c1 = Y(c1y), c2 = Y(c2y), t = Y(y);
+            TrackX(c1x);
+            TrackX(c2x);
+            TrackX(x);
             if (!_measure)
             {
                 b.CubicBezierTo(c1x, c1, c2x, c2, x, t);

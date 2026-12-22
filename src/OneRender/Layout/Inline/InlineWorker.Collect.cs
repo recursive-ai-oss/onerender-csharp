@@ -48,7 +48,6 @@ internal sealed partial class InlineWorker
         EmergencyMeasure = 4,
         Rtl = 8,
         Br = 16,
-        WsPercent = 32,
         NoEdge = 64,
         Abs = 128,
 
@@ -74,7 +73,7 @@ internal sealed partial class InlineWorker
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
         public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
-        public double Ws;    // word-spacing (px, or percent when WsPercent)
+        public double Ws;    // word-spacing in px
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
@@ -239,7 +238,28 @@ internal sealed partial class InlineWorker
         }
 
         int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length && char.IsLowSurrogate(s[after + 1]) ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
-        return IsEastAsianFwh(a) && IsEastAsianFwh(b) && !IsHangul(a) && !IsHangul(b);
+        if (IsHangul(a) || IsHangul(b))
+        {
+            return false;
+        }
+
+        // Text 4 leaves the rule to the user agent. The reference browser also removes a break next to a fullwidth, wide or halfwidth
+        // punctuation mark, symbol or space (U+3002, U+FF5E, U+3000, ...) whatever the character on its other side is; a break
+        // between such text and Latin letters, digits or currency signs still stays a space (evidence: docs/layout-conventions.md).
+        return IsEastAsianFwh(a) && IsEastAsianFwh(b) || IsWideNonLetter(a) || IsWideNonLetter(b);
+    }
+
+    private static bool IsWideNonLetter(int cp)
+    {
+        if (!IsEastAsianFwh(cp))
+        {
+            return false;
+        }
+
+        UnicodeCategory cat = CharUnicodeInfo.GetUnicodeCategory(cp);
+        return cat is not (UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
+            or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter or UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+            or UnicodeCategory.EnclosingMark or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber);
     }
 
     private static bool IsDefaultIgnorable(char c) =>
@@ -658,6 +678,12 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (mode == WhiteSpaceCollapseKind.Discard && c is ' ' or '\t' or '\n' or '\r')
+            {
+                // CSS Text 4 section 3.1: discard removes every document white space character and segment break of the text.
+                continue;
+            }
+
             if (c is ' ' or '\t' or '\n' or '\r')
             {
                 // CSS Text 3 section 2.1: full-width maps a space (after white-space processing) to the ideographic space.
@@ -810,7 +836,8 @@ internal sealed partial class InlineWorker
                 or System.Globalization.UnicodeCategory.ModifierLetter or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.DecimalDigitNumber;
         }
 
-        return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
+        // UAX #29 MidLetter: a middle dot (Catalan "cancel·lar") joins the letters on both sides like an apostrophe does.
+        return last is '\'' or '\u2019' or '\u00B7' or '\u0387' or '\u2027' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
     }
 
     // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.
