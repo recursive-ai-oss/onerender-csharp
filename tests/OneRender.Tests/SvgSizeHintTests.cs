@@ -17,6 +17,8 @@ public class SvgSizeHintTests
     [InlineData("<button style=font-size:15px><svg id=s width=1em height=1em viewBox='0 0 20 20' style=display:block></svg></button>", 15, 15)]
     [InlineData("<svg id=s width=2rem height=10 style=display:block></svg>", 32, 10)]
     [InlineData("<svg id=s width=100 height=50 viewBox='0 0 2 1' style=height:auto;width:60px></svg>", 60, 30)]
+    [InlineData("<div style=zoom:2><svg id=s width=50 height=40px style=display:block></svg></div>", 50, 40)]
+    [InlineData("<div style=zoom:2;font-size:10px><svg id=s width=3em height=2rem style=display:block></svg></div>", 30, 32)]
     public void AttributesSizeTheBox(string html, double width, double height)
     {
         InteractivePage p = Page("<!doctype html>" + html);
