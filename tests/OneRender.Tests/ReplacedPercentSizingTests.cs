@@ -33,8 +33,12 @@ public class ReplacedPercentSizingTests
     [Fact]
     public void PercentMaxHeightOfReplacedContentCapsTheContainerWidth()
     {
-        var m = Lay("<div style='display:flex;flex-direction:column;width:100px;height:100px;align-items:center'><div style='max-height:100%'><svg width='200' height='200' style='max-height:100%'></svg></div></div>");
+        var m = Lay("<div style='display:flex;flex-direction:column;width:100px;height:100px;align-items:center'><div style='max-height:100%'><canvas width='200' height='200' style='max-height:100%'></canvas></div></div>");
         Assert.Equal(100, m["0/1/0/0"].Width, 6);
+
+        // The width attribute of an svg is a presentational hint (SVG 2 section 8.2), so it is a CSS width and the ratio does not change it.
+        m = Lay("<div style='display:flex;flex-direction:column;width:100px;height:100px;align-items:center'><div style='max-height:100%'><svg width='200' height='200' style='max-height:100%'></svg></div></div>");
+        Assert.Equal(200, m["0/1/0/0"].Width, 6);
     }
 
     // CSS Tables 3 §3.6: a cell with a percentage height in a one-row table of specified height is as tall as that row, so a percentage
