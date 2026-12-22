@@ -6,6 +6,7 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Painting;
+using OneRender.Tree;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
 using Xunit;
@@ -90,6 +91,34 @@ public class InteractionCostTests
         Assert.True(null == fresh.FirstDifferenceByWalk(hp.Fragments), what + ": " + fresh.FirstDifferenceByWalk(hp.Fragments));
     }
 
+    // An update in place gives a new box a fresh number, where a rebuild numbers in document order: nodes are compared by their place in the tree.
+    private static bool SamePlace(StyledNode a, StyledNode b)
+    {
+        while (!a.IsNull && !b.IsNull)
+        {
+            if (a.Kind != b.Kind || a.SourceIndex != b.SourceIndex || Position(a) != Position(b))
+            {
+                return false;
+            }
+
+            a = a.Parent;
+            b = b.Parent;
+        }
+
+        return a.IsNull && b.IsNull;
+    }
+
+    private static int Position(StyledNode n)
+    {
+        int k = 0;
+        for (StyledNode c = n.Parent.IsNull ? n : n.Parent.FirstChild; !c.IsNull && c != n; c = c.NextSibling)
+        {
+            k++;
+        }
+
+        return k;
+    }
+
     private static void SameHits(InteractivePage a, InteractivePage b, string what)
     {
         for (double y = 0; y < H; y += 11)
@@ -98,7 +127,7 @@ public class InteractionCostTests
             {
                 bool h1 = a.Hits.HitTest(x, y, out HitResult r1);
                 bool h2 = b.Hits.HitTest(x, y, out HitResult r2);
-                Assert.True(h1 == h2 && (!h1 || (r1.Element.Index == r2.Element.Index && r1.TextOffset == r2.TextOffset && r1.LocalX == r2.LocalX && r1.LocalY == r2.LocalY)), $"{what}: hit at {x},{y}");
+                Assert.True(h1 == h2 && (!h1 || (SamePlace(r1.Element, r2.Element) && r1.TextOffset == r2.TextOffset && r1.LocalX == r2.LocalX && r1.LocalY == r2.LocalY)), $"{what}: hit at {x},{y}");
             }
         }
     }
