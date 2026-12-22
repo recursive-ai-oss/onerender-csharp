@@ -909,6 +909,22 @@ internal sealed partial class InlineWorker
         // ---- alignment and justification (CSS Text 3 §7)
         double total = 0;
         int seps = 0;
+        int lastTab = -1;
+        for (int i = _pn - 1; i >= 0 && lastTab < 0; i--)
+        {
+            if (_pc[i].Kind == PK.Tab)
+            {
+                lastTab = i;
+            }
+        }
+
+        for (int i = 0; i < lastTab; i++)
+        {
+            // CSS Text 3 section 7.3 and 7.1: tab stops keep lining up when a line is justified, so a tab takes up whatever the text
+            // before it would have gained: only the separators after the last tab on the line expand.
+            _pc[i].Seps = 0;
+        }
+
         for (int i = 0; i < _pn; i++)
         {
             total += _pc[i].W;
@@ -942,6 +958,10 @@ internal sealed partial class InlineWorker
         }
 
         double hang = TrailingHang(total, lineW - indent, lastLine, ref seps, ta == 3);
+        if (hang > 0)
+        {
+            ResetHangLevels(baseRtl);
+        }
 
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
@@ -972,21 +992,25 @@ internal sealed partial class InlineWorker
         // The hanging glyphs lie outside the aligned content: on the left, that is the line's start in left-to-right text and its end otherwise.
         x0 -= baseRtl ? hangEnd : hangStart;
         bool hangInMarker = false;
+        bool hangRtlRun = false;
         for (int i = _pn - 1; i >= 0 && hang > 0; i--)
         {
             if (_pc[i].Kind != PK.Close)
             {
                 hangInMarker = (_boxes.Make(_pc[i].Owner).Flags & BoxTraits.RichMarker) != 0;
+                hangRtlRun = (_pc[i].Level & 1) != 0 && baseRtl;
                 break;
             }
         }
 
-        if (baseRtl && hang > 0 && (hangInMarker || ta == 3))
+        _hangClipLeft = double.NegativeInfinity;
+        if (baseRtl && hang > 0 && (hangInMarker || ta == 3 || hangRtlRun))
         {
             // CSS Text 3 section 4.1.3 (the space after an inside marker) and CSS Text 4 section 4.3.2 (justified lines): a hanging space
             // lies past the line end, which in a right-to-left paragraph is its left; the content keeps its aligned place and the space
             // hangs outside it.
             x0 -= hang;
+            _hangClipLeft = x0 + hang; // the hanging spaces at the line's left end are not scrollable overflow
         }
 
         if (extra > 0)
@@ -1112,7 +1136,7 @@ internal sealed partial class InlineWorker
             }
         }
 
-        AddOverflow(x0, 0, Math.Max(0, Math.Min(x, _hangClip) - x0), lineH); // text that runs past the line end
+        AddOverflow(Math.Max(x0, _hangClipLeft), 0, Math.Max(0, Math.Min(x, _hangClip) - Math.Max(x0, _hangClipLeft)), lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = hold;
         double ox = _holdX, oy = _holdY;
@@ -1343,7 +1367,7 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            AddOverflow(minX, top, Math.Max(0, Math.Min(maxX, _hangClip) - minX), h);
+            AddOverflow(Math.Max(minX, _hangClipLeft), top, Math.Max(0, Math.Min(maxX, _hangClip) - Math.Max(minX, _hangClipLeft)), h);
         }
         else if (maxX > 0)
         {
@@ -1533,7 +1557,7 @@ internal sealed partial class InlineWorker
             double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl) + AutoAfter(in el, in cl);
             if ((fl & CfWordSep) != 0)
             {
-                ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;
+                ex += el.Ws;
                 if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
                 {
                     ex += sepExtra;

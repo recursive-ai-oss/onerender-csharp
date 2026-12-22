@@ -48,7 +48,6 @@ internal sealed partial class InlineWorker
         EmergencyMeasure = 4,
         Rtl = 8,
         Br = 16,
-        WsPercent = 32,
         NoEdge = 64,
         Abs = 128,
 
@@ -74,7 +73,7 @@ internal sealed partial class InlineWorker
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
         public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
-        public double Ws;    // word-spacing (px, or percent when WsPercent)
+        public double Ws;    // word-spacing in px
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker

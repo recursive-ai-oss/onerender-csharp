@@ -78,7 +78,7 @@ internal sealed partial class InlineWorker
 
         if ((flags & CfWordSep) != 0)
         {
-            adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;
+            adv += e.Ws;
         }
 
         return adv;
@@ -204,16 +204,32 @@ internal sealed partial class InlineWorker
                 }
 
                 case EK.Float:
-                    el.W2 = wTrim; // how much of the line is before the float, for the "does it fit here" test
+                    // How much of the line is before the float, for the "does it fit here" test. With nothing but the indent before it the float
+                    // is first on the line, and the indent belongs to the line that comes after it (CSS Text 3 section 9.1: it is the line's own).
+                    el.W2 = placed > 0 ? wTrim : Math.Max(0, wTrim - indent);
                     e++;
                     c = 0;
                     break;
                 case EK.Tab:
                 {
                     double tabW = TabAdvance(in el, w - tabBase);
-                    w += tabW;
                     ref readonly ComputedValues tv = ref V(el.Box);
-                    if (tv.TextWrapMode == TextWrapModeKind.Wrap && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
+                    bool tabWraps = tv.TextWrapMode == TextWrapModeKind.Wrap;
+                    if (tabWraps && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
+                    {
+                        // UAX #14 gives a break after a tab, so a run of tabs can wrap between its members.
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
+                    }
+
+                    if (tabWraps && tv.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Preserve && placed > 0 && candE >= 0 && w + tabW > avail + Eps)
+                    {
+                        // CSS Text 4 section 4.3.2: with break-spaces a tab does not hang, so it takes room like a character and wraps with it.
+                        SetEnd(candE, candC, false, candHy, candW);
+                        return;
+                    }
+
+                    w += tabW;
+                    if (tabWraps && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
                     {
                         // CSS Text 4 section 4.3.2: a preserved tab at the end of a wrapping line hangs like the preserved spaces.
                         condTail += tabW;
