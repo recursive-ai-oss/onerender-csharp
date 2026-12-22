@@ -9,7 +9,7 @@ internal static partial class ComputedValueText
     private static readonly string[] Overflows = ["visible", "hidden", "clip", "scroll", "auto"];
     private static readonly string[] ClipMarginBoxes = ["padding-box", "content-box", "border-box"];
     private static readonly string[] VerticalAligns = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
-    private static readonly string[] Collapses = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
+    private static readonly string[] Collapses = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces", "discard"];
     private static readonly string[] TextTransforms = ["none", "capitalize", "uppercase", "lowercase"];
     private static readonly string[] WordBreaks = ["normal", "break-all", "keep-all", "break-word", "auto-phrase", "manual"];
     private static readonly string[] OverflowWraps = ["normal", "break-word", "anywhere"];
@@ -217,7 +217,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextAlignLast: return AlignLasts[(int)v.TextAlignLast];
             case PropertyId.TextJustify: return Justifies[(int)v.TextJustify];
             case PropertyId.FlexDirection: return v.FlexDirection switch { FlexDirectionKind.RowReverse => "row-reverse", FlexDirectionKind.Column => "column", FlexDirectionKind.ColumnReverse => "column-reverse", _ => "row" };
-            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", _ => "nowrap" };
+            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", FlexWrapKind.Balance => "balance", FlexWrapKind.BalanceReverse => "balance wrap-reverse", _ => "nowrap" };
             case PropertyId.FlexGrow: return CssText.Number(v.FlexGrow);
             case PropertyId.FlexShrink: return CssText.Number(v.FlexShrink);
             case PropertyId.FlexBasis: return v.FlexBasisContent ? "content" : v.FlexBasis.ToCss();

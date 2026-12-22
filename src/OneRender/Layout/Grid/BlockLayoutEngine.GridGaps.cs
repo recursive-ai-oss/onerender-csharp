@@ -208,8 +208,11 @@ public sealed partial class BlockLayoutEngine
 
             int ta = s.Live[g], tn = s.Live[g + 1];
             double center = ((ax.End[ta] + ax.Start[tn]) / 2) - orgA;
-            int idx = g;
-            double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
+            // A subgrid's items are placed mirrored when the grid that owns its tracks is right-to-left, whatever its own direction.
+            bool mirrorX = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : rtl;
+            // The value list follows the subgrid's own direction, which runs against the owner's tracks when the two differ.
+            int idx = axis == 0 && mirrorX != rtl ? la - 2 - g : g;
+            double cross = axis == 0 ? offX + (mirrorX ? cw - center : center) : offY + center;
             bool flip = axis == 1 && rtl;
             _gaps.Emit(_out, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw, ax.Start[tn] - ax.End[ta]);
         }

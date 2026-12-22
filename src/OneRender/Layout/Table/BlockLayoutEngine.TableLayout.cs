@@ -128,6 +128,36 @@ public sealed partial class BlockLayoutEngine
         }
 
         double gridTop = y;
+        if (_frames[ni].WrapperHeight && !double.IsNaN(specH))
+        {
+            // CSS Tables 3 §3: a height the flex algorithm gave the table is the wrapper box's, which holds the captions; the grid takes
+            // what they leave.
+            double bottomCaptions = 0;
+            for (int i = 0; i < L.CaptionCount; i++)
+            {
+                Box cap = _boxes.Make(L.Captions[i]);
+                if (cap.Values.CaptionSide != CaptionSideKind.Bottom)
+                {
+                    continue;
+                }
+
+                FragmentMark mark = _out.Mark(tableFragment);
+                int absMark = _absCount;
+                Fragment cf = RunIndependent(cap, tableFragment, borderW, double.NaN, out Insets cm);
+                if (!cf.IsNull)
+                {
+                    bottomCaptions += _out.BorderBoxOf(cf.Index).Height + cm.Top + cm.Bottom;
+                }
+
+                _out.Truncate(mark);
+                MemoTruncate(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
+                _absCount = absMark;
+            }
+
+            specH = Math.Max(0, specH - gridTop - bottomCaptions);
+        }
+
         int visibleRows = 0;
         for (int r = 0; r < R; r++)
         {

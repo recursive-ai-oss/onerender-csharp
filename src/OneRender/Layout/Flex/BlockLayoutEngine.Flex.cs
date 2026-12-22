@@ -29,6 +29,10 @@ public sealed partial class BlockLayoutEngine
     private const int NeedCrossTrial = 128;
     private const int ScrollFlag = 256;
     private const int ReplacedFlag = 512;
+    private const int CollapsedFlag = 8192;
+    private const int TableMinFlag = 16384;
+    private const int TableCapFlag = 32768;
+    private const int MinKeywordFlag = 65536;
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;
@@ -57,6 +61,20 @@ public sealed partial class BlockLayoutEngine
         public bool DirRev;
         public bool Wrap;
         public bool WrapRev;
+        public bool Balance;
+
+        // What the equal shares of free space left unshared once cut to the layout grid; the lines of a reversed cross axis keep it at the
+        // far end, where a line of floats would leave it.
+        public double LineSlack;
+
+        // Flexbox §9.4 step 11: some item has visibility: collapse; the algorithm runs a second round without it (Round2) once the first has
+        // measured the struts, with the container's own sizes as the style gave them restored.
+        public bool Collapsing;
+        public bool Round2;
+        public bool Restart;
+        public double MainSize0;
+        public double CrossSize0;
+        public int MinLines;
         public bool Rtl;
 
         // CSS Box 4 section 3.3 (margin-trim): which margins of the items at the container's edges are discarded, in flow coordinates:
@@ -73,6 +91,7 @@ public sealed partial class BlockLayoutEngine
 
         public double CW;
         public double SpecH;
+        public double PctH;
         public double MinH;
         public double MaxH;
         public double MainSize;
@@ -108,6 +127,9 @@ public sealed partial class BlockLayoutEngine
         public double Base;
         public double Hypo;
         public double MinM, MaxM;
+        public double MinExplicit;
+        public double TableDef;
+        public double TrialCaps;
         public double Target;
         public double CrossStyle;
         public double MinC, MaxC;
@@ -122,6 +144,7 @@ public sealed partial class BlockLayoutEngine
         public double X, Y;
         public double FinalW, FinalH;
         public double BaseAbove, BaseBelow;
+        public double Strut;
     }
 
     private struct FlexLine
@@ -267,6 +290,14 @@ public sealed partial class BlockLayoutEngine
                     }
 
                     FlexCrossAndPlace(fi);
+                    if (_fx[fi].Restart)
+                    {
+                        _fx[fi].Restart = false;
+                        _fx[fi].Phase = PhaseBase;
+                        _fx[fi].Cursor = 0;
+                        continue;
+                    }
+
                     _fx[fi].Phase = _fx[fi].Trial ? PhaseClose : PhaseFinal;
                     _fx[fi].Cursor = 0;
                     continue;
@@ -331,6 +362,12 @@ public sealed partial class BlockLayoutEngine
         {
             int idx = _fx[fi].ItemStart + _fx[fi].Cursor++;
             ref FlexItem it = ref _items[idx];
+            if ((it.Flags & CollapsedFlag) != 0)
+            {
+                // Flexbox §4.4: a collapsed item is removed from rendering; only its strut remains.
+                continue;
+            }
+
             if (!FlexLayoutItem(top, fi, idx, false, it.FinalW, it.FinalH))
             {
                 return false;
@@ -347,7 +384,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexFrame f0 = ref _fx[fi];
             // The memo keeps first baselines only, so an item that aligns on its last baseline is always measured.
-            if ((_items[idx].Flags & LastBaselineFlag) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
+            if ((_items[idx].Flags & (LastBaselineFlag | TableCapFlag)) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
             {
                 _items[idx].TrialH = rh;
                 _items[idx].TrialBase = rb;
@@ -414,19 +451,48 @@ public sealed partial class BlockLayoutEngine
 
         fx.Pending = false;
         ref FlexItem it = ref _items[fx.CurItem];
+        if (!double.IsNaN(baseline) && (it.Flags & BaselineFlag) != 0 && fx.Row
+            && (_boxes.Make(_frames[pi].Box).Values.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(it.Box).Values.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            // Flexbox 1 §8.5: an item whose inline axis is orthogonal to the container's has no baseline in the cross axis; one is
+            // synthesized from its border box instead.
+            baseline = double.NaN;
+        }
+
         if (fx.Mode == ModeTrial)
         {
             it.TrialH = h;
             it.TrialBase = baseline;
             it.TrialBaseLast = baseline;
-            if ((it.Flags & LastBaselineFlag) != 0)
+            if ((it.Flags & LastBaselineFlag) != 0 && !double.IsNaN(baseline))
             {
                 // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
                 Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
                 it.TrialBaseLast = measured.IsNull ? double.NaN : LastBaselineFromFragment(measured, h);
             }
 
-            MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            if ((it.Flags & TableCapFlag) != 0)
+            {
+                // A table's length sizes its grid; the captions sit outside it, in the wrapper the flex item is (CSS Tables 3 section 3).
+                Fragment tf = _out.FragmentOf(_boxes.Make(it.Box));
+                double caps = 0;
+                if (!tf.IsNull)
+                {
+                    for (Fragment ch = tf.FirstChild; !ch.IsNull; ch = ch.NextSibling)
+                    {
+                        if (ch.Kind == FragmentKind.Box && ch.Box.Context == FormattingContext.TableCaption)
+                        {
+                            caps += ch.BorderBox.Height;
+                        }
+                    }
+                }
+
+                it.TrialCaps = caps;
+            }
+            else
+            {
+                MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
+            }
             _out.Truncate(fx.Mark);
             MemoTruncate(fx.Mark.Count);
             _frag.DropPlansFrom(fx.Mark.Count);
@@ -454,6 +520,17 @@ public sealed partial class BlockLayoutEngine
                     ovB = h;
                 }
 
+                // Overflow 3 §2.2: the scrollable overflow of a scroll container holds the margin areas of its flex items too, so its end padding
+                // follows an item's far margin edge rather than its border edge.
+                ref readonly ComputedValues mv = ref _boxes.Make(it.Box).Values;
+                if ((p.Flags & FrameFlags.ScrollContainer) != 0)
+                {
+                    ovL = Math.Min(ovL, -Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
+                    ovT = Math.Min(ovT, -Math.Max(0, MarginPx(mv.MarginTop, fx.CW)));
+                    ovR = Math.Max(ovR, w + Math.Max(0, MarginPx(mv.MarginRight, fx.CW)));
+                    ovB = Math.Max(ovB, h + Math.Max(0, MarginPx(mv.MarginBottom, fx.CW)));
+                }
+
                 p.OvL = Math.Min(p.OvL, px + dx + ovL);
                 p.OvT = Math.Min(p.OvT, py + dy + ovT);
                 p.OvR = Math.Max(p.OvR, px + dx + ovR);
@@ -462,7 +539,7 @@ public sealed partial class BlockLayoutEngine
                 double inflow = py + h + MarginPx(_boxes.Make(it.Box).Values.MarginBottom, fx.CW);
                 p.InflowEnd = double.IsNaN(p.InflowEnd) ? inflow : Math.Max(p.InflowEnd, inflow);
                 p.InflowEndX = Math.Max(p.InflowEndX, px + w + MarginPx(_boxes.Make(it.Box).Values.MarginRight, fx.CW));
-                p.InflowStartX = Math.Min(p.InflowStartX, px);
+                p.InflowStartX = Math.Min(p.InflowStartX, px - Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
                 p.InflowStartY = Math.Min(p.InflowStartY, py);
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {

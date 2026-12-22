@@ -6,10 +6,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Flexbox: `flex-wrap: balance` and `flex-line-count`, and `-webkit-box-align` on `-webkit-box` containers (CSS Flexbox 2, Compatibility Standard).
 - `InteractivePage.PointerSelectsText` (off by default): the page selects its text under the pointer as a browser does. A press on non-editable text places a caret without focusing a host, a drag or Shift extends it, a double press selects a word (UAX #29) and a triple press the paragraph, and a press on empty page area removes the selection. With it off nothing changes.
 
 ### Fixed
 
+- Flexbox: tables as flex items (captions, content floor), `visibility: collapse` items, baselines of wrapped and orthogonal items, stretched replaced items with an aspect ratio, intrinsic sizes of wrapping columns, safe and writing-mode-relative alignment, automatic minimums of form controls, and scrollable overflow that holds item margins (CSS Flexbox 1).
+- Grid: a grid takes its first baseline from a subgrid in its first row (CSS Grid 2 section 6.2).
+- Gap decorations: rules in grid lanes, subgrids and multi-column rows under right-to-left, reversed filling, spanners and `column-height` rows (CSS Gaps 1); an absolutely positioned box stays off the scroll bars of its containing block.
+- A wavy text decoration keeps one wave across the elements inside the box that declares it, and an overline skips glyph ink as an underline does.
+- A vertical right-to-left document starts at its right edge and scrolls to the content left of it.
+- An SVG `foreignObject` is not a size query container.
+- A list item without a `dir` attribute aligns its text by its parent's direction (`text-align: match-parent`).
+- No resize handle on generated content, and the handle stays above composited content of its box.
+- A colour bitmap glyph scaled down is averaged straight onto the device pixels, so its ink no longer spreads up to a pixel past where the glyph is.
+- `font-variant-position: sub | super` synthesizes a smaller, shifted run again when the font lacks the glyphs, as CSS Fonts 4 requires (`font-synthesis-position: none` turns it off).
 - Real pages lay out closer to the reference browser: a list item with no line of its own is as tall as its marker line; a line holding only a `wbr` exists; an input button takes a specified height smaller than its line; a font size relative to a keyword follows the family into and out of `monospace`; a broken image with alt text takes its width and height when it is a block, and in quirks mode; the element boxes of SVG definitions and of SVG elements that draw nothing are reported; an empty `contenteditable` box is one line tall, so it can be clicked into.
 - A colour emoji font the host supplies only through `ISystemFontProvider.FindFallback` (no installed-emoji answer, no registered face) draws emoji-presentation clusters whole, as a font in `font-family` or the registered emoji set does (UTS #51 section 4): `U+2764 U+FE0F` is the red heart and `U+1F44D U+1F3FD` one skin-toned thumb, where a text face covering the base character took them (a black heart, and a thumb beside a flat brown square). The fallback face is used only when it has colour glyphs (COLR, CBDT, sbix or SVG) and covers the whole cluster.
 - Text of several runs of colour glyphs drawn from paint graphs (COLR version 1) in one box, apart by text in another face (`😀 ❤️ 🇺🇸`), no longer fails with "Item id … is used twice in one list": the invisible text-carrying group of one run took the id of the next run's carrier.

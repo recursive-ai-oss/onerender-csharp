@@ -59,7 +59,10 @@ public sealed partial class BlockLayoutEngine
         {
             // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
             int autoClamp = ClampFrameOf(pi);
-            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || BlockHasLines(c)))
+            bool afterBoxKnown = autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampNotImmediate && _frames[autoClamp].ClampAfterBox >= 0;
+            bool afterBoxClosed = afterBoxKnown && ClampAfterBoxClosed(autoClamp, pi, c.Index);
+            // CSS Overflow 4 section 5.1: a clamp point between two in-flow blocks lets everything up to the end of the first one stay.
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || (afterBoxKnown ? afterBoxClosed : BlockHasLines(c))))
             {
                 ClampReached(autoClamp, pi);
                 return;
@@ -674,9 +677,11 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite)
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite
+            && !(v.FlexGrow == 0 && v.FlexShrink == 0 && !v.FlexBasisContent && v.FlexBasis.IsPx))
         {
-            // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
+            // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for
+            // percentages, except a fully inflexible item, whose main size is its definite flex basis.
             flags |= FrameFlags.PercentHeightIndefinite;
         }
 
@@ -774,9 +779,11 @@ public sealed partial class BlockLayoutEngine
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             ClampNotImmediate = clampNotImmediate,
+            ClampAfterBox = clampNotImmediate ? _probeAfterBox : -1,
             BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
+            WrapperHeight = parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && c.Context == FormattingContext.Table,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
             Flags = flags,
             X = x,

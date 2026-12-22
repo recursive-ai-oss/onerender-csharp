@@ -943,7 +943,10 @@ public sealed partial class Painter
         bool zApplies = positioned || item;
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
-            || v.TopLayerOrder > 0;
+            || v.TopLayerOrder > 0
+            // The resize handle of a scroll container lies above its content, positioned and composited descendants included, as browsers
+            // draw it: such a box paints them inside its own context.
+            || (v.Ext.Resize != 0 && v.Control != Forms.ControlKind.TextArea && (_flags[i] & FlagScroller) != 0 && !_noResizeHandle);
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -2504,7 +2507,7 @@ public sealed partial class Painter
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
             // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
             Box entryBox = _boxes.Make(_tree.BoxOf(entry));
-            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
+            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values) || (entryBox.Values.Position == PositionKind.Absolute && ContainingBlockOf(entry) == a));
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)

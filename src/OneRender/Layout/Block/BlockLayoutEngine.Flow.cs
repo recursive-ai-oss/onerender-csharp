@@ -724,7 +724,8 @@ public sealed partial class BlockLayoutEngine
             _frames[pi].InflowStartX = Math.Min(_frames[pi].InflowStartX, x + rdx - (tv.MarginLeft.Kind == LengthKind.Px ? tv.MarginLeft.Value : 0));
         }
 
-        Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
+        // HTML §15.3.13: the rendered legend sits in the fieldset's border, so the fieldset's baseline is the first line of its content, not the legend's.
+        Attach(pi, x, y2, wd, bh, mb, tv.Control == ControlKind.Legend ? double.NaN : baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
         if (tv.LegendGap > 0)
         {
             // HTML §15.3.13: the fieldset's padding follows its rendered legend; margins after the legend do not merge into it.
@@ -1001,6 +1002,20 @@ public sealed partial class BlockLayoutEngine
             ml = mlAuto ? 0 : mlv;
             mr = mrAuto ? 0 : mrv;
             borderW = Math.Max(ph, containing - ml - mr);
+            if (!exact && containing - ml - mr < ph)
+            {
+                // CSS2 §10.3.3 with §10.4: a width that would be negative becomes 0 and the equality is over-constrained, so the margin at
+                // the end of the line is recomputed: the left one for rtl, which leaves the box against the right edge.
+                if (rtl)
+                {
+                    ml = containing - ph - mr;
+                }
+                else
+                {
+                    mr = containing - ph - ml;
+                }
+            }
+
             return;
         }
 
@@ -1076,6 +1091,12 @@ public sealed partial class BlockLayoutEngine
                 if (double.IsNaN(v))
                 {
                     return double.NaN;
+                }
+
+                if (l.Kind == LengthKind.Percent)
+                {
+                    // A percentage of a length is cut to the layout grid like any computed length.
+                    v = LayoutUnits.Floor(v);
                 }
 
                 return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
