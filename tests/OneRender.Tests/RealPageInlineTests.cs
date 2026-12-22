@@ -42,4 +42,19 @@ public class RealPageInlineTests
         Assert.Equal(width, box.Width, 3);
         Assert.Equal(height, box.Height, 3);
     }
+
+    // Line breaks between ASCII characters and before small kana: the number of lines of the narrowest box that holds the text.
+    [Theory]
+    [InlineData("c++", 1)]
+    [InlineData("a}b", 1)]
+    [InlineData("a/b|c!d", 1)]
+    [InlineData("a?b", 2)]
+    [InlineData("-ab", 2)]
+    [InlineData("a.(b", 2)]
+    [InlineData("a-1", 2)]
+    [InlineData("$-5", 1)]
+    [InlineData("\u3072\u30FC", 2)]
+    [InlineData("\u3072\u3083", 2)]
+    public void TextBreaksWhereTheReferenceBrowserBreaksIt(string text, int lines) =>
+        Assert.Equal(lines * 20, Lay("<div style='width:min-content;line-height:20px'>" + text + "</div>")["0/1/0"].Height, 3);
 }

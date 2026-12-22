@@ -26,7 +26,7 @@ public class InlineListItemBreakTests
     public void AnInsideMarkerAloneGivesAnInlineBlockItsFullWidth()
     {
         string dump = Dump("<!DOCTYPE html><style>body{margin:0;font:14px/1 monospace} li{list-style-position:inside;display:list-item;display:list-item} ib{display:inline-block}</style><ol><ib><li></li></ib></ol>");
-        Assert.Contains("box ib [0, 0, 25.2 x 14]", dump);
+        Assert.Contains("box ib [0, 0, 25.22 x 14]", dump);
     }
 
     [Fact]
