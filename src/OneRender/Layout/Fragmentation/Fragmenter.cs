@@ -186,7 +186,19 @@ internal sealed partial class Fragmenter
     private bool _noWidows;
     private FragmentationKind _kind;
 
-    internal static bool Monolithic(Box b)
+    // CSS Overflow 3 section 3.3: the box whose overflow went to the viewport behaves as if it were visible, so it neither is a scroll
+    // container nor hides what spills past it.
+    private void UseBoxes(BoxTree boxes)
+    {
+        _boxes = boxes;
+        ViewportOverflow.Resolve(boxes, out _, out _, out _viewportSource);
+    }
+
+    private bool ScrollContainer(Box b) => b.Values.IsScrollContainer && b.Index != _viewportSource;
+
+    private bool ClipsBlockOverflow(Box b) => b.Index == _viewportSource ? b.Values.ClipsDescendantPaint : b.Values.ClipsBlockOverflow;
+
+    private bool Monolithic(Box b)
     {
         // §4.1: replaced content and scroll containers have no break points inside; flex, grid and table containers and nested
         // multi-column containers are treated the same until they learn to fragment.
@@ -222,7 +234,7 @@ internal sealed partial class Fragmenter
         if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
             or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
-            return b.Values.IsScrollContainer || b.Values.IsMulticol;
+            return ScrollContainer(b) || b.Values.IsMulticol;
         }
 
         // CSS Flexbox 1 §12: a flex container fragments between its flex lines, and the items fragment inside. Items of one line sit
@@ -230,7 +242,7 @@ internal sealed partial class Fragmenter
         // crosses the break, which is what each item's own fragmentation would do for items that start together.
         if (b.Context is FormattingContext.Flex or FormattingContext.Grid)
         {
-            return b.Values.IsScrollContainer || b.Values.IsMulticol;
+            return ScrollContainer(b) || b.Values.IsMulticol;
         }
 
         // A table caption is a block container: its lines and children break like a block's (CSS Tables 3 §17).
@@ -240,14 +252,14 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues v = ref b.Values;
-        return v.IsScrollContainer || v.IsMulticol;
+        return ScrollContainer(b) || v.IsMulticol;
     }
 
     // A box with size containment and nothing in it is monolithic but its (empty) box can still be cut where it overflows the
     // fragmentainer ("monolithic overflow", CSS Break 4 §4.1): it is walked like an empty box, with a filler that is only used when
     // the box is taller than a fragmentainer. Everything else that is monolithic stays whole.
     private bool IsMono(int frag, Box b) =>
-        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
+        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !ScrollContainer(b) && !b.Values.IsMulticol
             && (b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid) && _t.FirstChildOf(frag) < 0);
 
     private static BreakBits Map(BreakKind k) => k switch

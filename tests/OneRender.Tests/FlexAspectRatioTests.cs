@@ -47,6 +47,16 @@ public class FlexAspectRatioTests
         Assert.Equal(expected, p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Height);
     }
 
+    [Theory]
+    [InlineData("<div id=i style='height:100%'><div style='height:100%'></div></div>")]
+    [InlineData("<figure style='margin:0;width:100%;height:100%'><div id=i style='height:100%'><div style='height:300px;max-height:100%'></div></div></figure>")]
+    public void APercentHeightInAColumnResolvesAgainstTheRatiosHeight(string inner)
+    {
+        InteractivePage p = Ix.Page("<div style='width:600px'><div id=c style='display:flex;flex-direction:column;align-items:center;aspect-ratio:5'>" + inner + "</div></div>", 600, 600);
+        Assert.Equal(120, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Height);
+        Assert.Equal(120, p.Layout.GetBoundingClientRect(Ix.Id(p, "i")).Height);
+    }
+
     [Fact]
     public void APaddedBorderBoxContainerKeepsTheRatioOfItsBorderBox() =>
         Assert.Equal(100, HeightOf("display:flex;box-sizing:border-box;width:200px;padding:10px;aspect-ratio:2"));

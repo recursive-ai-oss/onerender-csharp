@@ -14,6 +14,7 @@
 #   DOTNET               the dotnet executable (default: dotnet from PATH)
 #   FUZZ_TIMEOUT         per-input timeout in seconds (default 10)
 #   FUZZ_RSS_MB          memory limit in MB (default 1024)
+#   FUZZ_REPLAY_LIMIT    seconds allowed for replaying the saved corpus, before <seconds> starts (default 300)
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,8 +90,10 @@ mkdir -p "$corpus" "$findings"
 dirs=("$corpus")
 [[ -z "$extra" ]] || dirs+=("$extra")
 
-# Run. -max_total_time bounds the run; crashes, hangs and out-of-memory inputs are written to the findings folder.
-ONERENDER_FUZZ_TARGET="$target" ONERENDER_FUZZ_WORK="$work" "$host" \
+# Run: the corpus is replayed, then new inputs are tried for the seconds asked for (bounded.sh). Crashes, hangs and out-of-memory
+# inputs are written to the findings folder.
+source "$root/fuzz/bounded.sh"
+ONERENDER_FUZZ_TARGET="$target" ONERENDER_FUZZ_WORK="$work" fuzz_bounded "$seconds" "$work/$target.fuzz.log" "$host" \
   --target_path="$(command -v "$dotnet_bin")" --target_arg="$bin/OneRender.Fuzz.dll" \
-  -max_total_time="$seconds" -timeout="${FUZZ_TIMEOUT:-10}" -rss_limit_mb="${FUZZ_RSS_MB:-1024}" \
+  -timeout="${FUZZ_TIMEOUT:-10}" -rss_limit_mb="${FUZZ_RSS_MB:-1024}" \
   -max_len="$maxlen" -artifact_prefix="$findings/" -print_final_stats=1 "$@" "${dirs[@]}"

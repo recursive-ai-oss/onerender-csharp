@@ -308,6 +308,26 @@ public sealed partial class BoxTree
         return (byte)(below | OwnHazard(b));
     }
 
+    /// <summary>
+    /// True when nothing below the box reaches outside it, whatever the box itself does: what a positioned box's own layout depends on, its place
+    /// among the boxes around it left aside.
+    /// </summary>
+    internal bool HoldsItsContent(int box)
+    {
+        byte below = 0;
+        for (int c = _first[box]; c >= 0; c = _next[c])
+        {
+            below |= _hazard[c];
+        }
+
+        if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(box))
+        {
+            below = (byte)(below & ~HazardLooseAbsolute);
+        }
+
+        return SelfContained(below);
+    }
+
     // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
     // decides it. Inline boxes and table parts are left out: the hazard is then cleared at a block around them.
     private bool HoldsAbsolutes(int b)
@@ -356,7 +376,7 @@ public sealed partial class BoxTree
     }
 
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
-    private static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
+    internal static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
         a.Display == b.Display
         && a.IsOutOfFlow == b.IsOutOfFlow
         && a.WhiteSpaceCollapse == b.WhiteSpaceCollapse

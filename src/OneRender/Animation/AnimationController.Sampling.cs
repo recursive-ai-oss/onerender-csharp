@@ -229,17 +229,7 @@ internal sealed partial class AnimationController
                 return MotionLevel.None;
             }
 
-            overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
-            foreach (KeyValuePair<string, string> kv in e.CustomNow!)
-            {
-                bool transition = false;
-                for (int i = 0; i < e.Transitions.Count && !transition; i++)
-                {
-                    transition = string.Equals(e.Transitions[i].CustomName, kv.Key, StringComparison.Ordinal);
-                }
-
-                overrides.Set(node, kv.Key, kv.Value, transition ? RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Transition : RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
-            }
+            overrides = CustomOverridesOf(e, node);
 
             int parent = tree.ParentOf(e.NodeIndex);
             var declarations = new OneHtmlSource();
@@ -250,6 +240,7 @@ internal sealed partial class AnimationController
         e.CustomApplied = running;
         RememberCustomValues(e, running);
         MotionLevel level = MotionLevel.None;
+        ComputedValues was = row;
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
@@ -266,8 +257,43 @@ internal sealed partial class AnimationController
             }
         }
 
+        NoteStructure(in was, in row);
         MotionLevel below = ApplyCustomFollowers(table, e, overrides, running);
         return below > level ? below : level;
+    }
+
+    private static RecursiveAI.OneHtml.Css.CustomPropertyOverrides CustomOverridesOf(ElementEffects e, RecursiveAI.OneHtml.Node node)
+    {
+        var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+        foreach (KeyValuePair<string, string> kv in e.CustomNow!)
+        {
+            bool transition = false;
+            for (int i = 0; i < e.Transitions.Count && !transition; i++)
+            {
+                transition = string.Equals(e.Transitions[i].CustomName, kv.Key, StringComparison.Ordinal);
+            }
+
+            overrides.Set(node, kv.Key, kv.Value, transition ? RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Transition : RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+        }
+
+        return overrides;
+    }
+
+    // Followers made again between two samples start from their cascaded styles, and a sample that finds the same values does nothing, so
+    // they take the running values of the last sample here.
+    private void ResolveCustomFollowers(StyledTree tree, ElementEffects e)
+    {
+        if (!e.CustomApplied || e.CustomNow is not { Count: > 0 })
+        {
+            return;
+        }
+
+        int sourceIndex = tree.SourceIndexOf(e.NodeIndex);
+        RecursiveAI.OneHtml.Node node = sourceIndex < 0 || _styles.IsNull ? default : _styles.Document.GetNode(sourceIndex);
+        if (!node.IsNull && node.IsElement)
+        {
+            ApplyCustomFollowers(tree.Styles, e, CustomOverridesOf(e, node), true);
+        }
     }
 
     private static bool SameCustomValues(ElementEffects e)
@@ -358,6 +384,7 @@ internal sealed partial class AnimationController
             }
 
             ref ComputedValues target = ref table.MutableRow(e.FollowerRows[f]);
+            ComputedValues was = target;
             for (int i = 0; i < Properties.Count; i++)
             {
                 var id = (PropertyId)i;
@@ -373,9 +400,25 @@ internal sealed partial class AnimationController
                     level = l;
                 }
             }
+
+            NoteStructure(in was, in target);
         }
 
         return level;
+    }
+
+    // Set when a sample wrote, into a row the boxes were generated from, a value that asks for other boxes (a custom property behind display,
+    // position or float). During a recalculation rows are fresh and the tree records the change, so the boxes are compared there.
+    private bool _structureStale;
+
+    private void NoteStructure(in ComputedValues was, in ComputedValues now) => _structureStale |= !_preserveRows && !BoxTree.SameStructure(in was, in now);
+
+    /// <summary>True, once, when samples since the last call changed which boxes the rows ask for.</summary>
+    internal bool TakeStructureStale()
+    {
+        bool stale = _structureStale;
+        _structureStale = false;
+        return stale;
     }
 
     private MotionLevel SampleTransition(StyleTable table, ElementEffects e, TransitionInstance t, double now, ref ComputedValues row, in InterpolationContext ctx, out bool done)

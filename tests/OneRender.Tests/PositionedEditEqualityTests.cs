@@ -125,4 +125,86 @@ public class PositionedEditEqualityTests
             AssertSameAsFresh(p, md, "seed " + seed + " step " + step + " " + id + " " + what);
         }
     }
+
+    private const string Styles = "<style>.box{position:absolute;left:8px;width:200px;height:60px}.fit{position:absolute}.tall{position:absolute;width:180px}"
+        + ".ins{position:absolute;top:2px;bottom:2px;left:2px;right:2px}.fx{display:flex;gap:4px}.gr{display:grid;grid-template-columns:auto 1fr}"
+        + ".col{display:flex;flex-direction:column;justify-content:space-between}.mid{position:absolute;left:0;right:0;margin:auto;width:150px;height:40px}"
+        + ".cap{max-height:30px;min-width:40px}.pct{width:60%;height:50%}.back{position:absolute;right:4px;bottom:4px}.big{font-size:22px}.ph{height:100%}</style>";
+
+    // Positioned boxes with content of their own: given sizes, sizes taken from the content and from the insets, under flow, flex, grid and scrolling boxes.
+    private const string Absolutes = Styles
+        + "<div class=rel style='height:80px'><div class='box fx'><span id=t0>one</span><span id=t1>two</span></div></div>"
+        + "<div class=rel style='height:60px'><div class=fit><div class=fx><button id=t2>go</button><p id=t3>label</p></div></div></div>"
+        + "<div class='rel fx' style='height:90px'><div class=rel style='width:240px'><div class=tall id=t4>runs of text that wrap in here</div></div></div>"
+        + "<div class=rel style='height:70px;width:300px'><div class='ins col'><div id=t5>head</div><div class=ph id=t6>foot</div></div></div>"
+        + "<div class='rel gr' style='height:70px'><span>k</span><div class=rel><div class='box gr'><i id=t7>a</i><i id=t8>b</i></div></div></div>"
+        + "<div class='rel scroll'><div class='box cap' id=t9>capped</div><div class='mid fx'><div id=t10>centred</div></div></div>"
+        + "<div class=rel style='height:80px'><div class='box pct'><div class=rel id=t11>inner<span class=back id=t12>corner</span></div></div><div class=back id=t13>back</div></div>"
+        + "<div class=rel style='height:40px'><div class=fit id=t14>static</div></div><div class=pad><p id=t18>tail</p></div>";
+
+    [Theory]
+    [InlineData("t0", "eno")]
+    [InlineData("t3", "bells")]
+    [InlineData("t4", "in here runs of text that wrap")]
+    [InlineData("t5", "daeh")]
+    [InlineData("t9", "deppac")]
+    [InlineData("t10", "centered")]
+    [InlineData("t12", "renroc")]
+    public void AChangeInsideAPositionedBoxOfTheSameSizeIsLaidOutOnItsOwn(string id, string text)
+    {
+        (InteractivePage p, MutableDocument md) = Load(Absolutes);
+        int before = p.Page.Updater!.ContainedLayouts + p.Page.Updater.ShiftedLayouts;
+        SetText(md, id, text);
+        AssertSameAsFresh(p, md, id);
+        Assert.True(p.Page.Updater.ContainedLayouts + p.Page.Updater.ShiftedLayouts > before, p.Page.Updater.ContainedRefusal);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void RandomEditsInsidePositionedBoxesEqualAFreshPage(int seed)
+    {
+        (InteractivePage p, MutableDocument md) = Load(Absolutes);
+        var random = new Random(seed);
+        string[] texts = ["a", "b", "go", "og", "one", "eno", "label", "a much longer run of words that has to wrap onto more lines somewhere", "", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "x y z"];
+        string[] classes = ["", "red", "big", "pad", "rel", "abs", "box", "fit", "tall", "ins col", "box fx", "box gr", "fx", "gr", "mid fx", "back", "box cap", "box pct", "clip", "scroll rel", "fl", "ph"];
+        for (int step = 0; step < 100; step++)
+        {
+            string id = "t" + random.Next(15);
+            MutableNode n = Find(md, id);
+            int what = random.Next(16);
+            if (n.IsNull)
+            {
+                continue;
+            }
+
+            if (what < 10)
+            {
+                SetText(md, id, texts[random.Next(texts.Length)]);
+            }
+            else if (what == 10)
+            {
+                MutableNode made = md.CreateElement(random.Next(2) == 0 ? "span" : "div");
+                made.SetAttribute("class", classes[random.Next(classes.Length)]);
+                made.AppendChild(md.CreateTextNode(texts[random.Next(texts.Length)]));
+                n.AppendChild(made);
+            }
+            else if (what == 11 && !n.LastChild.IsNull)
+            {
+                n.RemoveChild(n.LastChild);
+            }
+            else
+            {
+                (what < 14 || n.Parent.Kind != NodeKind.Element ? n : n.Parent).SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step + " " + id + " " + what);
+        }
+    }
 }

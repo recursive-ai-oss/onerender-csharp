@@ -149,8 +149,7 @@ internal sealed partial class Fragmenter
     internal void Apply(FragmentTree tree, int planIndex, CancellationToken ct)
     {
         _t = tree;
-        _boxes = tree.Boxes;
-        ViewportOverflow.Resolve(_boxes, out _, out _, out _viewportSource);
+        UseBoxes(tree.Boxes);
         PlanRecord plan = _plans[planIndex];
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
@@ -841,12 +840,12 @@ internal sealed partial class Fragmenter
             if (!box.IsNull)
             {
                 ref readonly ComputedValues v = ref box.Values;
-                if (v.OverflowX != OverflowKind.Visible)
+                if (v.OverflowX != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(0, ov.Y, r.Width, ov.Height);
                 }
 
-                if (v.OverflowY != OverflowKind.Visible)
+                if (v.OverflowY != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(ov.X, 0, ov.Width, r.Height);
                 }
@@ -887,7 +886,7 @@ internal sealed partial class Fragmenter
             reachBot = Math.Max(cBot, floatReach);
         }
 
-        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && !box.Values.ClipsBlockOverflow)
+        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && !ClipsBlockOverflow(box))
         {
             // CSS Overflow 3 section 3: a box that clips one axis keeps clipping what overflows it on the other, in the fragmentainers
             // that overflow reaches, so it has a (possibly empty) fragment in each of them for its descendants to hang from.
@@ -912,7 +911,7 @@ internal sealed partial class Fragmenter
         if (oof)
         {
             int kOv = kE;
-            if (!box.Values.ClipsBlockOverflow && !staticFits)
+            if (!ClipsBlockOverflow(box) && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
@@ -1464,7 +1463,7 @@ internal sealed partial class Fragmenter
         bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
             && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
         double reachBot = cBot;
-        if (_kind == FragmentationKind.Page && IsAbsolute(box) && !box.Values.ClipsBlockOverflow)
+        if (_kind == FragmentationKind.Page && IsAbsolute(box) && !ClipsBlockOverflow(box))
         {
             // CSS Break 4 section 4.1: what a monolithic box holds past its own end is drawn on the pages it reaches.
             reachBot = Math.Max(cBot, cBot - r.Height + _t.OverflowOf(c).Bottom);
