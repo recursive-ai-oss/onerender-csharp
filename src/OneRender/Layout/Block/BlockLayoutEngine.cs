@@ -37,6 +37,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private int _depth;
     private bool _depthReported;
     private bool _shrinkNext;
+    private BoxTree? _laidOut;
 
     /// <summary>Creates a block layout that uses <see cref="InlineLayoutEngine"/> for inline content.</summary>
     public BlockLayoutEngine()
@@ -225,52 +226,62 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // adds or removes bars on boxes whose content moved).
         ScrollbarsBegin(boxes, in input);
         _keepMeasures = false;
+        // Only the first layout of a box tree keeps paragraphs: a later one allocates nothing.
+        var paragraphs = ReferenceEquals(_laidOut, boxes) ? null : _inline as InlineLayoutEngine;
+        _laidOut = boxes;
+        paragraphs?.BeginLayout();
         bool guessed = GuessViewportBar(boxes, in input), retried = false;
-        for (int pass = 0; ; pass++)
+        try
         {
-            // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
-            // around them. A pass that was repeated with hints for columns or anchors measured under different ones.
-            if (pass > 0 && KeepMeasuresAcrossPasses && !_passRepeated)
+            for (int pass = 0; ; pass++)
             {
-                KeepMeasures(boxes);
-            }
-
-            _passRepeated = false;
-            ScrollbarsBeginPass(boxes, pass);
-            // A later pass takes nothing from the layout before it, but still records what the next change reuses: without that, the first
-            // change of any page that has a scrollbar lays the whole page out again.
-            if (pass > 0)
-            {
-                _memoValid = false;
-            }
-
-            LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
-            LayoutPass(boxes, in run, output, cancellationToken);
-            if (guessed)
-            {
-                guessed = false;
-                if (!GuessHeld(boxes, in input, output))
+                // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
+                // around them. A pass that was repeated with hints for columns or anchors measured under different ones.
+                if ((pass > 0 || retried) && KeepMeasuresAcrossPasses && !_passRepeated)
                 {
-                    // Start over as if nothing had been guessed.
-                    _passRepeated = true;
-                    pass = -1;
-                    retried = true;
+                    KeepMeasures(boxes);
+                }
+
+                _passRepeated = false;
+                ScrollbarsBeginPass(boxes, pass);
+                // A later pass takes nothing from the layout before it, but still records what the next change reuses: without that, the first
+                // change of any page that has a scrollbar lays the whole page out again.
+                if (pass > 0)
+                {
                     _memoValid = false;
-                    continue;
                 }
-            }
 
-            if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
-            {
-                // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
-                // layout before: nothing may be patched from it.
-                if (pass > 0 || retried)
+                LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
+                LayoutPass(boxes, in run, output, cancellationToken);
+                if (guessed)
                 {
-                    Delta.Reset(false);
+                    guessed = false;
+                    if (!GuessHeld(boxes, in input, output))
+                    {
+                        // Start over as if nothing had been guessed. What was measured stands, as between any two scrollbar passes.
+                        pass = -1;
+                        retried = true;
+                        _memoValid = false;
+                        continue;
+                    }
                 }
 
-                break;
+                if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
+                {
+                    // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
+                    // layout before: nothing may be patched from it.
+                    if (pass > 0 || retried)
+                    {
+                        Delta.Reset(false);
+                    }
+
+                    break;
+                }
             }
+        }
+        finally
+        {
+            paragraphs?.EndLayout();
         }
 
         _keepMeasures = false;

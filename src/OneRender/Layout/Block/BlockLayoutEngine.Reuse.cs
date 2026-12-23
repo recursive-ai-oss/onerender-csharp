@@ -155,6 +155,7 @@ public sealed partial class BlockLayoutEngine
         _memoValid = false;
         _memoBoxes = null;
         _memoOut = null;
+        _laidOut = null;
         _hardLines = null;
         (_inline as InlineLayoutEngine)?.ReleaseWorkers();
         _frag.ReleaseTree();

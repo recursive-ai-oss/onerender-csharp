@@ -161,6 +161,12 @@ internal sealed partial class InlineWorker
             }
         }
 
+        if (request.HardLines is null && TryLoadPrepared())
+        {
+            BeginFirstLine();
+            return LayoutLines(in request);
+        }
+
         Collect();
         if (_rawN == 0)
         {
@@ -179,6 +185,11 @@ internal sealed partial class InlineWorker
 
         BeginFirstLine();
         Prepare();
+        if (request.HardLines is null)
+        {
+            SavePrepared();
+        }
+
         return LayoutLines(in request);
     }
 
@@ -188,14 +199,23 @@ internal sealed partial class InlineWorker
         _availW = 0;
         minContent = 0;
         maxContent = 0;
-        Collect();
-        TextOnly = HoldsOnlyText();
-        if (_rawN == 0)
+        if (TryLoadPrepared())
         {
-            return;
+            TextOnly = true;
+        }
+        else
+        {
+            Collect();
+            TextOnly = HoldsOnlyText();
+            if (_rawN == 0)
+            {
+                return;
+            }
+
+            Prepare();
+            SavePrepared();
         }
 
-        Prepare();
         double indentBase = Edge(container.Values.TextIndent, 0);
         for (int pass = 1; pass <= 2; pass++)
         {
@@ -341,7 +361,7 @@ internal sealed partial class InlineWorker
 
     // CSS Text 3 §7.2: text-indent indents the first formatted line, and with each-line the lines after a forced break; hanging
     // inverts which lines are indented.
-    private static double IndentFor(in ComputedValues v, bool firstLine, bool afterForced, double indent)
+    internal static double IndentFor(in ComputedValues v, bool firstLine, bool afterForced, double indent)
     {
         bool affected = firstLine || (v.TextIndentEachLine && afterForced);
         return (v.TextIndentHanging ? !affected : affected) ? indent : 0;
@@ -595,7 +615,9 @@ internal sealed partial class InlineWorker
                             lastCbFrag = cf.Index;
                         }
 
-                        QueueAbs(in request, k, request.ContentLeft + xOff, request.ContentTop + top, cbBox >= 0 ? lastCbFrag : -1);
+                        // That line has its indent too (after a forced break with each-line or hanging).
+                        double dx = !_boxes.Make(_el[k].Box).Values.DisplayWasInlineLevel ? 0 : _container.Values.Direction == DirectionKind.Rtl ? -indent : indent;
+                        QueueAbs(in request, k, request.ContentLeft + xOff, request.ContentTop + top, cbBox >= 0 ? lastCbFrag : -1, dx: dx);
                     }
                 }
             }
@@ -1114,11 +1136,20 @@ internal sealed partial class InlineWorker
     /// Hands an absolutely positioned box in the content to the block layout. Its static position (CSS2 §10.3.7, §10.6.4) is where the
     /// box would have been as an inline-level box: at the inline position reached on the line, at the top of the line box.
     /// </summary>
-    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false, bool inLeftToRightRun = false, double dx = 0, double dy = 0)
+    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false, bool inLeftToRightRun = false, double dx = 0, double dy = 0, double lineW = double.NaN)
     {
         Box b = _boxes.Make(_el[elem].Box);
         double end = request.ContentLeft + _availW;
         bool rtl = _container.Values.Direction == DirectionKind.Rtl;
+        if (!inkBefore && b.Values.DisplayWasInlineLevel && !double.IsNaN(lineW))
+        {
+            // First on a line with content: it sits where that content starts, as text-indent and text-align place it, measured from the
+            // container's start edge and not from the floats beside the line.
+            x += rtl ? end - (_lineX + lineW) : request.ContentLeft - _lineX;
+            _host!.QueueAbsolute(b, containingFrag, (rtl ? request.ContentLeft : x) + dx, (rtl ? x : end) + dx, lineTop + dy);
+            return;
+        }
+
         if (!inkBefore || !b.Values.DisplayWasInlineLevel)
         {
             // Nothing but out-of-flow boxes before it on the line: the box sits at the container's start edge, not after the floats.
@@ -1275,7 +1306,8 @@ internal sealed partial class InlineWorker
                 case EK.Float:
                     if ((el.Flags & EF.Abs) != 0)
                     {
-                        AddPiece(PK.Abs, e, 0, 0, 0, el.Owner, el.Level);
+                        // With nothing before it on the line it is at the paragraph's start, whatever the direction of the text after it.
+                        AddPiece(PK.Abs, e, 0, 0, 0, el.Owner, ink ? el.Level : (byte)_paraLevel);
                         _pc[_pn - 1].InkBefore = ink;
                     }
 

@@ -362,8 +362,9 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // A minimum height is allowed: the figures of a box above refuse it where it would decide the height (see ShiftedFigures).
         if (v.Height.Kind == LengthKind.Auto
-            && (!(v.MinHeight.Kind == LengthKind.Auto || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value == 0)) || v.MaxHeight.Kind is not (LengthKind.None or LengthKind.Auto)))
+            && (v.MinHeight.Kind is not (LengthKind.Auto or LengthKind.Px or LengthKind.Percent) || v.MaxHeight.Kind is not (LengthKind.None or LengthKind.Auto)))
         {
             why = 4;
             return false;
@@ -799,6 +800,19 @@ public sealed partial class BlockLayoutEngine
         newBase = t.BaselineOf(p);
         bool scroll = pv.IsScrollContainer || bars != 0;
         // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
+        // CSS2 section 10.7: the height stays content plus the change only where the content, not the minimum height, gives it before and after.
+        if (pNewH != pOldH && HasMinHeight(in pv))
+        {
+            double least = LeastHeight(boxes, t, p, in pv);
+            if (!(pOldH > least && pNewH > least))
+            {
+                newOv = default;
+                newBase = 0;
+                why = "outer size: the minimum height of a box above may decide its height";
+                return false;
+            }
+        }
+
         double ol = 0, ot = 0, orr = pw, ob = pOldH, nl = 0, nt = 0, nr = pw, nb = pNewH;
         // The child's old and new contributions first: when the box has nothing but the box itself and the new one stays inside what it had, nothing else is read.
         double cl = double.PositiveInfinity, ct = double.PositiveInfinity, cr = double.NegativeInfinity, cb = double.NegativeInfinity;
@@ -886,6 +900,48 @@ public sealed partial class BlockLayoutEngine
     }
 
     private double _viewportHeightForShift;
+
+    private static bool HasMinHeight(in ComputedValues v) => v.MinHeight.Kind == LengthKind.Percent || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value != 0);
+
+    // The border-box height the minimum height of an auto-height block in plain block flow comes to, or infinity when it is not known here.
+    private double LeastHeight(BoxTree boxes, FragmentTree t, int f, in ComputedValues v)
+    {
+        Insets border = t.BorderOf(f), padding = t.PaddingOf(f);
+        double edges = border.Top + border.Bottom + padding.Top + padding.Bottom;
+        double value = v.MinHeight.Value;
+        if (v.MinHeight.Kind == LengthKind.Percent)
+        {
+            int parent = t.ParentOf(f);
+            if (_quirks)
+            {
+                return double.PositiveInfinity;
+            }
+
+            if (parent < 0)
+            {
+                value *= _viewportHeightForShift / 100;
+            }
+            else
+            {
+                Box pb = boxes.Make(t.BoxOf(parent));
+                if (pb.IsAnonymous)
+                {
+                    return double.PositiveInfinity;
+                }
+
+                // Against a block as tall as its content a percentage minimum is none.
+                if (pb.Values.Height.Kind == LengthKind.Auto)
+                {
+                    return 0;
+                }
+
+                Insets pBorder = t.BorderOf(parent), pPadding = t.PaddingOf(parent);
+                value *= Math.Max(0, t.HeightOf(parent) - pBorder.Top - pBorder.Bottom - pPadding.Top - pPadding.Bottom) / 100;
+            }
+        }
+
+        return v.BoxSizing == BoxSizingKind.BorderBox ? Math.Max(value, edges) : value + edges;
+    }
 
     private static bool SameSide(double a, double b, double threshold)
     {
