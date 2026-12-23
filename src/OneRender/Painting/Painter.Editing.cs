@@ -104,7 +104,7 @@ public sealed partial class Painter
             PaintHostEmptyCaret(f);
         }
 
-        if (_edit is not null && _tree.BoxOf(f) == _editControlBox && _editTextNode.Text.IsEmpty)
+        if (_edit is not null && _tree.BoxOf(f) == _editControlBox && (_editTextNode.Text.IsEmpty || EditGeometry(0).FirstTextFragment() < 0))
         {
             PaintEmptyCaret(f);
         }
@@ -117,7 +117,7 @@ public sealed partial class Painter
         TextEditView e = _edit!;
         Box box = _boxes.Make(_tree.BoxOf(f));
         TextGeometry g = EditGeometry(e.LineHeight > 0 ? e.LineHeight : box.Values.FontSize * 1.15);
-        if (g.TryCaret(0, out double x, out double y, out double h))
+        if (g.TryCaret(_editTextNode.Text.IsEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h, painted: true))
         {
             if (e.CompositionStart < 0)
             {
@@ -129,6 +129,12 @@ public sealed partial class Painter
             }
         }
     }
+
+    // The window onto a single-line field may be scrolled so that the end of the text is 1 px past its edge; the caret is drawn inside it.
+    private static double CaretInWindow(in TextGeometry g, TextEditView e, double x) =>
+        !e.Multiline && g.TryContentRect(out Rect content) && x - content.X - e.ScrollX <= content.Width + 1
+            ? Math.Min(x, content.X + e.ScrollX + content.Width - 1)
+            : x;
 
     private RectF CaretRectOf(double x, double y, double h)
     {
@@ -160,21 +166,63 @@ public sealed partial class Painter
         _list.FillRect(ControlId(f, EditPart + 3), CaretRectOf(x, y, h), CaretColorOf(in v));
     }
 
-    // The selection highlight of fragment i of the edited text, or false when the selection does not touch it.
-    private bool EditSelectionRect(in TextGeometry g, TextEditView e, int i, out RectF rect)
+    // The selection highlight of fragment i of the edited text and of the empty lines after it. A line break the selection takes in shows as
+    // the width of a space, as browsers draw it.
+    private void FragmentSelection(in TextGeometry g, TextEditView e, int i, List<RectF> into)
     {
-        rect = default;
         int start = _tree.TextStartOf(i), end = start + _tree.TextLengthOf(i);
         int ss = Math.Max(e.SelectionStart, start), se = Math.Min(e.SelectionEnd, end);
-        if (!(se > ss && e.SelectionEnd > e.SelectionStart))
+        if (e.SelectionEnd <= e.SelectionStart || e.SelectionStart > end)
         {
-            return false;
+            return;
+        }
+
+        int next = e.Multiline ? g.NextFragment(i) : -1;
+        int nextStart = next >= 0 ? _tree.TextStartOf(next) : _editTextNode.Text.Length;
+        int breaks = e.Multiline ? g.CountBreaks(end > start && _editTextNode.Text[end - 1] == '\n' ? end - 1 : end, nextStart) : 0;
+        bool goesOn = e.Multiline && e.SelectionEnd > end && (next >= 0 || breaks > 0);
+        if (se <= ss && !goesOn)
+        {
+            return;
         }
 
         Rect bb = _tree.AbsoluteBorderBox(_tree.Make(i));
-        double x0 = bb.X + g.LocalX(i, ss), x1 = bb.X + g.LocalX(i, se);
-        rect = SnapRect(Math.Min(x0, x1), bb.Y, Math.Abs(x1 - x0), bb.Height);
-        return true;
+        double x0 = bb.X + g.LocalX(i, Math.Min(ss, end)), x1 = bb.X + g.LocalX(i, Math.Max(se, start));
+        double space = goesOn ? SpaceWidth(i) : 0;
+        bool rtl = _boxes.Make(_tree.BoxOf(i)).Values.Direction == DirectionKind.Rtl;
+        double left = Math.Min(x0, x1) - (rtl ? space : 0), right = Math.Max(x0, x1) + (rtl ? 0 : space);
+        into.Add(SnapRect(left, bb.Y, right - left, bb.Height));
+        if (breaks > 1 && g.TryContentRect(out Rect content))
+        {
+            double line = g.LinePitchAt(start);
+            int at = end > start && _editTextNode.Text[end - 1] == '\n' ? end - 1 : end;
+            for (int k = 1; k < breaks && k <= MaxEmptyLines; k++)
+            {
+                // The k-th empty line is selected when the selection takes in its line break.
+                int feed = IndexOfBreak(at, k);
+                if (feed >= e.SelectionStart && feed < e.SelectionEnd)
+                {
+                    into.Add(SnapRect(g.AlignedStart(content), bb.Y + (k * line), space > 0 ? space : SpaceWidth(i), bb.Height));
+                }
+            }
+        }
+    }
+
+    private const int MaxEmptyLines = 256;
+
+    // The offset of the line feed that follows the k-th one at or after `from`.
+    private int IndexOfBreak(int from, int k)
+    {
+        ReadOnlySpan<char> all = _editTextNode.Text;
+        for (int i = from; i < all.Length; i++)
+        {
+            if (all[i] == '\n' && k-- == 0)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     // Every fragment of the edited text that the selection touches, in order, found from the first fragment.
@@ -192,10 +240,7 @@ public sealed partial class Painter
                 break;
             }
 
-            if (EditSelectionRect(in g, e, i, out RectF r))
-            {
-                into.Add(r);
-            }
+            FragmentSelection(in g, e, i, into);
         }
     }
 
@@ -245,11 +290,13 @@ public sealed partial class Painter
 
         // With no IME text in progress and no ::selection color, the items a caret or selection change touches have a fixed number, so
         // they can be rewritten in place (TryPatchCaret). Otherwise the control is painted as it always was.
-        bool fixedItems = e.CompositionStart < 0 && e.SelectionForeground.IsTransparent && clipped == !e.Multiline;
         Rect bb = _tree.AbsoluteBorderBox(_tree.Make(f));
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
-        int ss = Math.Max(e.SelectionStart, start), se = Math.Min(e.SelectionEnd, end);
-        bool hasSel = se > ss && e.SelectionEnd > e.SelectionStart;
+
+        // With no IME text in progress and no selected glyphs to draw in another color, the items a caret or selection change touches have a
+        // fixed number, so they can be rewritten in place (TryPatchCaret). Otherwise the control is painted as it always was.
+        bool hasSel = e.SelectionEnd > e.SelectionStart;
+        bool fixedItems = e.CompositionStart < 0 && (e.SelectionForeground.IsTransparent || !hasSel) && clipped == !e.Multiline;
         RectF selRect = default;
         if (fixedItems)
         {
@@ -265,13 +312,19 @@ public sealed partial class Painter
         }
         else if (hasSel)
         {
-            double x0 = bb.X + g.LocalX(f, ss), x1 = bb.X + g.LocalX(f, se);
-            selRect = SnapRect(Math.Min(x0, x1), bb.Y, Math.Abs(x1 - x0), bb.Height);
-            _list.FillRect(ControlId(f, EditPart + 2), selRect, e.SelectionBackground);
+            List<RectF> rects = _editRects;
+            rects.Clear();
+            FragmentSelection(in g, e, f, rects);
+            for (int k = 0; k < rects.Count; k++)
+            {
+                _list.FillRect(ControlId(f, EditPart + 300 + k), rects[k], e.SelectionBackground);
+            }
+
+            selRect = rects.Count > 0 ? rects[0] : default;
         }
 
         PaintTextSpelled(f);
-        if (!fixedItems && hasSel && !e.SelectionForeground.IsTransparent)
+        if (!fixedItems && hasSel && !selRect.IsEmpty && !e.SelectionForeground.IsTransparent)
         {
             // CSS Pseudo 4 §3.2: ::selection can change the text color; the selected glyphs are drawn again, clipped to the highlight.
             _list.PushClipRect(ControlId(f, EditPart + 4), selRect);
@@ -302,8 +355,9 @@ public sealed partial class Painter
             }
         }
 
-        if (g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h))
+        if (g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h, painted: true))
         {
+            x = CaretInWindow(in g, e, x);
             if (fixedItems)
             {
                 EmitCaret(f, x, y2, h, in v, empty: false);

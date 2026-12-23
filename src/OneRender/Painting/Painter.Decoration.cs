@@ -867,6 +867,14 @@ public sealed partial class Painter
 
     // CSS Break 3 section 5.4 (box-decoration-break: slice): the fragments of a box are laid end to end along the block axis as if there
     // had been no break, and background layers are positioned in that whole area, so each fragment shows its own part of it.
+    // CSS Break 3 section 5.4 with Masking 1 section 5: under box-decoration-break: slice a clip is that of the box as if it were whole,
+    // so a fragment takes its part of it: a length in a shape is measured from the box's edges, not from each fragment's.
+    private RectF WholeBoxOf(int f, in ComputedValues v, BackgroundBoxKind kind, RectF piece) =>
+        ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0
+        && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone
+            ? SlicedOrigin(f, in v, kind, piece)
+            : piece;
+
     private RectF SlicedOrigin(int f, in ComputedValues v, BackgroundBoxKind kind, RectF origin)
     {
         int box = _tree.BoxOf(f);

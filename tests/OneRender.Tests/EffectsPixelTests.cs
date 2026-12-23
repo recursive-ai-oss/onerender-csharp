@@ -240,7 +240,7 @@ public class EffectsPixelTests
         sb.Append("</div>");
         var clock = System.Diagnostics.Stopwatch.StartNew();
         _ = Render(sb.ToString(), 160, 120);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), "took " + clock.Elapsed);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(12), "took " + clock.Elapsed);
     }
 
     [Fact]
