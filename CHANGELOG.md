@@ -36,6 +36,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
 - A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image whose chosen source the host leaves empty (a lazy image not fetched yet) takes no room.
+- Text of a fractional font size is as wide as in browsers, which cut the size down to 1/64 px, so lines break at the same words.
 - A box with a classic scrollbar whose width comes from its content (absolutely positioned, or `min-content`, `max-content` or `fit-content`) includes the scrollbar, as in browsers.
 - A flex box inside an inline-block, inline flex or flex item keeps its baseline, so a row of icon links is no longer a few pixels too tall.
 - Items of a flex row stretch to a height that comes from the container’s aspect ratio.
