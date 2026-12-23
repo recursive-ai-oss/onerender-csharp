@@ -9,6 +9,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it.
 - Text of a fractional font size is as wide as in browsers, which cut the size down to 1/64 px, so lines break at the same words.
 - A page that uses counters takes a list added or removed in place when nothing shows the items' count, instead of being built again.
+- `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
+- Viewport-percentage lengths are reduced by the scrollbar the root shows or reserves unconditionally (`overflow: scroll`, `scrollbar-gutter: stable`).
+- The computed `width` and `height` of a `content-box` scroll container leave the scrollbar out.
 - `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
 - A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
