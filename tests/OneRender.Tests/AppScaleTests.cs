@@ -338,7 +338,9 @@ public class AppScaleTests
         Assert.Equal(3000, s.Page.NextIdleTrimTime(1000));
         long held = Settled();
         s.Page.Advance(2900);
-        Assert.True(held - Settled() < 3000L * 200, "freed early");
+
+        // Still due, so still held. The heap can't tell: it is the whole process's, and other parts free memory of their own.
+        Assert.Equal(3000, s.Page.NextIdleTrimTime(2900));
         s.Page.Advance(3000);
         long freed = held - Settled();
         Assert.True(freed > 3000L * 2000, $"freed {freed} bytes");
