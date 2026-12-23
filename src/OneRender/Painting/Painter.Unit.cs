@@ -71,7 +71,7 @@ public sealed partial class Painter
 
             _journalValid = true;
             UnitRepaints++;
-            return true;
+            return RepaintFrames(fragments, retained);
         }
         finally
         {

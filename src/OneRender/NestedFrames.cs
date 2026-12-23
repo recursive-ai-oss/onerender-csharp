@@ -113,6 +113,20 @@ internal sealed class NestedFrames
     }
 
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
+    // The srcdoc attribute, as the string kept from the last look when it still says the same, so that asking again allocates nothing.
+    private static string? SrcDocOf(RecursiveAI.OneHtml.Node element, string? kept)
+    {
+        foreach (var a in element.Attributes)
+        {
+            if (a.LocalName == "srcdoc")
+            {
+                return kept is not null && a.Value.SequenceEqual(kept) ? kept : a.Value.ToString();
+            }
+        }
+
+        return null;
+    }
+
     internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page) => Resolve(node, width, height, true, out page, out _, out _);
 
     // The host's page for the element when it has one, else the engine's own document: "live" when input reaches it, "entry" for the engine's own.
@@ -147,7 +161,7 @@ internal sealed class NestedFrames
 
             if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
             {
-                srcDoc = element.GetAttribute("srcdoc");
+                srcDoc = SrcDocOf(element, _entries.GetValueOrDefault(node.Index)?.SrcDoc);
                 // HTML Standard §15.4.1: scrolling="no" (the legacy attribute) turns the frame's scrolling mechanism off.
                 noScroll = string.Equals(element.GetAttribute("scrolling")?.Trim(), "no", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(element.GetAttribute("scrolling")?.Trim(), "noscroll", StringComparison.OrdinalIgnoreCase);
