@@ -103,8 +103,10 @@ public class EditPatchTests
 
         Assert.True(s.Step(s.Blink, "blink off"), "blink off was a full paint");
         Assert.True(s.Step(s.Blink, "blink on"), "blink on was a full paint");
-        Assert.True(s.Step(() => s.Page.SetSelection(f, 1, 6), "select"), "select was a full paint");
-        Assert.True(s.Step(() => s.Page.SetSelection(f, 4, 4), "caret"), "caret move was a full paint");
+        // Selected glyphs are drawn again in white, so making and dropping a selection paint in full.
+        s.Step(() => s.Page.SetSelection(f, 1, 6), "select");
+        s.Step(() => s.Page.SetSelection(f, 4, 4), "collapse");
+        Assert.True(s.Step(() => s.Page.SetSelection(f, 5, 5), "caret"), "caret move was a full paint");
         foreach (char c in "typed text that runs past the edge of the field")
         {
             Assert.True(s.Step(() => s.Type(c.ToString()), "type " + c), "typing '" + c + "' was a full paint");
@@ -115,7 +117,7 @@ public class EditPatchTests
         Assert.True(s.Step(() => s.Key("Home"), "home"), "home was a full paint");
         Assert.True(s.Step(s.Blink, "blink after home"), "blink after home was a full paint");
         s.Step(() => s.Page.SelectAll(), "select all");
-        Assert.True(s.Step(() => s.Type("replaced"), "replace selection"), "replacing the selection was a full paint");
+        s.Step(() => s.Type("replaced"), "replace selection");
     }
 
     [Fact]

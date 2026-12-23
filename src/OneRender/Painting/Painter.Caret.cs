@@ -135,6 +135,12 @@ public sealed partial class Painter
             }
         }
 
+        if (!_caretEmpty && e.SelectionEnd > e.SelectionStart && !e.SelectionForeground.IsTransparent)
+        {
+            // The selected glyphs are drawn again, which takes items the list does not have.
+            return false;
+        }
+
         List<RectF> rects = _editRects;
         rects.Clear();
         if (!_caretEmpty)
@@ -146,9 +152,14 @@ public sealed partial class Painter
             }
         }
 
-        if (!g.TryCaret(_caretEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h))
+        if (!g.TryCaret(_caretEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h, painted: true))
         {
             return false;
+        }
+
+        if (!_caretEmpty)
+        {
+            x = CaretInWindow(in g, e, x);
         }
 
         DisplayList list = _list;

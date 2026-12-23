@@ -202,6 +202,7 @@ internal sealed class TextEditSession
         TextEditView w = View;
         int caret = Composing ? ReplaceStart + _preeditCaret : Editor.Focus;
         w.CaretOffset = caret;
+        w.KeepScroll = false;
         w.SelectionStart = Composing ? caret : ToDisplay(Editor.Start);
         w.SelectionEnd = Composing ? caret : ToDisplay(Editor.End);
         w.CompositionStart = Composing ? ReplaceStart : -1;
@@ -220,7 +221,7 @@ internal sealed class TextEditSession
     public bool UpdateBlink(double time)
     {
         double elapsed = Math.Max(0, time - _activity);
-        bool visible = Editor.IsCollapsed && Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;
+        bool visible = !ReadOnly && Editor.IsCollapsed && Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;
         if (Composing)
         {
             visible = Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;

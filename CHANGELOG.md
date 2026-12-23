@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a selection set by a script does not scroll the field, and a focused field shows no ellipsis.
 - An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
 - A `base` element outside `head` now sets the base address, as the HTML Standard says.
 - `border-spacing`, `text-shadow`, `text-underline-offset` and `text-emphasis` written in `em` on a parent are inherited as the parent computed them, not worked out again against the child’s font size.
