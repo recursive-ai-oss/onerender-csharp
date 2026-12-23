@@ -139,20 +139,21 @@ public sealed partial class HtmlPage
 
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents)
+            if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents
+                || QuotesChanged(st, node) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
             {
                 return false;
             }
 
-            // A box that comes or goes changes which nodes exist: the element alone is built again.
-            if (before.IsNone != after.IsNone || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
+            // A box that comes, goes or is made differently changes which nodes exist: the element alone is built again.
+            if (BoxesMadeAnew(st, node))
             {
                 if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || Motion?.NeedsRebuildToToggle(st, node) == true)
                 {
                     return false;
                 }
 
-                (stale ??= []).Add(node);
+                (stale ??= []).Add(RebuiltFor(st, node));
             }
         }
 

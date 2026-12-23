@@ -15,6 +15,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
 - A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
+- A script change that sets `scroll-marker-group: none` removes the marker group again; since 1.10.0 the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
+- A change of `quotes` on an open page shows the new quotation marks, and a list item whose `::marker` content starts to apply gets its marker back; since 1.10.0 the old ones stayed.
+- An open page changes its scroll buttons, scroll markers and marker groups as a fresh load does when a change reaches them or the scroller that has them.
+- An open page follows a change of `list-style-type` or `list-style` (the marker comes, goes or takes its number), of `content` replacing an element by an image, and of the display or layout properties of a `fieldset`.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
 - Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
@@ -322,7 +326,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `font-variant-caps: all-small-caps` and `all-petite-caps` draw every character of the run at the small size, spaces and punctuation too.
 - `font-variant-position: sub | super` no longer synthesizes a smaller, shifted run when the font has no such glyphs; as in a browser the text is drawn as it is (a font with `subs` or `sups` still uses them).
 - Moving selected text inside one `input` or `textarea` by dragging is one step of undo: `insertFromDrop` and `deleteByDrag` go back and come back together.
-
 
 - The spelling squiggle scales with the device pixel ratio as Chrome's does (a zigzag above 1x).
 - Audio controls: Tab visits play, timeline, volume, mute, overflow (Chrome's order); the focus rings of the timeline, volume slider, mute and more buttons have Chrome's size, and the element's own ring lies under the pill.
