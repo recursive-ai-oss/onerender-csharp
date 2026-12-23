@@ -656,7 +656,7 @@ public sealed partial class InteractivePage
         }
 
         ControlKind kind = HtmlFrontEnd.Classify(element);
-        if (s.Editor.Text.SequenceEqual(s.Initial))
+        if (s.DocumentValue is null && s.Editor.Text.SequenceEqual(s.Initial))
         {
             s.Editor.SetValue(HtmlFrontEnd.InitialValue(element, kind));
             s.Editor.Select(0, 0);

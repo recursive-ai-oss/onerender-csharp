@@ -60,7 +60,20 @@ internal sealed class FormState
     /// <summary>How many modal dialogs the page has; the front end asks nothing while it is 0.</summary>
     internal int ModalCount { get; set; }
 
-    internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
+    internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0 || HasDocumentValue();
+
+    private bool HasDocumentValue()
+    {
+        foreach (KeyValuePair<int, TextEditSession> kv in _text)
+        {
+            if (kv.Value.DocumentValue is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Bumped on every change, so a page can tell whether it is up to date.</summary>
     public int Version { get; private set; }
@@ -212,6 +225,15 @@ internal sealed class FormState
     {
         _selected[option.Index] = value;
         Version++;
+    }
+
+    // The option follows its attribute again.
+    public void ClearSelected(Node option)
+    {
+        if (_selected.Remove(option.Index))
+        {
+            Version++;
+        }
     }
 
     public bool IsOpen(Node select) => _open == select.Index;
@@ -411,6 +433,14 @@ internal sealed class FormState
         foreach (KeyValuePair<int, bool> kv in _selected)
         {
             into.Add(FormStateChange.Checked(nodeOf(kv.Key), kv.Value));
+        }
+
+        foreach (KeyValuePair<int, TextEditSession> kv in _text)
+        {
+            if (kv.Value.DocumentValue is { } value)
+            {
+                into.Add(FormStateChange.InputValue(nodeOf(kv.Key), value));
+            }
         }
     }
 }
