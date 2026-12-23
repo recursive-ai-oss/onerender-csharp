@@ -317,6 +317,8 @@ public sealed partial class Painter
                 // The items are where they were, so the caret's record stands, now for this tree version.
                 _caretVersion = fragments.Version;
                 _caretSignature = EditSignature.Of(_journalEditView);
+                _recolorSlots = _edRecolorSlots;
+                _recolorTemplate = _edRecolorTemplate;
             }
 
             PatchedPaints++;
