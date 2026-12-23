@@ -299,38 +299,36 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         Options = options;
     }
 
-    // HTML Standard §2.5.1 (document base URL): the href of the first <base> element in the head, resolved against the document's address.
-    internal static string? DocumentBase(Document document, string? address)
+    // HTML Standard §2.4.1 (document base URL): the href of the first base element that has one, resolved against the document's address.
+    internal static string? DocumentBase(Document document, string? address) =>
+        FirstBaseHref(document) is { } href ? ResourceAddress.Resolve(address, href.Trim()) : address;
+
+    // The first base element with an href attribute in tree order, wherever it is; walked by the links so depth does not matter.
+    private static string? FirstBaseHref(Document document)
     {
         Node root = document.DocumentElement;
-        if (root.IsNull)
+        Node node = root;
+        while (!node.IsNull)
         {
-            return address;
-        }
-
-        for (Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
-        {
-            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            if (node.IsElement && node.Namespace == ElementNamespace.Html && node.LocalName.Equals("base", StringComparison.Ordinal) && node.GetAttribute("href") is { } href)
             {
-                continue;
+                return href;
             }
 
-            for (Node child = head.FirstChild; !child.IsNull; child = child.NextSibling)
+            Node next = node.FirstChild;
+            while (next.IsNull && !node.IsNull && node != root)
             {
-                if (child.IsElement && child.LocalName.Equals("base", StringComparison.Ordinal))
+                next = node.NextSibling;
+                if (next.IsNull)
                 {
-                    foreach (Attr a in child.Attributes)
-                    {
-                        if (a.LocalName.Equals("href", StringComparison.Ordinal))
-                        {
-                            return ResourceAddress.Resolve(address, a.Value.ToString().Trim());
-                        }
-                    }
+                    node = node.Parent;
                 }
             }
+
+            node = next;
         }
 
-        return address;
+        return null;
     }
 
     /// <summary>The parsed document.</summary>
@@ -496,38 +494,19 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // against. Without one the options are used as given.
     internal static HtmlPageOptions WithDocumentBase(Document document, HtmlPageOptions options)
     {
-        Node root = document.DocumentElement;
-        if (root.IsNull)
+        if (FirstBaseHref(document) is not { } href || href.Trim().Length == 0)
         {
             return options;
         }
 
-        for (Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        string baseUrl = ResourceAddress.Resolve(options.BaseUrl, href.Trim());
+        if (string.Equals(baseUrl, options.BaseUrl, StringComparison.Ordinal) || !Uri.TryCreate(baseUrl, UriKind.Absolute, out _))
         {
-            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            for (Node c = head.FirstChild; !c.IsNull; c = c.NextSibling)
-            {
-                if (c.IsElement && c.LocalName.Equals("base", StringComparison.Ordinal) && c.GetAttribute("href") is { } href && href.Trim().Length > 0)
-                {
-                    string baseUrl = ResourceAddress.Resolve(options.BaseUrl, href.Trim());
-                    if (string.Equals(baseUrl, options.BaseUrl, StringComparison.Ordinal) || !Uri.TryCreate(baseUrl, UriKind.Absolute, out _))
-                    {
-                        return options;
-                    }
-
-                    var resolving = new DocumentHostLookups(baseUrl, options.Images, options.Replaced, nested: false);
-                    return options.WithBase(baseUrl, options.Images is null ? null : resolving, options.Replaced is null ? null : resolving);
-                }
-            }
-
             return options;
         }
 
-        return options;
+        var resolving = new DocumentHostLookups(baseUrl, options.Images, options.Replaced, nested: false);
+        return options.WithBase(baseUrl, options.Images is null ? null : resolving, options.Replaced is null ? null : resolving);
     }
 
     // Media Queries 5 (the resolution feature): a printer's resolution is the device's, not the screen's pixel ratio. Print media reports 300 dpi,

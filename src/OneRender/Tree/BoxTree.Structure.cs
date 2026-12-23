@@ -536,22 +536,14 @@ public sealed partial class BoxTree
         for (int i = n - 1; i >= 0; i--)
         {
             int b = _order[i];
-            byte h = OwnHazard(b);
-            for (int ch = _first[b]; ch >= 0; ch = _next[ch])
-            {
-                h |= _hazard[ch];
-            }
+            byte h = SubtreeHazard(b);
 
             _hazard[b] = h;
         }
 
         for (int b = _parent[c]; b >= 0; b = _parent[b])
         {
-            byte h = OwnHazard(b);
-            for (int ch = _first[b]; ch >= 0; ch = _next[ch])
-            {
-                h |= _hazard[ch];
-            }
+            byte h = SubtreeHazard(b);
 
             if (_hazard[b] == h)
             {

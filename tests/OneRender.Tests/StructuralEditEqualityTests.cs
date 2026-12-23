@@ -67,7 +67,30 @@ public class StructuralEditEqualityTests
         return default;
     }
 
-    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
+    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump() + "\n--\n" + Overflows(p.Page.Fragments);
+
+    // The dump leaves out what scrolls: each fragment's scrollable overflow, in tree order.
+    private static string Overflows(FragmentTree tree)
+    {
+        var sb = new System.Text.StringBuilder();
+        var next = new Stack<int>();
+        if (tree.Count > 0)
+        {
+            next.Push(0);
+        }
+
+        while (next.Count > 0)
+        {
+            int f = next.Pop();
+            sb.Append(tree.OverflowOf(f).ToString()).Append('\n');
+            for (int c = tree.FirstChildOf(f); c >= 0; c = tree.NextSiblingOf(c))
+            {
+                next.Push(c);
+            }
+        }
+
+        return sb.ToString();
+    }
 
     internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null)
     {

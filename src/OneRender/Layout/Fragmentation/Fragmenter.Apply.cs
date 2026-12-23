@@ -995,7 +995,7 @@ internal sealed partial class Fragmenter
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
             if (j == 0 && topCol < TV(k, in p) - Eps && !box.IsNull && box.Level == BoxLevel.Block && _t.BorderBoxOf(c).Height > Eps
-                && MarginPx(box.Values.MarginTop, 0) >= 0 && (box.Values.Ext.TextBoxTrim & 3) == 0 && cBot > YsV(k, in p) + Eps)
+                && BlockMargin(box.Values.MarginTop, 0) >= 0 && (box.Values.Ext.TextBoxTrim & 3) == 0 && cBot > YsV(k, in p) + Eps)
             {
                 // Break 3 section 5.2: the margin at an unforced break is truncated. When that margin belongs to a descendant (a table
                 // caption's margin lies inside the table's wrapper), the boxes that hold it start where the fragmentainer does, not above it.
