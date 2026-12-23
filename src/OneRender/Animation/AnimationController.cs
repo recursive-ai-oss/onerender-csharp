@@ -345,6 +345,8 @@ internal sealed partial class AnimationController : IStyleHolder
             AttachMissingScripts();
         }
 
+        // The boxes are generated after this, from the rows as they are now.
+        _structureStale = false;
         SortEvents();
     }
 
@@ -373,7 +375,7 @@ internal sealed partial class AnimationController : IStyleHolder
         ReleaseRetiredRows();
         _retiredTable = tree.Styles;
         _preserveRows = true;
-        _mustRebuild = false;
+        _mustRebuild = TakeStructureStale();
         int count = tree.PendingCount;
         for (int k = 0; k < count; k++)
         {
@@ -402,10 +404,7 @@ internal sealed partial class AnimationController : IStyleHolder
                 continue;
             }
 
-            // Custom property effects write into values the cascade resolves again, which no recorded change describes.
-            _mustRebuild |= already is { CustomDriven: true };
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
-            _mustRebuild |= _effects.TryGetValue(key, out ElementEffects? after) && after.CustomDriven;
         }
 
         RefollowChanged(tree);
@@ -636,10 +635,12 @@ internal sealed partial class AnimationController : IStyleHolder
                 table.MutableRow(e.Row) = e.Base;
             }
 
-            e.CustomApplied = false;
             ReleaseFollowerRows(table, e);
         }
 
+        // The row and the followers hold cascaded values again (of a new table after a rebuild), so the next sample resolves them even when
+        // the running custom values are the ones it saw last.
+        e.CustomApplied = false;
         RebuildTouched(e);
         BuildFollowers(tree, e, node);
         tree.ReplaceStyle(node, e.Row);

@@ -356,7 +356,7 @@ public sealed partial class BoxTree
     }
 
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
-    private static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
+    internal static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
         a.Display == b.Display
         && a.IsOutOfFlow == b.IsOutOfFlow
         && a.WhiteSpaceCollapse == b.WhiteSpaceCollapse

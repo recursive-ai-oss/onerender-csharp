@@ -10,6 +10,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change that reaches an element with an animated or transitioning custom property patches its boxes instead of generating every box again; boxes are generated again when the change needs other boxes, also when the running value changes `display`, `position` or `float`.
+- A page built again keeps showing the running value of an animated custom property, and an element restyled or added under it takes that value, where both showed the unanimated one until the value next changed.
+- An element added inside a box that an animation hides is there when the box shows again.
 - Printing and paged output: content clipped by `clip-path`, a mask, `contain: paint` or `overflow: clip` no longer shows on the pages after the box, and adds no pages of its own. A clip shape given in lengths is measured from the whole box when the box is split between pages or columns.
 - Laying out left-to-right text that holds typographic punctuation, arrows, CJK or emoji is faster: the bidi algorithm runs only where right-to-left text or a direction control is present.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
