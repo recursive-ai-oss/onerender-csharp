@@ -21,6 +21,9 @@ public sealed partial class HtmlFrontEnd
     /// <summary>Whether quotation marks are generated, whose characters follow the language of the content around them.</summary>
     internal bool UsesQuotes => (_use & SheetUse.Quotes) != 0;
 
+    /// <summary>Whether other sheets use the features that run through the whole document differently from those the tree was built from.</summary>
+    internal bool SheetUseChanged(DocumentStyles styles) => GeneratedContent.UseOf(styles, textOnly: false) != _use || GeneratedContent.MentionsRunning(styles) != _running;
+
     /// <summary>
     /// Set by <see cref="BuildSubtree"/> when what it built shows a counter or a quotation mark, or changes one that is shown, which only a
     /// full build numbers correctly. A count that nothing shows (the items of a list without numbers) does not matter.

@@ -625,16 +625,12 @@ public sealed partial class InteractivePage
 
         StyleSource source = live is null ? new(view) : new(live);
         // After a full recompute the cascade names no elements: every one of them may have changed.
-        int[] restyled = rs.FullRecompute ? Elements(to.Document) : Merge(rs, _live);
+        bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
+        bool everyStyle = rs.FullRecompute || sheets;
+        int[] restyled = everyStyle ? Elements(to.Document) : Merge(rs, _live);
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
-        bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
-        if (sheets)
-        {
-            reason = "style sheets";
-            _page.RefreshFontFaces(oldView, view, ct);
-        }
-        else if (changes.IsApproximate)
+        if (changes.IsApproximate)
         {
             reason = "change journal";
         }
@@ -643,11 +639,18 @@ public sealed partial class InteractivePage
             reason = "no incremental pipeline";
         }
 
+        // Also asked when the page is built again anyway: it loads the fonts the new sheets name.
+        if (sheets)
+        {
+            string? fromSheets = _page.TakeSheets(oldView, view, ct);
+            reason ??= fromSheets;
+        }
+
         bool applied = false;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, rs.FullRecompute ? null : rs.PseudoElementsMayDiffer, _motionNow, ct, rs.FullRecompute);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, everyStyle ? null : rs.PseudoElementsMayDiffer, _motionNow, ct, everyStyle);
             applied = r.Applied;
             reason = r.Reason;
         }
@@ -660,7 +663,7 @@ public sealed partial class InteractivePage
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (applied)
         {
-            if (!rs.FullRecompute && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
+            if (!everyStyle && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
             {
                 // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
                 // index of everything else as it was.

@@ -69,11 +69,11 @@ public class StructuralEditEqualityTests
 
     private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
 
-    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where)
+    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null)
     {
         p.Flush();
         Assert.Null(p.Page.Boxes.CheckLinks());
-        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), Options());
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options ?? Options());
         string a = Describe(p), b = Describe(fresh);
         if (!string.Equals(a, b, StringComparison.Ordinal))
         {

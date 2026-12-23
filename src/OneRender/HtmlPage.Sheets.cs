@@ -1,0 +1,186 @@
+using System.Text;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender;
+
+/// <summary>
+/// What a build reads from the style sheets themselves, rather than from computed styles. When the sheets of a page change, the page is
+/// kept only if none of it changed: every computed style is then computed again, and only what differs is built and laid out again.
+/// </summary>
+public sealed partial class HtmlPage
+{
+    private const int MaxSheetRuleDepth = 32;
+
+    // The names of the @keyframes rules the last sheet change added, removed or edited.
+    private HashSet<string>? _changedKeyframes;
+
+    /// <summary>Takes a new set of style sheets. Returns why the page has to be built again, or null when it can be restyled in place.</summary>
+    internal string? TakeSheets(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
+    {
+        SheetRules was = SheetRules.Read(before, cancellationToken), now = SheetRules.Read(after, cancellationToken);
+        _changedKeyframes = SheetRules.ChangedNames(was.Keyframes, now.Keyframes);
+
+        // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs.
+        if (!was.Fonts.Equals(now.Fonts, StringComparison.Ordinal))
+        {
+            ReloadFontFaces(after, cancellationToken);
+            return "font rules";
+        }
+
+        if (!was.CounterStyles.Equals(now.CounterStyles, StringComparison.Ordinal))
+        {
+            return "counter style rules";
+        }
+
+        if (!was.Properties.Equals(now.Properties, StringComparison.Ordinal))
+        {
+            return "registered properties";
+        }
+
+        if (Styled.PositionTryRules is not null || PositionTryRules.Scan(after, after.Context.Media, cancellationToken) is not null)
+        {
+            return "position-try rules";
+        }
+
+        if (_front is null || _front.SheetUseChanged(after))
+        {
+            return "sheets count, quote or take strings differently";
+        }
+
+        // What the old sheets said still counts: boxes and split text made under their rules are on the page now.
+        bool withBoxes = _rulesBuiltWithBoxes, selectParts = _selectPartRules, lines = _lineRules, fileButton = _fileButtonRules, backdrop = _backdropRules;
+        ReadPseudoRules(new StyleSource(after));
+        _lineRules |= lines;
+        _fileButtonRules |= fileButton;
+        _backdropRules |= backdrop;
+        _selectPartRules |= selectParts;
+        return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
+    }
+
+    // An element that names a keyframes rule which came, went or changed is looked at again although its style is the same: it may start
+    // an animation now (CSS Animations 1 section 3). Running ones keep their keyframes, as they do when the page is built again.
+    private bool RevisitChangedKeyframes(StyledTree st, Animation.AnimationController motion, double now)
+    {
+        if (_changedKeyframes is not { Count: > 0 } changed)
+        {
+            return false;
+        }
+
+        List<int>? named = null;
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i) || !st.Styles[st.StyleOf(i)].HasAnimations)
+            {
+                continue;
+            }
+
+            foreach (string? name in st.Styles[st.StyleOf(i)].AnimationName)
+            {
+                if (name is not null && changed.Contains(name))
+                {
+                    (named ??= []).Add(i);
+                    break;
+                }
+            }
+        }
+
+        return named is not null && motion.Revisit(st, named, now);
+    }
+
+    private readonly record struct SheetRules(string Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
+    {
+        private static readonly string[] s_words = ["@font-", "@counter-style", "@property", "keyframes"];
+
+        public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
+        {
+            var fonts = new StringBuilder();
+            var counters = new StringBuilder();
+            var properties = new StringBuilder();
+            var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var stack = new Stack<(IEnumerator<CssNode> Rules, string Conditions)>();
+            foreach (StyleSheetInfo info in styles.Sheets)
+            {
+                bool relevant = false;
+                foreach (string word in s_words)
+                {
+                    relevant |= info.Sheet.Mentions(word);
+                }
+
+                if (!relevant)
+                {
+                    continue;
+                }
+
+                string media = info.Owner.IsNull ? string.Empty : info.Owner.GetAttribute("media") ?? string.Empty;
+                stack.Push((((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator(), info.Url + "\n" + media + "\n"));
+                while (stack.Count > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    (IEnumerator<CssNode> rules, string conditions) = stack.Peek();
+                    if (!rules.MoveNext())
+                    {
+                        rules.Dispose();
+                        stack.Pop();
+                        continue;
+                    }
+
+                    CssNode node = rules.Current;
+                    if (node.Kind != CssNodeKind.AtRule)
+                    {
+                        continue;
+                    }
+
+                    AtRuleKind kind = node.AtRuleKind;
+                    if (kind == AtRuleKind.Keyframes)
+                    {
+                        string name = node.PreludeText.Trim().ToString().Trim('"', '\'');
+                        keyframes[name] = keyframes.GetValueOrDefault(name) + conditions + node.ToString();
+                    }
+                    else if (node.NameEqualsIgnoreCase("font-face") || node.NameEqualsIgnoreCase("font-feature-values") || node.NameEqualsIgnoreCase("font-palette-values"))
+                    {
+                        fonts.Append(conditions).Append(node.Raw);
+                    }
+                    else if (node.NameEqualsIgnoreCase("counter-style"))
+                    {
+                        counters.Append(conditions).Append(node.Raw);
+                    }
+                    else if (node.NameEqualsIgnoreCase("property"))
+                    {
+                        properties.Append(node.Raw);
+                    }
+                    else if (node.HasBlock && stack.Count < MaxSheetRuleDepth)
+                    {
+                        stack.Push((node.Rules.GetEnumerator(), conditions + node.Name + " " + node.PreludeText.ToString() + "\n"));
+                    }
+                }
+            }
+
+            return new SheetRules(fonts.ToString(), counters.ToString(), properties.ToString(), keyframes);
+        }
+
+        public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)
+        {
+            var changed = new HashSet<string>(StringComparer.Ordinal);
+            foreach ((string name, string text) in was)
+            {
+                if (!now.TryGetValue(name, out string? other) || !other.Equals(text, StringComparison.Ordinal))
+                {
+                    changed.Add(name);
+                }
+            }
+
+            foreach (string name in now.Keys)
+            {
+                if (!was.ContainsKey(name))
+                {
+                    changed.Add(name);
+                }
+            }
+
+            return changed;
+        }
+    }
+}
