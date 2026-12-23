@@ -497,6 +497,28 @@ public sealed class HtmlMediaElement
         return IsVideo && !el.IsNull && _page.MediaHost is { } h && h.SetFullscreen(el, on);
     }
 
+    /// <summary>
+    /// Tells the page that <see cref="IMediaHost.FeaturesFor"/> answers differently for this element now: an open overflow menu closes and the
+    /// controls are painted again (<see cref="InteractivePage.MediaPaintNeeded"/>).
+    /// </summary>
+    public void FeaturesChanged()
+    {
+        Menu = MediaMenuKind.None;
+        MenuHover = -1;
+        Touch();
+    }
+
+    internal MediaOffer Offer()
+    {
+        Node el = Element;
+        return MediaOffer.Of(_page.MediaHost, el, IsVideo, el.IsNull ? 0 : MediaOffer.ControlsList(el.GetAttribute("controlslist")));
+    }
+
+    // The full-screen button does nothing when the host or the element's controlslist rules full screen out; leaving it is always possible.
+    internal bool FullscreenRefused => !_fullscreen && !Offer().Fullscreen;
+
+    private bool HostOwnsElement => _page.MediaHost is { OwnsMediaElements: true };
+
     // ------------------------------------------------------------------ seeking
 
     private void Seek(double t)
@@ -824,7 +846,7 @@ public sealed class HtmlMediaElement
                     {
                         Queue("playing");
                     }
-                    else if (Autoplay && !_ended)
+                    else if (Autoplay && !_ended && !HostOwnsElement)
                     {
                         _paused = false;
                         Queue("play");
@@ -899,7 +921,7 @@ public sealed class HtmlMediaElement
 
     internal void OnEnded()
     {
-        if (Loop && !double.IsNaN(_duration))
+        if (Loop && !double.IsNaN(_duration) && !HostOwnsElement)
         {
             _position = 0;
             _seeking = true;

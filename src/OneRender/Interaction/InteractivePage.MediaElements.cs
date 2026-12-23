@@ -22,11 +22,20 @@ public enum MediaControlKind : byte
     /// <summary>The full-screen button (video only).</summary>
     Fullscreen,
 
-    /// <summary>The button for more options (painted; it opens no menu).</summary>
+    /// <summary>The button that opens and closes the overflow menu.</summary>
     MoreOptions,
 
     /// <summary>The seek bar.</summary>
     Timeline,
+
+    /// <summary>The overflow menu's entry that opens the list of playback speeds.</summary>
+    PlaybackSpeed,
+
+    /// <summary>The overflow menu's picture-in-picture entry (video only).</summary>
+    PictureInPicture,
+
+    /// <summary>One entry of the list of playback speeds; <see cref="MediaControlInfo.Value"/> is its rate.</summary>
+    PlaybackRate,
 }
 
 /// <summary>One built-in control of a media element, as an accessibility tree wants it (HTML-AAM: a <c>button</c> or a <c>slider</c> with a name and a value text).</summary>
@@ -39,8 +48,12 @@ public enum MediaControlKind : byte
 /// <param name="Value">A slider's current value.</param>
 /// <param name="Bounds">The control's box in viewport CSS px.</param>
 /// <param name="Focused">Whether the keyboard focus is on it.</param>
-/// <param name="Disabled">Whether it does nothing yet (the element has no data).</param>
-public readonly record struct MediaControlInfo(MediaControlKind Kind, string Role, string Name, string ValueText, double Minimum, double Maximum, double Value, Rect Bounds, bool Focused, bool Disabled);
+/// <param name="Disabled">Whether it does nothing (the element has no data yet, or full screen is not available).</param>
+public readonly record struct MediaControlInfo(MediaControlKind Kind, string Role, string Name, string ValueText, double Minimum, double Maximum, double Value, Rect Bounds, bool Focused, bool Disabled)
+{
+    /// <summary>Whether a menu entry is the one in force (the current playback speed); false for everything else.</summary>
+    public bool Checked { get; init; }
+}
 
 // video and audio inside an interactive page: the elements' state, loading through the host, the controls' pointer and keyboard handling.
 public sealed partial class InteractivePage
@@ -148,6 +161,7 @@ public sealed partial class InteractivePage
 
             m.Sync(MediaSignature(m));
             MediaStateTouched(m);
+            CloseStaleMediaMenu(m);
         }
 
         FlushMediaRelayout();
@@ -272,7 +286,7 @@ public sealed partial class InteractivePage
     internal void MediaFire(HtmlMediaElement m, string type, Node target)
     {
         Node n = target.IsNull ? MediaNode(m) : target;
-        if (n.IsNull)
+        if (n.IsNull || _mediaHost is { OwnsMediaElements: true })
         {
             return;
         }
@@ -359,7 +373,7 @@ public sealed partial class InteractivePage
     {
         double d = m.Duration;
         bool known = double.IsFinite(d) && d >= 0;
-        return MediaLayout.Compute(!m.IsVideo, w, h, known, HtmlMediaElement.FormatTime(m.CurrentTime), known ? HtmlMediaElement.FormatTime(d) : string.Empty, volumeOpen);
+        return MediaLayout.Compute(!m.IsVideo, w, h, known, HtmlMediaElement.FormatTime(m.CurrentTime), known ? HtmlMediaElement.FormatTime(d) : string.Empty, volumeOpen, m.Offer().OverflowButton);
     }
 
     // ------------------------------------------------------------------ pointer
@@ -495,7 +509,7 @@ public sealed partial class InteractivePage
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             under.PressWasPart = part >= 0 || dismissed;
-            if (part >= 0 && under.ControlsEnabled || part == (int)MediaPart.Overflow)
+            if (part >= 0 && under.ControlsEnabled && !(part == (int)MediaPart.Fullscreen && under.FullscreenRefused) || part == (int)MediaPart.Overflow)
             {
                 under.PartPress = part;
                 under.Touch();
@@ -587,7 +601,7 @@ public sealed partial class InteractivePage
     }
 
     // What a button of the controls does (the engine's own default actions, HTML §4.8.11.14 user interface).
-    private InputOutcome ActivateMediaPart(HtmlMediaElement m, MediaPart part, bool keyboard = false)
+    private static InputOutcome ActivateMediaPart(HtmlMediaElement m, MediaPart part, bool keyboard = false)
     {
         switch (part)
         {
@@ -606,7 +620,11 @@ public sealed partial class InteractivePage
                 m.Muted = !m.Muted;
                 break;
             case MediaPart.Fullscreen:
-                _ = m.SetFullscreen(!m.Fullscreen);
+                if (!m.FullscreenRefused)
+                {
+                    _ = m.SetFullscreen(!m.Fullscreen);
+                }
+
                 break;
             case MediaPart.Overflow:
                 ToggleMediaMenu(m, keyboard);
@@ -657,7 +675,7 @@ public sealed partial class InteractivePage
         var stops = new List<int>(6);
         foreach (MediaPart p in m.IsVideo ? VideoPartOrder : PartOrder)
         {
-            if (l.Has(p))
+            if (l.Has(p) && !(p == MediaPart.Fullscreen && m.FullscreenRefused))
             {
                 stops.Add((int)p);
             }
@@ -752,7 +770,7 @@ public sealed partial class InteractivePage
                 m.Muted = !m.Muted;
                 return true;
             case "f" or "F" when m.IsVideo:
-                _ = m.SetFullscreen(!m.Fullscreen);
+                ActivateMediaPart(m, MediaPart.Fullscreen);
                 return true;
             case "j" or "J":
                 m.SeekFromControls(m.CurrentTime - 10);
@@ -839,7 +857,11 @@ public sealed partial class InteractivePage
     /// children (HTML-AAM: buttons and sliders). The controls are painted, not elements, so this is the only place they exist as objects.
     /// </summary>
     /// <param name="element">A media element.</param>
-    /// <returns>The controls that show at the element's current size; empty when it has none.</returns>
+    /// <returns>
+    /// The controls that show at the element's current size, and after them the entries of the overflow menu while it is open (role
+    /// <c>menuitem</c>; the bounds are the part of the row inside the menu's panel, empty for a row scrolled out of it). Empty when the element
+    /// has no controls.
+    /// </returns>
     public IReadOnlyList<MediaControlInfo> GetMediaControls(Node element)
     {
         FlushPending();
@@ -871,7 +893,7 @@ public sealed partial class InteractivePage
 
         if (l.HasFullscreen)
         {
-            list.Add(new MediaControlInfo(MediaControlKind.Fullscreen, "button", m.Fullscreen ? "exit full screen" : "enter full screen", string.Empty, 0, 0, 0, At(l.Fullscreen), Focus(MediaPart.Fullscreen), disabled));
+            list.Add(new MediaControlInfo(MediaControlKind.Fullscreen, "button", m.Fullscreen ? "exit full screen" : "enter full screen", string.Empty, 0, 0, 0, At(l.Fullscreen), Focus(MediaPart.Fullscreen), disabled || m.FullscreenRefused));
         }
 
         if (l.HasOverflow)
@@ -885,18 +907,32 @@ public sealed partial class InteractivePage
             list.Add(new MediaControlInfo(MediaControlKind.Timeline, "slider", kind + " time scrubber", text, 0, known ? d : 0, m.CurrentTime, At(l.TimelineHit), Focus(MediaPart.Timeline), disabled));
         }
 
+        AddMediaMenuControls(m, l, left, top, list);
         return list;
     }
 
     /// <summary>Does what a person does with one of a media element's controls (the action an accessibility client asks for): press a button, or move a slider.</summary>
     /// <param name="element">A media element with controls.</param>
     /// <param name="kind">The control.</param>
-    /// <param name="value">For a slider, the new value (seconds for the timeline, 0 to 1 for the volume); ignored for buttons.</param>
-    /// <returns>False when the element has no such control at its size or it is disabled.</returns>
+    /// <param name="value">For a slider, the new value (seconds for the timeline, 0 to 1 for the volume); for <see cref="MediaControlKind.PlaybackRate"/>, one of the listed rates; ignored otherwise.</param>
+    /// <returns>
+    /// False when the element has no controls, the control is disabled or the value is not one it takes. The overflow button and the menu's
+    /// entries work without data, and an entry the element offers works whether or not the menu is open.
+    /// </returns>
     public bool PerformMediaControl(Node element, MediaControlKind kind, double value = double.NaN)
     {
         HtmlMediaElement? m = GetMedia(element);
-        if (m is null || !m.Controls || !m.ControlsEnabled)
+        if (m is null || !m.Controls)
+        {
+            return false;
+        }
+
+        if (kind is MediaControlKind.MoreOptions or MediaControlKind.PlaybackSpeed or MediaControlKind.PictureInPicture or MediaControlKind.PlaybackRate)
+        {
+            return PerformMediaMenu(m, kind, value);
+        }
+
+        if (!m.ControlsEnabled)
         {
             return false;
         }
@@ -910,7 +946,7 @@ public sealed partial class InteractivePage
                 ActivateMediaPart(m, MediaPart.Mute);
                 return true;
             case MediaControlKind.Fullscreen:
-                return m.IsVideo && m.SetFullscreen(!m.Fullscreen);
+                return m.IsVideo && !m.FullscreenRefused && m.SetFullscreen(!m.Fullscreen);
             case MediaControlKind.Timeline when !double.IsNaN(value):
                 m.SeekFromControls(value);
                 return true;

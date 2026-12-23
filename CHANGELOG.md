@@ -6,6 +6,27 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
+
+### Fixed
+
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
+- A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
+- `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
+- An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
+- An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
+- A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+
+## [1.12.0] - 2026-12-23
+
+- Moves to OneHtml 1.13.0.
+
+### Added
+
 - `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch` style the parts of a colour input, and `height: auto` on the input follows from them.
 - `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
 
@@ -20,7 +41,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Rounded borders are drawn at their corners when they are dashed or dotted, or when their sides differ in color or style: the curve was left out where the radius was larger than the border is wide.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - A change inside an absolutely positioned box that leaves the box the size it was lays out that box alone.
-- A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - In a textarea, Home and End at the end of a line or on an empty line stay on that line: they went to another one.
 - `InteractivePage.DocumentSelection.IsBackward` is true when the selection inside the focused text field runs backward (it was always false).
 - A change that reaches an element with an animated or transitioning custom property patches its boxes instead of generating every box again; boxes are generated again when the change needs other boxes, also when the running value changes `display`, `position` or `float`.

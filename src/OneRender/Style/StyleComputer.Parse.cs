@@ -258,6 +258,14 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
+                // The spelling browsers take for match-parent.
+                if (IsWord(v, "-webkit-match-parent"))
+                {
+                    _r.TextAlign = TextAlignKind.MatchParent;
+                    _r.TextAlignBlocks = false;
+                    return true;
+                }
+
                 if (!Word(v, TextAlignWords, out int k))
                 {
                     return false;
