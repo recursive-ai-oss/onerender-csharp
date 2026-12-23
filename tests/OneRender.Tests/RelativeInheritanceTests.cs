@@ -3,7 +3,7 @@ using Xunit;
 
 namespace OneRender.Tests;
 
-/// <summary>CSS Cascade 4 §7.3 and CSS Values 4 §7.1: an inherited property nothing declares for an element takes the parent's computed value.</summary>
+/// <summary>CSS Cascade 4 §7.3 and CSS Values 4 §7.1: an inherited length is the parent's computed value.</summary>
 public class RelativeInheritanceTests
 {
     [Theory]

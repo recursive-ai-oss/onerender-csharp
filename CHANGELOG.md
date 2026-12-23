@@ -13,7 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
 - A `base` element outside `head` now sets the base address, as the HTML Standard says.
-- An inherited property an element does not declare takes the parent’s computed value: `border-spacing`, `text-shadow`, `text-underline-offset`, `text-emphasis` and others written in `em` are no longer worked out again against the child’s font size.
+- `border-spacing`, `text-shadow`, `text-underline-offset` and `text-emphasis` written in `em` on a parent are inherited as the parent computed them, not worked out again against the child’s font size.
 - Top and bottom margins and padding are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
 - A range input taller than its thumb sits on its bottom edge among text, as in browsers.
 - Range, date, time and color values set on the mutable document are drawn, and what the user drags or picks in them, or chooses in a `select`, is written to it.
