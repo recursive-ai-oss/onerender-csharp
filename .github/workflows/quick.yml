@@ -1,0 +1,42 @@
+name: quick
+
+# One Linux check for other branches; ci.yml runs the full checks.
+on:
+  push:
+    branches-ignore: [main, 'ci-check/**', 'release/**']
+    paths-ignore: ['**/README.md', 'docs/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build-test:
+    name: build and test (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Artifacts directory
+        shell: bash
+        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore OneRender.slnx
+      - name: Build (warnings are errors)
+        run: dotnet build --no-restore -c Release OneRender.slnx
+      - name: Test
+        run: dotnet test --no-build -c Release --solution OneRender.slnx
+      - name: Pack the code packages (package validation)
+        run: for p in OneRender OneRender.Image OneRender.Pdf OneRender.Accessibility OneRender.Razor; do dotnet pack --no-build -c Release "src/$p" -o "$RUNNER_TEMP/pack" || exit 1; done
