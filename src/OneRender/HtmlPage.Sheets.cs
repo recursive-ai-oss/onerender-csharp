@@ -40,9 +40,17 @@ public sealed partial class HtmlPage
             return "registered properties";
         }
 
-        if (Styled.PositionTryRules is not null || PositionTryRules.Scan(after, after.Context.Media, cancellationToken) is not null)
+        // Position options are read from the rules at layout time. A rule that changed under a box that names it leaves no trace in the
+        // box's style, so only a build notices; other boxes take the new rules when they are next laid out.
+        PositionTryRules? options = PositionTryRules.Scan(after, after.Context.Media, cancellationToken);
+        if (PositionTryRules.ChangedNames(Styled.PositionTryRules, options) is { } edited)
         {
-            return "position-try rules";
+            if (NamesPositionOption(Styled, edited))
+            {
+                return "position-try rules";
+            }
+
+            Styled.PositionTryRules = options;
         }
 
         if (_front is null || _front.SheetUseChanged(after))
@@ -58,6 +66,33 @@ public sealed partial class HtmlPage
         _backdropRules |= backdrop;
         _selectPartRules |= selectParts;
         return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
+    }
+
+    private static bool NamesPositionOption(StyledTree st, HashSet<string> names)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i))
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
+            if (v.Display.IsNone || v.AnchorData?.Fallbacks is not { } fallbacks)
+            {
+                continue;
+            }
+
+            foreach (TryOption option in fallbacks)
+            {
+                if (option.Name is not null && names.Contains(option.Name))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // An element that names a keyframes rule which came, went or changed is looked at again although its style is the same: it may start
