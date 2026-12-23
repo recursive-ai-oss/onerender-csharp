@@ -2167,7 +2167,7 @@ public sealed partial class HtmlFrontEnd
     // A video is as large as its picture once the host reported it (HTML §4.8.9, §15.4.2); the controls are painted from the element's state.
     private void ApplyMediaState(Node element, int idx, string tag)
     {
-        byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0));
+        byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0) | Painting.MediaOffer.ControlsList(element.GetAttribute("controlslist")));
         _tree.SetMediaFlags(idx, flags);
         if (tag.Equals("audio", StringComparison.Ordinal))
         {

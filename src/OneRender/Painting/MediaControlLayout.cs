@@ -1,3 +1,6 @@
+using OneRender.Interaction;
+using RecursiveAI.OneHtml;
+
 namespace OneRender.Painting;
 
 /// <summary>The parts of the built-in media controls, in the order the keyboard visits them.</summary>
@@ -66,13 +69,13 @@ internal struct MediaLayout
         return w;
     }
 
-    public static MediaLayout Compute(bool audio, double w, double h, bool durationKnown, string current, string duration, bool volumeShown)
+    public static MediaLayout Compute(bool audio, double w, double h, bool durationKnown, string current, string duration, bool volumeShown, bool overflow)
     {
         var l = new MediaLayout { Audio = audio, W = w, H = h };
         if (audio)
         {
             l.Cy = h / 2;
-            l.HasOverflow = w >= 160;
+            l.HasOverflow = overflow && w >= 160;
             l.HasPlay = w >= 50;
             l.HasTimeline = w >= 100;
             l.HasMute = w >= 130;
@@ -80,7 +83,7 @@ internal struct MediaLayout
             l.HasDuration = w >= 180 && durationKnown;
             double b = 32;
             l.PlayCx = 26;
-            l.MuteCx = w - 58;
+            l.MuteCx = w - (overflow ? 58 : 26);
             l.OverflowCx = w - 26;
             l.Play = new MediaRect(l.PlayCx - b / 2, l.Cy - b / 2, b, b);
             l.Mute = new MediaRect(l.MuteCx - b / 2, l.Cy - b / 2, b, b);
@@ -114,15 +117,16 @@ internal struct MediaLayout
         l.HasFullscreen = w >= 200;
         l.HasTime = w >= 240;
         l.HasDuration = w >= 290 && durationKnown;
-        l.HasOverflow = true;
+        l.HasOverflow = overflow;
         l.HasTimeline = true;
         l.VolumeShown = volumeShown && l.HasMute;
         // Chrome's flex row pushes the buttons right while the volume slider is open; the slider and the buttons overflow the box then.
         double shift = l.VolumeShown ? 19 : 0;
         const double bw = 48;
         l.PlayCx = 24;
-        l.MuteCx = w - 120 + shift;
-        l.FullscreenCx = w - 72 + shift;
+        double gone = overflow ? 0 : bw;
+        l.MuteCx = w - 120 + gone + shift;
+        l.FullscreenCx = w - 72 + gone + shift;
         l.OverflowCx = w - 24 + shift;
         l.Play = new MediaRect(0, l.Cy - bw / 2, bw, bw);
         l.Mute = new MediaRect(l.MuteCx - bw / 2, l.Cy - bw / 2, bw, bw);
@@ -206,6 +210,50 @@ internal struct MediaLayout
         MediaPart.Timeline => HasTimeline,
         _ => false,
     };
+}
+
+/// <summary>
+/// What one element's controls offer: what the host can do (<see cref="IMediaHost.FeaturesFor"/>) less what the <c>controlslist</c> attribute
+/// rules out (<c>nodownload</c>, <c>nofullscreen</c>, <c>noplaybackrate</c>; the attribute as browsers that support it read it).
+/// </summary>
+/// <param name="Menu">The features the overflow menu offers.</param>
+/// <param name="OverflowButton">Whether the overflow button shows.</param>
+/// <param name="Fullscreen">Whether the full-screen button is enabled.</param>
+internal readonly record struct MediaOffer(MediaHostFeatures Menu, bool OverflowButton, bool Fullscreen)
+{
+    // Bits of the styled tree's media flags, above the two for controls and audio.
+    public const int NoFullscreen = 4, NoPlaybackRate = 8, NoDownload = 16, ListMask = NoFullscreen | NoPlaybackRate | NoDownload;
+
+    public static int ControlsList(string? value)
+    {
+        int list = 0;
+        ReadOnlySpan<char> rest = value;
+        while (!rest.IsEmpty)
+        {
+            int end = rest.IndexOfAny(" \t\n\f\r");
+            ReadOnlySpan<char> token = end < 0 ? rest : rest[..end];
+            rest = end < 0 ? default : rest[(end + 1)..];
+            list |= token is "nofullscreen" ? NoFullscreen : token is "noplaybackrate" ? NoPlaybackRate : token is "nodownload" ? NoDownload : 0;
+        }
+
+        return list;
+    }
+
+    public static MediaOffer Of(IMediaHost? host, Node element, bool video, int list)
+    {
+        // With no host the controls are drawn as for the default one; its menu has nothing to act on.
+        MediaHostFeatures can = host is null || element.IsNull ? MediaHostFeatures.PlaybackRate | MediaHostFeatures.Fullscreen : host.FeaturesFor(element);
+        bool narrowed = host is not null && !element.IsNull && (can & ~MediaHostFeatures.Fullscreen) != (host.Features & ~MediaHostFeatures.Fullscreen);
+        MediaHostFeatures menu = can & (video ? MediaHostFeatures.PlaybackRate | MediaHostFeatures.PictureInPicture : MediaHostFeatures.PlaybackRate);
+        if ((list & NoPlaybackRate) != 0)
+        {
+            menu &= ~MediaHostFeatures.PlaybackRate;
+        }
+
+        // A button whose menu the element's own attribute or the host's answer for it emptied goes; a host that offers nothing anywhere keeps it.
+        bool button = menu != MediaHostFeatures.None || !(narrowed || (list & (NoPlaybackRate | NoDownload)) != 0);
+        return new MediaOffer(host is null ? MediaHostFeatures.None : menu, button, (list & NoFullscreen) == 0 && (can & MediaHostFeatures.Fullscreen) != 0);
+    }
 }
 
 /// <summary>Which menu of the overflow button is showing.</summary>

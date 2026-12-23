@@ -6,11 +6,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
 - `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch` style the parts of a colour input, and `height: auto` on the input follows from them.
 - `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
 
 ### Fixed
 
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
 - `InteractivePage.InvalidateFrame` no longer throws `NullReferenceException` when the page around the frame was laid out again since its last repaint.
 - Printing and paged output: a repeated table footer could cover content on later pages (versions 1.7.0 to 1.11.0). A header or footer group now repeats only when it is at most a quarter of the page or column high, as CSS Tables 3 says, so taller groups are printed once and some documents take fewer pages.
 - Printing and paged output: a repeated table header is drawn over a row that goes on from the page before, where its room was left empty.
