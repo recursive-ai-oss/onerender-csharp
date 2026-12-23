@@ -3,6 +3,7 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -115,6 +116,28 @@ public class SheetEditEqualityTests
         Same(p, md, "named");
         head.AppendChild(Sheet(md, "@keyframes late{from{width:20px}to{width:60px}}"));
         Same(p, md, "keyframes added");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
+    public void ALinkedSheetThatArrivesLateAsTheElementsOwnSheetIsAppliedInPlace()
+    {
+        const string Css = ".s{color:#a00;font-size:24px}#a{height:50px}";
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        HtmlPageOptions LateOptions() => new(FontProviders.CreateDefault())
+        {
+            ViewportWidth = 500,
+            ViewportHeight = 700,
+            BaseUrl = "https://example.test/",
+            StylesheetBytes = url => files.GetValueOrDefault(url),
+        };
+        MutableDocument md = MutableDocument.Parse(Head.Replace("<head>", "<head><link rel=stylesheet href=late.css>", StringComparison.Ordinal) + Body);
+        InteractivePage p = InteractivePage.Create(md, LateOptions());
+        files["https://example.test/late.css"] = Encoding.UTF8.GetBytes(Css);
+        MutableNode link = md.DocumentElement.FirstChild.FirstChild;
+        link.OwnSheet = new ElementSheet(new StylesheetResource(Css));
+        StructuralEditEqualityTests.AssertSameAsFresh(p, md, "arrived", LateOptions());
+        Assert.Equal(1, p.MutationFlushCount);
         Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
