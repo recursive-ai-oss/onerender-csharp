@@ -1354,7 +1354,9 @@ public sealed partial class HtmlFrontEnd
 
     private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
     {
-        ComputedStyle? ps = styles.GetPseudoStyle(owner, kind);
+        // Without a declared content there is no box (CSS Content 3 section 2), and a utility framework declares custom properties on
+        // every ::before and ::after: asking first spares computing a style that is only thrown away.
+        ComputedStyle? ps = styles.HasGeneratedContent(owner, kind) ? styles.GetPseudoStyle(owner, kind) : null;
         if (ps is not null)
         {
             CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth, styles, kind);
