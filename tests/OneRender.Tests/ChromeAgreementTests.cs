@@ -22,11 +22,17 @@ public class ChromeAgreementTests
         return map;
     }
 
-    // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length is only cut to the grid.
+    // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length goes to the nearest step, halves up.
     [Theory]
     [InlineData("11.9px", "1.5", 1143)]
     [InlineData("11.9px", "17.85px", 1142)]
     [InlineData("11.9px", "150%", 1142)]
+    [InlineData("14px", "22.4px", 1434)]
+    [InlineData("14px", "22.3984375px", 1434)]
+    [InlineData("14px", "160%", 1434)]
+    [InlineData("14px", "1.6em", 1434)]
+    [InlineData("14px", "calc(1.6 * 1em)", 1434)]
+    [InlineData("14px", "1.6", 1433)]
     [InlineData("10.7px", "10", 6850)]
     [InlineData("13px", "1.4", 1164)]
     public void ANumberLineHeightScalesTheFontSizeOnTheGrid(string size, string height, int sixtyFourths)

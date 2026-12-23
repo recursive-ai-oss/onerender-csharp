@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.
 - A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.
