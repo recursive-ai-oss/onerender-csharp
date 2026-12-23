@@ -117,6 +117,19 @@ public class BrowserMatchingLayoutTests
         Near(y, a.Y, 1);
     }
 
+    [Theory]
+    [InlineData("<span class=a></span>", 30)]
+    [InlineData("ab<span class=a></span>", 23)]
+    [InlineData("<div style='height:10px'></div><span class=a></span>", 35)]
+    [InlineData("<div class=a></div>", 30)]
+    public void TheStaticPositionInAButtonMovesWithItsCenteredContent(string content, double y)
+    {
+        InteractivePage p = Page("button{position:relative;width:60px;height:60px;padding:0;border:0;font:14px/14px 'Liberation Sans'}.a{position:absolute;width:1px;height:1px}",
+            "<button>" + content + "</button>");
+        int child = content.StartsWith("<div style", StringComparison.Ordinal) ? 1 : 0;
+        Near(y, Box(p, "0/1/0/" + child).Y, 1);
+    }
+
     [Fact]
     public void AWhiteSpaceOnlyInlineIsABoxOfNoSizeAndTheBlockCollapsesThrough()
     {

@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
 - Percentage heights in a column flex container that gets its height from `aspect-ratio` resolve against that height; content sized by them made the box grow past its ratio.
