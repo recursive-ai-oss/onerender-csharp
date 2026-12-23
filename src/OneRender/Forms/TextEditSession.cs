@@ -109,6 +109,16 @@ internal sealed class TextEditSession
     /// <summary>The value at the moment the control got focus, for deciding whether to fire <c>change</c>.</summary>
     public string? ValueAtFocus { get; set; }
 
+    // The value the document holds for the control, as far as the page knows: null while it holds none (the dirty value flag is not set).
+    public string? DocumentValue { get; set; }
+
+    // Ends a composition without events and without committing it, for a value that comes from the document.
+    public void DropComposition()
+    {
+        Composing = false;
+        PreeditLength = 0;
+    }
+
     // ------------------------------------------------------------------ display text
 
     public void RebuildDisplay()

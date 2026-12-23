@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
 - A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
 - A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.
 - A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.

@@ -52,6 +52,7 @@ public sealed partial class InteractivePage
             e.InputType = inputType;
             e.Data = data;
             e.IsComposing = composing;
+            page.PublishValue(page._editElement);
             page._events.Dispatch(e, page.TargetOf(page._editElement));
             page.OnTextEdited(page._editElement);
         }
@@ -435,6 +436,19 @@ public sealed partial class InteractivePage
         }
 
         s.RebuildDisplay();
+        if (_mutable is not null && _bridge.ToMutable(control) is { IsNull: false } m)
+        {
+            // A host that mirrors a script's value passes what the document holds already, which may be longer than the control shows.
+            if (!string.Equals(m.Value, value, StringComparison.Ordinal))
+            {
+                WriteValue(m, s);
+            }
+            else
+            {
+                s.DocumentValue = m.ValueIsDirty ? m.Value : null;
+            }
+        }
+
         _editHost!.Sync();
         s.UpdateView(_lastTime);
         _editElement = saved;
