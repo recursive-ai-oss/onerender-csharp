@@ -22,6 +22,19 @@ public class ChromeAgreementTests
         return map;
     }
 
+    // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length is only cut to the grid.
+    [Theory]
+    [InlineData("11.9px", "1.5", 1143)]
+    [InlineData("11.9px", "17.85px", 1142)]
+    [InlineData("11.9px", "150%", 1142)]
+    [InlineData("10.7px", "10", 6850)]
+    [InlineData("13px", "1.4", 1164)]
+    public void ANumberLineHeightScalesTheFontSizeOnTheGrid(string size, string height, int sixtyFourths)
+    {
+        var m = Lay("<div style='font-size:" + size + ";line-height:" + height + "'>x</div>");
+        Assert.Equal(sixtyFourths / 64.0, m["0/1/0"].Height, 6);
+    }
+
     // Layout geometry sits on a 1/64 px grid: 1.6 x 16px = 25.6px is cut to 25.59375px per line, and three lines add up exactly.
     [Fact]
     public void LineHeightIsCutToTheSixtyFourthPixelGrid()

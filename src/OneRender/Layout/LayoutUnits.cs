@@ -13,4 +13,13 @@ internal static class LayoutUnits
     /// <param name="v">A length in px.</param>
     /// <returns>The largest multiple of 1/64 that is not above <paramref name="v"/>.</returns>
     internal static double Floor(double v) => Math.Floor(v * Scale) / Scale;
+
+    /// <summary>
+    /// The line height a number <c>line-height</c> gives: the font size is rounded to the nearest 1/64 px before it is multiplied, and the
+    /// product is cut to the grid. 1.5 × 11.9 px is 1143/64 px this way, where the same 17.85 px written as a length is 1142/64 px.
+    /// </summary>
+    /// <param name="factor">The number.</param>
+    /// <param name="fontSize">The used font size in px.</param>
+    /// <returns>The line height in px.</returns>
+    internal static double NumberLineHeight(double factor, double fontSize) => Floor(factor * (Math.Round(fontSize * Scale, MidpointRounding.AwayFromZero) / Scale));
 }
