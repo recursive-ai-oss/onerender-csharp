@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
 - A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.

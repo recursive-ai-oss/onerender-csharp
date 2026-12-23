@@ -293,6 +293,12 @@ public sealed partial class Painter
             return Decline(1330);
         }
 
+        // The change may have added boxes since the last full paint sized this.
+        if (_boxOrdinal.Length < _boxes.Count)
+        {
+            Array.Resize(ref _boxOrdinal, Math.Max(_boxes.Count, _boxOrdinal.Length * 2));
+        }
+
         for (int q = _tree.FirstChildOf(r); q >= 0; q = NextWithin(q, r))
         {
             if (_tree.BoxOf(q) >= 0)
