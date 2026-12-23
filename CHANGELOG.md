@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a range set by a script scrolls to its start, and a focused field shows no ellipsis.
 - Range, date, time and color values set on the mutable document are drawn, and what the user drags or picks in them, or chooses in a `select`, is written to it.
 - `SetSelectedIndex(-1)`, and a drop-down with nothing selected, shows nothing and reports -1; with no `selected` attribute a drop-down selects its first enabled option.
 - `maxlength` no longer cuts a value given to `SetValue`, and `tooLong` applies only to a value the user edited.

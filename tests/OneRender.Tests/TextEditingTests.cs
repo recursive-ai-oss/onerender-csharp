@@ -500,7 +500,7 @@ public class TextEditingTests
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem it = list[i];
-            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.9f && it.Paint.Color.R < 0.3f && it.RootBounds.Width > 20)
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.B > 0.8f && it.Paint.Color.R < 0.3f && it.RootBounds.Width > 20 && fill < 0)
             {
                 fill = i;
             }

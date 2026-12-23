@@ -228,6 +228,8 @@ public sealed partial class InteractivePage
         ComputedStyle? selection = _live is not null ? _live.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection) : _view.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection);
         if (selection is null)
         {
+            // Without a rule the selected glyphs are white on the highlight, as in browsers.
+            v.SelectionForeground = new Painting.PaintColor(1f, 1f, 1f, 1f);
             return;
         }
 
@@ -552,6 +554,7 @@ public sealed partial class InteractivePage
         int anchor = s.Editor.Anchor, focus = s.Editor.Focus;
         s.Editor.Select(start, end);
         s.UpdateView(_lastTime);
+        s.View.RevealOffset = s.Editor.IsCollapsed ? -1 : s.Editor.Start;
         bool changed = anchor != s.Editor.Anchor || focus != s.Editor.Focus;
         InputOutcome outcome = control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
         if (changed && fireSelectEvent)

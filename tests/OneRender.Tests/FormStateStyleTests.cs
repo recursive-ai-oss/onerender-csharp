@@ -337,6 +337,6 @@ public class FormStateStyleTests
         Assert.Equal(new PaintColor(0f, 1f, 0f, 1f), v.SelectionForeground);
         // A field with no rule keeps the default highlight.
         p.Focus(Ix.Id(p, "u"), FocusReason.Keyboard);
-        Assert.True(p.Page.Form.ActiveView!.SelectionForeground.IsTransparent);
+        Assert.Equal(new PaintColor(1f, 1f, 1f, 1f), p.Page.Form.ActiveView!.SelectionForeground);
     }
 }

@@ -61,7 +61,7 @@ public sealed class TextEditView
             return;
         }
 
-        if (g.TryCaret(CaretOffset, out double cx, out _, out _) && g.TryCaret(textLength, out double endX, out _, out _))
+        if (g.TryCaret(RevealOffset >= 0 ? RevealOffset : CaretOffset, out double cx, out _, out _) && g.TryCaret(textLength, out double endX, out _, out _))
         {
             double sx = ScrollX;
             double local = cx - content.X, total = endX - content.X, w = content.Width;
@@ -80,8 +80,11 @@ public sealed class TextEditView
         }
     }
 
+    // Where the window onto the text goes instead of the caret: the start of a range a script selected, which is what browsers reveal.
+    internal int RevealOffset { get; set; } = -1;
+
     /// <summary>The selection highlight color. Default Chrome's light-scheme selection blue.</summary>
-    public PaintColor SelectionBackground { get; set; } = new(51 / 255f, 144 / 255f, 255 / 255f, 1f);
+    public PaintColor SelectionBackground { get; set; } = new(51 / 255f, 103 / 255f, 209 / 255f, 1f);
 
     /// <summary>The text color inside the selection; <see cref="PaintColor.IsTransparent"/> (the default) keeps the text's own color.</summary>
     public PaintColor SelectionForeground { get; set; }
