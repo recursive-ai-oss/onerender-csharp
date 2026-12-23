@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+
+### Fixed
+
+- A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
+- A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
@@ -24,13 +30,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
 - A file input with no file chosen adds one entry with an empty value to the form's entry list, as in browsers, so `formdata` listeners and `FormSubmitted` see it.
 - A touch that moved past the touch slop no longer clicks, nor fires the legacy mouse events, when it lifts on the element it started on.
 - The alt text of a broken image in a narrow box wraps below the icon when its first word has no room beside it, and is cut at the box's edges, as in browsers.
 - `GetDocumentSelectionText()` leaves out the options of a `select` the selection runs across, as browsers do.
 - `InteractivePage.GetTabOrder()` shows pending document edits first, like the other queries, so controls just added to a mutable document are in it.
-- A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
 - A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
 - A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
