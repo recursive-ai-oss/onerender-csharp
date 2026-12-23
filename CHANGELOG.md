@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.
+- A flex container with a `max-height` of `min-content`, `max-content` or `fit-content` keeps its content height instead of collapsing to nothing.
 - Padding and borders no longer apply to a native checkbox or radio button, and `line-height` no longer applies to a native button input.
 - A block-level text field or menu gives the inline-block around it its baseline.
 - In a file input, the button keeps a normal line height and honours all of its margins.
