@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
 - `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
 - An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
