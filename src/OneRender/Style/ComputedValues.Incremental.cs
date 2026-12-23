@@ -17,6 +17,9 @@ public partial struct ComputedValues
         }
 
         ComputedValues t = a;
+        // The size of the container around the box is kept for the styles computed below it; what its own cq lengths come to is in their values.
+        t.ContainerW = b.ContainerW;
+        t.ContainerH = b.ContainerH;
         t.Color = b.Color;
         t.BackgroundColor = b.BackgroundColor;
         t.BorderTopColor = b.BorderTopColor;
