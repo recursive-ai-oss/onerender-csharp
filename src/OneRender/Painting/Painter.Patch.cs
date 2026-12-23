@@ -197,8 +197,8 @@ public sealed partial class Painter
         _journalVersion = fragments.Version;
         _journalCount = fragments.Count;
         _journalItems = retained.Current.Count;
+        // Only a full paint sets this: patches that replace a range leave the old payload behind, and the limit on it is what ends that.
         _journalPayload = retained.Current.PayloadSize;
-        _fullPayload = _journalPayload;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
         _journalSpell = options.Spelling is { Count: > 0 } sv ? [.. sv.Entries] : null;
@@ -1075,6 +1075,5 @@ public sealed partial class Painter
         _spanStart[x] = start;
         _spanCount[x] = newCount;
         _journalItems = _list.Count;
-        _journalPayload = _list.PayloadSize;
     }
 }

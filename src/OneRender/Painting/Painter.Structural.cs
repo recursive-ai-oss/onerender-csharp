@@ -1270,7 +1270,6 @@ public sealed partial class Painter
         _canvasStart = MapItemStart(_canvasStart);
         _vbStart = _vbStart >= 0 ? MapItemStart(_vbStart) : -1;
         _journalItems = _list.Count;
-        _journalPayload = _list.PayloadSize;
     }
 
     // An empty span stands between the items of the fragments before it and those after it, and nothing else says where. When items are inserted at the place
