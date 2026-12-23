@@ -47,6 +47,18 @@ The input a script runtime binds to DOM events is described in "Input events" in
 
 - `GetResolvedValue(element, property, pseudo)` and `LayoutQueries.GetResolvedValue(node, property)`: CSSOM §9 "resolved value" — the used value for the layout-dependent properties (`width`, `height`, margins, paddings, border widths, insets of positioned boxes, `transform` as a matrix, logical names mapped to physical) and for `::before`/`::after`; everything else is OneHtml's computed value serialization. Grid track lists are not resolved yet and return the computed value. Returns `null` for an unknown property.
 
+## Styles without layout
+
+`InteractivePage.FlushStyles` commits what is pending on the `MutableDocument`, runs the cascade for it and returns the `DocumentStyles`. It builds no boxes and lays nothing out, so it suits the many reads of `getComputedStyle` that ask only for computed values. The page keeps showing what it showed; `HasPendingChanges` stays true, and the next `Flush`, input or layout query does the rest without cascading again what is up to date.
+
+- **Which node to ask about.** After the call, `MutableDocument.Snapshot()` is the version the styles are of: `styles.GetStyle(document.Snapshot().ToNode(element))`. `NodeOf` is not for this, since it lays out. A node of another version is refused with an `ArgumentException`, so take the node after each call rather than keeping it.
+- **State.** The styles include hover, active, focus and form state. Links show their unvisited colours. They hold no animated values: for those, and for values that depend on layout, use `GetResolvedValue`.
+- **Style change events.** A call is a style change event (CSS Transitions 1 §3). When a later change starts a transition or restarts an animation, it starts from the values the call returned.
+- **When it lays out.** A page with `@container` rules and query containers; a change that removes or moves the focused, hovered or pressed element; a change to form controls of a page with form state of its own, or form state set from script since the last flush; and the first change that starts a transition or animation from an earlier call's styles. The next `Flush` still reports what changed.
+- **Cost.** With nothing changed the same object is returned and nothing is allocated.
+
+`InteractivePage.SetRegisteredProperties` sets the registrations of `CSS.registerProperty` and styles the page again; a list that registers what is registered already does nothing. Transitions and animations do not interpolate these properties.
+
 ## Selection
 
 - `DocumentSelection` (`PageSelection`: anchor and focus node and offset, `Type`, `IsCollapsed`, `IsBackward`), `CollapseSelection`, `SetBaseAndExtent`, `ExtendSelection`, `SelectAllChildren`, `CollapseSelectionToStart/End`, `RemoveSelection`, `TryGetSelectionRange`, `SelectionContainsNode`, `GetDocumentSelectionText`. The selection is remapped when the page flushes; offsets are not adjusted for child-list edits.
