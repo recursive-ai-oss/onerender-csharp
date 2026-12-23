@@ -332,6 +332,9 @@ internal sealed partial class InlineWorker
 
     // ------------------------------------------------------------------ lines
 
+    // The side of the square the icon of a broken image takes, in px; the same room the front end keeps for it with a text indent.
+    private const double BrokenIconSize = 16;
+
     private InlineLayoutResult LayoutLines(in InlineLayoutRequest request)
     {
         ref readonly ComputedValues cv = ref _container.Values;
@@ -472,6 +475,15 @@ internal sealed partial class InlineWorker
                 {
                     top += _letterPush;
                     continue; // a float joined this line: it is narrower now
+                }
+
+                // The icon of a broken image stands at the start of its alt text as a 16px left float would (HTML rendering §15.4.1 leaves
+                // the look to the browser): a first word with no room beside it moves below it (CSS2 §9.5), and takes the whole width.
+                if (first && cv.BrokenImage == 3 && indent >= BrokenIconSize && _lineW > avail + Eps)
+                {
+                    indent -= BrokenIconSize;
+                    top += BrokenIconSize;
+                    continue;
                 }
 
                 // A line too narrow for its first unbreakable piece moves down to where there is more room (§9.5).

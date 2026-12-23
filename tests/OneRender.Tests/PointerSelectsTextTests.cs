@@ -39,6 +39,21 @@ public class PointerSelectsTextTests
     }
 
     [Fact]
+    public void ADragAcrossASelectDoesNotSelectItsText()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><style>body{margin:0;font:16px/20px 'Liberation Sans'}p{margin:0;width:300px}select{display:block;height:20px}</style>"
+            + "<p>alpha</p><select><option>option text</option></select><p>omega</p>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = ScrollbarMode.Hidden });
+        p.PointerSelectsText = true;
+        p.HandlePointer(Ix.Move(2, 10));
+        p.HandlePointer(Ix.Down(2, 10, 10));
+        p.HandlePointer(Ix.Move(250, 50));
+        p.HandlePointer(Ix.Up(250, 50, 30));
+        p.Flush();
+        Assert.Equal("alpha\n\nomega", p.GetDocumentSelectionText());
+    }
+
+    [Fact]
     public void APressOnTextPlacesACaretWithoutFocusingAnything()
     {
         InteractivePage p = Open(true);

@@ -850,6 +850,10 @@ public sealed partial class BlockLayoutEngine
             if (double.IsNaN(sizeW))
             {
                 GetIntrinsic(c, out fitMin, out fitMax);
+                // CSS Overflow 3 §3.2: a scrollbar takes room inside the box, so a size that comes from the content grows by it.
+                double gutter = GutterWidth(c.Index, in v);
+                fitMin += gutter;
+                fitMax += gutter;
                 if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !double.IsNaN(left) && !double.IsNaN(right))
                 {
                     // CSS Tables 3 §3.4: an auto-width table is shrink-to-fit even when both insets are given; it does not stretch like a block.
