@@ -283,7 +283,7 @@ public sealed class StyleTable
     /// <summary>The style remembered for a builder declaration (or layer key) under a parent style, if any.</summary>
     internal bool TryGetCachedWeak(object source, int version, StyleId parent, out StyleId id)
     {
-        if (_bySource.TryGetValue(source, out SourceCache? cache))
+        if (!_private[parent.Index] && _bySource.TryGetValue(source, out SourceCache? cache))
         {
             Entry[] entries = cache.Entries;
             for (int i = 0; i < cache.Count; i++)
@@ -345,7 +345,8 @@ public sealed class StyleTable
 
     internal bool TryGetCached(object source, int version, StyleId parent, out StyleId id)
     {
-        if (_intern.TryGetValue(new StyleKey(source, version, parent.Index, _rootEnv), out int row))
+        // A private row changes in place, so what was computed under it says nothing about what would be computed now.
+        if (!_private[parent.Index] && _intern.TryGetValue(new StyleKey(source, version, parent.Index, _rootEnv), out int row))
         {
             _used[row] = _epoch;
             id = new StyleId(row);
@@ -404,7 +405,7 @@ public sealed class StyleTable
     public StyleId GetAnonymous(StyleId parent, DisplayType display)
     {
         long key = ((long)parent.Index << 8) | ((long)(byte)display.Outside << 4) | (long)(byte)display.Inside;
-        if (_anonymous.TryGetValue(key, out int row))
+        if (!_private[parent.Index] && _anonymous.TryGetValue(key, out int row))
         {
             _used[row] = _epoch;
             return new StyleId(row);

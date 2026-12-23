@@ -193,7 +193,7 @@ internal sealed partial class AnimationController
         }
 
         table.ResolveAnimatedWidths(ref row);
-        PropagateToFollowers(table, e);
+        PropagateToFollowers(_tree!, table, e);
         return level;
     }
 
