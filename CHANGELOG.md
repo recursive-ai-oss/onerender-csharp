@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A fixed table layout whose column lengths and percentages do not add up to the table now shares the width as browsers do: percentage columns shrink to what the columns with a length leave, and columns with a length take what is left over, where the table overflowed or every column was stretched.
 - Content that reaches less than half a px past a scroll container or the viewport no longer makes a scrollbar or a scroll range: the two sizes are compared in whole px, as browsers do.
 - A listener for a focus, blur or pointer event reads the styles and layout of the new state, instead of the one before the event.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.

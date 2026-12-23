@@ -519,9 +519,12 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Widths a fixed layout takes from the first row (CSS 2.2 section 17.5.2.1). Where the specification leaves room, this follows Chrome:
+    // percentage columns shrink together to what the columns with a length leave, columns without a width share the rest, and with none of
+    // those the columns with a length take what is left over, else the percentage ones.
     private static void AssignFixedWidths(TableLevel L, double avail, int visible)
     {
-        double specified = 0;
+        double lengths = 0, percents = 0;
         int open = 0;
         for (int j = 0; j < L.ColumnCount; j++)
         {
@@ -534,44 +537,59 @@ public sealed partial class BlockLayoutEngine
             if (col.HasFixed)
             {
                 col.Width = col.Fixed;
+                lengths += col.Width;
             }
             else if (!double.IsNaN(col.Percent))
             {
                 col.Width = (col.Percent * avail / 100) + col.PercentExtra;
+                percents += col.Width;
             }
             else
             {
                 col.Width = -1;
                 open++;
-                continue;
             }
-
-            specified += col.Width;
         }
 
-        double rest = Math.Max(0, avail - specified);
+        double percentRoom = Math.Max(0, avail - lengths);
+        double percentScale = percents > percentRoom ? percentRoom / percents : 1;
+        percents *= percentScale;
+        double rest = Math.Max(0, percentRoom - percents);
+        bool growLengths = open == 0 && lengths > 0;
+        double grow = open > 0 || rest <= 0 ? 1 : growLengths ? (lengths + rest) / lengths : percents > 0 ? (percents + rest) / percents : 1;
         for (int j = 0; j < L.ColumnCount; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (!col.Collapsed && col.Width < 0)
+            if (col.Collapsed)
+            {
+                continue;
+            }
+
+            if (col.Width < 0)
             {
                 col.Width = rest / open;
             }
+            else if (col.HasFixed)
+            {
+                col.Width *= growLengths ? grow : 1;
+            }
+            else
+            {
+                col.Width *= percentScale * (growLengths ? 1 : grow);
+            }
         }
 
-        if (open == 0 && avail > specified && specified > 0)
+        // Nothing to grow (every width is 0): the columns share the table.
+        if (open == 0 && lengths == 0 && percents == 0)
         {
-            double scale = avail / specified;
             for (int j = 0; j < L.ColumnCount; j++)
             {
                 if (!L.Columns[j].Collapsed)
                 {
-                    L.Columns[j].Width *= scale;
+                    L.Columns[j].Width = avail / visible;
                 }
             }
         }
-
-        _ = visible;
     }
 
     /// <summary>The min-content and max-content widths of a table box (content box), asked by shrink-to-fit parents (CSS Sizing 3 §5).</summary>
