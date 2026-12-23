@@ -1448,7 +1448,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
             // preferred aspect ratio carries it into the inline axis.
-            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
             double phBox = FixedPadding(b.Index, in v);
             double hb = Math.Max(0, v.Height.Value / 100.0 * areaLength - it.MT - it.MB);
             double hContent = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? hb - pvBox : hb);
@@ -1462,7 +1462,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Sizing 3 §5.2.1: a percentage width that cannot resolve yet counts as auto for the intrinsic contribution, so a definite height
             // carries through the preferred aspect ratio (Sizing 4 §5.1).
-            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
             double phBox = FixedPadding(b.Index, in v);
             ResolveHeights(in v, double.NaN, pvBox, 0, 0, 0, 0, out double specH, out _, out _, out _);
             if (!double.IsNaN(specH))
@@ -1483,7 +1483,7 @@ public sealed partial class BlockLayoutEngine
             double ratioS = it.Replaced ? NaturalRatioOf(b, in v) : v.AspectRatio;
             if (ratioS > 0)
             {
-                double pvS = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+                double pvS = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
                 double phS = FixedPadding(b.Index, in v);
                 double hs = Math.Max(0, stretchLength - it.MT - it.MB);
                 bool boxS = !it.Replaced && v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
@@ -1575,7 +1575,7 @@ public sealed partial class BlockLayoutEngine
             GetOrthogonalInner(b, out double innerMin, out double innerMax);
             if (double.IsFinite(innerMin) && double.IsFinite(innerMax))
             {
-                double pvO = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+                double pvO = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
                 double edgesO = pvO + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
                 outerMin = innerMin + edgesO;
                 outerMax = innerMax + edgesO;
@@ -1592,7 +1592,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        double verticalPb = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, L.Ctx[it.Ctx].CW) + Pad(v.PaddingBottom, L.Ctx[it.Ctx].CW);
+        double verticalPb = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, L.Ctx[it.Ctx].CW) + BlockPad(v.PaddingBottom, L.Ctx[it.Ctx].CW);
         if (v.MinHeight.Kind == LengthKind.Px)
         {
             double mh = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinHeight.Value - verticalPb : v.MinHeight.Value);
@@ -1832,7 +1832,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             borderW = rw + ph;
-            it.MeasH = rh + v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
+            it.MeasH = rh + v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, areaW) + BlockPad(v.PaddingBottom, areaW);
             if (!double.IsFinite(it.MeasH))
             {
                 it.MeasH = 0;
@@ -1872,7 +1872,7 @@ public sealed partial class BlockLayoutEngine
                 // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;
                 // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
                 // width follows the final height, see PlaceGridItem).
-                double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
+                double pvv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, areaW) + BlockPad(v.PaddingBottom, areaW);
                 // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
                 double ratioBasis = v.Height.Kind == LengthKind.Percent && AreaRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
                 RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
@@ -1893,7 +1893,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // An orthogonal item in row lanes is as wide as its content is tall, which depends on the length its lane gives its lines
                 // (CSS Writing Modes 4 section 7.3.1).
-                double lineRoom = Math.Max(0, lineLength - MarginPx(v.MarginTop, areaW) - MarginPx(v.MarginBottom, areaW));
+                double lineRoom = Math.Max(0, lineLength - BlockMargin(v.MarginTop, areaW) - BlockMargin(v.MarginBottom, areaW));
                 MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineRoom, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
                 if (double.IsFinite(fw))
                 {
@@ -2043,7 +2043,7 @@ public sealed partial class BlockLayoutEngine
         ref GCtx cx = ref L.Ctx[it.Ctx];
         double areaW = cx.CW;
         double basisW = double.IsNaN(areaW) ? 0 : areaW;
-        double mt = MarginPx(v.MarginTop, basisW), mb = MarginPx(v.MarginBottom, basisW);
+        double mt = BlockMargin(v.MarginTop, basisW), mb = BlockMargin(v.MarginBottom, basisW);
         it.MT = mt;
         it.MB = mb;
         it.Shim = 0;
@@ -2066,7 +2066,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, basisW) + Pad(v.PaddingBottom, basisW);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, basisW) + BlockPad(v.PaddingBottom, basisW);
         if (it.Replaced)
         {
             // Computed with the width in ResolveInline.

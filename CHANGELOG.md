@@ -4,6 +4,70 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-23
+
+- Moves to OneHtml 1.13.0.
+
+### Added
+
+- `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch` style the parts of a colour input, and `height: auto` on the input follows from them.
+- `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
+
+### Fixed
+
+- `InteractivePage.InvalidateFrame` no longer throws `NullReferenceException` when the page around the frame was laid out again since its last repaint.
+- Printing and paged output: a repeated table footer could cover content on later pages (versions 1.7.0 to 1.11.0). A header or footer group now repeats only when it is at most a quarter of the page or column high, as CSS Tables 3 says, so taller groups are printed once and some documents take fewer pages.
+- Printing and paged output: a repeated table header is drawn over a row that goes on from the page before, where its room was left empty.
+- The descendants that read an animated or transitioning custom property no longer get borders and outlines whose style is `none`, which made their boxes larger.
+- Percentage heights in a column flex container that gets its height from `aspect-ratio` resolve against that height; content sized by them made the box grow past its ratio.
+- Printing and paged output: a page whose `body` has `overflow` set (with `height: 100%`, say) is no longer cut off after the first page.
+- Rounded borders are drawn at their corners when they are dashed or dotted, or when their sides differ in color or style: the curve was left out where the radius was larger than the border is wide.
+- A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
+- A change inside an absolutely positioned box that leaves the box the size it was lays out that box alone.
+- In a textarea, Home and End at the end of a line or on an empty line stay on that line: they went to another one.
+- `InteractivePage.DocumentSelection.IsBackward` is true when the selection inside the focused text field runs backward (it was always false).
+- A change that reaches an element with an animated or transitioning custom property patches its boxes instead of generating every box again; boxes are generated again when the change needs other boxes, also when the running value changes `display`, `position` or `float`.
+- A page built again keeps showing the running value of an animated custom property, and an element restyled or added under it takes that value, where both showed the unanimated one until the value next changed.
+- An element added inside a box that an animation hides is there when the box shows again.
+- Printing and paged output: content clipped by `clip-path`, a mask, `contain: paint` or `overflow: clip` no longer shows on the pages after the box, and adds no pages of its own. A clip shape given in lengths is measured from the whole box when the box is split between pages or columns.
+- Laying out left-to-right text that holds typographic punctuation, arrows, CJK or emoji is faster: the bidi algorithm runs only where right-to-left text or a direction control is present.
+- Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a selection set by a script does not scroll the field, and a focused field shows no ellipsis.
+- An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
+- A `base` element outside `head` now sets the base address, as the HTML Standard says.
+- `border-spacing`, `text-shadow`, `text-underline-offset` and `text-emphasis` written in `em` on a parent are inherited as the parent computed them, not worked out again against the child’s font size.
+- Top and bottom margins and padding are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
+- A range input taller than its thumb sits on its bottom edge among text, as in browsers.
+- Range, date, time and color values set on the mutable document are drawn, and what the user drags or picks in them, or chooses in a `select`, is written to it.
+- `SetSelectedIndex(-1)`, and a drop-down with nothing selected, shows nothing and reports -1; with no `selected` attribute a drop-down selects its first enabled option.
+- `maxlength` no longer cuts a value given to `SetValue`, and `tooLong` applies only to a value the user edited.
+- `:placeholder-shown` follows typing as it happens, on parsed pages too.
+- A value replaced during `beforeinput` takes the edit, as in browsers.
+- Size queries against a table or a table cell with `container-type` are unknown, as size containment does not apply to them (CSS Containment 3 §3.1), instead of being answered from the box's content size.
+- Query containers nested more than four deep, where each query changes what the next level is, settle all the way down.
+- A table row with one cell whose content reaches below the cell's height no longer grows to that content's baseline.
+- After a change that built the page again, an element changed next is styled from the query container sizes the page shows, instead of the sizes from before; a container replaced by another of the same size answers its queries at once. A page with query containers built again is also styled and laid out once instead of twice when no container changed size.
+- The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
+- A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
+- A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
+- A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.
+- A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.
+- An image under size containment with `contain-intrinsic-size`, such as a lazy image with `sizes="auto"`, keeps the ratio of its `width` and `height` attributes when a width limit shrinks it.
+- A fixed table layout whose column lengths and percentages do not add up to the table now shares the width as browsers do: percentage columns shrink to what the columns with a length leave, and columns with a length take what is left over, where the table overflowed or every column was stretched.
+- Content that reaches less than half a px past a scroll container or the viewport no longer makes a scrollbar or a scroll range: the two sizes are compared in whole px, as browsers do.
+- A listener for a focus, blur or pointer event reads the styles and layout of the new state, instead of the one before the event.
+- A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
+- `line-height` applies to a drop-down `select` with `appearance: none`.
+- A flex container with a `max-height` of `min-content`, `max-content` or `fit-content` keeps its content height instead of collapsing to nothing.
+- Padding and borders no longer apply to a native checkbox or radio button, and `line-height` no longer applies to a native button input.
+- A block-level text field or menu gives the inline-block around it its baseline.
+- In a file input, the button keeps a normal line height and honours all of its margins.
+- A listener for an animation or transition event that makes the page fire another one, for example by calling focus, no longer fails with "The event is being dispatched".
+- A change of style sheets on a page with `@position-try` rules is applied in place unless a rule that a box names came, went or changed.
+
+### Changed
+
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, and text is measured once.
+
 ## [1.11.0] - 2026-12-23
 
 - Moves to OneHtml 1.12.0.

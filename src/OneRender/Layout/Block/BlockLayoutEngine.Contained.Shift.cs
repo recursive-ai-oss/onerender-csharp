@@ -150,7 +150,7 @@ public sealed partial class BlockLayoutEngine
 
     private bool IsFlowBoundary(BoxTree boxes, Box c)
     {
-        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || boxes.HazardOf(c.Index) != 0
+        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || c.Level != BoxLevel.Block || !BoxTree.SelfContained(boxes.HazardOf(c.Index))
             || (c.Flags & (BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
             || ((c.Flags & BoxTraits.Anonymous) != 0 && (c.ChildLayout != ChildLayout.Inline || !AnonymousBlockLayoutEnabled || !OnlyInlineBoxesChanged(boxes) || HoldsBoxWithContext(boxes, c.Index)))
             || !c.NextPiece.IsNull || c.Index == _vpSource)
@@ -424,7 +424,7 @@ public sealed partial class BlockLayoutEngine
             int cb = output.BoxOf(c);
             for (int s = boxes.FirstChildOf(pbi); s >= 0; s = boxes.NextSiblingOf(s))
             {
-                if (s != cb && boxes.HazardOf(s) != 0)
+                if (s != cb && !BoxTree.SelfContained(boxes.HazardOf(s)))
                 {
                     why = "outer size: something out of flow beside the chain";
                     return false;
@@ -528,7 +528,7 @@ public sealed partial class BlockLayoutEngine
         // The allowed edit: a block of plain flow (no float, positioned or out-of-flow box, column or table inside it) whose box, and every box above it up to the
         // root, has no scrollable overflow beyond its own border box. Then the figures of the boxes above follow from the block's size alone (a height that
         // moves what lies below it), and nothing that sticks out can be what a figure was made from. Anything else is laid out whole.
-        if (boxes.HazardOf(b.Index) != 0 || !OverflowIsBox(output, dst))
+        if (!BoxTree.SelfContained(boxes.HazardOf(b.Index)) || !OverflowIsBox(output, dst))
         {
             return ShiftRefuse("outer size: something sticks out of the block or the boxes above it, or floats or is positioned inside");
         }
@@ -565,6 +565,7 @@ public sealed partial class BlockLayoutEngine
         {
             _absForce = false;
             Fragment r = RunIndependent(b, default, cbw, double.NaN, out margins);
+            ResolveAbsolutesFrom(0, 0, includeIcb: false);
             ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0;
         }
         finally

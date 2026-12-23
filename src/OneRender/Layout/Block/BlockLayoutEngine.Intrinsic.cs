@@ -200,6 +200,8 @@ public sealed partial class BlockLayoutEngine
             int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
             _minContent = new double[size];
             _maxContent = new double[size];
+            _textMin = new double[size];
+            _textMax = new double[size];
         }
 
         if (_gridRowLength.Length < boxCount)
@@ -211,6 +213,10 @@ public sealed partial class BlockLayoutEngine
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (!_keepMeasures)
+        {
+            Array.Fill(_textMin, double.NaN, 0, boxCount);
+        }
         if (_minInner.Length > 0)
         {
             Array.Fill(_minInner, double.NaN);
@@ -583,13 +589,13 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            padT = Pad(v.PaddingTop, pw);
-            padB = Pad(v.PaddingBottom, pw);
+            padT = BlockPad(v.PaddingTop, pw);
+            padB = BlockPad(v.PaddingBottom, pw);
         }
         else
         {
-            padT = Pad(v.PaddingTop, 0);
-            padB = Pad(v.PaddingBottom, 0);
+            padT = BlockPad(v.PaddingTop, 0);
+            padB = BlockPad(v.PaddingBottom, 0);
         }
 
         double h;
@@ -730,7 +736,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        total = Pad(v.PaddingTop, basis) + Pad(v.PaddingBottom, basis);
+        total = BlockPad(v.PaddingTop, basis) + BlockPad(v.PaddingBottom, basis);
         return true;
     }
 
@@ -958,7 +964,7 @@ public sealed partial class BlockLayoutEngine
         }
         else if (b.Kind == BoxKind.Container && b.ChildLayout == ChildLayout.Inline)
         {
-            _inline.Measure(b, _fonts, out min, out max);
+            MeasureInline(b, out min, out max);
             if (double.IsNaN(min) || min < 0)
             {
                 min = 0;
@@ -980,6 +986,28 @@ public sealed partial class BlockLayoutEngine
 
         _minContent[b.Index] = min;
         _maxContent[b.Index] = max;
+    }
+
+    // The widths of inline content that holds only text and inline boxes follow from its characters and styles alone. They are kept until
+    // the box changes: the sizes of the box around them are dropped again when a grid gives its item a height, and each scrollbar pass
+    // starts over.
+    private double[] _textMin = [], _textMax = [];
+
+    private void MeasureInline(Box b, out double min, out double max)
+    {
+        if (!double.IsNaN(_textMin[b.Index]))
+        {
+            min = _textMin[b.Index];
+            max = _textMax[b.Index];
+            return;
+        }
+
+        _inline.Measure(b, _fonts, out min, out max);
+        if (_inline is InlineLayoutEngine { MeasuredTextOnly: true })
+        {
+            _textMin[b.Index] = min;
+            _textMax[b.Index] = max;
+        }
     }
 
     // A scroll container's intrinsic contribution includes its gutters (CSS Overflow 4 §3): the room `overflow: scroll` or
@@ -1025,7 +1053,7 @@ public sealed partial class BlockLayoutEngine
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
             // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
             // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         bool box = borderBox && !v.AspectRatioAuto;
         double ratio = v.AspectRatio;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);

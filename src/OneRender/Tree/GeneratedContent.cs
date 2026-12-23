@@ -723,7 +723,7 @@ internal sealed class GeneratedContent
         // The increments of an element's ::before and ::after count in tree order, around its children, when they generate a box.
         void CountPseudo(Node e, PseudoElementKind kind)
         {
-            ComputedStyle? ps = _styles!.GetPseudoStyle(e, kind);
+            ComputedStyle? ps = _styles!.HasGeneratedContent(e, kind) ? _styles.GetPseudoStyle(e, kind) : null;
             string? content = ps is null ? null : Declared(ps, "content");
             string? pinc = ps is null ? null : Declared(ps, "counter-increment");
             if (content is null || content.Equals("normal", StringComparison.OrdinalIgnoreCase) || pinc is null || !MentionsCounter(pinc, name, 1, out long pv))

@@ -217,7 +217,8 @@ public sealed partial class BlockLayoutEngine
             Fragment rowParent = groupFrag.IsNull ? tableFragment : groupFrag;
             Fragment rowFrag = _out.AddBox(rowParent, _boxes.Make(row.Box), new Rect(0, 0, 0, 0));
             row.Frag = rowFrag.Index;
-            double h = 0, asc = 0, below = 0;
+            // A cell shorter than its baseline is deep has a negative part below it, which counts: alone it must not make its row taller (CSS2 §17.5.3).
+            double h = 0, asc = 0, below = double.NegativeInfinity;
             row.SpecifiedHeight = !double.IsNaN(row.Spec);
             for (int k = 0; k < row.CellCount; k++)
             {
@@ -765,12 +766,12 @@ public sealed partial class BlockLayoutEngine
         if (cell.ForceH > 0)
         {
             ref readonly ComputedValues fv = ref cb.Values;
-            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - Pad(fv.PaddingTop, tableContentW) - Pad(fv.PaddingBottom, tableContentW));
+            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - BlockPad(fv.PaddingTop, tableContentW) - BlockPad(fv.PaddingBottom, tableContentW));
         }
         else if (!double.IsNaN(L.RowBasisH) && cell.RowSpan == 1 && cb.Values.Height.Kind == LengthKind.Percent)
         {
             ref readonly ComputedValues pv = ref cb.Values;
-            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - Pad(pv.PaddingTop, tableContentW) - Pad(pv.PaddingBottom, tableContentW));
+            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - BlockPad(pv.PaddingTop, tableContentW) - BlockPad(pv.PaddingBottom, tableContentW));
         }
 
         int savedAbs = _absCount;
@@ -799,7 +800,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(bl))
         {
             // CSS2 §17.5.3: a cell without a line box has its baseline at the bottom of its content.
-            cell.SynthBelow = cell.Bb + Pad(cb.Values.PaddingBottom, tableContentW);
+            cell.SynthBelow = cell.Bb + BlockPad(cb.Values.PaddingBottom, tableContentW);
             bl = r.Height - cell.SynthBelow;
             cell.Synth = true;
         }
@@ -944,7 +945,7 @@ public sealed partial class BlockLayoutEngine
                 inner = Math.Max(inner, cb.Y + cb.Height);
             }
 
-            used = Math.Min(used, inner + cell.Bb + Pad(cv.PaddingBottom, cell.Width));
+            used = Math.Min(used, inner + cell.Bb + BlockPad(cv.PaddingBottom, cell.Width));
         }
 
         switch (va)

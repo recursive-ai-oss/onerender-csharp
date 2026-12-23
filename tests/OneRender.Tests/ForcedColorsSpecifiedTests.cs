@@ -69,7 +69,7 @@ public class ForcedColorsSpecifiedTests
                 Assert.Equal(value == "Canvas" ? canvas : highlight, Resolved(property, setup, value, dark));
             }
 
-            foreach (string value in new[] { "red", "#336699", "red !important", "rgb(0 0 159)", "color-mix(in srgb, Highlight, red)" })
+            foreach (string value in new[] { "red", "#336699", "red !important", "rgb(0 0 159)", "color-mix(in srgb, LinkText, red)" })
             {
                 Assert.True(replaced == Resolved(property, setup, value, dark), $"{property}: {value} should be forced ({dark})");
             }

@@ -345,7 +345,8 @@ public sealed partial class Painter
         _elVert = bframe != FlowFrame.HorizontalTb;
         _elFlip = bframe == FlowFrame.SidewaysLr;
         OverflowKind inlineOverflow = _elVert ? v.OverflowY : v.OverflowX;
-        if (v.TextOverflow == TextOverflowKind.Clip || inlineOverflow == OverflowKind.Visible || blk.Kind == BoxKind.Inline)
+        // A field being edited shows its text as it is, scrolled to the caret, with no ellipsis, as browsers do.
+        if (v.TextOverflow == TextOverflowKind.Clip || inlineOverflow == OverflowKind.Visible || blk.Kind == BoxKind.Inline || (_edit is not null && blk.Index == _editControlBox))
         {
             return;
         }

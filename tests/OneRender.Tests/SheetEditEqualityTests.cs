@@ -47,6 +47,7 @@ public class SheetEditEqualityTests
         "@keyframes unused{from{opacity:0}to{opacity:1}}.s{letter-spacing:1px}",
         "head,style{display:block}style{height:3px}",
         "body{background:#eee;writing-mode:horizontal-tb}",
+        "@position-try --below{top:30px;left:0}@position-try --right{left:40px}.s{color:#246}",
     ];
 
     // Sheets that may need the page built again.
@@ -58,6 +59,9 @@ public class SheetEditEqualityTests
         "#a{animation:k 10s linear}@keyframes k{from{width:10px}to{width:90px}}",
         "@keyframes k{from{width:40px}to{width:90px}}",
         "#tab{display:block}#b{display:list-item}",
+        "#b{position:relative;height:30px}#b>em{position:absolute;top:-500px;width:50px;position-try-fallbacks:--up}@position-try --up{top:5px}",
+        "@position-try --up{top:9px;left:9px}",
+        "#b>span{position:absolute;top:-900px;position-try-fallbacks:--up}",
     ];
 
     private static readonly Dictionary<string, string> Files = new(StringComparer.Ordinal)
@@ -108,6 +112,28 @@ public class SheetEditEqualityTests
     }
 
     [Fact]
+    public void PositionOptionRulesKeepThePageUnlessABoxNamesTheChangedOne()
+    {
+        (MutableDocument md, InteractivePage p) = Make();
+        MutableNode head = md.DocumentElement.FirstChild;
+        head.AppendChild(Sheet(md, "#a{position:absolute;top:-300px;width:80px;position-try-fallbacks:--low}@position-try --low{top:4px}"));
+        Same(p, md, "a box that names a rule");
+        int rebuilds = p.MutationRebuildCount;
+        MutableNode other = Sheet(md, "@position-try --other{top:8px}.s{color:#135}");
+        head.AppendChild(other);
+        Same(p, md, "another rule added");
+        head.AppendChild(Sheet(md, ".box{padding:2px}"));
+        Same(p, md, "rules unchanged");
+        head.RemoveChild(other);
+        Same(p, md, "another rule removed");
+        Assert.True(p.MutationRebuildCount == rebuilds, p.LastMutationRebuildReason);
+
+        head.AppendChild(Sheet(md, "@position-try --low{top:44px}"));
+        Same(p, md, "the named rule changed");
+        Assert.Equal("position-try rules", p.LastMutationRebuildReason);
+    }
+
+    [Fact]
     public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
     {
         (MutableDocument md, InteractivePage p) = Make();
@@ -155,6 +181,7 @@ public class SheetEditEqualityTests
     public void SeededRandomSheetEditsEqualAFreshPage(int seed)
     {
         var rng = new Random(seed);
+        var styles = new Random(~seed);
         (MutableDocument md, InteractivePage p) = Make();
         MutableNode head = md.DocumentElement.FirstChild, body = head.NextSibling;
         var added = new List<MutableNode>();
@@ -212,7 +239,12 @@ public class SheetEditEqualityTests
                     break;
             }
 
-            Same(p, md, $"seed {seed} step {step} ({log}) {css}");
+            // Some steps only ask for the styles, so that several edits and calls come before the next whole flush.
+            StyleFlushTests.MaybeFlushStyles(p, md, styles, Options(), $"seed {seed} styles at step {step} ({log}) {css}");
+            if (step == 39 || styles.Next(3) > 0)
+            {
+                Same(p, md, $"seed {seed} step {step} ({log}) {css}");
+            }
         }
     }
 }

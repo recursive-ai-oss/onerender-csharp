@@ -136,9 +136,10 @@ Fill items carry a `Paint`: a solid color, or a gradient created on **the same l
 `Border` draws the ring between the rounded **border edge** (the item's rect and radii, the outer edge) and the **padding edge**, following CSS Backgrounds 3 §4 to §5.
 
 - The padding edge is the rect pulled in by the four side widths (top, right, bottom, left). Each inner radius is the outer radius minus the width of the adjacent side (horizontal radius minus the left or right width, vertical radius minus the top or bottom width), floored at zero (§5.2). If the widths leave no inner rectangle, the ring is the whole outer shape.
-- Each side owns the part of the ring on its side of the **corner diagonals**: the line from each outer corner of the rect to the matching inner corner of the padding rectangle (§5.3). Where the widths of opposite sides exceed the box, the inner corners are brought together in proportion to the widths. Where a side's width is zero the neighbours' diagonals meet it square.
+- Each side owns the part of the ring on its side of the **corner diagonals**: the line from each outer corner of the rect to the matching inner corner of the padding rectangle (§5.3). Where the widths of opposite sides exceed the box, the inner corners are brought together in proportion to the widths. Where a side's width is zero the neighbours' diagonals meet it square. At a rounded corner the diagonal is carried on past the inner corner, to where it leaves the rectangle the corner's radii span, so that the whole curve belongs to the two sides.
 - A side is not drawn if its width is zero, its style is `None` or `Hidden`, or its color is fully transparent. The painter passes width zero for `None` and `Hidden`.
 - When all four sides are `Solid` with one color, the ring is drawn as one shape (no seams along the diagonals).
+- Four identical `Dashed` or `Dotted` sides are likewise one line round the whole ring, not cut at the diagonals.
 
 Styles, per side (`BorderStyle`):
 

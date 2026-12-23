@@ -118,8 +118,12 @@ internal sealed class TextEditor
         text.CopyTo(_buf);
         _len = text.Length;
         Anchor = Focus = _len;
+        ValueSets++;
         ClearHistory();
     }
+
+    // How many times the whole value was replaced, so that an edit in progress can tell that a listener did.
+    internal int ValueSets { get; private set; }
 
     /// <summary>Forgets the undo and redo history.</summary>
     public void ClearHistory()

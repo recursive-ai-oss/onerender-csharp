@@ -1,4 +1,5 @@
 using OneRender.Layout;
+using OneRender.Style;
 using OneRender.Tree;
 
 namespace OneRender.Forms;
@@ -139,7 +140,8 @@ internal readonly struct TextGeometry
     }
 
     /// <summary>Where a caret at <paramref name="offset"/> sits: left edge x, top y and height, in document space.</summary>
-    public bool TryCaret(int offset, out double x, out double y, out double height)
+    // With <paramref name="painted"/> the caret is where browsers draw it: its advance along the line in whole pixels.
+    public bool TryCaret(int offset, out double x, out double y, out double height, bool painted = false)
     {
         int f = FirstFragment();
         int last = -1;
@@ -149,36 +151,84 @@ internal readonly struct TextGeometry
             last = i;
             if (offset >= start && offset < end)
             {
-                return CaretIn(i, offset, out x, out y, out height);
+                return CaretIn(i, offset, painted, out x, out y, out height);
             }
 
             // A line that ends in a preserved line feed: the feed is not part of the fragment, and the caret before it sits at the line's end.
             if (offset == end && TextCharAt(i, end) == '\n')
             {
-                return CaretIn(i, offset, out x, out y, out height);
+                return CaretIn(i, offset, painted, out x, out y, out height);
             }
         }
 
-        if (last >= 0)
+        // Not in any line's text: on a line with no fragment (an empty one, or the one a trailing line break starts), or in space that hangs
+        // at the end of a wrapped line.
+        int before = -1;
+        for (int i = f; i >= 0 && _tree.TextStartOf(i) <= offset; i = NextFragment(i))
         {
-            int start = _tree.TextStartOf(last), end = start + _tree.TextLengthOf(last);
-            if (offset >= start && offset <= end)
-            {
-                bool ends = end > start && TextCharAt(last, end - 1) == '\n';
-                if (!ends)
-                {
-                    return CaretIn(last, offset, out x, out y, out height);
-                }
+            before = i;
+        }
 
-                // After a trailing line break the caret is at the start of a line that has no fragment: one line below the last.
-                CaretIn(last, start, out _, out y, out height);
-                x = TryContentRect(out Rect content) ? content.X : 0;
-                y += LineAdvance(last);
-                return true;
+        int from = before < 0 ? 0 : _tree.TextStartOf(before) + _tree.TextLengthOf(before);
+        int breaks = from < offset ? CountBreaks(from, offset) : 0;
+        if (breaks == 0)
+        {
+            if (before >= 0)
+            {
+                // A fragment that ends in its own line feed puts the caret after it on the next line.
+                if (offset == from && from > _tree.TextStartOf(before) && TextCharAt(before, from - 1) == '\n')
+                {
+                    breaks = 1;
+                }
+                else
+                {
+                    return CaretIn(before, offset, painted, out x, out y, out height);
+                }
+            }
+            else
+            {
+                return Fallback(out x, out y, out height);
             }
         }
 
-        return Fallback(out x, out y, out height);
+        if (before < 0)
+        {
+            if (!Fallback(out x, out y, out height))
+            {
+                return false;
+            }
+
+            y += breaks * height;
+            return true;
+        }
+
+        CaretIn(before, _tree.TextStartOf(before), painted, out _, out y, out height);
+        x = TryContentRect(out Rect content) ? AlignedStart(content) : 0;
+        y += breaks * LineAdvance(before);
+        return true;
+    }
+
+    public int CountBreaks(int from, int to)
+    {
+        ReadOnlySpan<char> all = _text.Text;
+        from = Math.Clamp(from, 0, all.Length);
+        return all[from..Math.Clamp(to, from, all.Length)].Count('\n');
+    }
+
+    // Where a line with nothing on it starts (CSS Text 3 §7): the side or the middle of the content box that `text-align` puts it at.
+    public double AlignedStart(in Rect content)
+    {
+        ref readonly ComputedValues v = ref _tree.Boxes.Make(_tree.Boxes.PrincipalBox(_control).Index).Values;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        double right = content.X + Math.Max(0, content.Width - 1);
+        return v.TextAlign switch
+        {
+            TextAlignKind.Center => content.X + (content.Width / 2),
+            TextAlignKind.Left => content.X,
+            TextAlignKind.Right => right,
+            TextAlignKind.End => rtl ? content.X : right,
+            _ => rtl ? right : content.X,
+        };
     }
 
     private char TextCharAt(int fragment, int offset)
@@ -207,19 +257,32 @@ internal readonly struct TextGeometry
         }
 
         height = _fallbackHeight;
-        x = c.X;
+        x = AlignedStart(c);
         y = _multiline ? c.Y : c.Y + Math.Max(0, (c.Height - height) / 2);
         return true;
     }
 
-    private bool CaretIn(int f, int offset, out double x, out double y, out double height)
+    private bool CaretIn(int f, int offset, bool painted, out double x, out double y, out double height)
     {
         Fragment frag = _tree.Make(f);
         Rect bb = _tree.AbsoluteBorderBox(frag);
-        x = bb.X + LocalX(f, offset);
+        double local = LocalX(f, offset);
+        x = bb.X + local;
+        if (painted)
+        {
+            // Within the 1/64 px browsers lay text out to. A right-to-left run starts wherever alignment left it, so the sum is cut.
+            x = IsRightToLeft(f) ? Math.Floor(x + (1.0 / 64)) : bb.X + Math.Floor(local + (1.0 / 64));
+        }
+
         y = bb.Y;
         height = bb.Height;
         return true;
+    }
+
+    private bool IsRightToLeft(int f)
+    {
+        GlyphRunId id = _tree.GlyphRunOf(f);
+        return id.IsValid && _tree.GetGlyphRun(id).RightToLeft;
     }
 
     /// <summary>The x of the boundary before <paramref name="offset"/>, from the left edge of fragment <paramref name="f"/>.</summary>
@@ -375,20 +438,27 @@ internal readonly struct TextGeometry
         return end > _tree.TextStartOf(f) && TextCharAt(f, end - 1) is '\n' ? end - 1 : end;
     }
 
+    // The fragment of the line that holds an offset. A line's text stops before the hard break that ends it, so an offset at the break is in no
+    // fragment: it belongs to the last one that starts at or before it, the end of its own line.
     private int FragmentAt(int offset)
     {
-        int last = -1;
+        int before = -1, beforeStart = -1, first = -1;
         for (int i = FirstFragment(); i >= 0; i = NextFragment(i))
         {
             int start = _tree.TextStartOf(i), end = start + _tree.TextLengthOf(i);
-            last = i;
             if (offset >= start && offset < end)
             {
                 return i;
             }
+
+            first = first < 0 ? i : first;
+            if (start <= offset && start >= beforeStart)
+            {
+                (before, beforeStart) = (i, start);
+            }
         }
 
-        return last;
+        return before >= 0 ? before : first;
     }
 
     /// <summary>The offset one visual line up or down at the given x, or <paramref name="offset"/> when there is no such line.</summary>

@@ -118,6 +118,41 @@ public class EditPatchTests
         Assert.True(s.Step(() => s.Type("replaced"), "replace selection"), "replacing the selection was a full paint");
     }
 
+    // A line that was empty holds text once something is typed on it, and the field is still rewritten in place.
+    [Fact]
+    public void TypingOnAnEmptyLineAndSelectingItMatchesAFullPaint()
+    {
+        var s = new Surface("<!DOCTYPE html><body><textarea id=f style='width:200px;height:100px'>one\n\nthree</textarea>");
+        Node f = Ix.Id(s.Page, "f");
+        s.Page.Focus(f);
+        s.Page.SetSelection(f, 4, 4);
+        s.Step(s.Blink, "first paint");
+        s.Step(() => s.Type("x"), "type on the empty line");
+        Assert.True(s.Step(() => s.Type("y"), "type again"), "typing was a full paint");
+        Assert.True(s.Step(() => s.Page.SetSelection(f, 1, 8), "select"), "select was a full paint");
+        Assert.True(s.Step(() => s.Page.SetSelection(f, 0, 0), "collapse"), "collapse was a full paint");
+    }
+
+    // The selected glyphs are drawn again over the highlight: the rewrite has to move them with it, over wrapped and scrolled lines and
+    // right-to-left runs, and give the pixels of a full paint.
+    [Theory]
+    [InlineData("<textarea id=f style='width:120px;height:60px'>one two three four five six seven eight nine ten\n\neleven twelve thirteen fourteen fifteen sixteen</textarea>")]
+    [InlineData("<input id=f style='width:200px' value='abc אבג def דה ghi'>")]
+    public void SelectionsRewrittenInPlaceMatchAFullPaint(string field)
+    {
+        var s = new Surface("<!DOCTYPE html><body>" + field);
+        Node f = Ix.Id(s.Page, "f");
+        s.Page.Focus(f);
+        s.Page.SetSelection(f, 0, 0);
+        s.Step(s.Blink, "first paint");
+        foreach ((int from, int to) in new[] { (1, 6), (2, 25), (0, 9), (14, 18), (3, 3), (5, 21), (0, 0) })
+        {
+            bool patched = s.Step(() => s.Page.SetSelection(f, from, to), $"select {from} to {to}");
+            // A move that scrolls the field's window paints it again.
+            Assert.True(patched || !field.StartsWith("<textarea", StringComparison.Ordinal), $"select {from} to {to} was a full paint");
+        }
+    }
+
     [Fact]
     public void AnImeCompositionPaintsInFullAndTheFieldPatchesAgainAfterIt()
     {

@@ -180,7 +180,6 @@ css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow-r
 css/css-display/parsing/display-valid.html	valid	display	list-item flow-root run-in	run-in display types are not modelled
 css/css-fonts/parsing/font-family-computed.html	computed	font-family	"inherit", "serif"	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-family-invalid.html	invalid	font-family	cursive serif	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
-css/css-fonts/parsing/font-invalid.html	invalid	font	100% larger / 2 fantasy	the font shorthand is expanded by OneHtml, which accepts this combination
 css/css-fonts/parsing/font-style-computed.html	computed	font-style	oblique 14deg	oblique angles are stored as a plain number: calc() angles are not resolved and the default 14deg serializes as oblique
 css/css-inline/parsing/line-height-computed.html	computed	line-height	0	a number line-height stays a number for layout; getComputedStyle returns the resolved length
 css/css-inline/parsing/line-height-computed.html	computed	line-height	2	a number line-height stays a number for layout; getComputedStyle returns the resolved length

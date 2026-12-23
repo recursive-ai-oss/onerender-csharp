@@ -1,3 +1,5 @@
+using System.Linq;
+using OneRender.Interaction;
 using System.Collections.Generic;
 using OneRender.Image;
 using Xunit;
@@ -22,11 +24,43 @@ public class ChromeAgreementTests
         return map;
     }
 
-    // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length is only cut to the grid.
+    // CSS Inline 3 §2.2 and CSS2 §9.3: neither an empty inline box nor an absolutely positioned one makes a line box, so the margins
+    // around them adjoin.
+    [Theory]
+    [InlineData("<a></a><div style='position:fixed'>x</div>")]
+    [InlineData("<a></a><div style='position:absolute'><span>x</span></div>")]
+    public void AnEmptyInlineBesideAPositionedBoxLetsMarginsCollapse(string content)
+    {
+        InteractivePage p = Ix.Page("<div style='display:flow-root'><div style='margin-top:8px'>" + content + "<div id=c style='margin-top:8px;height:5px'></div></div></div>");
+        Assert.Equal(8, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Y);
+    }
+
+    // Top and bottom margins and padding are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
+    [Theory]
+    [InlineData("height:1px;margin-bottom:10.656px", 1164.0625)]
+    [InlineData("padding-top:0.666em", 1064.0625)]
+    [InlineData("height:1px;margin-bottom:-0.3px", 70.3125)]
+    public void WrittenLengthsAreCutToTheGrid(string declarations, double height)
+    {
+        InteractivePage p = Ix.Page("<div id=a style='display:flow-root'>" + string.Concat(Enumerable.Repeat("<div style='" + declarations + "'></div>", 100)) + "</div>");
+        Assert.Equal(height, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Height, 6);
+    }
+
+    // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length goes to the nearest step, halves up.
     [Theory]
     [InlineData("11.9px", "1.5", 1143)]
     [InlineData("11.9px", "17.85px", 1142)]
     [InlineData("11.9px", "150%", 1142)]
+    [InlineData("14px", "22.4px", 1434)]
+    [InlineData("14px", "22.3984375px", 1434)]
+    [InlineData("14px", "160%", 1434)]
+    [InlineData("14px", "1.6em", 1434)]
+    [InlineData("14px", "calc(1.6 * 1em)", 1434)]
+    [InlineData("14px", "1.6", 1433)]
+    [InlineData("19px", "1.4736842105", 1792)]
+    [InlineData("19px", "1.4210526316", 1728)]
+    [InlineData("14px", "1.2857142857", 1152)]
+    [InlineData("18px", "1.3888888", 1600)]
     [InlineData("10.7px", "10", 6850)]
     [InlineData("13px", "1.4", 1164)]
     public void ANumberLineHeightScalesTheFontSizeOnTheGrid(string size, string height, int sixtyFourths)

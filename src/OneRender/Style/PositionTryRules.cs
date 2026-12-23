@@ -117,6 +117,35 @@ internal sealed class PositionTryRules
 
     public bool TryGet(string name, out PositionTryRule rule) => _rules.TryGetValue(name, out rule!);
 
+    /// <summary>The names whose rule came, went or declares something else; null when there are none.</summary>
+    public static HashSet<string>? ChangedNames(PositionTryRules? was, PositionTryRules? now)
+    {
+        HashSet<string>? changed = null;
+        if (was is not null)
+        {
+            foreach ((string name, PositionTryRule rule) in was._rules)
+            {
+                if (now is null || !now.TryGet(name, out PositionTryRule other) || !System.Linq.Enumerable.SequenceEqual(rule.Declarations, other.Declarations))
+                {
+                    (changed ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
+                }
+            }
+        }
+
+        if (now is not null)
+        {
+            foreach (string name in now._rules.Keys)
+            {
+                if (was is null || !was._rules.ContainsKey(name))
+                {
+                    (changed ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
+                }
+            }
+        }
+
+        return changed;
+    }
+
     /// <summary>Reads the rules of a document's sheets; groups whose media condition fails are skipped. Null when there are none.</summary>
     public static PositionTryRules? Scan(DocumentStyles styles, MediaFeatures media, CancellationToken cancellationToken)
     {

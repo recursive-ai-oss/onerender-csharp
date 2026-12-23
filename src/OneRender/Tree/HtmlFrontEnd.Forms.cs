@@ -379,6 +379,10 @@ public sealed partial class HtmlFrontEnd
     private static bool IsColorInput(Node element) =>
         IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("color", StringComparison.OrdinalIgnoreCase);
 
+    // No size of the author's: the value is auto, or the default a user agent sheet may give the input.
+    private static bool IsUnsized(Length size, double usual, ComputedStyle? style, string property) =>
+        (size.IsAuto || (size.IsPx && size.Value == usual)) && (style is null || !AppearanceDisabling.IsAuthorDeclared(style, property));
+
     // HTML rendering §15.5 (input type=color): an inline-block button, 50 x 27 px with a 1 px border and 1 px 2 px of padding (Chrome 156 probe), that
     // clips a swatch inside it. The native look is the push button's (#efefef face, #767676 line, 3 px corners); an author border, background or
     // other appearance-disabling property leaves the user agent's plain box (a 1 px black border on #efefef).
@@ -397,17 +401,19 @@ public sealed partial class HtmlFrontEnd
             // CSS Forms 1 base appearance: a 24 px square with a 1 px currentcolor border and .5em corners, the swatch filling it.
             ApplyBaseAppearance(ref v, ControlKind.Button, baseSource, in table[parentStyle]);
             v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.Zero;
-            if (v.Width.IsAuto)
+            bool ownWidth = IsUnsized(v.Width, 50 * z, baseSource, "width"), ownHeight = IsUnsized(v.Height, 27 * z, baseSource, "height");
+            if (ownWidth)
             {
                 v.Width = Length.FromPx(24 * z);
             }
 
-            if (v.Height.IsAuto)
+            if (ownHeight)
             {
                 v.Height = Length.FromPx(24 * z);
             }
 
-            v.WidthIsIntrinsic = v.HeightIsIntrinsic = true;
+            v.WidthIsIntrinsic = ownWidth || v.Width.IsAuto;
+            v.HeightIsIntrinsic = ownHeight || v.Height.IsAuto;
             v.Control = ControlKind.ButtonInput;
             v.AppearanceDisabled = true;
             v.NativeFrame = false;
@@ -420,13 +426,15 @@ public sealed partial class HtmlFrontEnd
         {
             // Safari on iOS: a round 28 px button whose rainbow ring (from the theme's style sheet) holds the chosen color in a white disc.
             v.BoxSizing = BoxSizingKind.BorderBox;
-            if (v.Width.IsAuto)
+            // The author's size stands; the user agent's 50 x 27 px gives way.
+            ComputedStyle? sized = _current.IsNull ? null : _current.GetStyle(element);
+            if (IsUnsized(v.Width, 50 * z, sized, "width"))
             {
                 v.Width = Length.FromPx(28 * z);
                 v.WidthIsIntrinsic = true;
             }
 
-            if (v.Height.IsAuto)
+            if (IsUnsized(v.Height, 27 * z, sized, "height"))
             {
                 v.Height = Length.FromPx(28 * z);
                 v.HeightIsIntrinsic = true;
@@ -474,15 +482,15 @@ public sealed partial class HtmlFrontEnd
             v.Cursor = CursorKind.Default;
         }
 
-        // 50 x 27 outside, whatever the box-sizing; a width or height the author gave replaces it.
+        // 50 x 27 px outside, whatever the box-sizing, where the author gave no size; a size the author sets back to auto follows from the swatch.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        if (v.Width.IsAuto)
+        if (IsUnsized(v.Width, 50 * z, authoredStyle, "width"))
         {
             v.Width = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, true));
             v.WidthIsIntrinsic = true;
         }
 
-        if (v.Height.IsAuto)
+        if (IsUnsized(v.Height, 27 * z, authoredStyle, "height"))
         {
             v.Height = Length.FromPx(borderBox ? 27 * z : (27 * z) - FormMetrics.Extra(in v, false));
             v.HeightIsIntrinsic = true;
@@ -584,43 +592,47 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // The wrapper (4 px 2 px of padding) and the swatch in it (a 1 px #777 border around the value color), Chrome 156 probe: the swatch is 40 x 15
-    // inside the 44 x 23 content box.
+    // The wrapper and the swatch in it, styled by ::-webkit-color-swatch-wrapper and ::-webkit-color-swatch (the user agent's rules give the
+    // wrapper 4 px 2 px of padding and the swatch a 1 px #777 border; the input's value is the swatch's background colour, over any the author
+    // gives it). The base appearance has neither padding nor border of its own.
     private void AddColorInputParts(Node element, int idx)
     {
         StyleTable table = _tree.Styles;
         StyleId owner = _tree.StyleOf(idx);
-        StyleId wrapStyle = table.GetAnonymous(owner, DisplayType.Block);
-        ComputedValues w = table[wrapStyle];
         bool plain = table[owner].Appearance == AppearanceKind.Base;
-        double z = table[owner].Zoom;
         if (FormTheme == FormTheme.Ios && !plain)
         {
             AddIosColorParts(element, idx, owner);
             return;
         }
 
-        w.BoxSizing = BoxSizingKind.BorderBox;
-        w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4 * z);
-        w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2 * z);
-        w.Width = Length.FromPercent(100);
-        w.Height = Length.FromPercent(100);
-        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(wrapStyle, in w), -1);
+        if (_current.IsNull
+            || _current.GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatchWrapper) is not { } wrapRules
+            || _current.GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatch) is not { } swatchRules)
+        {
+            return;
+        }
+
+        ComputedValues w = table[Resolve(wrapRules, owner, true, false)];
+        if (plain && !AppearanceDisabling.IsAuthorDeclared(wrapRules, "padding-top"))
+        {
+            w.PaddingTop = w.PaddingBottom = w.PaddingLeft = w.PaddingRight = Length.Zero;
+        }
+
+        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(owner, in w), -1);
         if (wrap < 0)
         {
             return;
         }
 
-        StyleId swatchStyle = table.GetAnonymous(_tree.StyleOf(wrap), DisplayType.Block);
-        ComputedValues s = table[swatchStyle];
-        s.BoxSizing = BoxSizingKind.BorderBox;
-        s.Height = Length.FromPercent(100);
-        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = plain ? 0 : z;
-        s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
-        var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
-        s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
+        ComputedValues s = table[Resolve(swatchRules, _tree.StyleOf(wrap), true, false)];
+        if (plain && !AppearanceDisabling.IsAuthorDeclared(swatchRules, "border-top-width"))
+        {
+            s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = 0;
+        }
+
         s.BackgroundColor = ColorOfHex(CurrentColor(element));
-        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
+        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(_tree.StyleOf(wrap), in s), -1);
     }
 
     // The white disc inside the ring of an iOS color input, 2 px clear of the ring, and the swatch in it, 18 px across.
@@ -694,6 +706,8 @@ public sealed partial class HtmlFrontEnd
         bool dark = v.DarkScheme;
         v.BoxSizing = BoxSizingKind.BorderBox;
         double fz = v.Zoom;
+        // As on any button, the line is a normal one whatever the control's own line-height is (observed in Chrome).
+        v.LineHeight = Length.Normal;
         v.PaddingTop = v.PaddingBottom = Length.FromPx(fz);
         v.PaddingLeft = v.PaddingRight = Length.FromPx(6 * fz);
         v.MarginRight = Length.FromPx(4 * fz);
@@ -760,6 +774,11 @@ public sealed partial class HtmlFrontEnd
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-left")) { v.PaddingLeft = pr.PaddingLeft; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-right")) { v.PaddingRight = pr.PaddingRight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-right")) { v.MarginRight = pr.MarginRight; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-left")) { v.MarginLeft = pr.MarginLeft; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-top")) { v.MarginTop = pr.MarginTop; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-bottom")) { v.MarginBottom = pr.MarginBottom; }
+            // line-height is inherited, so only a value that differs from the input's own was set on the button.
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "line-height") && !pr.LineHeight.Equals(table[owner].LineHeight)) { v.LineHeight = pr.LineHeight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-size")) { v.FontSize = pr.FontSize; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-weight")) { v.FontWeight = pr.FontWeight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-family")) { v.FontFamily = pr.FontFamily; }
@@ -1005,6 +1024,12 @@ public sealed partial class HtmlFrontEnd
                 AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
                 break;
             case ControlKind.ButtonInput:
+                // While it keeps the native look, a button input takes no line-height (observed in Chrome).
+                if (native)
+                {
+                    v.LineHeight = Length.Normal;
+                }
+
                 // The line a button keeps when its value is empty is content height: a specified height overrides it.
                 if (v.MinHeight.IsAuto && v.Height.IsAuto)
                 {
@@ -1027,14 +1052,23 @@ public sealed partial class HtmlFrontEnd
                 break;
             case ControlKind.Checkbox:
             case ControlKind.Radio:
-                if (native)
+                // Only appearance: none takes the widget away: an author's border or background leaves it, and padding never applies to it
+                // (observed in Chrome).
+                if (v.Appearance != AppearanceKind.None)
                 {
                     // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
+                    v.PaddingTop = v.PaddingRight = v.PaddingBottom = v.PaddingLeft = Length.Zero;
+                    v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
                     bool autoSize = v.Height.IsAuto;
                     SetContentWidth(ref v, 13 * v.Zoom, borderBox);
                     SetContentHeight(ref v, 13 * v.Zoom, borderBox);
                     v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
+                }
+                else if (v.Width.IsAuto && v.Display.IsBlockLevel)
+                {
+                    // A field's automatic width is its content's, also as a block; a plain checkbox has none.
+                    v.Width = new Length(LengthKind.FitContent, 0);
                 }
 
                 break;
@@ -1132,7 +1166,7 @@ public sealed partial class HtmlFrontEnd
         StampControl(element, kind, ref v);
         if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.SelectMenu or ControlKind.Temporal)
         {
-            v.InnerBaseline = InnerBaselineOf(fonts, in v, kind == ControlKind.SelectMenu);
+            v.InnerBaseline = InnerBaselineOf(fonts, in v, kind == ControlKind.SelectMenu && (native || !HasLineHeight(in v)));
         }
 
         return table.Derive(style, in v);
@@ -1397,6 +1431,12 @@ public sealed partial class HtmlFrontEnd
     {
         element = DocumentSnapshots.Current(element);
         ControlKind kind = ClassifyHere(element);
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea)
+        {
+            RefreshFieldText(element, idx);
+            return;
+        }
+
         if (kind != ControlKind.SelectMenu)
         {
             return;
@@ -1579,6 +1619,11 @@ public sealed partial class HtmlFrontEnd
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text
     // rounded up plus those 20 px. The height is the rounded ascent and descent plus 2 px of padding inside the borders.
+    private static bool HasLineHeight(in ComputedValues v) => v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+
+    private static double MenulistLine(Layout.IFontProvider? fonts, in ComputedValues v) =>
+        HasLineHeight(in v) ? FormMetrics.UsedLineHeight(fonts, in v) : FormMetrics.LineSpacing(fonts, in v, withGap: false);
+
     private void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
@@ -1607,7 +1652,8 @@ public sealed partial class HtmlFrontEnd
         }
 
         double inner = Math.Ceiling(widest);
-        double line = FormMetrics.LineSpacing(fonts, in v, withGap: false);
+        // The widget keeps a normal line whatever line-height says; with appearance none line-height applies (observed in Chrome).
+        double line = native ? FormMetrics.LineSpacing(fonts, in v, withGap: false) : MenulistLine(fonts, in v);
         if (native)
         {
             // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
@@ -1855,24 +1901,19 @@ public sealed partial class HtmlFrontEnd
     /// <summary>The option a drop-down shows: the last one with the selected attribute, else the first (HTML §4.10.7, selectedness setting algorithm).</summary>
     private Node SelectedOption(Node select)
     {
-        Node first = default;
         Node chosen = default;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
         {
-            if (first.IsNull)
-            {
-                first = o;
-            }
-
-            if (IsOptionSelected(o))
+            if (Form is not null && Form.TryGetSelected(o, out bool on) ? on : _selectedness.IsSelectedByDefault(o))
             {
                 chosen = o;
             }
         }
 
-        // A list shown as a pill (iOS) has no first-option fallback: nothing selected shows nothing.
-        return chosen.IsNull && !IsListbox(select) ? first : chosen;
+        return chosen;
     }
+
+    private readonly Selectedness _selectedness = new();
 
     // ---- the text a control shows ----
 

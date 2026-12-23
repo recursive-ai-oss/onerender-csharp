@@ -29,17 +29,23 @@ public sealed partial class InteractivePage
 
         InputOutcome outcome = FlushStates(cancellationToken);
         DocumentStyles styles = before.WithContext(before.Context.WithVisitedLinks(isVisited), cancellationToken);
+        return outcome | Restyled(styles, cancellationToken);
+    }
+
+    // A cascade made under a changed context: the page is built from it.
+    private InputOutcome Restyled(DocumentStyles styles, CancellationToken cancellationToken)
+    {
         _view = styles;
         _live = null;
         _viewStale = false;
         HtmlPage old = _page;
-        _page = old.Rebuild(styles, cancellationToken, _motionNow);
+        _page = Rebuilt(old, styles, cancellationToken);
         _page.Scroll.Remap(old.Styled, _page.Styled);
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         SettleContainers(cancellationToken);
         _generation++;
         RefreshHover();
-        return outcome | InputOutcome.Relaid;
+        return InputOutcome.Relaid;
     }
 }

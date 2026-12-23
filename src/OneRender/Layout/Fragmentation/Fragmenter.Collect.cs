@@ -165,6 +165,13 @@ internal sealed partial class Fragmenter
 
     private readonly List<RepeatRecord> _repeats = [];
 
+    // CSS Tables 3 §9.1: a group repeats only when it is at most a quarter of the page or column high, which leaves at least half of
+    // each to the rows. For pages the limit is only known once the page sizes are, so the collection remembers the tallest group it repeats and the
+    // shortest it leaves alone, and PlanPages collects again when the limit falls on the other side of either.
+    private double _repeatLimit = double.PositiveInfinity;
+    private double _tallestRepeated;
+    private double _shortestNotRepeated = double.PositiveInfinity;
+
     /// <summary>
     /// Walks the in-flow children of <paramref name="root"/> (a container whose content was laid out as one tall strip) and collects
     /// the possible break points (§4.1 classes A and B; class C points are not used), the boxes with room to break inside (empty
@@ -182,7 +189,7 @@ internal sealed partial class Fragmenter
     private void CollectCore(FragmentTree tree, int root, double contentTop, FragmentationKind kind, bool spanners, ReadOnlySpan<int> only, bool sub, CancellationToken ct)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         _kind = kind;
         // CSS Overflow 4 section 5.3.3: a multicol container that discards its overflow has no later fragment to hold the widows of a
         // paragraph, so the widows rule cannot push lines out of the last column that stays.
@@ -193,6 +200,8 @@ internal sealed partial class Fragmenter
         _floatReach.Clear();
         _spanTmpN = 0;
         _repeats.Clear();
+        _tallestRepeated = 0;
+        _shortestNotRepeated = double.PositiveInfinity;
         _spannersOn = spanners;
         _steps = 0;
         ResetRow(0);
@@ -505,7 +514,7 @@ internal sealed partial class Fragmenter
             LineCand = -1,
             PrevLineFrag = -1,
             FloatBottom = double.NegativeInfinity,
-            InClipOrMulticol = !isRoot && (parent.InClipOrMulticol || v.OverflowY != OverflowKind.Visible || v.IsMulticol),
+            InClipOrMulticol = !isRoot && (parent.InClipOrMulticol || (v.OverflowY != OverflowKind.Visible && box.Index != _viewportSource) || v.IsMulticol),
         };
         if (_kind == FragmentationKind.Column)
         {
@@ -606,6 +615,7 @@ internal sealed partial class Fragmenter
         int header = -1, footer = -1;
         double headerReserve = 0, footerReserve = 0;
         double prevBottom = double.NaN;
+        double outer = w.CloneTop + w.CloneBottom;
         for (int g = _t.FirstChildOf(table); g >= 0; g = _t.NextSiblingOf(g))
         {
             if ((FragmentKind)_t.KindOf(g) != FragmentKind.Box)
@@ -615,7 +625,7 @@ internal sealed partial class Fragmenter
 
             Box gb = _boxes.Make(_t.BoxOf(g));
             Rect r = _t.BorderBoxOf(g);
-            if (gb.Context == FormattingContext.TableHeaderGroup && header < 0)
+            if (gb.Context == FormattingContext.TableHeaderGroup && header < 0 && Repeatable(r.Height, outer))
             {
                 header = g;
                 headerReserve = r.Height;
@@ -628,7 +638,7 @@ internal sealed partial class Fragmenter
                     }
                 }
             }
-            else if (gb.Context == FormattingContext.TableFooterGroup && footer < 0)
+            else if (gb.Context == FormattingContext.TableFooterGroup && footer < 0 && Repeatable(r.Height, outer))
             {
                 footer = g;
                 footerReserve = r.Height + (double.IsNaN(prevBottom) ? 0 : Math.Max(0, r.Y - prevBottom));
@@ -649,6 +659,21 @@ internal sealed partial class Fragmenter
         w.CloneTop += headerReserve;
         w.CloneBottom += footerReserve;
         _repeats.Add(new RepeatRecord { Box = box.Index, Header = header, HeaderReserve = headerReserve, Footer = footer, FooterReserve = footerReserve });
+    }
+
+    // outer is the room that tables and cloned boxes around this table already take in every fragmentainer. A table nested in them repeats a
+    // group only while that and the group stay within half a page, so no depth of nesting fills the page with repeats.
+    private bool Repeatable(double height, double outer)
+    {
+        double needed = Math.Max(height, (outer + height) / 2);
+        if (needed > _repeatLimit + Eps)
+        {
+            _shortestNotRepeated = Math.Min(_shortestNotRepeated, needed);
+            return false;
+        }
+
+        _tallestRepeated = Math.Max(_tallestRepeated, needed);
+        return true;
     }
 
     private void Visit(int wi, int c)
@@ -869,7 +894,7 @@ internal sealed partial class Fragmenter
             Insets tb = _t.BorderOf(tw.Frag), tp = _t.PaddingOf(tw.Frag);
             gapTop = tw.PrevFrag >= 0 ? tw.PrevBottom : tw.Top;
             // The margins between the captions are not room for content: only what lies beyond the larger of them is.
-            double margin = Math.Max(0, MarginPx(v.MarginTop, tw.ContentW));
+            double margin = Math.Max(0, BlockMargin(v.MarginTop, tw.ContentW));
             if (tw.PrevFrag >= 0)
             {
                 margin = Math.Max(margin, MarginPx(_boxes.Make(_t.BoxOf(tw.PrevFrag)).Values.MarginBottom, tw.ContentW));

@@ -59,6 +59,49 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Most pages of any size are longer than the viewport, so their first layout is thrown away once the viewport's scrollbar narrows
+    // it. A large page that is laid out for the first time therefore starts with that bar. The guess stands only when the content turns
+    // out so much longer than the viewport that the bar's width could not decide it; otherwise the layout starts again without it.
+    private const int GuessFromBoxes = 1000;
+
+    // Off only for the test that compares the two.
+    internal static bool GuessViewportBars { get; set; } = true;
+
+    private bool GuessViewportBar(BoxTree boxes, in LayoutInput input)
+    {
+        if (!GuessViewportBars || !_sbOn || boxes.ViewportBars != 0 || boxes.Count < GuessFromBoxes
+            || input.Reuse && _memoValid && ReferenceEquals(_memoBoxes, boxes)
+            || !(input.AvailableWidth > 0 && input.AvailableHeight > 0 && double.IsFinite(input.AvailableHeight)))
+        {
+            return false;
+        }
+
+        ViewportOverflow.Resolve(boxes, out _, out OverflowKind overflowY, out _);
+        if (overflowY != OverflowKind.Auto || ScrollbarBits.ViewportSize(boxes).Width <= 0)
+        {
+            return false;
+        }
+
+        boxes.ViewportBars = ScrollbarBits.Vertical;
+        return true;
+    }
+
+    private bool GuessHeld(BoxTree boxes, in LayoutInput input, FragmentTree output)
+    {
+        if (output.Count > 0 && output.OverflowOf(0).Bottom + output.BorderBoxOf(0).Y > input.AvailableHeight * 1.25)
+        {
+            return true;
+        }
+
+        boxes.ViewportBars = 0;
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            boxes.SetBars(_sbTouched[i], _sbStart[_sbTouched[i]]);
+        }
+
+        return false;
+    }
+
     // Writes the bars a scroll container wants once its content is laid out; remembers what the box had when the pass began.
     private void SetBars(int box, byte want)
     {
@@ -105,8 +148,10 @@ public sealed partial class BlockLayoutEngine
             double clientW = input.AvailableWidth - vgl - vgr;
             double clientH = input.AvailableHeight - vgb;
             // A page that starts at the right edge (a right-to-left direction) can only be scrolled toward the left.
-            bool exceedsX = ViewportOverflow.StartsAtRight(boxes) ? ov.X < vgl - 0.001 : ov.Right > clientW + 0.001;
-            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, barWidth, barHeight, ov.Bottom > clientH + 0.001, exceedsX);
+            bool exceedsX = ViewportOverflow.StartsAtRight(boxes)
+                ? ScrollRange.Overflows(vgl + clientW - ov.X, clientW)
+                : ScrollRange.Overflows(ov.Right, clientW);
+            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, barWidth, barHeight, ScrollRange.Overflows(ov.Bottom, clientH), exceedsX);
         }
         else
         {
@@ -171,12 +216,13 @@ public sealed partial class BlockLayoutEngine
         // the bars it needs under the room they leave, as a fresh layout arrives at them one after the other.
         ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
         ScrollRange.HorizontalOrigin(in v, _boxes.Make(t.Box).Context == FormattingContext.Flex, out bool rtl, out bool up);
-        bool fitsWithoutBars = (up ? t.OvT >= border.Top - 0.001 : t.OvB <= borderBoxHeight - border.Bottom + 0.001)
-            && (rtl ? t.OvL >= border.Left + stableL - 0.001 : t.OvR <= t.W - border.Right - stableR + 0.001);
-        bool exceedsY = !fitsWithoutBars && (up ? t.OvT < border.Top - 0.001 : t.OvB > borderBoxHeight - border.Bottom - t.GutB + 0.001);
-        bool exceedsX = !fitsWithoutBars && (rtl
-            ? t.OvL < border.Left + t.GutL - 0.001
-            : t.OvR > t.W - border.Right - t.GutR + 0.001);
+        double portW = t.W - border.Left - border.Right;
+        double portH = borderBoxHeight - border.Top - border.Bottom;
+        double reachX = rtl ? t.W - border.Right - t.OvL : t.OvR - border.Left;
+        double reachY = up ? borderBoxHeight - border.Bottom - t.OvT : t.OvB - border.Top;
+        bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
+        bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : t.GutB));
+        bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? t.GutR : t.GutL), portW - t.GutL - t.GutR);
         SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
     }
 
@@ -207,10 +253,13 @@ public sealed partial class BlockLayoutEngine
         ScrollbarBits.GuttersOf(_boxes, boxIndex, in v, out double gl, out double gr, out double gb);
         ScrollRange.HorizontalOrigin(in v, _boxes.Make(boxIndex).Context == FormattingContext.Flex, out bool rtl, out bool up);
         ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
-        bool fitsWithoutBars = (up ? ov.Y >= border.Top - 0.001 : ov.Bottom <= bb.Height - border.Bottom + 0.001)
-            && (rtl ? ov.X >= border.Left + stableL - 0.001 : ov.Right <= bb.Width - border.Right - stableR + 0.001);
-        bool exceedsY = !fitsWithoutBars && (up ? ov.Y < border.Top - 0.001 : ov.Bottom > bb.Height - border.Bottom - gb + 0.001);
-        bool exceedsX = !fitsWithoutBars && (rtl ? ov.X < border.Left + gl - 0.001 : ov.Right > bb.Width - border.Right - gr + 0.001);
+        double portW = bb.Width - border.Left - border.Right;
+        double portH = bb.Height - border.Top - border.Bottom;
+        double reachX = rtl ? bb.Width - border.Right - ov.X : ov.Right - border.Left;
+        double reachY = up ? bb.Height - border.Bottom - ov.Y : ov.Bottom - border.Top;
+        bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
+        bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : gb));
+        bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? gr : gl), portW - gl - gr);
         SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
     }
 }

@@ -149,7 +149,7 @@ internal sealed partial class Fragmenter
     internal void Apply(FragmentTree tree, int planIndex, CancellationToken ct)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         PlanRecord plan = _plans[planIndex];
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
@@ -354,7 +354,8 @@ internal sealed partial class Fragmenter
                     // every fragment). The row group's own box starts at the top of the piece and holds that room, so measure from its first row.
                     int firstRow = tree.FirstChildOf(firstBody);
                     double rowTop = tree.BorderBoxOf(firstBody).Y + (firstRow >= 0 ? tree.BorderBoxOf(firstRow).Y : rec.HeaderReserve);
-                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, rowTop - rec.HeaderReserve, hr.Width, hr.Height));
+                    // A row that was cut goes on at the top of the piece, the room for the header inside it.
+                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, Math.Max(0, rowTop - rec.HeaderReserve), hr.Width, hr.Height));
                 }
 
                 if (k < pieces.Count - 1 && rec.Footer >= 0 && lastBody >= 0)
@@ -840,12 +841,12 @@ internal sealed partial class Fragmenter
             if (!box.IsNull)
             {
                 ref readonly ComputedValues v = ref box.Values;
-                if (v.OverflowX != OverflowKind.Visible)
+                if (v.OverflowX != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(0, ov.Y, r.Width, ov.Height);
                 }
 
-                if (v.OverflowY != OverflowKind.Visible)
+                if (v.OverflowY != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(ov.X, 0, ov.Width, r.Height);
                 }
@@ -886,7 +887,7 @@ internal sealed partial class Fragmenter
             reachBot = Math.Max(cBot, floatReach);
         }
 
-        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && box.Values.OverflowY == OverflowKind.Visible)
+        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && !ClipsBlockOverflow(box))
         {
             // CSS Overflow 3 section 3: a box that clips one axis keeps clipping what overflows it on the other, in the fragmentainers
             // that overflow reaches, so it has a (possibly empty) fragment in each of them for its descendants to hang from.
@@ -911,11 +912,15 @@ internal sealed partial class Fragmenter
         if (oof)
         {
             int kOv = kE;
-            if (box.Values.OverflowY == OverflowKind.Visible && !staticFits)
+            if (!ClipsBlockOverflow(box) && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
 
+            int seen = LastUnclipped(pi, in box);
+            kS = Math.Min(kS, seen);
+            kE = Math.Min(kE, seen);
+            kOv = Math.Min(kOv, seen);
             PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS, kE, kOv, default);
             return;
         }
@@ -944,8 +949,15 @@ internal sealed partial class Fragmenter
                     kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1, in pv));
                 }
 
-                PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2, in pv);
-                return;
+                // A clipping ancestor with no piece that far hides all of it there, so it stays where that ancestor can clip it.
+                int seen = LastUnclipped(pi, in box);
+                kS2 = Math.Min(kS2, seen);
+                kE2 = Math.Min(kE2, seen);
+                if (kE2 > p.KEnd)
+                {
+                    PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2, in pv);
+                    return;
+                }
             }
         }
 
@@ -995,7 +1007,7 @@ internal sealed partial class Fragmenter
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
             if (j == 0 && topCol < TV(k, in p) - Eps && !box.IsNull && box.Level == BoxLevel.Block && _t.BorderBoxOf(c).Height > Eps
-                && MarginPx(box.Values.MarginTop, 0) >= 0 && (box.Values.Ext.TextBoxTrim & 3) == 0 && cBot > YsV(k, in p) + Eps)
+                && BlockMargin(box.Values.MarginTop, 0) >= 0 && (box.Values.Ext.TextBoxTrim & 3) == 0 && cBot > YsV(k, in p) + Eps)
             {
                 // Break 3 section 5.2: the margin at an unforced break is truncated. When that margin belongs to a descendant (a table
                 // caption's margin lies inside the table's wrapper), the boxes that hold it start where the fragmentainer does, not above it.
@@ -1229,6 +1241,49 @@ internal sealed partial class Fragmenter
         return an is not null && (an.Area.IsSet || (an.Exprs is { Length: > 0 } && an.Exprs[(int)AnchorSlot.Top] is not null));
     }
 
+    // The last fragmentainer in which box, a child of frame pi, can still be seen: the last one of each ancestor that clips it. Past it
+    // the box gets no pieces that hang from further up, where nothing would clip them. Overflow clips what the box is the containing
+    // block of (CSS Overflow 3 section 3); paint containment, clip paths and masks clip every descendant.
+    private int LastUnclipped(int pi, in Box box)
+    {
+        int last = int.MaxValue;
+        PositionKind escaping = box.IsNull ? PositionKind.Static : box.Values.Position;
+        if (escaping is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            escaping = PositionKind.Static;
+        }
+
+        for (int i = pi; i >= 1; i--)
+        {
+            int index = _af[i].Src >= 0 ? _t.BoxOf(_af[i].Src) : -1;
+            if (index < 0)
+            {
+                continue;
+            }
+
+            Box a = _boxes.Make(index);
+            ref readonly ComputedValues v = ref a.Values;
+            if (escaping != PositionKind.Static && (v.CreatesTransformContext || v.CreatesFilterContainingBlock
+                || (escaping == PositionKind.Absolute && (v.Position != PositionKind.Static || v.WillChangePosition))))
+            {
+                escaping = PositionKind.Static;
+            }
+
+            if (v.ClipsDescendantPaint
+                || (escaping == PositionKind.Static && index != _viewportSource && v.OverflowY != OverflowKind.Visible && a.Context != FormattingContext.Table))
+            {
+                last = Math.Min(last, _af[i].KEnd);
+            }
+
+            if (escaping == PositionKind.Static && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+            {
+                escaping = v.Position;
+            }
+        }
+
+        return last;
+    }
+
     private bool UnderTransform(int pi)
     {
         for (int fi = pi; fi >= 1; fi--)
@@ -1252,7 +1307,10 @@ internal sealed partial class Fragmenter
             x += _af[i].BoxX;
         }
 
-        int count = _af[0].KEnd - _af[0].KStart + 1;
+        // A clip path, mask or clip property around the box clips its copies too (Masking 1), so they hang from that ancestor's pieces
+        // and stop where it ends.
+        int seen = LastUnclipped(pi, _boxes.Make(_t.BoxOf(c)));
+        int count = Math.Max(1, Math.Min(_af[0].KEnd, seen) - _af[0].KStart + 1);
         if (count > 1 && _pieceBudget < count)
         {
             _pieceLimitHit = true;
@@ -1264,7 +1322,14 @@ internal sealed partial class Fragmenter
         {
             int k = _af[0].KStart + j;
             int parentPiece = _pieces[_af[0].PiecesBase + j];
-            var rect = new Rect(x, cTop + _pT[_rFk + k] - _pcTop[parentPiece], r.Width, r.Height);
+            double atX = x;
+            if (seen != int.MaxValue)
+            {
+                parentPiece = AncestorPiece(pi, k, out double xOff);
+                atX = r.X + xOff;
+            }
+
+            var rect = new Rect(atX, cTop + _pT[_rFk + k] - _pcTop[parentPiece], r.Width, r.Height);
             int piece;
             if (j == 0)
             {
@@ -1399,13 +1464,18 @@ internal sealed partial class Fragmenter
         bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
             && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
         double reachBot = cBot;
-        if (_kind == FragmentationKind.Page && IsAbsolute(box) && box.Values.OverflowY == OverflowKind.Visible)
+        if (_kind == FragmentationKind.Page && IsAbsolute(box) && !ClipsBlockOverflow(box))
         {
             // CSS Break 4 section 4.1: what a monolithic box holds past its own end is drawn on the pages it reaches.
             reachBot = Math.Max(cBot, cBot - r.Height + _t.OverflowOf(c).Bottom);
         }
 
         int kE = Math.Max(k, FindKEnd(reachBot, k, rootEnd));
+        if (kE > k)
+        {
+            kE = Math.Max(k, Math.Min(kE, LastUnclipped(pi, in box)));
+        }
+
         double nominalNext = 0;
         if (anchored)
         {

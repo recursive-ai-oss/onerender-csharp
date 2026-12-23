@@ -575,8 +575,8 @@ internal sealed partial class InlineWorker
         {
             if (!rtl && dir == TextDirection.LeftToRight && IsPlainLeftToRight(text))
             {
-                // UAX #9: with a left-to-right base and no character that is right-to-left, Arabic, or a format control (all are at
-                // U+0590 and above), every rule resolves to level 0. Skipping the algorithm keeps the common case allocation-free.
+                // UAX #9: with a left-to-right base and no right-to-left character or direction control, every rule resolves to level 0.
+                // Skipping the algorithm keeps the common case cheap.
                 _lv.AsSpan(0, n).Clear();
                 _paraLevel = 0;
             }
@@ -663,11 +663,23 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>True when UAX #9 resolves every character to level 0 under a left-to-right base: nothing at U+0590 or above except the object replacement character (neutral).</summary>
-    private static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
+    // True when the text holds nothing of bidi class R, AL or AN and no explicit direction formatting character, so that with a
+    // left-to-right base every level is 0 (UAX #9 rules W7 and I1). The ranges are the right-to-left blocks of DerivedBidiClass.txt:
+    // Latin text with typographic punctuation, symbols or CJK stays on the fast path.
+    internal static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
     {
-        foreach (char c in text)
+        int first = text.IndexOfAnyExceptInRange('\0', '\u058F');
+        if (first < 0)
         {
-            if (c >= '\u0590' && c != '\uFFFC')
+            return true;
+        }
+
+        foreach (char c in text[first..])
+        {
+            if (c >= '\u0590' && (c <= '\u08FF'
+                || c is '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
+                || c is '\uD802' or '\uD803' or '\uD83A' or '\uD83B'
+                || c is (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFE')))
             {
                 return false;
             }
@@ -1504,6 +1516,12 @@ internal sealed partial class InlineWorker
             // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).
             return;
         }
+        if (bv.Control == OneRender.Forms.ControlKind.Range)
+        {
+            // A slider sits on its bottom border edge (set above) wherever its thumb is: the parts inside it give it no baseline.
+            return;
+        }
+
         if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && (bv.Contain & ContainParts.Layout) == 0)
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its
@@ -2095,6 +2113,19 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // A block-level field or menu has the baseline of its text although it clips, as an inline one does (observed in Chrome).
+                if (!v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && !double.IsNaN(v.InnerBaseline) && v.Control is OneRender.Forms.ControlKind.TextField
+                    or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Temporal or OneRender.Forms.ControlKind.SelectMenu or OneRender.Forms.ControlKind.ButtonInput)
+                {
+                    best = off + r.Y + cur.Border.Top + cur.Padding.Top + v.InnerBaseline;
+                    if (first)
+                    {
+                        return best;
+                    }
+
+                    inColumnsDone = true;
+                }
+
                 // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
                 // inside it replace this one.
                 if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid

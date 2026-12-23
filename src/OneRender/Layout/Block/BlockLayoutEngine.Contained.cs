@@ -229,12 +229,20 @@ public sealed partial class BlockLayoutEngine
 
         // What the box measured before; the layout below must reproduce it.
         Rect oldBox = output.BorderBoxOf(dst);
-        bool baselineUnread = SitsOnItsLineByTheBaselineOfItsText(b);
+        bool positioned = IsPositioned(in b.Values);
+        bool baselineUnread = positioned || SitsOnItsLineByTheBaselineOfItsText(b);
         double oldBaseline = output.BaselineOf(dst);
         // Something may have sized itself from this box's content widths (a flex item's automatic minimum size, a shrink-to-fit parent);
         // they must come out the same as before.
         double oldMin = _minContent[b.Index], oldMax = _maxContent[b.Index];
         double oldInnerMin = b.Index < _minInner.Length ? _minInner[b.Index] : double.NaN, oldInnerMax = b.Index < _maxInner.Length ? _maxInner[b.Index] : double.NaN;
+
+        // A positioned box is laid out against the containing block the layout before it recorded.
+        Rect containing = positioned ? output.ContainingRectOf(dst) : default;
+        if (containing.Width < 0)
+        {
+            return Refuse("the positioned box has no containing block recorded");
+        }
 
         if (!SubtreeAllowsContainment(boxes, b))
         {
@@ -251,9 +259,16 @@ public sealed partial class BlockLayoutEngine
             _absMl = 0;
             _absMr = 0;
             _absH = double.NaN;
-            Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
+            if (positioned && PositionedHeightIsGiven(in b.Values))
+            {
+                Insets border = output.BorderOf(dst), padding = output.PaddingOf(dst);
+                _absH = Math.Max(0, oldBox.Height - border.Top - border.Bottom - padding.Top - padding.Bottom);
+            }
+
+            Fragment r = RunIndependent(b, default, positioned ? containing.Width : oldBox.Width, positioned ? containing.Height : double.NaN, out _);
             _absForce = false;
-            ResolveAbsolutes();
+            // Only the positioned boxes whose containing block is in here: one left over depends on what lies outside.
+            ResolveAbsolutesFrom(0, 0, includeIcb: false);
             ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread)
                 && !CollapseChangesTransformedContribution(boxes, output, mini, dst);
             if (!ok)
@@ -439,10 +454,81 @@ public sealed partial class BlockLayoutEngine
 
     private static bool PlainLength(Length l) => l.Kind is LengthKind.Px or LengthKind.Auto or LengthKind.None or LengthKind.Percent;
 
+    private static bool IsPositioned(in ComputedValues v) => v.Position is PositionKind.Absolute or PositionKind.Fixed;
+
+    private static bool Stretches(AlignKind a) => a is AlignKind.Auto or AlignKind.Normal or AlignKind.Stretch;
+
+    // CSS Position 3 section 5.3: whether the box's height is settled before its content is laid out.
+    private static bool PositionedHeightIsGiven(in ComputedValues v) =>
+        v.Height.Kind is LengthKind.Px or LengthKind.Percent
+        || (v.Height.Kind == LengthKind.Auto && !v.Top.IsAuto && !v.Bottom.IsAuto && Stretches(v.AlignSelf));
+
+    private static bool PositionedWidthIsGiven(in ComputedValues v) =>
+        v.Width.Kind is LengthKind.Px or LengthKind.Percent
+        || (v.Width.Kind == LengthKind.Auto && !v.Left.IsAuto && !v.Right.IsAuto && Stretches(v.JustifySelf));
+
+    // An absolutely positioned box takes no room among the boxes around it, so it can be laid out alone when it comes out the size it was: its
+    // place follows from that size, its insets and what lies outside it.
+    private bool IsPositionedBoundary(BoxTree boxes, Box c)
+    {
+        if (c.Kind != BoxKind.Container
+            || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid)
+            || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
+            || !c.NextPiece.IsNull || c.Index == _vpSource || c.Index == 0 || !boxes.HoldsItsContent(c.Index))
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref c.Values;
+        if (v.OwnFrame != FlowFrame.HorizontalTb || v.Frame != v.OwnFrame || v.IsMulticol || IsLineClamp(c, in v) || IsSubgridBox(c)
+            || v.Ext.TextBoxTrim != 0 || MarginTrimApplies(c, in v) || v.ContentVisibility != ContentVisibilityKind.Visible || v.AnchorData is not null
+            || v.TopLayerOrder != 0 || v.Display.IsListItem || v.AspectRatio > 0 || v.WidthIsIntrinsic || v.HeightIsIntrinsic
+            || v.PaddingTop.Kind is not LengthKind.Px || v.PaddingRight.Kind is not LengthKind.Px || v.PaddingBottom.Kind is not LengthKind.Px || v.PaddingLeft.Kind is not LengthKind.Px
+            || !PlainLength(v.MinWidth) || !PlainLength(v.MaxWidth) || !PlainLength(v.MinHeight) || !PlainLength(v.MaxHeight)
+            || v.Width.Kind is not (LengthKind.Px or LengthKind.Percent or LengthKind.Auto)
+            || v.Height.Kind is not (LengthKind.Px or LengthKind.Percent or LengthKind.Auto))
+        {
+            return false;
+        }
+
+        // A width taken from the content is checked by measuring the content again, which needs what it measured before.
+        if (!PositionedWidthIsGiven(in v) && (double.IsNaN(_minContent[c.Index]) || double.IsNaN(_maxContent[c.Index])))
+        {
+            return false;
+        }
+
+        return PlainlyFramed(c.Parent);
+    }
+
+    // The boxes around a box laid out alone must not lay it out in a way its own frame does not describe.
+    private static bool PlainlyFramed(Box parent)
+    {
+        for (Box a = parent; !a.IsNull; a = a.Parent)
+        {
+            if (a.Kind != BoxKind.Container)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref a.Values;
+            if (av.IsMulticol || av.OwnFrame != FlowFrame.HorizontalTb || a.Context >= FormattingContext.Table || av.ContentVisibility != ContentVisibilityKind.Visible || IsLineClamp(a, in av))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // Whether the box can be laid out alone and still come out as a full layout would make it.
     private bool IsBoundary(BoxTree boxes, Box c)
     {
-        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || boxes.HazardOf(c.Index) != 0
+        if (c.Kind == BoxKind.Container && IsPositioned(in c.Values))
+        {
+            return IsPositionedBoundary(boxes, c);
+        }
+
+        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || !BoxTree.SelfContained(boxes.HazardOf(c.Index))
             || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
@@ -452,7 +538,7 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref c.Values;
         if (v.OwnFrame != FlowFrame.HorizontalTb || v.Frame != v.OwnFrame || v.IsMulticol || IsLineClamp(c, in v)
             || v.Ext.TextBoxTrim != 0 || MarginTrimApplies(c, in v) || v.ContentVisibility != ContentVisibilityKind.Visible || v.AnchorData is not null
-            || v.Position is PositionKind.Absolute or PositionKind.Fixed || v.Floating != FloatKind.None || v.Display.IsListItem)
+            || v.Floating != FloatKind.None || v.Display.IsListItem)
         {
             return false;
         }
@@ -505,22 +591,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        // The boxes around it must not lay it out in a way the box's own frame does not describe.
-        for (Box a = parent; !a.IsNull; a = a.Parent)
-        {
-            if (a.Kind != BoxKind.Container)
-            {
-                continue;
-            }
-
-            ref readonly ComputedValues av = ref a.Values;
-            if (av.IsMulticol || av.OwnFrame != FlowFrame.HorizontalTb || a.Context >= FormattingContext.Table || av.ContentVisibility != ContentVisibilityKind.Visible || IsLineClamp(a, in av))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return PlainlyFramed(parent);
     }
 
     // Nothing below the box may be named as an anchor: positioned boxes elsewhere could follow it.
@@ -575,6 +646,7 @@ public sealed partial class BlockLayoutEngine
 
             _minContent[d] = double.NaN;
             _maxContent[d] = double.NaN;
+            _textMin[d] = double.NaN;
             if (d < _gridRowLength.Length)
             {
                 _gridRowLength[d] = double.NaN;
