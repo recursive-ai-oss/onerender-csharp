@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change that reaches an element with a running or filled animation or transition patches the boxes it touches instead of generating every box again and laying out the whole page. Elements added by such a change, and elements a change of `display` makes again, now start their animations.
 - A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
 - An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
