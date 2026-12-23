@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
 - Viewport-percentage lengths are reduced by the scrollbar the root shows or reserves unconditionally (`overflow: scroll`, `scrollbar-gutter: stable`).
 - The computed `width` and `height` of a `content-box` scroll container leave the scrollbar out.
 - `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.

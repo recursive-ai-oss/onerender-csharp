@@ -458,7 +458,10 @@ public sealed partial class HtmlFrontEnd
     /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
     internal bool UsesStyleImages { get; private set; }
 
-    /// <summary>True when the host now answers differently for an img element than when its box was made.</summary>
+    /// <summary>
+    /// True when an img element's box has to be made again for what the host now answers. A new address whose picture has the size of the
+    /// old one is taken into the box as it stands, and only painting changes.
+    /// </summary>
     internal bool ImageChanged(Node element, int idx, IResourceResolver resolver)
     {
         if (ShowsNothing(element))
@@ -480,7 +483,25 @@ public sealed partial class HtmlFrontEnd
         }
 
         double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
-        return broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio);
+        if (broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio))
+        {
+            return true;
+        }
+
+        if (src.SequenceEqual(_tree.ReplacedSourceOf(idx)))
+        {
+            return false;
+        }
+
+        // Another picture of the same size: the box stands and only what is painted changes. With image-orientation: none the size comes
+        // from the stored pixels, which may differ although the upright sizes agree.
+        if (_tree.Styles[_tree.StyleOf(idx)].ImageOrientationNone)
+        {
+            return true;
+        }
+
+        _tree.SetReplacedSource(idx, src);
+        return false;
     }
 
     /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
