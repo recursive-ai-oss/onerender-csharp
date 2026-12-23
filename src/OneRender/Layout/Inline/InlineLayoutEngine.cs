@@ -32,7 +32,44 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     }
 
     // Frees the workers' per-box tables; the next inline layout makes them again. Between layouts only.
-    internal void ReleaseWorkers() => Array.Clear(_workers);
+    internal void ReleaseWorkers()
+    {
+        Array.Clear(_workers);
+        _prepared = null;
+    }
+
+    private Dictionary<int, InlineWorker.PreparedParagraph>? _prepared;
+    private bool _keepPrepared;
+
+    // Off only for the test that compares the two.
+    internal static bool ReusePreparedParagraphs { get; set; } = true;
+
+    // Between these two the box tree is one layout's: paragraphs prepared once are placed from what was kept.
+    internal void BeginLayout()
+    {
+        _keepPrepared = ReusePreparedParagraphs;
+        _prepared = null;
+    }
+
+    internal void EndLayout()
+    {
+        _keepPrepared = false;
+        _prepared = null;
+        foreach (InlineWorker? worker in _workers)
+        {
+            if (worker is not null)
+            {
+                worker.Prepared = null;
+            }
+        }
+    }
+
+    private InlineWorker Worker()
+    {
+        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        worker.Prepared = _keepPrepared ? _prepared ??= [] : null;
+        return worker;
+    }
 
     /// <inheritdoc />
     public void SetHost(IAtomicInlineHost host)
@@ -50,7 +87,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker();
         _depth++;
         try
         {
@@ -73,7 +110,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return;
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker();
         _depth++;
         try
         {
