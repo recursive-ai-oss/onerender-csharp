@@ -257,10 +257,23 @@ public sealed partial class InteractivePage
         return ComparePoints(node, 0, sn, so) >= 0 && ComparePoints(node, len, en, eo) <= 0;
     }
 
+    private static bool InSelect(Node n)
+    {
+        for (Node a = n.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (a.IsElement && FocusRules.IsHtml(a, "select"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// The text of the selection (<c>selection.toString()</c>): the data of the selected text nodes, cut at the range's ends, in tree order, with a
     /// line feed where a <c>br</c> or the end of a block lies between two pieces and two where the block is a paragraph (<c>p</c>), as browsers
-    /// copy it. It does not apply CSS white-space collapsing.
+    /// copy it. A <c>select</c>'s options are left out. It does not apply CSS white-space collapsing.
     /// </summary>
     /// <returns>The text; empty for no selection or a collapsed one.</returns>
     public string GetDocumentSelectionText()
@@ -287,7 +300,9 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (n.Kind != NodeKind.Text)
+            // The options of a select are shown by the control, not as text of the page: a selection across it leaves them out, as
+            // browsers' selection.toString() does.
+            if (n.Kind != NodeKind.Text || InSelect(n))
             {
                 continue;
             }

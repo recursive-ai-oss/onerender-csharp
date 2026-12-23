@@ -63,9 +63,9 @@ public sealed partial class HtmlPage
             _generatedPseudoRules = false;
             foreach (StyleSheetInfo info in styles.Sheets)
             {
-                string t = info.Sheet.Text;
-                if (info.Origin == StyleOrigin.Author && (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase)
-                    || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("counter", StringComparison.OrdinalIgnoreCase) || t.Contains("-webkit-scrollbar", StringComparison.OrdinalIgnoreCase)))
+                Stylesheet t = info.Sheet;
+                if (info.Origin == StyleOrigin.Author && (t.Mentions("before") || t.Mentions("after")
+                    || t.Mentions("marker") || t.Mentions("counter") || t.Mentions("-webkit-scrollbar")))
                 {
                     _generatedPseudoRules = true;
                     break;
@@ -587,6 +587,11 @@ public sealed partial class HtmlPage
         if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken))
         {
             return false;
+        }
+
+        if (again2 is not null)
+        {
+            Motion?.RefollowChanged(st);
         }
 
         LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
