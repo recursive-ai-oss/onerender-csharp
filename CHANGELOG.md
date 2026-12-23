@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
 - `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
 
 ### Fixed

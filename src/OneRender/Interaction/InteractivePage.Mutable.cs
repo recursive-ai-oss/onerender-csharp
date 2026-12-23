@@ -543,36 +543,71 @@ public sealed partial class InteractivePage
     private InputOutcome FlushMutationCore(CancellationToken ct)
     {
         MutableDocument md = _mutable!;
-        md.Commit();
-        WorkingSnapshot from = _snap!;
-        WorkingSnapshot to = md.Snapshot(ct);
-        if (to.Version == _seenVersion)
+        InputOutcome outcome = InputOutcome.None;
+        WorkingSnapshot to;
+        StyleStep? step;
+        while (true)
         {
-            return InputOutcome.None;
+            md.Commit();
+            to = md.Snapshot(ct);
+            if (to.Version == _seenVersion)
+            {
+                return outcome;
+            }
+
+            // A style-only flush since the last one has run the cascade for its version already. A transition or animation that starts from
+            // those styles needs that version shown first.
+            StyleStep? prior = PendingStep();
+            step = prior;
+            if (prior is not null && prior.To.Version != to.Version)
+            {
+                DocumentChanges since = md.ChangesSince(_snap!);
+                step = since.IsApproximate ? null : NextStep(prior, to, since, ct);
+                if (step is not null && StartsMotion(prior, step))
+                {
+                    outcome |= ShowStep(prior, ct);
+                    continue;
+                }
+            }
+
+            break;
         }
 
-        DocumentChanges changes = md.ChangesSince(from);
+        WorkingSnapshot from = _snap!;
+        DocumentChanges changes = step?.Changes ?? md.ChangesSince(from);
         if (changes.IsEmpty || OnlyOrdinaryFlatChildren(changes, to))
         {
             _seenVersion = to.Version;
+            _styleStep = null;
             // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
-            return InputOutcome.None;
+            return outcome;
         }
         MutationFlushCount++;
-        InputOutcome outcome = FlushStates(ct);
+        outcome |= FlushStates(ct);
 
         // Interaction that names a node that leaves is settled while the page still has the old numbering, so the events go to nodes
         // that are still in the page's document: focus fixup (HTML), and hover and press fall back to the nearest node that stays.
         outcome |= SettleLeavingStates(from, to, ct);
         outcome |= FlushStates(ct);
 
+        // A state that changed just now is in the page's styles and not in the step's.
+        _styleStep = step;
+        step = PendingStep() ?? NextStep(null, to, changes, ct);
+        _styleStep = null;
+        return outcome | ApplyStep(step, ct);
+    }
+
+    // Brings the page from the version it shows to the one the step's cascade is of.
+    private InputOutcome ApplyStep(StyleStep step, CancellationToken ct)
+    {
+        MutableDocument md = _mutable!;
+        WorkingSnapshot from = _snap!;
+        WorkingSnapshot to = step.To;
+        DocumentChanges changes = step.Changes;
+        InputOutcome outcome = InputOutcome.None;
         CaptureAnchors();
-        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles oldView = CurrentView();
-        LiveDocumentStyles previousLive = EnsureLive();
-        RestyleResult rs = oldView.Restyle(changes, from, to, ct);
-        LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
+        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         // A commit of value edits (text, attributes, classes) keeps every node's index: the map is one array shared by such commits, and
         // nothing that follows walks the document to renumber it.
         bool identity = KeepsEveryNodeIndex(changes, from, to);
@@ -587,14 +622,7 @@ public sealed partial class InteractivePage
             from.MapTo(to, oldToNew);
         }
 
-
-        // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
-        // overrides of nodes that stay move through the node map instead of running the cascade again.
-        // After a full recompute the page is built again from the new cascade, which already holds the interaction state: live styles made now
-        // would compute every style a second time, so they are made when a state next changes.
-        LiveDocumentStyles? live = rs.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
-
-        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        LiveDocumentStyles? live = step.Live;
 
         // From here the page and its state are numbered by the new snapshot.
         if (_events.Depth == 0 && _holdReplaced == 0)
@@ -612,7 +640,7 @@ public sealed partial class InteractivePage
         _seenVersion = to.Version;
         RemapState(from, to, oldToNew, changes);
 
-        DocumentStyles view = rs.Styles;
+        DocumentStyles view = step.Styles;
         _view = view;
         _live = live;
         _viewStale = live is not null;
@@ -626,8 +654,8 @@ public sealed partial class InteractivePage
         StyleSource source = live is null ? new(view) : new(live);
         // After a full recompute the cascade names no elements: every one of them may have changed.
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
-        bool everyStyle = rs.FullRecompute || sheets;
-        int[] restyled = everyStyle ? Elements(to.Document) : Merge(rs, _live);
+        bool everyStyle = step.Full || sheets;
+        IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
         if (changes.IsApproximate)
@@ -650,7 +678,7 @@ public sealed partial class InteractivePage
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, everyStyle ? null : rs.PseudoElementsMayDiffer, _motionNow, ct, everyStyle);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle);
             applied = r.Applied;
             reason = r.Reason;
         }

@@ -181,7 +181,9 @@ public class SheetEditEqualityTests
     public void SeededRandomSheetEditsEqualAFreshPage(int seed)
     {
         var rng = new Random(seed);
+        var styles = new Random(~seed);
         (MutableDocument md, InteractivePage p) = Make();
+        InteractivePage never = InteractivePage.Create(md, Options());
         MutableNode head = md.DocumentElement.FirstChild, body = head.NextSibling;
         var added = new List<MutableNode>();
         var links = new List<MutableNode>();
@@ -238,7 +240,12 @@ public class SheetEditEqualityTests
                     break;
             }
 
-            Same(p, md, $"seed {seed} step {step} ({log}) {css}");
+            // Some steps only ask for the styles, so that several edits and calls come before the next whole flush.
+            StyleFlushTests.MaybeFlushStyles(p, never, md, styles, $"seed {seed} styles at step {step} ({log}) {css}");
+            if (step == 39 || styles.Next(3) > 0)
+            {
+                Same(p, md, $"seed {seed} step {step} ({log}) {css}");
+            }
         }
     }
 }

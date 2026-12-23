@@ -105,6 +105,44 @@ internal sealed class FormStateFeed
         }
     }
 
+    // Whether the page has form state changes waiting, without taking them.
+    internal bool HasPending(InteractivePage page, MutableDocument doc, WorkingSnapshot snapshot)
+    {
+        lock (this)
+        {
+            Distribute(doc, snapshot);
+            return _inboxes.TryGetValue(page, out List<Entry>? mine) && mine.Count > 0;
+        }
+    }
+
+    // Takes the document's changes and puts them in the box of every page that follows it.
+    private void Distribute(MutableDocument doc, WorkingSnapshot snapshot)
+    {
+        _taken.Clear();
+        if (doc.TakeFormStateChanges(snapshot, _taken) > 0)
+        {
+            foreach (FormStateChange c in _taken)
+            {
+                MutableNode m = snapshot.ToMutable(c.Element);
+                if (m.IsNull)
+                {
+                    continue;
+                }
+
+                var entry = new Entry(m, c.Kind, c.Value, c.Text);
+                foreach (WeakReference<InteractivePage> w in _pages)
+                {
+                    if (w.TryGetTarget(out InteractivePage? p) && _inboxes.TryGetValue(p, out List<Entry>? box))
+                    {
+                        box.Add(entry);
+                    }
+                }
+            }
+
+            _taken.Clear();
+        }
+    }
+
     /// <summary>
     /// Takes what the document holds for the pages since the last call, copies it to every page, and moves what is in <paramref name="page"/>'s
     /// inbox into <paramref name="into"/> as changes of its snapshot. Changes for elements the page's snapshot does not have are dropped
@@ -114,29 +152,7 @@ internal sealed class FormStateFeed
     {
         lock (this)
         {
-            _taken.Clear();
-            if (doc.TakeFormStateChanges(snapshot, _taken) > 0)
-            {
-                foreach (FormStateChange c in _taken)
-                {
-                    MutableNode m = snapshot.ToMutable(c.Element);
-                    if (m.IsNull)
-                    {
-                        continue;
-                    }
-
-                    var entry = new Entry(m, c.Kind, c.Value, c.Text);
-                    foreach (WeakReference<InteractivePage> w in _pages)
-                    {
-                        if (w.TryGetTarget(out InteractivePage? p) && _inboxes.TryGetValue(p, out List<Entry>? box))
-                        {
-                            box.Add(entry);
-                        }
-                    }
-                }
-
-                _taken.Clear();
-            }
+            Distribute(doc, snapshot);
 
             if (!_inboxes.TryGetValue(page, out List<Entry>? mine) || mine.Count == 0)
             {

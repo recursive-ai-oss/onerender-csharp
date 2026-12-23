@@ -29,6 +29,12 @@ public sealed partial class InteractivePage
 
         InputOutcome outcome = FlushStates(cancellationToken);
         DocumentStyles styles = before.WithContext(before.Context.WithVisitedLinks(isVisited), cancellationToken);
+        return outcome | Restyled(styles, cancellationToken);
+    }
+
+    // A cascade made under a changed context: the page is built from it.
+    private InputOutcome Restyled(DocumentStyles styles, CancellationToken cancellationToken)
+    {
         _view = styles;
         _live = null;
         _viewStale = false;
@@ -40,6 +46,6 @@ public sealed partial class InteractivePage
         SettleContainers(cancellationToken);
         _generation++;
         RefreshHover();
-        return outcome | InputOutcome.Relaid;
+        return InputOutcome.Relaid;
     }
 }
