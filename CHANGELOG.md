@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Rounded borders are drawn at their corners when they are dashed or dotted, or when their sides differ in color or style: the curve was left out where the radius was larger than the border is wide.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - A change inside an absolutely positioned box that leaves the box the size it was lays out that box alone.
 - In a textarea, Home and End at the end of a line or on an empty line stay on that line: they went to another one.

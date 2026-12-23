@@ -139,6 +139,13 @@ internal sealed partial class PageEmitter
             return;
         }
 
+        // Four identical dashed or dotted sides are one line round the box, drawn once: cutting it at the diagonals leaves seams.
+        if (top == right && top == bottom && top == left && top.Style is BorderStyle.Dashed or BorderStyle.Dotted && wt > 0)
+        {
+            DrawSide(in geo, -1, top, wt);
+            return;
+        }
+
         DrawSide(in geo, 0, top, wt);
         DrawSide(in geo, 1, right, wr);
         DrawSide(in geo, 2, bottom, wb);
@@ -177,36 +184,46 @@ internal sealed partial class PageEmitter
             Geo.RoundedRect(b, Rect.X + l, Rect.Y + t, w, h, Geo.Inner(Radii, t, rt, bt, l));
         }
 
-        /// <summary>The part of the ring that belongs to a side: bounded by the diagonals from the outer to the inner corners (§5.3).</summary>
+        // Past the inner corner along the diagonal when the corner is rounded, or its curve would belong to no side.
+        private static double Reach(double rx, double ry, double wx, double wy)
+        {
+            double k = Math.Min(wx > 0 ? rx / wx : double.PositiveInfinity, wy > 0 ? ry / wy : double.PositiveInfinity);
+            return double.IsFinite(k) && k > 1 ? k : 1;
+        }
+
+        /// <summary>The part of the ring that belongs to a side: bounded by the diagonals from the outer to the inner corners (§5.3), carried on across a corner's curve.</summary>
         public void SideQuad(PdfContentBuilder b, int side)
         {
             double x = Rect.X, y = Rect.Y, r = Rect.Right, bo = Rect.Bottom;
-            double ix0 = x + Left, iy0 = y + Top, ix1 = Math.Max(ix0, r - Right), iy1 = Math.Max(iy0, bo - Bottom);
+            double kTl = Reach(Radii.TopLeftX, Radii.TopLeftY, Left, Top), kTr = Reach(Radii.TopRightX, Radii.TopRightY, Right, Top);
+            double kBr = Reach(Radii.BottomRightX, Radii.BottomRightY, Right, Bottom), kBl = Reach(Radii.BottomLeftX, Radii.BottomLeftY, Left, Bottom);
+            double tlx = x + (kTl * Left), tly = y + (kTl * Top), trx = Math.Max(tlx, r - (kTr * Right)), try_ = y + (kTr * Top);
+            double blx = x + (kBl * Left), bly = Math.Max(tly, bo - (kBl * Bottom)), brx = Math.Max(blx, r - (kBr * Right)), bry = Math.Max(try_, bo - (kBr * Bottom));
             switch (side)
             {
                 case 0:
                     b.MoveTo(x, y);
                     b.LineTo(r, y);
-                    b.LineTo(ix1, iy0);
-                    b.LineTo(ix0, iy0);
+                    b.LineTo(trx, try_);
+                    b.LineTo(tlx, tly);
                     break;
                 case 1:
                     b.MoveTo(r, y);
                     b.LineTo(r, bo);
-                    b.LineTo(ix1, iy1);
-                    b.LineTo(ix1, iy0);
+                    b.LineTo(brx, bry);
+                    b.LineTo(trx, try_);
                     break;
                 case 2:
                     b.MoveTo(r, bo);
                     b.LineTo(x, bo);
-                    b.LineTo(ix0, iy1);
-                    b.LineTo(ix1, iy1);
+                    b.LineTo(blx, bly);
+                    b.LineTo(brx, bry);
                     break;
                 default:
                     b.MoveTo(x, bo);
                     b.LineTo(x, y);
-                    b.LineTo(ix0, iy0);
-                    b.LineTo(ix0, iy1);
+                    b.LineTo(tlx, tly);
+                    b.LineTo(blx, bly);
                     break;
             }
 
@@ -231,8 +248,12 @@ internal sealed partial class PageEmitter
 
         bool topLeft = side is 0 or 3;
         _b.Save();
-        g.SideQuad(_b, side);
-        _b.Clip();
+        if (side >= 0)
+        {
+            g.SideQuad(_b, side);
+            _b.Clip();
+        }
+
         switch (s.Style)
         {
             case BorderStyle.Dashed:
