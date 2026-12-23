@@ -67,7 +67,7 @@ public class StructuralEditEqualityTests
         return default;
     }
 
-    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump() + "\n--\n" + Overflows(p.Page.Fragments);
+    internal static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump() + "\n--\n" + Overflows(p.Page.Fragments);
 
     // The dump leaves out what scrolls: each fragment's scrollable overflow, in tree order.
     private static string Overflows(FragmentTree tree)

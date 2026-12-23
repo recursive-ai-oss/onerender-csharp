@@ -224,8 +224,17 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // finds a scroll container whose bars changed is run again from scratch with the new bars (at most a few times: each pass only
         // adds or removes bars on boxes whose content moved).
         ScrollbarsBegin(boxes, in input);
+        _keepMeasures = false;
         for (int pass = 0; ; pass++)
         {
+            // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
+            // around them. A pass that was repeated with hints for columns or anchors measured under different ones.
+            if (pass > 0 && KeepMeasuresAcrossPasses && !_passRepeated)
+            {
+                KeepMeasures(boxes);
+            }
+
+            _passRepeated = false;
             ScrollbarsBeginPass(boxes, pass);
             // A later pass takes nothing from the layout before it, but still records what the next change reuses: without that, the first
             // change of any page that has a scrollbar lays the whole page out again.
@@ -248,6 +257,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
                 break;
             }
         }
+
+        _keepMeasures = false;
     }
 
     private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
@@ -278,6 +289,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
                     measured = true;
                 }
 
+                _passRepeated = true;
+                _keepMeasures = false;
                 var repeat = new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
                 _anFinalPass = _anWantN > 0;
                 try

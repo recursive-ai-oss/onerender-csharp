@@ -204,6 +204,7 @@ public sealed partial class BlockLayoutEngine
             int b = _boxes.DirtyAt(i);
             _minContent[b] = double.NaN;
             _maxContent[b] = double.NaN;
+            _textMin[b] = double.NaN;
             if (b < _gridRowLength.Length)
             {
                 _gridRowLength[b] = double.NaN;
