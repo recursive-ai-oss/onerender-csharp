@@ -66,6 +66,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Laying out left-to-right text that holds typographic punctuation, arrows, CJK or emoji is faster: the bidi algorithm runs only where right-to-left text or a direction control is present.
 - A page that shows an `iframe`, `object` or `embed` document is now updated in place like any other, instead of being painted in full on every change.
 - On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
 - A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.

@@ -575,8 +575,8 @@ internal sealed partial class InlineWorker
         {
             if (!rtl && dir == TextDirection.LeftToRight && IsPlainLeftToRight(text))
             {
-                // UAX #9: with a left-to-right base and no character that is right-to-left, Arabic, or a format control (all are at
-                // U+0590 and above), every rule resolves to level 0. Skipping the algorithm keeps the common case allocation-free.
+                // UAX #9: with a left-to-right base and no right-to-left character or direction control, every rule resolves to level 0.
+                // Skipping the algorithm keeps the common case cheap.
                 _lv.AsSpan(0, n).Clear();
                 _paraLevel = 0;
             }
@@ -663,11 +663,23 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>True when UAX #9 resolves every character to level 0 under a left-to-right base: nothing at U+0590 or above except the object replacement character (neutral).</summary>
-    private static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
+    // True when the text holds nothing of bidi class R, AL or AN and no explicit direction formatting character, so that with a
+    // left-to-right base every level is 0 (UAX #9 rules W7 and I1). The ranges are the right-to-left blocks of DerivedBidiClass.txt:
+    // Latin text with typographic punctuation, symbols or CJK stays on the fast path.
+    internal static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
     {
-        foreach (char c in text)
+        int first = text.IndexOfAnyExceptInRange('\0', '\u058F');
+        if (first < 0)
         {
-            if (c >= '\u0590' && c != '\uFFFC')
+            return true;
+        }
+
+        foreach (char c in text[first..])
+        {
+            if (c >= '\u0590' && (c <= '\u08FF'
+                || c is '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
+                || c is '\uD802' or '\uD803' or '\uD83A' or '\uD83B'
+                || c is (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFE')))
             {
                 return false;
             }
