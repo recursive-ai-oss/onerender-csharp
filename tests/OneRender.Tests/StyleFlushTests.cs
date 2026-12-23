@@ -177,6 +177,41 @@ public class StyleFlushTests
         Assert.Equal("7px", Value(md, styles, "mark", "width"));
     }
 
+    // getComputedStyle on a hovered, pressed or focused element answers with those states; the values are Chrome's for the same page and
+    // pointer input, a mouse click focusing a button without :focus-visible among them.
+    [Fact]
+    public void PointerAndFocusStatesAreInTheStylesAsInABrowser()
+    {
+        (MutableDocument md, InteractivePage p) = Make(
+            "<!DOCTYPE html><style>body{margin:0}div{width:100px;height:40px;color:rgb(0,0,0)}#a:hover{color:rgb(0,100,0);width:300px}body:hover #b{color:rgb(1,2,3)}" +
+            "#a::before{content:'x'}#a:hover::before{color:rgb(9,9,9)}#c:hover{color:rgb(5,5,5)}#c:focus{height:7px}#c:focus-visible{width:9px}#c:active{height:11px}</style>" +
+            "<body><div id=a>a</div><div id=b>b</div><button id=c>c</button>");
+        int edit = 0;
+        DocumentStyles Read()
+        {
+            Find(md, "b").SetAttribute("data-n", (edit++).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return p.FlushStyles();
+        }
+
+        void Pointer(PointerAction action, double y) => p.HandlePointer(new PointerInput { Action = action, X = 10, Y = y, Button = 0, Buttons = action == PointerAction.Down ? MouseButtons.Primary : default, ClickCount = 1 });
+        Pointer(PointerAction.Move, 10);
+        DocumentStyles styles = Read();
+        Assert.Equal("rgb(0, 100, 0)", Value(md, styles, "a", "color"));
+        Assert.Equal("300px", Value(md, styles, "a", "width"));
+        Assert.Equal("rgb(1, 2, 3)", Value(md, styles, "b", "color"));
+        Assert.Equal("rgb(9, 9, 9)", styles.GetPseudoStyle(md.Snapshot().ToNode(Find(md, "a")), PseudoElementKind.Before)!.GetComputedValue("color"));
+        Pointer(PointerAction.Move, 90);
+        Pointer(PointerAction.Down, 90);
+        styles = Read();
+        Assert.Equal("rgb(0, 0, 0)", Value(md, styles, "a", "color"));
+        Assert.Equal("rgb(5, 5, 5)", Value(md, styles, "c", "color"));
+        Assert.Equal("11px", Value(md, styles, "c", "height"));
+        Pointer(PointerAction.Up, 90);
+        styles = Read();
+        Assert.Equal("7px", Value(md, styles, "c", "height"));
+        Assert.NotEqual("9px", Value(md, styles, "c", "width"));
+    }
+
     [Fact]
     public void TakingAwayTheHoveredElementSettlesItAtOnce()
     {
@@ -220,13 +255,14 @@ public class StyleFlushTests
         Assert.Equal("rgb(1, 2, 3)", Value(md, p.FlushStyles(), "a", "color"));
     }
 
-    // CSS Transitions 1 section 3: reading a style is a style change event, so a transition starts from what was read.
+    // CSS Transitions 1 section 3: reading a style is a style change event, so a transition starts from what was read. The widths right
+    // after the second change are those Chrome answers for the same script.
     [Theory]
-    [InlineData("transition:width 1s linear", "width:200px", "width:300px")]
-    [InlineData("", "width:0px", "transition:width 1s linear;width:200px")]
-    [InlineData("transition:width 1s linear", "width:200px", "width:100px")]
-    [InlineData("transition:width 1s linear;display:none", "width:200px", "width:200px;display:block")]
-    public void AReadBetweenTwoChangesStartsTransitionsAsAFlushDoes(string before, string first, string second)
+    [InlineData("transition:width 1s linear", "width:200px", "width:300px", 100)]
+    [InlineData("", "width:0px", "transition:width 1s linear;width:200px", 0)]
+    [InlineData("transition:width 1s linear", "width:200px", "width:100px", 100)]
+    [InlineData("transition:width 1s linear;display:none", "width:200px", "width:200px;display:block", 200)]
+    public void AReadBetweenTwoChangesStartsTransitionsAsAFlushDoes(string before, string first, string second, double atOnce)
     {
         double[] Run(bool stylesOnly, bool read)
         {
@@ -260,7 +296,9 @@ public class StyleFlushTests
             return widths;
         }
 
-        Assert.Equal(Run(stylesOnly: false, read: true), Run(stylesOnly: true, read: true));
+        double[] flushed = Run(stylesOnly: false, read: true);
+        Assert.Equal(atOnce, flushed[0]);
+        Assert.Equal(flushed, Run(stylesOnly: true, read: true));
     }
 
     // The same for an element that did not exist at the last flush, and for an animation taken off and put back.
