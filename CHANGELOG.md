@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
@@ -290,7 +294,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `font-variant-caps: all-small-caps` and `all-petite-caps` draw every character of the run at the small size, spaces and punctuation too.
 - `font-variant-position: sub | super` no longer synthesizes a smaller, shifted run when the font has no such glyphs; as in a browser the text is drawn as it is (a font with `subs` or `sups` still uses them).
 - Moving selected text inside one `input` or `textarea` by dragging is one step of undo: `insertFromDrop` and `deleteByDrag` go back and come back together.
-
 
 - The spelling squiggle scales with the device pixel ratio as Chrome's does (a zigzag above 1x).
 - Audio controls: Tab visits play, timeline, volume, mute, overflow (Chrome's order); the focus rings of the timeline, volume slider, mute and more buttons have Chrome's size, and the element's own ring lies under the pill.
