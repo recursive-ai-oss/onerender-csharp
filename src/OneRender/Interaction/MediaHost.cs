@@ -86,6 +86,12 @@ public enum MediaHostFeatures : byte
 
     /// <summary>The host can show a video in a floating window (<see cref="IMediaHost.SetPictureInPicture"/>), so the menu offers picture in picture.</summary>
     PictureInPicture = 2,
+
+    /// <summary>
+    /// The host can show the element full screen (<see cref="IMediaHost.SetFullscreen"/>), so the full-screen button is enabled. Read from
+    /// <see cref="IMediaHost.FeaturesFor"/> only, whose default includes it.
+    /// </summary>
+    Fullscreen = 4,
 }
 
 /// <summary>
@@ -130,6 +136,26 @@ public interface IMediaHost
     /// <param name="enter">True to float it, false to bring it back.</param>
     /// <returns>True when the host takes the request; false when it cannot now (the entry then does nothing).</returns>
     bool SetPictureInPicture(Node element, bool enter) => false;
+
+    /// <summary>
+    /// What the host can do for one element. The default is <see cref="Features"/> plus <see cref="MediaHostFeatures.Fullscreen"/>; a host that
+    /// cannot show an element full screen leaves the flag out, and the button is drawn disabled and does nothing. An answer that takes away the
+    /// last entry of the overflow menu takes the overflow button away too. The element's <c>controlslist</c> attribute narrows the answer further.
+    /// Asked whenever the element is painted or its controls are used, so keep it cheap; call <see cref="HtmlMediaElement.FeaturesChanged"/> when
+    /// the answer for an element changes.
+    /// </summary>
+    /// <param name="element">The <c>video</c> or <c>audio</c> element.</param>
+    /// <returns>The features for that element.</returns>
+    MediaHostFeatures FeaturesFor(Node element) => Features | MediaHostFeatures.Fullscreen;
+
+    /// <summary>
+    /// True when the host has its own media element behind the player and reports the media events itself. The page then fires none of them
+    /// (<c>play</c>, <c>pause</c>, <c>timeupdate</c>, <c>volumechange</c>, <c>error</c>, <c>fullscreenchange</c> and the rest) and neither starts
+    /// (<c>autoplay</c>) nor restarts (<c>loop</c>) playback on its own. It still keeps the state for the controls, layout and style, which the
+    /// host brings up to date with the <see cref="MediaSink"/> and the members of <see cref="HtmlMediaElement"/>; those call the player back, so
+    /// <see cref="IMediaPlayer"/> must accept being told what it already does. The default is false.
+    /// </summary>
+    bool OwnsMediaElements => false;
 }
 
 /// <summary>What the engine hands the host to open one resource.</summary>

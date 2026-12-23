@@ -4,9 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
 
 ### Fixed
 
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
 - A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
 - `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
