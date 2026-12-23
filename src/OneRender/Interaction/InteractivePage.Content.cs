@@ -656,11 +656,12 @@ public sealed partial class InteractivePage
         }
 
         ControlKind kind = HtmlFrontEnd.Classify(element);
-        if (s.DocumentValue is null && s.Editor.Text.SequenceEqual(s.Initial))
+        if (s.DocumentValue is null && !s.FedCascade && s.Editor.Text.SequenceEqual(s.Initial))
         {
             s.Editor.SetValue(HtmlFrontEnd.InitialValue(element, kind));
             s.Editor.Select(0, 0);
             s.Initial = s.Editor.Text.ToString();
+            s.CascadeEmpty = s.Editor.Length == 0;
         }
 
         s.Placeholder = HtmlFrontEnd.PlaceholderOf(element, kind);

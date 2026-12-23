@@ -510,7 +510,7 @@ public sealed partial class InteractivePage
     private static string HtmlInitial(Node input) => input.GetAttribute("value") ?? string.Empty;
 
     // HTML §4.10.5.3.4 and .5: the length rules apply only after the user changed the value; a value that equals the default is not "edited".
-    private static ushort LengthBits(Node n, string value, string defaultValue)
+    private ushort LengthBits(Node n, string value, string defaultValue)
     {
         if (value.Equals(defaultValue, StringComparison.Ordinal) && defaultValue.Length > 0)
         {
@@ -518,7 +518,7 @@ public sealed partial class InteractivePage
         }
 
         ushort bits = 0;
-        if (value.Length > 0 && FocusRules.TryParseInteger((n.GetAttribute("maxlength") ?? string.Empty).AsSpan(), out int max) && max >= 0 && value.Length > max)
+        if (value.Length > 0 && FocusRules.TryParseInteger((n.GetAttribute("maxlength") ?? string.Empty).AsSpan(), out int max) && max >= 0 && value.Length > max && _page.Form.TryGetText(n, out Forms.TextEditSession? edited) && edited!.UserEdited)
         {
             bits |= ValidityState.BitTooLong;
         }

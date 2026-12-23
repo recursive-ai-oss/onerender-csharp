@@ -207,6 +207,10 @@ public class DomFormValueTests
             Assert.Equal(string.Empty, p.GetValue(t));
         }
 
+        p.InsertText("hi");
+        p.Flush();
+        p.InsertText("!");
+        Assert.Equal(InputOutcome.None, p.Flush());
         p.InsertText("abc");
         Find(md, "t").ResetFormState();
         p.Flush();
@@ -263,6 +267,190 @@ public class DomFormValueTests
         Assert.Equal("A", p.GetValue(t));
         p.InsertText("a");
         Assert.Equal("Aa", read);
+    }
+
+    [Theory]
+    [InlineData("<input id=t type=range>", "80", "<input id=t type=range value=80>")]
+    [InlineData("<input id=t type=range min=0 max=10 value=2>", "9", "<input id=t type=range min=0 max=10 value=9>")]
+    [InlineData("<input id=t type=date value=2020-01-02>", "2031-11-30", "<input id=t type=date value=2031-11-30>")]
+    [InlineData("<input id=t type=date value=2020-01-02>", "", "<input id=t type=date>")]
+    [InlineData("<input id=t type=time>", "13:14:15", "<input id=t type=time value=13:14:15>")]
+    [InlineData("<input id=t type=datetime-local>", "2020-01-02T03:04", "<input id=t type=datetime-local value=2020-01-02T03:04>")]
+    [InlineData("<input id=t type=month>", "2020-05", "<input id=t type=month value=2020-05>")]
+    [InlineData("<input id=t type=week>", "2020-W07", "<input id=t type=week value=2020-W07>")]
+    [InlineData("<input id=t type=color>", "#ff8800", "<input id=t type=color value=#ff8800>")]
+    public void AValueOfAPickerSetOnTheDocumentIsDrawn(string before, string value, string after)
+    {
+        (MutableDocument md, InteractivePage p) = Make(before);
+        AssertDrawnLike(p, before);
+        Find(md, "t").Value = value;
+        AssertDrawnLike(p, after);
+        Find(md, "t").ResetFormState();
+        AssertDrawnLike(p, before, "reset");
+        Assert.Equal(InputOutcome.None, p.Flush());
+    }
+
+    [Fact]
+    public void WhatTheUserChoosesReachesTheDocument()
+    {
+        (MutableDocument md, InteractivePage p) = Make(
+            "<input id=r type=range><input id=d type=date><input id=c type=color><select id=s><option id=a>a</option><option id=b>b</option></select>");
+        p.Flush();
+        Rect r = p.GetBoundingClientRect(Find(md, "r"));
+        double y = r.Y + (r.Height / 2);
+        p.HandlePointer(new PointerInput { Action = PointerAction.Down, X = r.X + 4, Y = y, Buttons = MouseButtons.Primary });
+        p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = r.X + r.Width - 1, Y = y, Buttons = MouseButtons.Primary });
+        p.HandlePointer(new PointerInput { Action = PointerAction.Up, X = r.X + r.Width - 1, Y = y });
+        Assert.Equal("100", Find(md, "r").Value);
+        p.SetRangeValue(Of(p, md, "r"), 30);
+        Assert.Equal("30", Find(md, "r").Value);
+        p.ChooseDateTime(Of(p, md, "d"), "2024-02-29");
+        Assert.Equal("2024-02-29", Find(md, "d").Value);
+        p.ChooseColor(Of(p, md, "c"), "#123456");
+        Assert.Equal("#123456", Find(md, "c").Value);
+        p.SetSelectedIndex(Of(p, md, "s"), 1);
+        Assert.True(Find(md, "b").Checked);
+        Assert.False(Find(md, "a").Checked);
+        p.Flush();
+
+        // A script sets each back to what it was before the user chose: that is a change, and it is drawn.
+        Find(md, "r").Value = "50";
+        Find(md, "d").Value = string.Empty;
+        Find(md, "c").Value = "#000000";
+        Find(md, "a").Checked = true;
+        AssertDrawnLike(p, "<input id=r type=range><input id=d type=date><input id=c type=color><select id=s><option id=a>a</option><option id=b>b</option></select>");
+    }
+
+    [Fact]
+    public void ASelectWithNothingSelectedShowsNothing()
+    {
+        const string Body = "<select id=s><option id=a>one</option><option id=b>two</option></select><select id=e></select>";
+        (MutableDocument md, InteractivePage p) = Make(Body);
+        p.Flush();
+        Find(md, "a").Checked = false;
+        p.Flush();
+        Node s = Of(p, md, "s");
+        Assert.Equal(-1, p.GetSelectedIndex(s));
+        string fromDocument = Describe(p);
+
+        (MutableDocument other, InteractivePage q) = Make(Body);
+        q.Flush();
+        q.SetSelectedIndex(Of(q, other, "s"), -1);
+        Assert.Equal(-1, q.GetSelectedIndex(Of(q, other, "s")));
+        Assert.Equal(fromDocument, Describe(q));
+        Assert.False(Find(other, "a").Checked);
+
+        (_, InteractivePage skipped) = Make("<select id=s><option disabled>a</option><option>b</option></select>");
+        Assert.Equal(1, skipped.GetSelectedIndex(skipped.NodeOf(Find(skipped.MutableDocument!, "s"))));
+    }
+
+    [Fact]
+    public void MaxLengthLimitsTypingOnly()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<input id=t maxlength=3><input id=u maxlength=3>");
+        Node t = Of(p, md, "t");
+        p.Focus(t);
+        Find(md, "t").Value = "abcdef";
+        p.SetValue(Of(p, md, "u"), "ghijkl");
+        p.Flush();
+        Assert.Equal("abcdef", p.GetValue(t));
+        Assert.Equal("ghijkl", p.GetValue(Of(p, md, "u")));
+        Assert.Equal("ghijkl", Find(md, "u").Value);
+        p.InsertText("z");
+        Assert.Equal("abcdef", p.GetValue(t));
+        p.HandleKey(new KeyInput { Key = "Backspace", Down = true });
+        Assert.Equal("abcde", p.GetValue(t));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TypingUpdatesPlaceholderShown(bool mutableDocument)
+    {
+        const string Body = "<input id=t placeholder=hint>";
+        InteractivePage p = mutableDocument ? Make(Body).Page : InteractivePage.Create(Head + Body, Options());
+        Node Field() => mutableDocument ? p.NodeOf(Find(p.MutableDocument!, "t")) : Ix.Id(p, "t");
+        p.Focus(Field());
+        Assert.Equal(30, p.Layout.GetBoundingClientRect(Field()).X);
+        p.InsertText("a");
+        Assert.Equal(4, p.Layout.GetBoundingClientRect(Field()).X);
+        p.HandleKey(new KeyInput { Key = "Backspace", Down = true });
+        Assert.Equal(30, p.Layout.GetBoundingClientRect(Field()).X);
+        p.SetValue(Field(), "b");
+        Assert.Equal(4, p.Layout.GetBoundingClientRect(Field()).X);
+    }
+
+    // Each expectation is what Chrome does with the same edit on abcdef with cd selected.
+    [Theory]
+    [InlineData("z", "hello world", "hello worldz", 12)]
+    [InlineData("z", "abcdef", "abzef", 3)]
+    [InlineData("z", "", "z", 1)]
+    [InlineData("Backspace", "hello world", "hello worl", 10)]
+    [InlineData("Backspace", "abcdef", "abef", 2)]
+    [InlineData("Backspace", "", "", 0)]
+    [InlineData("Delete", "hello world", "hello world", 11)]
+    [InlineData("Delete", "abcdef", "abef", 2)]
+    [InlineData("ime", "hello world", "hello worldni", 13)]
+    public void AValueSetDuringBeforeInputTakesTheEdit(string edit, string set, string expected, int caret)
+    {
+        foreach (bool onDocument in (bool[])[true, false])
+        {
+            (MutableDocument md, InteractivePage p) = Make("<input id=t value=abcdef>");
+            Node t = Of(p, md, "t");
+            p.Focus(t);
+            p.SetSelection(t, 2, 4);
+            bool done = false;
+            p.Events.AddEventListener(EventTarget.Of(t), "beforeinput", _ =>
+            {
+                if (done)
+                {
+                    return;
+                }
+
+                done = true;
+                if (onDocument)
+                {
+                    Find(md, "t").Value = set;
+                }
+                else if (set != p.GetValue(t))
+                {
+                    p.SetValue(t, set);
+                }
+            });
+            if (edit == "ime")
+            {
+                p.CompositionUpdate("ni");
+                p.CompositionEnd("ni");
+            }
+            else if (edit == "z")
+            {
+                p.InsertText(edit);
+            }
+            else
+            {
+                p.HandleKey(new KeyInput { Key = edit, Down = true });
+            }
+
+            p.Flush();
+            Assert.Equal(expected, p.GetValue(t));
+            Assert.Equal(expected, onDocument && expected == set && edit == "Delete" ? set : Find(md, "t").Value);
+            Assert.True(p.GetSelection(t, out int start, out _));
+            Assert.Equal(caret, start);
+        }
+    }
+
+    [Theory]
+    [InlineData("<progress id=t value=0.2></progress>", "value", "0.7", "<progress id=t value=0.7></progress>")]
+    [InlineData("<progress id=t></progress>", "value", "0.5", "<progress id=t value=0.5></progress>")]
+    [InlineData("<progress id=t value=1></progress>", "max", "4", "<progress id=t value=1 max=4></progress>")]
+    [InlineData("<meter id=t value=0.2></meter>", "value", "0.9", "<meter id=t value=0.9></meter>")]
+    [InlineData("<meter id=t value=0.5 optimum=0.9></meter>", "low", "0.8", "<meter id=t value=0.5 optimum=0.9 low=0.8></meter>")]
+    public void ProgressAndMeterFollowTheirAttributes(string before, string name, string value, string after)
+    {
+        (MutableDocument md, InteractivePage p) = Make(before);
+        AssertDrawnLike(p, before);
+        Find(md, "t").SetAttribute(name, value);
+        AssertDrawnLike(p, after);
     }
 
     [Fact]

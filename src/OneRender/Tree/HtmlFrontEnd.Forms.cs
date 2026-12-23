@@ -1889,24 +1889,19 @@ public sealed partial class HtmlFrontEnd
     /// <summary>The option a drop-down shows: the last one with the selected attribute, else the first (HTML §4.10.7, selectedness setting algorithm).</summary>
     private Node SelectedOption(Node select)
     {
-        Node first = default;
         Node chosen = default;
         for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
         {
-            if (first.IsNull)
-            {
-                first = o;
-            }
-
-            if (IsOptionSelected(o))
+            if (Form is not null && Form.TryGetSelected(o, out bool on) ? on : _selectedness.IsSelectedByDefault(o))
             {
                 chosen = o;
             }
         }
 
-        // A list shown as a pill (iOS) has no first-option fallback: nothing selected shows nothing.
-        return chosen.IsNull && !IsListbox(select) ? first : chosen;
+        return chosen;
     }
+
+    private readonly Selectedness _selectedness = new();
 
     // ---- the text a control shows ----
 
