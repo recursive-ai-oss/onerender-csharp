@@ -1573,15 +1573,15 @@ public sealed partial class HtmlFrontEnd
         return idx;
     }
 
-    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false)
+    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot)
     {
         StyleTable table = _tree.Styles;
-        if (!inheritUndeclared && table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
+        if (table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
         {
             return sid;
         }
 
-        _source.Reset(cs, inheritUndeclared);
+        _source.Reset(cs);
         return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
     }
 

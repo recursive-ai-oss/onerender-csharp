@@ -193,14 +193,9 @@ internal sealed class OneHtmlSource : DeclarationSource
     private bool _hasOverride;
     private bool _anyLogicalWins;
 
-    // A pseudo-element whose parent in this tree is not the element the cascade inherited it from (::first-letter, which inherits from the
-    // element holding its text, CSS Pseudo-Elements 4 section 2.2): inherited properties it does not declare itself take the parent's value here.
-    private bool _inheritUndeclared;
-
-    public void Reset(ComputedStyle? style, bool inheritUndeclared = false)
+    public void Reset(ComputedStyle? style)
     {
         _style = style;
-        _inheritUndeclared = inheritUndeclared;
         _hasOverride = false;
         if (_anyLogicalWins)
         {
@@ -534,8 +529,12 @@ internal sealed class OneHtmlSource : DeclarationSource
         }
 
         string name = DeclaredName(id);
-        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
+        if (_style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
         {
+            // CSS Cascade 4 section 7.3: an inherited property that nothing declares for the element takes the parent's computed value. The
+            // cascade hands down the ancestor's specified text, which must not be read again here: a relative length in it (em, a
+            // line-height percentage) or a keyword relative to the parent would resolve against the element's own font (CSS Values 4
+            // section 7.1). This also covers a value the parent got from a shorthand expanded here, or from a presentation hint.
             return ValueOrigin.Unset;
         }
 
@@ -557,27 +556,8 @@ internal sealed class OneHtmlSource : DeclarationSource
             return ValueOrigin.Inherit;
         }
 
-        if (id is PropertyId.LineHeight or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent or PropertyId.TabSize
-                or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.TextAlign
-            && _style is not null && !_style.IsDeclared(name))
-        {
-            // The cascade hands a descendant the ancestor's specified text. Values with relative lengths (em, a line-height percentage)
-            // inherit as the ancestor's computed value (CSS Values 4 §7.1), not as text to resolve against the descendant's own font.
-            // The same holds for font-size (em, %, larger, smaller) and font-weight (bolder, lighter), which are relative to the parent, and
-            // for text-align, whose computed value can carry what the written keyword does not (the align attribute on a div).
-            return ValueOrigin.Unset;
-        }
-
         if (sv.IsInitial || sv.Tokens.IsEmpty)
         {
-            if (_style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name))
-            {
-                // Nothing in the cascade declared this inherited property for the element or an ancestor, but an ancestor may have set it
-                // through a shorthand that was expanded here (white-space, for one): CSS Cascade 4 §7.3 gives such an element its
-                // parent's computed value, not the initial one.
-                return ValueOrigin.Unset;
-            }
-
             return ValueOrigin.Initial;
         }
 
