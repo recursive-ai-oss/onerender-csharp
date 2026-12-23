@@ -383,6 +383,21 @@ public class StyleFlushTests
         Assert.Equal(flushed, Run(stylesOnly: true, read: true));
     }
 
+    // A transition on an element the earlier read found as it is on the page starts without laying out what that read saw.
+    [Fact]
+    public void AChangeToAnotherElementAfterAReadDoesNotLayOutTwice()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html><style>body{margin:0}div{width:100px;height:10px;transition:width 1s linear}.on{width:300px}</style><body><div id=a></div><div id=b></div>");
+        Find(md, "a").ClassList.Add("on");
+        p.FlushStyles();
+        Find(md, "b").ClassList.Add("on");
+        p.Advance(0);
+        Assert.Equal(1, p.MutationFlushCount);
+        p.Advance(500);
+        Assert.Equal(200, p.GetBoundingClientRect(Find(md, "a")).Width);
+        Assert.Equal(200, p.GetBoundingClientRect(Find(md, "b")).Width);
+    }
+
     // The same for an element that did not exist at the last flush, and for an animation taken off and put back.
     [Fact]
     public void AReadStartsTransitionsOfNewElementsAndRestartsAnimations()

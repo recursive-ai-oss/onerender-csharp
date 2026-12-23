@@ -216,15 +216,17 @@ public sealed partial class InteractivePage
             }
 
             StyleStep step = NextStep(prior, to, changes, ct);
-            if (StylesNeedLayout(step))
-            {
-                return null;
-            }
-
             if (prior is not null && StartsMotion(prior, step))
             {
                 _carriedOutcome |= ShowStep(prior, ct);
                 continue;
+            }
+
+            if (StylesNeedLayout(step))
+            {
+                // The whole flush that follows takes this cascade over.
+                _styleStep = step;
+                return null;
             }
 
             _styleStep = step;
@@ -386,20 +388,56 @@ public sealed partial class InteractivePage
             }
 
             Node old = earlier.To.ToNode(m);
-            if (Starts(earlier.Styles.GetStyle(old), step.Styles.GetStyle(n)))
+            // Starting from the earlier styles gives what starting from the page's gives where the two agree on the element.
+            Node shown = earlier.PageSnapshot.Contains(m) ? earlier.PageSnapshot.ToNode(m) : default;
+            if (Starts(earlier.Styles.GetStyle(old), step.Styles.GetStyle(n))
+                && !SameAsShown(earlier, old, shown, null))
             {
                 return true;
             }
 
-            if (pseudos
-                && (Starts(earlier.Styles.GetPseudoStyle(old, PseudoElementKind.Before), step.Styles.GetPseudoStyle(n, PseudoElementKind.Before))
-                    || Starts(earlier.Styles.GetPseudoStyle(old, PseudoElementKind.After), step.Styles.GetPseudoStyle(n, PseudoElementKind.After))))
+            if (!pseudos)
             {
-                return true;
+                continue;
+            }
+
+            foreach (PseudoElementKind kind in (ReadOnlySpan<PseudoElementKind>)[PseudoElementKind.Before, PseudoElementKind.After])
+            {
+                if (Starts(earlier.Styles.GetPseudoStyle(old, kind), step.Styles.GetPseudoStyle(n, kind)) && !SameAsShown(earlier, old, shown, kind))
+                {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    // Whether the element (or its pseudo-element) was styled at the earlier step as the page shows it, inside ancestors displayed as then:
+    // an element that was not rendered in between starts nothing.
+    private static bool SameAsShown(StyleStep earlier, Node then, Node shown, PseudoElementKind? pseudo)
+    {
+        if (shown.IsNull)
+        {
+            return false;
+        }
+
+        ComputedStyle? a = pseudo is { } k ? earlier.Styles.GetPseudoStyle(then, k) : earlier.Styles.GetStyle(then);
+        ComputedStyle? b = pseudo is { } j ? earlier.PageView.GetPseudoStyle(shown, j) : earlier.PageView.GetStyle(shown);
+        if (a is null || b is null || !a.ValueEquals(b))
+        {
+            return false;
+        }
+
+        for (Node x = then.FlatParent, y = shown.FlatParent; x.IsElement || y.IsElement; x = x.FlatParent, y = y.FlatParent)
+        {
+            if (!x.IsElement || !y.IsElement || earlier.Styles.GetStyle(x)?.GetComputedValue("display") != earlier.PageView.GetStyle(y)?.GetComputedValue("display"))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
