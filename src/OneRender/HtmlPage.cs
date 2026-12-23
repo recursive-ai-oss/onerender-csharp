@@ -87,6 +87,7 @@ public sealed class HtmlPageOptions
     /// <summary>
     /// Whether the host runs the document's scripts. Default false, as the engine runs none: a <c>noscript</c> element is drawn like any other,
     /// so the fallback content of a page that expects scripts shows. True makes <c>noscript</c> <c>display: none !important</c> (HTML §15.3.1).
+    /// It also sets the <c>scripting</c> media feature: <c>enabled</c> when true, <c>none</c> otherwise, whatever <see cref="Media"/> says.
     /// </summary>
     public bool HostRunsScripts { get; init; }
 
@@ -518,7 +519,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                         return options;
                     }
 
-                    var resolving = new BaseResolvingImages(baseUrl, options.Images, options.Replaced);
+                    var resolving = new DocumentHostLookups(baseUrl, options.Images, options.Replaced, nested: false);
                     return options.WithBase(baseUrl, options.Images is null ? null : resolving, options.Replaced is null ? null : resolving);
                 }
             }
@@ -527,55 +528,6 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
 
         return options;
-    }
-
-    // Image lookups for a document with its own base: addresses are made absolute against it before the host's lookup, which would
-    // otherwise resolve them against the page address.
-    private sealed class BaseResolvingImages(string baseUrl, IImageSource? images, IResourceResolver? replaced) : IImageSource, IResourceResolver
-    {
-        public bool TryGetImage(string address, out ImageInfo image) =>
-            images is not null ? images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), out image) : Fail(out image);
-
-        public bool TryGetImage(string address, bool storedOrientation, out ImageInfo image) =>
-            images is not null ? images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), storedOrientation, out image) : Fail(out image);
-
-        public bool AdvanceAnimatedImages(double nowMs, bool paused, out double nextMs)
-        {
-            nextMs = double.PositiveInfinity;
-            return images is not null && images.AdvanceAnimatedImages(nowMs, paused, out nextMs);
-        }
-
-        public void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView) => images?.NoteImageVisibility(drawn, inView);
-
-        public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
-        {
-            if (replaced is null)
-            {
-                width = height = 0;
-                return false;
-            }
-
-            return replaced.TryGetNaturalSize(kind, source.IsEmpty ? source : ResourceAddress.Resolve(baseUrl, source.ToString()).AsSpan(), out width, out height);
-        }
-
-        public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
-        {
-            width = height = 0;
-            alpha = default;
-            return replaced is not null && replaced.TryGetImageAlpha(address.IsEmpty ? address : ResourceAddress.Resolve(baseUrl, address.ToString()).AsSpan(), out width, out height, out alpha);
-        }
-
-        public bool TryGetSvg(string address, out string? svg)
-        {
-            svg = null;
-            return replaced is not null && replaced.TryGetSvg(ResourceAddress.Resolve(baseUrl, address), out svg);
-        }
-
-        private static bool Fail(out ImageInfo image)
-        {
-            image = default;
-            return false;
-        }
     }
 
     // Media Queries 5 (the resolution feature): a printer's resolution is the device's, not the screen's pixel ratio. Print media reports 300 dpi,
@@ -595,7 +547,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         Height = options.MediaHeight ?? options.ViewportHeight,
         DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1,
         Type = options.PrintMedia ? MediaType.Print : MediaType.Screen,
+        Scripting = Scripting(options.HostRunsScripts),
     };
+
+    // Media Queries 5 section scripting: "enabled" exactly when the host runs the page's scripts.
+    internal static string Scripting(bool hostRunsScripts) => hostRunsScripts ? "enabled" : "none";
 
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
