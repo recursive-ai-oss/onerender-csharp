@@ -734,6 +734,11 @@ public sealed partial class HtmlPage
             {
                 st.Move(st.Make(made), st.Make(parent), st.Make(next));
             }
+
+            if (made >= 0)
+            {
+                Motion?.RecalcRebuilt(st, made);
+            }
         }
 
         return !_front.NeedsCounters || Fail("counters");

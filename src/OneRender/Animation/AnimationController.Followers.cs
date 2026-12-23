@@ -63,13 +63,15 @@ internal sealed partial class AnimationController
             {
                 // It already has a row of its own, for what it animates itself or what another ancestor gives it: the inherited
                 // values are written there, whichever effect made it.
+                // Written in place, so nothing records what it was.
+                _mustRebuild |= _preserveRows;
                 nodes.Add(d);
                 rows.Add(default);
                 originals.Add(default);
             }
             else if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
-                tree.ReplaceStyle(d, row);
+                Follow(tree, d, row);
                 nodes.Add(d);
                 rows.Add(row);
                 originals.Add(original);
@@ -113,6 +115,18 @@ internal sealed partial class AnimationController
         e.FollowerOriginals = originals.ToArray();
     }
 
+    private void Follow(StyledTree tree, int node, StyleId style)
+    {
+        if (_preserveRows)
+        {
+            tree.ReplaceStyleRecorded(node, style);
+        }
+        else
+        {
+            tree.ReplaceStyle(node, style);
+        }
+    }
+
     // A descendant that was put into the tree or restyled by itself took its inherited values from what its animated ancestor showed then,
     // or from the ancestor's cascaded ones. The walk below each such ancestor is made again and given what the ancestor shows now, which
     // for a filled animation that has ended is the only time the descendant gets it.
@@ -124,7 +138,7 @@ internal sealed partial class AnimationController
         }
 
         _followStamp++;
-        for (int k = 0; k < tree.PendingCount; k++)
+        for (int k = 0, pending = tree.PendingCount; k < pending; k++)
         {
             for (int n = tree.PendingNode(k); n >= 0; n = tree.ParentOf(n))
             {
@@ -144,7 +158,7 @@ internal sealed partial class AnimationController
 
     // Puts the descendants that followed an animated inherited value back on the styles they had, then frees their private rows. A
     // descendant whose style was replaced since (by a restyle) keeps the newer one.
-    private static void RestoreFollowers(StyledTree tree, ElementEffects e)
+    private void RestoreFollowers(StyledTree tree, ElementEffects e)
     {
         StyleTable table = tree.Styles;
         for (int i = 0; i < e.FollowerNodes.Length; i++)
@@ -152,7 +166,7 @@ internal sealed partial class AnimationController
             int node = e.FollowerNodes[i];
             if (node < tree.Count && tree.StyleOf(node).Equals(e.FollowerRows[i]))
             {
-                tree.ReplaceStyle(node, e.FollowerOriginals[i]);
+                Follow(tree, node, e.FollowerOriginals[i]);
             }
         }
 
