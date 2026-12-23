@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Printing and paged output: content clipped by `clip-path`, a mask, `contain: paint` or `overflow: clip` no longer shows on the pages after the box, and adds no pages of its own. A clip shape given in lengths is measured from the whole box when the box is split between pages or columns.
 - Laying out left-to-right text that holds typographic punctuation, arrows, CJK or emoji is faster: the bidi algorithm runs only where right-to-left text or a direction control is present.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a selection set by a script does not scroll the field, and a focused field shows no ellipsis.

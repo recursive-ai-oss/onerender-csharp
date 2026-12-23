@@ -756,6 +756,16 @@ public sealed partial class Painter
         }
 
         RectF r = ReferenceBox(cp.Box, f, in v, in g, out CornerRadii radii);
+        if (cp.Box is not (GeometryBox.MarginBox or GeometryBox.ViewBox))
+        {
+            r = WholeBoxOf(f, in v, cp.Box switch
+            {
+                GeometryBox.PaddingBox => BackgroundBoxKind.PaddingBox,
+                GeometryBox.ContentBox or GeometryBox.FillBox => BackgroundBoxKind.ContentBox,
+                _ => BackgroundBoxKind.BorderBox,
+            }, r);
+        }
+
         if (cp.Kind == ClipPathKind.Box)
         {
             if (radii.IsZero)

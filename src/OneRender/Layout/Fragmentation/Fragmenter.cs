@@ -182,6 +182,7 @@ internal sealed partial class Fragmenter
 
     private FragmentTree _t = null!;
     private BoxTree _boxes = null!;
+    private int _viewportSource;
     private bool _noWidows;
     private FragmentationKind _kind;
 

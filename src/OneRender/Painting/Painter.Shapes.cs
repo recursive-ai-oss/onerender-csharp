@@ -12,10 +12,12 @@ public sealed partial class Painter
     private RectF ClipPropertyRect(int f, ClipRectSpec c)
     {
         Rect bb = _tree.BorderBoxOf(f);
-        double w = bb.Width, h = bb.Height;
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        RectF whole = WholeBoxOf(f, in v, BackgroundBoxKind.BorderBox, new RectF(C(_absX[f]), C(_absY[f]), C(bb.Width), C(bb.Height)));
+        double w = whole.Width, h = whole.Height;
         double t = c.Top.IsAuto ? 0 : c.Top.ResolveOr(0, 0), l = c.Left.IsAuto ? 0 : c.Left.ResolveOr(0, 0);
         double r = c.Right.IsAuto ? w : c.Right.ResolveOr(0, 0), b = c.Bottom.IsAuto ? h : c.Bottom.ResolveOr(0, 0);
-        double x0 = Snap(_absX[f] + l), y0 = Snap(_absY[f] + t), x1 = Snap(_absX[f] + Math.Max(r, l)), y1 = Snap(_absY[f] + Math.Max(b, t));
+        double x0 = Snap(whole.X + l), y0 = Snap(whole.Y + t), x1 = Snap(whole.X + Math.Max(r, l)), y1 = Snap(whole.Y + Math.Max(b, t));
         return new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
     }
 
