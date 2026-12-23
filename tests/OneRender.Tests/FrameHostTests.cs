@@ -196,6 +196,27 @@ public class FrameHostTests
         Assert.InRange(inner.Viewport.Width, 199, 200);
     }
 
+    // The painter knows its frames by the numbers their fragments had when it painted; a layout since then hands those numbers to
+    // other fragments, ones without a box among them.
+    [Fact]
+    public void InvalidateFrameAfterALayoutThatWasNotPaintedPaintsInFull()
+    {
+        var host = new Host();
+        host.Frames["f"] = Make("<body style='margin:0'><div style='height:10px;background:#0f0'></div>");
+        MutableDocument md = MutableDocument.Parse("<body style='margin:0'><div id=top></div><iframe id=f style='display:block;border:0;width:200px;height:50px'></iframe>");
+        InteractivePage p = InteractivePage.Create(md, Options(host));
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        Assert.Single(Green(Paint(p, painter, list)));
+
+        p.MutableNodeOf(Id(p, "top")).SetInnerHtml("a");
+        p.Flush();
+
+        Assert.Equal(InputOutcome.Relaid, p.InvalidateFrame(Id(p, "f")));
+        List<RectF> green = Green(Paint(p, painter, list));
+        Assert.Equal(Green(Paint(p)), green);
+    }
+
     [Fact]
     public void InvalidateFrameRepaintsWithoutLayoutAndARemovedFrameIsForgotten()
     {

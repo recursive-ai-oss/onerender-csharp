@@ -102,7 +102,8 @@ public sealed partial class BlockLayoutEngine
         _viewportHeightForShift = input.AvailableHeight;
         Box cb = boxes.Make(c);
         _flowWhy = 0;
-        if (!ShiftAncestorOk(cb, out _))
+        // The container's own height is worked out here, without a look at a minimum height.
+        if (!ShiftAncestorOk(cb, out _) || (cb.Values.Height.Kind == LengthKind.Auto && HasMinHeight(in cb.Values)))
         {
             return StructRefuse("rows: the container is not in a plain block flow");
         }

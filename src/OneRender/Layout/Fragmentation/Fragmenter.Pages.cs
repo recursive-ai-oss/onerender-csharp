@@ -22,9 +22,15 @@ internal sealed partial class Fragmenter
     /// </summary>
     internal void BeginPages(FragmentTree tree, int root, CancellationToken ct)
     {
+        _pageRoot = root;
+        _pageCt = ct;
+        _repeatLimit = double.PositiveInfinity;
         Collect(tree, root, 0, FragmentationKind.Page, false, ct);
         Finish();
     }
+
+    private int _pageRoot;
+    private CancellationToken _pageCt;
 
     /// <summary>
     /// Plans the pages of the flow collected by <see cref="BeginPages"/>. The strip is cut into pages by the rules of CSS Fragmentation 3
@@ -41,6 +47,20 @@ internal sealed partial class Fragmenter
     /// <returns>The number of pages.</returns>
     internal int PlanPages(double contentWidth, ReadOnlySpan<double> sizes, bool cyclic, bool firstPageRight, int maxPages, double stride, out bool truncated)
     {
+        // The lowest page decides, so that no page gets a group that is more than a quarter of it.
+        double minH = double.PositiveInfinity;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            minH = Math.Min(minH, sizes[i]);
+        }
+
+        _repeatLimit = minH / 4;
+        if (_tallestRepeated > _repeatLimit + Eps || _shortestNotRepeated <= _repeatLimit + Eps)
+        {
+            Collect(_t, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
+            Finish();
+        }
+
         ClearPlans();
         _cyclic = cyclic;
         _sidesOn = true;
