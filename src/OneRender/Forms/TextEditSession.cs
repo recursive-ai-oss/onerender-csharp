@@ -768,13 +768,14 @@ internal sealed class TextEditSession
     private int VisualLineStart(EditHost h, int offset)
     {
         TextGeometry g = h.Geometry;
-        return g.IsValid ? ToCommitted(g.LineStart(ToDisplay(offset))) : Editor.LineStart(offset);
+        // An empty line has no text to lay out, so a visual line is also held within the hard line of the offset.
+        return g.IsValid ? Math.Max(ToCommitted(g.LineStart(ToDisplay(offset))), Editor.LineStart(offset)) : Editor.LineStart(offset);
     }
 
     private int VisualLineEnd(EditHost h, int offset)
     {
         TextGeometry g = h.Geometry;
-        return g.IsValid ? ToCommitted(g.LineEnd(ToDisplay(offset))) : Editor.LineEnd(offset);
+        return g.IsValid ? Math.Clamp(ToCommitted(g.LineEnd(ToDisplay(offset))), Editor.LineStart(offset), Editor.LineEnd(offset)) : Editor.LineEnd(offset);
     }
 
     // ------------------------------------------------------------------ clipboard

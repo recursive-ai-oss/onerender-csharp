@@ -281,15 +281,14 @@ public sealed partial class Painter
         }
 
         int lines = 0;
-        for (int i = _edFirst; i >= 0 && lines < SelectionSlots; i = g.NextFragment(i))
+        for (int i = _edFirst; i >= 0 && (lines < SelectionSlots || _edRecolorTemplate < 0); i = g.NextFragment(i))
         {
-            if (HasInk(i))
-            {
-                _edRecolorTemplate = _edRecolorTemplate < 0 ? i : _edRecolorTemplate;
-                lines++;
-            }
+            _edRecolorTemplate = _edRecolorTemplate < 0 && HasInk(i) ? i : _edRecolorTemplate;
+            lines++;
         }
 
+        // Every line counts, with ink or without: typing on a line then leaves the number of slots as it was.
+        lines = _edRecolorTemplate < 0 ? 0 : Math.Min(lines, SelectionSlots);
         _edRecolorSlots = lines;
         int used = 0;
         List<RectF> rects = _editRects;

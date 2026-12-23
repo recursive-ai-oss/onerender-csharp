@@ -149,6 +149,12 @@ public sealed partial class Painter
             }
         }
 
+        // The selected glyphs have a slot each; a selection of more lines than there are slots is painted again. Counted before the highlight is collected: both use the same list.
+        if (!_caretEmpty && _recolorSlots < CountRecolored(in g, e))
+        {
+            return false;
+        }
+
         List<RectF> rects = _editRects;
         rects.Clear();
         if (!_caretEmpty)
@@ -168,12 +174,6 @@ public sealed partial class Painter
         if (!_caretEmpty)
         {
             x = CaretInWindow(in g, e, x);
-        }
-
-        // The selected glyphs have a slot each; a selection of more lines than there are slots is painted again.
-        if (!_caretEmpty && _recolorSlots < CountRecolored(in g, e))
-        {
-            return false;
         }
 
         DisplayList list = _list;

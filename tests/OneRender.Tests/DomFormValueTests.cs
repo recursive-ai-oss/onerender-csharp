@@ -533,4 +533,37 @@ public class DomFormValueTests
             AssertDrawnLike(p, Body(), $"seed {seed} step {step}:{log}");
         }
     }
+
+    [Fact]
+    public void TheDocumentSelectionOfAFocusedFieldTellsWhetherItRunsBackward()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<input id='t' value='alpha'>");
+        Node t = Of(p, md, "t");
+        p.Focus(t);
+
+        p.SetSelection(t, 4, 1, fireSelectEvent: false);
+        Assert.True(p.DocumentSelection.IsBackward);
+
+        p.SetSelection(t, 1, 4, fireSelectEvent: false);
+        Assert.False(p.DocumentSelection.IsBackward);
+    }
+
+    [Theory]
+    [InlineData("one two\nthree four", 7, 0, 7)]
+    [InlineData("ab\n\ncd", 3, 3, 3)]
+    [InlineData("ab\n\ncd", 2, 0, 2)]
+    public void HomeAndEndBesideALineBreakStayOnTheirLine(string value, int caret, int home, int end)
+    {
+        (MutableDocument md, InteractivePage p) = Make("<textarea id='t' style='width:300px;height:90px'>" + value + "</textarea>");
+        Node t = Of(p, md, "t");
+        p.Focus(t);
+
+        foreach ((string key, int expected) in new[] { ("Home", home), ("End", end) })
+        {
+            p.SetSelection(t, caret, caret, fireSelectEvent: false);
+            p.HandleKey(new KeyInput { Key = key, Down = true });
+            Assert.True(p.GetSelection(t, out int start, out int stop));
+            Assert.Equal((key, expected, expected), (key, start, stop));
+        }
+    }
 }
