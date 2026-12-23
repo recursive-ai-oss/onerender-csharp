@@ -438,11 +438,16 @@ public sealed partial class Painter
     // ------------------------------------------------------------------ ids
 
     // Ids for items beyond the one-per-box ones: a second id space (top owner bit) keyed by box, kind, fragment ordinal and an index.
-    private ItemId Id2(int fragment, int kind, int index)
+    private ItemId NominalId(int fragment, int kind, int index)
     {
         int ordinal = _ordinal[fragment];
         uint owner = 0x80000000u | (uint)((ordinal >> 10) & 0x3FF) << 21 | ((uint)(_tree.BoxOf(fragment) + 1) & 0x1FFFFF);
-        var id = ItemId.Of(owner, (ushort)((kind << 10) | (ordinal & 0x3FF)), (ushort)index);
+        return ItemId.Of(owner, (ushort)((kind << 10) | (ordinal & 0x3FF)), (ushort)index);
+    }
+
+    private ItemId Id2(int fragment, int kind, int index)
+    {
+        ItemId id = NominalId(fragment, kind, index);
         // Hostile trees (more than 2M boxes) could alias two ids; the list rejects duplicates, so find a free one.
         while (_list.IsTaken(id))
         {

@@ -198,6 +198,7 @@ public sealed partial class Painter
         _journalCount = fragments.Count;
         _journalItems = retained.Current.Count;
         _journalPayload = retained.Current.PayloadSize;
+        _fullPayload = _journalPayload;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
         _journalSpell = options.Spelling is { Count: > 0 } sv ? [.. sv.Entries] : null;
@@ -260,7 +261,8 @@ public sealed partial class Painter
     {
         LastPatchDecline = 0;
         // Fragments added and removed, with the two trees paired by the layout, are followed too (Painter.Structural.cs).
-        bool mapped = layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
+        // A frame's items are found by the fragment that shows it, so a patch that renumbers fragments is not for a page with frames.
+        bool mapped = _painted.Count == 0 && layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
             || (layoutRan && !mapped && (delta is null || !delta.Aligned)))
@@ -323,7 +325,7 @@ public sealed partial class Painter
                 _journalValid = false;
             }
 
-            return true;
+            return RepaintFrames(fragments, retained);
         }
         finally
         {
