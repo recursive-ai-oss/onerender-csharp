@@ -51,8 +51,9 @@ public class ScrollbarPassReuseTests
 
     private static InteractivePage Build(string html, bool keep)
     {
-        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses;
+        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses, guess = BlockLayoutEngine.GuessViewportBars;
         BlockLayoutEngine.KeepMeasuresAcrossPasses = keep;
+        BlockLayoutEngine.GuessViewportBars = keep;
         try
         {
             return InteractivePage.Create(MutableDocument.Parse(html), new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 640, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic });
@@ -60,6 +61,7 @@ public class ScrollbarPassReuseTests
         finally
         {
             BlockLayoutEngine.KeepMeasuresAcrossPasses = before;
+            BlockLayoutEngine.GuessViewportBars = guess;
         }
     }
 
@@ -82,5 +84,26 @@ public class ScrollbarPassReuseTests
             InteractivePage kept = Build(html.ToString(), true), again = Build(html.ToString(), false);
             Assert.True(StructuralEditEqualityTests.Describe(again) == StructuralEditEqualityTests.Describe(kept), "seed " + seed);
         }
+    }
+
+    // Pages large enough for the first layout to assume the viewport's scrollbar: one that fits the viewport, one a little over it, one far
+    // over it, and one whose length is all inside a scroller of the viewport's height.
+    [Theory]
+    [InlineData("<div class=row>", "<i class=fl></i>", 1100)]
+    [InlineData("<div class=two>", "<span class=ib></span>", 1100)]
+    [InlineData("<div style='height:310px;overflow:hidden'>", "<p>word</p>", 1100)]
+    [InlineData("<div class=wrap>", "<b class=ib>word</b>", 1100)]
+    [InlineData("<div class=auto>", "<div>a cell of a few words</div>", 1100)]
+    [InlineData("<div style='height:300px;overflow:auto'>", "<p>a paragraph of a few words</p>", 1100)]
+    public void AnAssumedViewportScrollbarGivesTheSamePage(string open, string item, int count)
+    {
+        var html = new StringBuilder(Head).Append("<style>body{margin:0}</style>").Append(open);
+        for (int i = 0; i < count; i++)
+        {
+            html.Append(item);
+        }
+
+        InteractivePage kept = Build(html.ToString(), true), again = Build(html.ToString(), false);
+        Assert.Equal(StructuralEditEqualityTests.Describe(again), StructuralEditEqualityTests.Describe(kept));
     }
 }

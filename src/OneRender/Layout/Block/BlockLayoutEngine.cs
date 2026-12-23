@@ -225,6 +225,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // adds or removes bars on boxes whose content moved).
         ScrollbarsBegin(boxes, in input);
         _keepMeasures = false;
+        bool guessed = GuessViewportBar(boxes, in input), retried = false;
         for (int pass = 0; ; pass++)
         {
             // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
@@ -245,11 +246,25 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
             LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
             LayoutPass(boxes, in run, output, cancellationToken);
+            if (guessed)
+            {
+                guessed = false;
+                if (!GuessHeld(boxes, in input, output))
+                {
+                    // Start over as if nothing had been guessed.
+                    _passRepeated = true;
+                    pass = -1;
+                    retried = true;
+                    _memoValid = false;
+                    continue;
+                }
+            }
+
             if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
             {
                 // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
                 // layout before: nothing may be patched from it.
-                if (pass > 0)
+                if (pass > 0 || retried)
                 {
                     Delta.Reset(false);
                 }
