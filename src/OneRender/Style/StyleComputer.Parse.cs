@@ -1428,19 +1428,27 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if (!TryInteger(v, out int index))
+        {
+            return false;
+        }
+
+        _r.ZIndexAuto = false;
+        _r.ZIndex = index;
+        return true;
+    }
+
+    // Values 4 §10.9: an <integer> may come from a math function, rounded to the nearest, halves toward positive infinity.
+    private bool TryInteger(ComponentValueList v, out int value)
+    {
+        value = 0;
         if (!CssQuantity.TryParse(v, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity q))
         {
             return false;
         }
 
         double n = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
-        if (double.IsNaN(n))
-        {
-            n = 0;
-        }
-
-        _r.ZIndexAuto = false;
-        _r.ZIndex = (int)Math.Clamp(Math.Round(n), int.MinValue, int.MaxValue);
+        value = double.IsNaN(n) ? 0 : (int)Math.Clamp(Math.Floor(n + 0.5), int.MinValue, int.MaxValue);
         return true;
     }
 
