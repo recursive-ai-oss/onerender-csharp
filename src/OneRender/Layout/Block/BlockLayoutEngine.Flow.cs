@@ -499,6 +499,16 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §10.6.3: an auto height reaches the bottom margin edge of the last in-flow child, or its border edge when that
         // margin collapses with this box's own bottom margin (§8.3.1: no bottom padding or border, auto height, not a BFC root).
         double contentH;
+        bool cut = t.Cut;
+        // CSS Overflow 4 section 5.1: a box that holds the clamp point ends there, without the margins of what it cuts off. Its
+        // scrollable overflow still reaches the end of all it holds.
+        double fullEnd = t.Cursor + _pos + _neg;
+        if (cut)
+        {
+            t.Cursor = t.CutCursor;
+            _pos = _neg = 0;
+        }
+
         double cursor = t.Cursor;
         ApplyTextBoxTrim(ref t, ref cursor);
         double endMargin = _pos + _neg;
@@ -608,8 +618,9 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
-            floatEnd = IsLineClampFrame(in t) ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
-            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !IsLineClampFrame(in t))
+            bool clipsFloats = IsLineClampFrame(in t) && !t.ClampKeeps;
+            floatEnd = clipsFloats ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
+            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !clipsFloats)
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
                 t.OvT = Math.Min(t.OvT, s.OvT + t.ContentTop);
@@ -670,7 +681,7 @@ public sealed partial class BlockLayoutEngine
             {
                 ovR = Math.Max(ovR, t.W);
             }
-            double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
+            double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + (cut ? fullEnd : cursor + endMargin) : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
             ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
@@ -790,6 +801,13 @@ public sealed partial class BlockLayoutEngine
             // plain rule (the parent reaches its border edge; WPT margin-collapse-018 and -027).
             _frames[pi].Cursor -= Math.Max(0, marginTop);
             StrutAdd(marginTop);
+        }
+
+        // The box around one that ends at the clamp point ends there too, whatever follows inside it.
+        if (cut && !t.Clamp && pi >= 0 && !_frames[pi].Cut)
+        {
+            _frames[pi].Cut = true;
+            _frames[pi].CutCursor = _frames[pi].Cursor;
         }
 
         _sp--;

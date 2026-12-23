@@ -786,6 +786,7 @@ public sealed partial class BlockLayoutEngine
         var nf = new Frame
         {
             Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
+            ClampKeeps = clampBox && v.Ext.Continue == 3 && !clampFromFit,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             ClampNotImmediate = clampNotImmediate,
@@ -948,9 +949,13 @@ public sealed partial class BlockLayoutEngine
             int floatsBefore = _floatCount + _defCount;
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             int clampFrame = ClampFrameOf(ni);
-            if (clampFrame >= 0)
+            if (clampFrame >= 0 && _frames[clampFrame].ClampKeeps && _frames[clampFrame].ClampDone)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
+                req = req with { PastClampPoint = true };
+            }
+            else if (clampFrame >= 0 && !(_frames[clampFrame].ClampKeeps && _frames[clampFrame].ClampLeft <= 0))
+            {
+                req = req with { KeepsClampedLines = _frames[clampFrame].ClampKeeps, HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
             }
 
             HardLineMemo? hardLines = HardLinesFor(ni, c, clampFrame, ref req);
@@ -1006,17 +1011,22 @@ public sealed partial class BlockLayoutEngine
                 _probeKeep = Math.Max(0, _probeKeep - r.LineCount);
             }
 
+            t.Cursor = r.Height;
             if (clampFrame >= 0)
             {
                 _frames[clampFrame].ClampLeft -= r.LineCount;
                 _frames[clampFrame].BalanceLeft = Math.Max(0, _frames[clampFrame].BalanceLeft - r.LineCount);
-                if (r.ClampReached)
+                if (r.ClampReached && _frames[clampFrame].ClampKeeps)
+                {
+                    _frames[clampFrame].ClampDone = true;
+                    (t.Cut, t.CutCursor, t.Cursor) = (true, r.Height, r.FullHeight);
+                }
+                else if (r.ClampReached)
                 {
                     ClampReached(clampFrame, ni);
                 }
             }
 
-            t.Cursor = r.Height;
             if (r.LineCount > 0)
             {
                 t.Flags |= FrameFlags.HasContent;

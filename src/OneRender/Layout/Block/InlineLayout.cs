@@ -71,6 +71,12 @@ public readonly struct InlineLayoutRequest
     /// <summary>The number of lines left before the clamp point when <see cref="HasLineLimit"/> is true. Lines after them are not laid out.</summary>
     public int LineLimit { get; init; }
 
+    // A -webkit-line-clamp container: lines past the limit are laid out too, and the result's height still ends at the clamp point.
+    internal bool KeepsClampedLines { get; init; }
+
+    // The kept clamp point lies before this container.
+    internal bool PastClampPoint { get; init; }
+
     /// <summary>True when an in-flow box follows the container inside the line-clamp container, so that a clamp opportunity exists after the container's last line.</summary>
     public bool InFlowFollows { get; init; }
 
@@ -149,6 +155,9 @@ public readonly struct InlineLayoutResult
 
     /// <summary>True when the container's content was cut at the clamp point of a line-clamp container: lines after it were not laid out, and nothing after the container is to be shown.</summary>
     public bool ClampReached { get; init; }
+
+    // The height of all the lines laid out, those past a kept clamp point included.
+    internal double FullHeight { get; init; }
 
     /// <summary>Total height of the line boxes in px.</summary>
     public double Height { get; }
