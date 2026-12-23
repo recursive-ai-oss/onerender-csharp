@@ -1,3 +1,4 @@
+using OneRender.Style;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -107,6 +108,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         _logCount = 0;
+        _copiedOverflowCount = 0;
         if (same)
         {
             // What the boxes that changed laid out to is no longer described by their records.
@@ -227,9 +229,45 @@ public sealed partial class BlockLayoutEngine
             && c.Values.Ext.TextBoxTrim == 0
             && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
-            && _boxes.HazardOf(c.Index) == 0
+            && CopiesWhole(c)
             && _gridIntrinsicMode == 0
             && _sp < 50_000;
+    }
+
+    // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks. A box whose scroll bars depend on what
+    // overflows it is laid out again, since positioned boxes add to that after it has closed.
+    private bool CopiesWhole(Box c)
+    {
+        byte hazard = _boxes.HazardOf(c.Index);
+        return hazard == 0
+            || (BoxTree.SelfContained(hazard) && c.Values.OverflowX != OverflowKind.Auto && c.Values.OverflowY != OverflowKind.Auto);
+    }
+
+    // A subtree copied with positioned boxes in it: their overflow was added after its root closed, and the root's record holds what it had then.
+    private (int Fragment, Rect Overflow)[] _copiedOverflow = new (int, Rect)[16];
+    private int _copiedOverflowCount;
+
+    // Gives the copied roots the overflow they had, and marks them so that the boxes above take it as they do from the positioned boxes themselves.
+    private bool ApplyCopiedOverflow(int firstFragment)
+    {
+        bool any = false;
+        int keep = 0;
+        for (int i = 0; i < _copiedOverflowCount; i++)
+        {
+            (int frag, Rect ov) = _copiedOverflow[i];
+            if (frag < firstFragment)
+            {
+                _copiedOverflow[keep++] = (frag, ov);
+                continue;
+            }
+
+            _out.SetScrollableOverflow(new Fragment(_out, frag), ov);
+            _dirty[frag] = 1;
+            any = true;
+        }
+
+        _copiedOverflowCount = keep;
+        return any;
     }
 
     // A subgrid takes its tracks from the grid around it, which the frame key does not describe.
@@ -397,6 +435,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         _out.CopyDescendants(prev, pf, f.Frag);
+        if (_boxes.HazardOf(c.Index) != 0)
+        {
+            if (_copiedOverflowCount == _copiedOverflow.Length)
+            {
+                Array.Resize(ref _copiedOverflow, _copiedOverflowCount * 2);
+            }
+
+            _copiedOverflow[_copiedOverflowCount++] = (f.Frag, prev.OverflowOf(pf));
+        }
+
         f.MemoHit = true;
         f.Cursor = e.Cursor;
         // A flex container turns its height into a definite one while it closes.
@@ -462,6 +510,11 @@ public sealed partial class BlockLayoutEngine
     // A trial layout was undone: records written since point at fragments that no longer exist.
     private void MemoTruncate(int fragmentCount)
     {
+        while (_copiedOverflowCount > 0 && _copiedOverflow[_copiedOverflowCount - 1].Fragment >= fragmentCount)
+        {
+            _copiedOverflowCount--;
+        }
+
         if (!_recording)
         {
             return;

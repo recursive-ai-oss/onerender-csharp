@@ -253,7 +253,8 @@ public sealed partial class BlockLayoutEngine
             _absH = double.NaN;
             Fragment r = RunIndependent(b, default, oldBox.Width, double.NaN, out _);
             _absForce = false;
-            ResolveAbsolutes();
+            // Only the positioned boxes whose containing block is in here: one left over depends on what lies outside.
+            ResolveAbsolutesFrom(0, 0, includeIcb: false);
             ok = !r.IsNull && mini.Count > 0 && _sbTouchedCount == 0 && _absCount == 0 && SameOuterResult(mini, output, dst, oldBox, oldBaseline, ClipsBothAxes(b), baselineUnread)
                 && !CollapseChangesTransformedContribution(boxes, output, mini, dst);
             if (!ok)
@@ -442,7 +443,7 @@ public sealed partial class BlockLayoutEngine
     // Whether the box can be laid out alone and still come out as a full layout would make it.
     private bool IsBoundary(BoxTree boxes, Box c)
     {
-        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || boxes.HazardOf(c.Index) != 0
+        if (c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || !BoxTree.SelfContained(boxes.HazardOf(c.Index))
             || (c.Flags & (BoxTraits.Anonymous | BoxTraits.Continuation | BoxTraits.ListItem | BoxTraits.OutOfFlow | BoxTraits.UnsplitBlockInInline | BoxTraits.CombinedText | BoxTraits.OutsideMarker)) != 0
             || !c.NextPiece.IsNull || c.Index == _vpSource)
         {
