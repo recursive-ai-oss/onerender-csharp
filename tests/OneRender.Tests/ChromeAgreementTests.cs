@@ -35,11 +35,10 @@ public class ChromeAgreementTests
         Assert.Equal(8, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Y);
     }
 
-    // Margins, padding, gaps and heights are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
+    // Top and bottom margins and padding are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
     [Theory]
     [InlineData("height:1px;margin-bottom:10.656px", 1164.0625)]
     [InlineData("padding-top:0.666em", 1064.0625)]
-    [InlineData("height:10.656px", 1064.0625)]
     [InlineData("height:1px;margin-bottom:-0.3px", 70.3125)]
     public void WrittenLengthsAreCutToTheGrid(string declarations, double height)
     {

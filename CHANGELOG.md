@@ -14,7 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
 - A `base` element outside `head` now sets the base address, as the HTML Standard says.
 - An inherited property an element does not declare takes the parent’s computed value: `border-spacing`, `text-shadow`, `text-underline-offset`, `text-emphasis` and others written in `em` are no longer worked out again against the child’s font size.
-- Margins, padding, gaps and heights written as lengths or percentages are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
+- Top and bottom margins and padding are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
 - A range input taller than its thumb sits on its bottom edge among text, as in browsers.
 - A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
 - A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.

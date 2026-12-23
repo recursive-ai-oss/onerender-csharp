@@ -14,7 +14,7 @@ internal static class LayoutUnits
     internal static double Floor(double v) => Math.Floor(v * Scale) / Scale;
 
     /// <summary>
-    /// A margin, padding, gap or height written as a length or percentage, cut toward zero to a multiple of 1/64 px. A value a
+    /// A top or bottom margin or padding, cut toward zero to a multiple of 1/64 px. A value a
     /// rounding error short of a step (2.4 × 10 in binary) still reaches it.
     /// </summary>
     /// <param name="v">A length in px; NaN and infinity pass through.</param>

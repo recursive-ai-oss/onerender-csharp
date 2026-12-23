@@ -515,7 +515,7 @@ public sealed partial class BlockLayoutEngine
 
         // Box Alignment 3 §8.1: a percentage gap against an indefinite size counts as zero for sizing (the lengths of a calc() stay).
         double v = g.Kind == LengthKind.Px ? g.Value : g.Resolve(double.IsNaN(basis) ? 0 : basis);
-        return double.IsNaN(v) || v < 0 ? 0 : LayoutUnits.Cut(v);
+        return double.IsNaN(v) || v < 0 ? 0 : v;
     }
 
     // ---- building: items, templates, placement ----
@@ -803,7 +803,7 @@ public sealed partial class BlockLayoutEngine
     private void ColumnRepeatBounds(in ComputedValues v, int boxIndex, out double min, out double max)
     {
         double ph = FixedPadding(boxIndex, in v);
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         min = v.MinWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value) : double.NaN;
         max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
         if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
@@ -1301,16 +1301,16 @@ public sealed partial class BlockLayoutEngine
             cx.GutB = gutB;
             cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis) + gutL;
             cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis) + gutR;
-            cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
-            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis) + gutB;
+            cx.BpT = iv.BorderTopWidth + BlockPad(iv.PaddingTop, basis);
+            cx.BpB = iv.BorderBottomWidth + BlockPad(iv.PaddingBottom, basis) + gutB;
             // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
             bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
             cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;
             cx.E0 = ownerRtl ? ml + cx.BpL : mr + cx.BpR;
-            cx.S1 = MarginPx(iv.MarginTop, basis) + cx.BpT;
-            cx.E1 = MarginPx(iv.MarginBottom, basis) + cx.BpB;
+            cx.S1 = BlockMargin(iv.MarginTop, basis) + cx.BpT;
+            cx.E1 = BlockMargin(iv.MarginBottom, basis) + cx.BpB;
             cx.PadL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);
-            cx.PadT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
+            cx.PadT = iv.BorderTopWidth + BlockPad(iv.PaddingTop, basis);
             cx.CW = double.NaN;
             cx.CH = double.NaN;
             cx.MinCH = 0;

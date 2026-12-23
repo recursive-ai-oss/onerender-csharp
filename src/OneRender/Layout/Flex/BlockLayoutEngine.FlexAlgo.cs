@@ -34,12 +34,12 @@ public sealed partial class BlockLayoutEngine
         switch (g.Kind)
         {
             case LengthKind.Px:
-                return Math.Max(0, LayoutUnits.Cut(g.Value));
+                return Math.Max(0, g.Value);
             case LengthKind.Percent:
             case LengthKind.Calc:
                 // Box Alignment 3 §8.1: a percentage against an indefinite size counts as 0, so a calc() keeps its fixed part.
                 double r = g.Resolve(double.IsNaN(basis) ? 0 : basis);
-                return double.IsNaN(r) ? 0 : Math.Max(0, LayoutUnits.Cut(r));
+                return double.IsNaN(r) ? 0 : Math.Max(0, r);
             default:
                 return 0;
         }
@@ -61,7 +61,6 @@ public sealed partial class BlockLayoutEngine
                 return double.NaN;
             }
 
-            v = LayoutUnits.Cut(v);
             return Math.Max(0, borderBox ? v - pb : v);
         }
 
@@ -311,12 +310,12 @@ public sealed partial class BlockLayoutEngine
         it.Grow = iv.FlexGrow;
         it.Shrink = iv.FlexShrink;
         bool borderBox = iv.BoxSizing == BoxSizingKind.BorderBox;
-        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = Pad(iv.PaddingTop, cw), pb = Pad(iv.PaddingBottom, cw);
+        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = BlockPad(iv.PaddingTop, cw), pb = BlockPad(iv.PaddingBottom, cw);
         double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + GutterWidth(k.Index, in iv);
         double pv = pt + pb + iv.BorderTopWidth + iv.BorderBottomWidth;
         bool mlA = iv.MarginLeft.IsAuto, mrA = iv.MarginRight.IsAuto, mtA = iv.MarginTop.IsAuto, mbA = iv.MarginBottom.IsAuto;
         double mL = mlA ? 0 : MarginPx(iv.MarginLeft, cw), mR = mrA ? 0 : MarginPx(iv.MarginRight, cw);
-        double mT = mtA ? 0 : MarginPx(iv.MarginTop, cw), mB = mbA ? 0 : MarginPx(iv.MarginBottom, cw);
+        double mT = mtA ? 0 : BlockMargin(iv.MarginTop, cw), mB = mbA ? 0 : BlockMargin(iv.MarginBottom, cw);
         int mask = 0;
         if (row)
         {

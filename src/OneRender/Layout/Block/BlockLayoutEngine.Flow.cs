@@ -15,7 +15,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double v = l.Resolve(basis);
-        return double.IsNaN(v) || v < 0 ? 0 : LayoutUnits.Cut(v);
+        return double.IsNaN(v) || v < 0 ? 0 : v;
     }
 
     private static double MarginPx(Length l, double basis)
@@ -26,8 +26,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         double v = l.Resolve(basis);
-        return double.IsNaN(v) ? 0 : LayoutUnits.Cut(v);
+        return double.IsNaN(v) ? 0 : v;
     }
+
+    // The top and bottom sides are cut to the layout grid (docs/layout-conventions.md): they add up down a page. The left and right
+    // sides are not, because text advances beside them are not on the grid.
+    private static double BlockPad(Length l, double basis) => LayoutUnits.Cut(Pad(l, basis));
+
+    private static double BlockMargin(Length l, double basis) => LayoutUnits.Cut(MarginPx(l, basis));
 
     /// <summary>CSS2 §9.4.1 and CSS Display 3 §2.1: whether a box is the root of a new block formatting context.</summary>
     private bool EstablishesBfc(Box c, in ComputedValues v, bool parentIsRoot) =>
@@ -84,7 +90,7 @@ public sealed partial class BlockLayoutEngine
         if (!(n.IsAnonymous || v.Display.IsBlockLevel) || v.Floating != FloatKind.None || v.Clear != ClearKind.None
             || !(v.Height.IsAuto || (v.Height.IsPx && v.Height.Value == 0))
             || !(v.MinHeight.IsAuto || (v.MinHeight.IsPx && v.MinHeight.Value == 0))
-            || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0 || Pad(v.PaddingTop, 1000) != 0 || Pad(v.PaddingBottom, 1000) != 0
+            || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0 || BlockPad(v.PaddingTop, 1000) != 0 || BlockPad(v.PaddingBottom, 1000) != 0
             || EstablishesBfc(n, in v, false))
         {
             return false;
@@ -967,7 +973,7 @@ public sealed partial class BlockLayoutEngine
         switch (hl.Kind)
         {
             case LengthKind.Px:
-                val = LayoutUnits.Cut(hl.Value);
+                val = hl.Value;
                 break;
             case LengthKind.Percent or LengthKind.Calc:
                 // CSS2 §10.5: a percentage height against a containing block whose height depends on content computes to auto.
@@ -1542,7 +1548,7 @@ public sealed partial class BlockLayoutEngine
 
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
-            double v = LayoutUnits.Cut(l.Resolve(basis));
+            double v = l.Resolve(basis);
             return Math.Max(0, borderBox ? v - pv : v);
         }
 
