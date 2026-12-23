@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
+- A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
 - Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
