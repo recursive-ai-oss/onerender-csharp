@@ -98,4 +98,16 @@ public class ColorInputTests
         Assert.Equal((0, 0, 255), px(3, 13));
         Assert.Equal((255, 0, 0), px(25, 13));
     }
+
+    [Theory]
+    [InlineData("appearance:base", 24, 24)]
+    [InlineData("appearance:base;width:60px", 60, 24)]
+    [InlineData("width:80px", 80, 27)]
+    [InlineData("box-sizing:content-box", 50, 27)]
+    public void TheDefaultSizeGivesWayToTheAuthors(string style, double width, double height)
+    {
+        Layout.Rect r = Render("<input type=color style='display:block;margin:0;" + style + "'>").Box;
+        Assert.Equal(width, r.Width, 0.01);
+        Assert.Equal(height, r.Height, 0.01);
+    }
 }
