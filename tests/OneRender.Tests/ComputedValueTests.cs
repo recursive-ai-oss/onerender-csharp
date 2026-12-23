@@ -428,6 +428,7 @@ public class ComputedValueTests
         Assert.Equal(TextAlignKind.Right, Compute("text-align:match-parent", "text-align:start; direction:rtl").TextAlign);
         Assert.Equal(TextAlignKind.Left, Compute("text-align:match-parent", "text-align:start").TextAlign);
         Assert.Equal(TextAlignKind.Right, Compute("text-align:match-parent", "text-align:end").TextAlign);
+        Assert.Equal(TextAlignKind.Right, Compute("text-align:-webkit-match-parent", "text-align:end").TextAlign);
         ComputedValues v = Compute("text-indent: 2em hanging each-line; letter-spacing: 1px; word-spacing: 10%", "font-size:10px");
         Assert.Equal(20, v.TextIndent.Value);
         Assert.True(v.TextIndentHanging && v.TextIndentEachLine);
