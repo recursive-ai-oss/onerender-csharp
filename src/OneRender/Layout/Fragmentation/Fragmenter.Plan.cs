@@ -212,6 +212,19 @@ internal sealed partial class Fragmenter
         return false;
     }
 
+    // The column height as far as it is known before the content is cut, for the limit on repeated table groups: the set or definite
+    // height, and no more than an even share of the content when the columns are balanced.
+    private static double ExpectedColumnHeight(in PlanInput inp)
+    {
+        double h = !double.IsNaN(inp.ColHeight) ? inp.ColHeight : !double.IsNaN(inp.Height) ? inp.Height : double.PositiveInfinity;
+        if (inp.Nested)
+        {
+            h = Math.Min(h, inp.NestH);
+        }
+
+        return inp.Balance && inp.Columns > 0 ? Math.Min(h, inp.StripH / inp.Columns) : h;
+    }
+
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
@@ -224,6 +237,7 @@ internal sealed partial class Fragmenter
 
         _heightDefinite = definite;
         _collectNested = inp.Nested;
+        _repeatLimit = ExpectedColumnHeight(in inp) / 4;
         _floatsBreak = !inp.Balance;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
