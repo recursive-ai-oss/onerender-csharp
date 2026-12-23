@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Printing and paged output: content clipped by `clip-path`, a mask, `contain: paint` or `overflow: clip` no longer shows on the pages after the box, and adds no pages of its own. A clip shape given in lengths is measured from the whole box when the box is split between pages or columns.
 - Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a selection set by a script does not scroll the field, and a focused field shows no ellipsis.
 - An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
 - A `base` element outside `head` now sets the base address, as the HTML Standard says.
