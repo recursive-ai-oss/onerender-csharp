@@ -108,6 +108,46 @@ public sealed partial class HtmlPage
         return changed;
     }
 
+    /// <summary>True when <paramref name="sizes"/> holds exactly the remembered containers at their remembered sizes. Allocates nothing.</summary>
+    internal bool ContainersMatch(ContainerSizes sizes)
+    {
+        if (sizes.Count != _cqCount)
+        {
+            return false;
+        }
+
+        Document? doc = Styled.SourceDocument;
+        for (int k = 0; doc is not null && k < _cqCount; k++)
+        {
+            if (!HasSize(sizes, doc, k))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Adds to <see cref="ChangedContainers"/> the containers <paramref name="sizes"/> has no or another size for although they measured as
+    /// before: an element that took another's place in the styled tree at the same size.
+    /// </summary>
+    internal void AddUnmatchedContainers(ContainerSizes sizes)
+    {
+        Document? doc = Styled.SourceDocument;
+        for (int k = 0; doc is not null && k < _cqCount; k++)
+        {
+            int source = Styled.SourceIndexOf(_cqNode[k]);
+            if (!HasSize(sizes, doc, k) && !_cqChanged.Contains(source))
+            {
+                _cqChanged.Add(source);
+            }
+        }
+    }
+
+    private bool HasSize(ContainerSizes sizes, Document doc, int k) =>
+        sizes.TryGetSize(doc.GetNode(Styled.SourceIndexOf(_cqNode[k])), out ContainerSize size) && size.Width == _cqW[k] && size.Height == _cqH[k];
+
     /// <summary>The remembered container sizes as the table the cascade takes.</summary>
     internal ContainerSizes RememberedContainerSizes()
     {

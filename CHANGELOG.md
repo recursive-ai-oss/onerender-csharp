@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- After a change that built the page again, an element changed next is styled from the query container sizes the page shows, instead of the sizes from before; a container replaced by another of the same size answers its queries at once. A page with query containers built again is also styled and laid out once instead of twice when no container changed size.
 - A listener for a focus, blur or pointer event reads the styles and layout of the new state, instead of the one before the event.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.

@@ -755,8 +755,15 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     {
         scroll ??= new ScrollState();
         HtmlPage page = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
-        for (int pass = 0; pass < MaxContainerPasses && page.MayHaveContainers && page.MeasureContainers(); pass++)
+        // Styles that already hold the sizes this layout measures (a page built again from the cascade it showed) need no second pass.
+        for (int pass = 0; pass < MaxContainerPasses && (page.MayHaveContainers || !styles.Context.ContainerSizes.IsEmpty); pass++)
         {
+            page.MeasureContainers();
+            if (page.ContainersMatch(styles.Context.ContainerSizes))
+            {
+                break;
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
             HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);

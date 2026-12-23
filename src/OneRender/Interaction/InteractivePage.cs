@@ -674,7 +674,7 @@ public sealed partial class InteractivePage : IDisposable
         else
         {
             HtmlPage before = _page;
-            _page = _page.Rebuild(_live is not null ? CurrentView() : styles.ToSnapshot(), ct, _motionNow);
+            _page = Rebuilt(_page, _live is not null ? CurrentView() : styles.ToSnapshot(), ct);
             if (edit)
             {
                 // Scroll positions follow their elements into the new tree.
@@ -707,7 +707,7 @@ public sealed partial class InteractivePage : IDisposable
         else
         {
             HtmlPage before = _page;
-            _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+            _page = Rebuilt(_page, CurrentView(), ct);
             _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);

@@ -478,7 +478,7 @@ public sealed partial class InteractivePage
         _motionNow = Math.Max(_motionNow, _lastTime);
         if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
         {
-            _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+            _page = Rebuilt(_page, CurrentView(), ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -1190,7 +1190,7 @@ public sealed partial class InteractivePage
     {
         FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
-        _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+        _page = Rebuilt(_page, CurrentView(), ct);
         if (!_focused.IsNull)
         {
             // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.
