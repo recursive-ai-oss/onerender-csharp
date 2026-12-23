@@ -226,6 +226,13 @@ public class DomFormValueTests
         p.Blur();
         Assert.Equal(0, changes);
 
+        // A host that mirrors the script's value through the page changes nothing about that.
+        p.Focus(t);
+        Find(md, "t").Value = "mirrored";
+        p.SetValue(t, "mirrored");
+        p.Blur();
+        Assert.Equal(0, changes);
+
         p.Focus(t);
         p.InsertText("x");
         Find(md, "t").Value = "script again";

@@ -423,6 +423,7 @@ public sealed partial class InteractivePage
         _editOutcome = InputOutcome.None;
         ReadControlAttributes(control, s);
         s.CancelComposition(_editHost!, _lastTime);
+        bool untouched = s.ValueAtFocus is not null && s.Editor.Text.SequenceEqual(s.ValueAtFocus);
         s.Editor.SetValue(s.Multiline ? value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal));
         if (s.Editor.MaxLength >= 0 && s.Editor.Length > s.Editor.MaxLength)
         {
@@ -445,7 +446,12 @@ public sealed partial class InteractivePage
             }
             else
             {
+                // A script's value: a control the user has not edited fires no change event for it later.
                 s.DocumentValue = m.ValueIsDirty ? m.Value : null;
+                if (untouched)
+                {
+                    s.ValueAtFocus = s.Editor.Text.ToString();
+                }
             }
         }
 
