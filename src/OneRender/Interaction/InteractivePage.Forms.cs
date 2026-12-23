@@ -54,7 +54,7 @@ public sealed partial class InteractivePage
         return FormValues.TryParseNumber(DocumentSnapshots.Attr(input, "value"), out double a) ? spec.Snap(a) : spec.Default;
     }
 
-    /// <summary>The index of the selected option of a drop-down or single-selection list (HTML §4.10.7 <c>selectedIndex</c>), or -1 when it has no options.</summary>
+    /// <summary>The index of the selected option of a drop-down or single-selection list (HTML §4.10.7 <c>selectedIndex</c>), or -1 when none is selected.</summary>
     /// <param name="select">A <c>select</c> element.</param>
     /// <returns>The index among the select's options.</returns>
     public int GetSelectedIndex(Node select)
@@ -82,13 +82,7 @@ public sealed partial class InteractivePage
             return last;
         }
 
-        if (chosen >= 0)
-        {
-            return chosen;
-        }
-
-        // The selectedness setting algorithm: a drop-down with no selected option selects its first.
-        return IsMultipleOrList(select) ? -1 : (index > 0 ? 0 : -1);
+        return chosen;
     }
 
     /// <summary>Whether a drop-down's list is showing.</summary>
@@ -303,42 +297,20 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute, else, for the
-    /// option a drop-down shows when none is selected, true (the selectedness setting algorithm picks its first option).
+    /// first enabled option of a drop-down with no <c>selected</c> attribute, true (the selectedness setting algorithm).
     /// </summary>
     /// <param name="option">An <c>option</c> element.</param>
     /// <returns>True when the option is selected; false for anything else.</returns>
     public bool IsOptionSelected(Node option)
     {
-        if (IsOptionSelectedCore(option))
-        {
-            return true;
-        }
-
-        Node select = option.IsNull ? default : option.Parent;
-        if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
-        {
-            select = select.Parent;
-        }
-
-        if (select.IsNull || !FocusRules.IsHtml(select, "select") || !FocusRules.IsHtml(option, "option") || IsMultipleOrList(select))
-        {
-            return false;
-        }
-
-        int shown = GetSelectedIndex(select), at = 0;
-        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o), at++)
-        {
-            if (o.Equals(option))
-            {
-                return at == shown;
-            }
-        }
-
-        return false;
+        return IsOptionSelectedCore(option);
     }
 
+    // What the user or the document chose, else what the attributes and the selectedness setting algorithm select.
     private bool IsOptionSelectedCore(Node option) =>
-        _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
+        _page.Form.TryGetSelected(option, out bool on) ? on : _selectedness.IsSelectedByDefault(option);
+
+    private readonly Selectedness _selectedness = new();
 
     /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
     /// <param name="option">An <c>option</c> element of a <c>select</c>.</param>
@@ -466,6 +438,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        PublishChoices(count);
         StyleFormState(count);
         return ApplyFormChangeStyled(count, ct);
     }
@@ -478,7 +451,7 @@ public sealed partial class InteractivePage
         _motionNow = Math.Max(_motionNow, _lastTime);
         if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
         {
-            _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+            _page = Rebuilt(_page, CurrentView(), ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -936,6 +909,7 @@ public sealed partial class InteractivePage
     // leaves the handle the caller holds in an older snapshot, so the control is found again through its mutable node for the second.
     private void FireInputThenChange(Node target)
     {
+        PublishValue(target);
         MutableNode key = _mutable is not null && !target.IsNull && ReferenceEquals(_snap!.Document, target.Document) ? _snap.ToMutable(target) : default;
         FireSimple("input", true, false, target, _lastTime);
         Node again = key.IsNull ? Renode(target) : SnapNode(key);
@@ -1190,7 +1164,7 @@ public sealed partial class InteractivePage
     {
         FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
-        _page = _page.Rebuild(CurrentView(), ct, _motionNow);
+        _page = Rebuilt(_page, CurrentView(), ct);
         if (!_focused.IsNull)
         {
             // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.

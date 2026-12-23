@@ -49,7 +49,7 @@ public class StyleFlushTests
         AssertSameStyles(styles, fresh.FlushStyles(), where);
     }
 
-    private static void AssertSameStyles(DocumentStyles a, DocumentStyles b, string where)
+    internal static void AssertSameStyles(DocumentStyles a, DocumentStyles b, string where)
     {
         var stack = new Stack<(Node, Node)>();
         stack.Push((a.Document.DocumentElement, b.Document.DocumentElement));

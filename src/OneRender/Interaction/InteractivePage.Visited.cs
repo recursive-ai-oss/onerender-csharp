@@ -39,7 +39,7 @@ public sealed partial class InteractivePage
         _live = null;
         _viewStale = false;
         HtmlPage old = _page;
-        _page = old.Rebuild(styles, cancellationToken, _motionNow);
+        _page = Rebuilt(old, styles, cancellationToken);
         _page.Scroll.Remap(old.Styled, _page.Styled);
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);

@@ -217,7 +217,8 @@ public sealed partial class BlockLayoutEngine
             Fragment rowParent = groupFrag.IsNull ? tableFragment : groupFrag;
             Fragment rowFrag = _out.AddBox(rowParent, _boxes.Make(row.Box), new Rect(0, 0, 0, 0));
             row.Frag = rowFrag.Index;
-            double h = 0, asc = 0, below = 0;
+            // A cell shorter than its baseline is deep has a negative part below it, which counts: alone it must not make its row taller (CSS2 §17.5.3).
+            double h = 0, asc = 0, below = double.NegativeInfinity;
             row.SpecifiedHeight = !double.IsNaN(row.Spec);
             for (int k = 0; k < row.CellCount; k++)
             {

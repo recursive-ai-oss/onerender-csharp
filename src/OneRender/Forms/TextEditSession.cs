@@ -109,6 +109,28 @@ internal sealed class TextEditSession
     /// <summary>The value at the moment the control got focus, for deciding whether to fire <c>change</c>.</summary>
     public string? ValueAtFocus { get; set; }
 
+    // The value the document holds for the control, as far as the page knows: null while it holds none (the dirty value flag is not set).
+    public string? DocumentValue { get; set; }
+
+    // Whether the cascade last saw the control empty, and whether the page ever told it the value.
+    public bool CascadeEmpty { get; set; }
+
+    public bool FedCascade { get; set; }
+
+    // Whether the text is what the user left there: a value replaced since is not. Only such a value can be too long (HTML §4.10.19.3).
+    private int _typedAt = -1;
+
+    public bool UserEdited => _typedAt == Editor.ValueSets;
+
+    public void NoteUserEdit() => _typedAt = Editor.ValueSets;
+
+    // Ends a composition without events and without committing it, for a value that comes from the document.
+    public void DropComposition()
+    {
+        Composing = false;
+        PreeditLength = 0;
+    }
+
     // ------------------------------------------------------------------ display text
 
     public void RebuildDisplay()
@@ -376,7 +398,26 @@ internal sealed class TextEditSession
         }
 
         // Input Events 2 §5: the beforeinput of a deletion fires even when there is nothing to delete (Backspace at the start); no input follows.
-        if (!h.BeforeInput(inputType, null, false, time) || s >= e)
+        int set = Editor.ValueSets;
+        if (!h.BeforeInput(inputType, null, false, time))
+        {
+            return true;
+        }
+
+        if (set != Editor.ValueSets)
+        {
+            // A listener replaced the value: the deletion is made in the new one, from where the caret is now, as browsers do.
+            (s, e) = !Editor.IsCollapsed ? (Editor.Start, Editor.End) : inputType switch
+            {
+                "deleteContentBackward" => (Editor.PreviousBackspaceStop(Editor.Focus), Editor.Focus),
+                "deleteWordBackward" => (Editor.PreviousWord(Editor.Focus), Editor.Focus),
+                "deleteContentForward" => (Editor.Focus, Editor.NextCluster(Editor.Focus)),
+                "deleteWordForward" => (Editor.Focus, Editor.NextWord(Editor.Focus)),
+                _ => (Editor.Focus, Editor.Focus),
+            };
+        }
+
+        if (s >= e)
         {
             return true;
         }
@@ -877,7 +918,16 @@ internal sealed class TextEditSession
         string data = room == preedit.Length ? preedit : preedit[..room];
         // UI Events §5.7: compositionupdate comes first, then the Input Events beforeinput of the same change.
         h.Composition("compositionupdate", data, time);
+        int set = Editor.ValueSets;
         h.BeforeInput("insertCompositionText", data, true, time);
+        if (set != Editor.ValueSets)
+        {
+            // A listener replaced the value: the composition goes on at the caret in the new one.
+            Composing = true;
+            ReplaceStart = Editor.Start;
+            ReplaceEnd = Editor.End;
+        }
+
         if (_preedit.Length < data.Length)
         {
             _preedit = new char[Math.Max(data.Length, _preedit.Length * 2)];
@@ -930,8 +980,13 @@ internal sealed class TextEditSession
         }
 
         h.Composition("compositionupdate", committed, time);
+        int set = Editor.ValueSets;
         h.BeforeInput("insertCompositionText", committed, true, time);
         int s = ReplaceStart, e = Math.Min(ReplaceEnd, Editor.Length);
+        if (set != Editor.ValueSets)
+        {
+            (s, e) = (Editor.Start, Editor.End);
+        }
         Composing = false;
         PreeditLength = 0;
         Editor.Replace(s, e, committed, TextEditor.EditKind.Typing);

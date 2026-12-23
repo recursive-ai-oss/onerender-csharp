@@ -46,9 +46,13 @@ public class ConstraintValidationTests
         Assert.False(n.RangeOverflow);
         p.SetValue(num, "4");
         Assert.True(p.GetValidity(num).Valid);
-        // Editing cuts a value at maxlength, so a typed value is never too long.
+        // Only what the user typed can be too long (HTML §4.10.19.3), and typing stops at maxlength.
         p.SetValue(ta, "abcd");
         Assert.False(p.GetValidity(ta).TooLong);
+        p.Focus(ta);
+        p.HandleKey(new KeyInput { Key = "Backspace", Down = true });
+        Assert.Equal(p.GetValue(ta).Length > 3, p.GetValidity(ta).TooLong);
+        p.Blur();
         p.SetValue(ta, "a");
         Assert.True(p.GetValidity(ta).TooShort);
         p.SetCustomValidity(req, "no");

@@ -60,7 +60,20 @@ internal sealed class FormState
     /// <summary>How many modal dialogs the page has; the front end asks nothing while it is 0.</summary>
     internal int ModalCount { get; set; }
 
-    internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
+    internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0 || _held.Count > 0 || HasDocumentValue();
+
+    private bool HasDocumentValue()
+    {
+        foreach (KeyValuePair<int, TextEditSession> kv in _text)
+        {
+            if (kv.Value.DocumentValue is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Bumped on every change, so a page can tell whether it is up to date.</summary>
     public int Version { get; private set; }
@@ -164,6 +177,7 @@ internal sealed class FormState
         _temporal.Remove(element.Index);
         _color.Remove(element.Index);
         _files.Remove(element.Index);
+        _held.Remove(element.Index);
         Version++;
     }
 
@@ -178,6 +192,7 @@ internal sealed class FormState
         RemoveUnder(_temporal, root);
         RemoveUnder(_color, root);
         RemoveUnder(_files, root);
+        RemoveUnder(_held, root);
         if (Picker is not null)
         {
             foreach (Node n in root.Descendants)
@@ -212,6 +227,48 @@ internal sealed class FormState
     {
         _selected[option.Index] = value;
         Version++;
+    }
+
+    // The option follows its attribute again.
+    public void ClearSelected(Node option)
+    {
+        if (_selected.Remove(option.Index))
+        {
+            Version++;
+        }
+    }
+
+    // The value the mutable document holds for a range, date, time or color input, as far as the page knows.
+    private readonly Dictionary<int, string> _held = [];
+
+    internal string? GetHeld(Node element) => _held.TryGetValue(element.Index, out string? v) ? v : null;
+
+    internal void SetHeld(Node element, string? value)
+    {
+        if (value is null)
+        {
+            _held.Remove(element.Index);
+        }
+        else
+        {
+            _held[element.Index] = value;
+        }
+    }
+
+    internal void ClearRangeValue(Node element)
+    {
+        if (_range.Remove(element.Index))
+        {
+            Version++;
+        }
+    }
+
+    internal void ClearColor(Node element)
+    {
+        if (_color.Remove(element.Index))
+        {
+            Version++;
+        }
     }
 
     public bool IsOpen(Node select) => _open == select.Index;
@@ -263,6 +320,7 @@ internal sealed class FormState
         public TemporalEditor? Temporal;
         public string? Color;
         public Interaction.HostFile[]? Files;
+        public string? Held;
     }
 
     private static void Carry<T>(Dictionary<int, T> map, ReadOnlySpan<int> oldToNew, Func<int, ulong> keyOfOld, Dictionary<ulong, Parked> parked, Action<Parked, T> park)
@@ -306,6 +364,7 @@ internal sealed class FormState
         Carry(_temporal, oldToNew, keyOfOld, parked, static (p, v) => p.Temporal = v);
         Carry(_color, oldToNew, keyOfOld, parked, static (p, v) => p.Color = v);
         Carry(_files, oldToNew, keyOfOld, parked, static (p, v) => p.Files = v);
+        Carry(_held, oldToNew, keyOfOld, parked, static (p, v) => p.Held = v);
         if (Picker is not null)
         {
             int moved = Picker.Index >= 0 && Picker.Index < oldToNew.Length ? oldToNew[Picker.Index] : -1;
@@ -387,6 +446,11 @@ internal sealed class FormState
             _color[index] = co;
         }
 
+        if (p.Held is { } h)
+        {
+            _held[index] = h;
+        }
+
         if (p.Files is { } fi)
         {
             _files[index] = fi;
@@ -411,6 +475,19 @@ internal sealed class FormState
         foreach (KeyValuePair<int, bool> kv in _selected)
         {
             into.Add(FormStateChange.Checked(nodeOf(kv.Key), kv.Value));
+        }
+
+        foreach (KeyValuePair<int, string> kv in _held)
+        {
+            into.Add(FormStateChange.InputValue(nodeOf(kv.Key), kv.Value));
+        }
+
+        foreach (KeyValuePair<int, TextEditSession> kv in _text)
+        {
+            if (kv.Value.DocumentValue is { } value)
+            {
+                into.Add(FormStateChange.InputValue(nodeOf(kv.Key), value));
+            }
         }
     }
 }

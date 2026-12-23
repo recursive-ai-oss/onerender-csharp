@@ -727,7 +727,7 @@ public sealed partial class InteractivePage
             MutationRebuildCount++;
             LastMutationRebuildReason = reason;
             HtmlPage old = _page;
-            _page = old.Rebuild(source.ToSnapshot(), ct, _motionNow);
+            _page = Rebuilt(old, source.ToSnapshot(), ct);
             _page.Scroll.Remap(old.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
