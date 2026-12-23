@@ -42,8 +42,11 @@ public sealed partial class InteractivePage
 
         for (int pass = 0; pass < HtmlPage.MaxContainerPasses && _page.MayHaveContainers; pass++)
         {
-            // The live cascade was made from `_view`, so `_view` holds its container sizes even while it is otherwise behind.
-            if (!_page.MeasureContainers() && _page.ContainersMatch(_view.Context.ContainerSizes))
+            // What counts is what the cascade was given, not what was measured last: a container new to the styled tree can measure like the one
+            // before it, and containers numbered anew can be the ones the cascade already has. The live cascade was made from `_view`, so `_view`
+            // holds its container sizes even while it is otherwise behind.
+            _page.MeasureContainers();
+            if (_page.ContainersMatch(_view.Context.ContainerSizes))
             {
                 break;
             }
