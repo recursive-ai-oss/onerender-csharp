@@ -161,6 +161,12 @@ internal sealed partial class InlineWorker
             }
         }
 
+        if (request.HardLines is null && TryLoadPrepared())
+        {
+            BeginFirstLine();
+            return LayoutLines(in request);
+        }
+
         Collect();
         if (_rawN == 0)
         {
@@ -179,6 +185,11 @@ internal sealed partial class InlineWorker
 
         BeginFirstLine();
         Prepare();
+        if (request.HardLines is null)
+        {
+            SavePrepared();
+        }
+
         return LayoutLines(in request);
     }
 
@@ -188,14 +199,23 @@ internal sealed partial class InlineWorker
         _availW = 0;
         minContent = 0;
         maxContent = 0;
-        Collect();
-        TextOnly = HoldsOnlyText();
-        if (_rawN == 0)
+        if (TryLoadPrepared())
         {
-            return;
+            TextOnly = true;
+        }
+        else
+        {
+            Collect();
+            TextOnly = HoldsOnlyText();
+            if (_rawN == 0)
+            {
+                return;
+            }
+
+            Prepare();
+            SavePrepared();
         }
 
-        Prepare();
         double indentBase = Edge(container.Values.TextIndent, 0);
         for (int pass = 1; pass <= 2; pass++)
         {
