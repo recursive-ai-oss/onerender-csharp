@@ -42,6 +42,36 @@ public class TouchAndWheelTests
         Assert.True(p.Scroll.ViewportY > 0);
     }
 
+    [Theory]
+    [InlineData(10, 0, "mousedown mouseup click")]
+    [InlineData(30, 0, "")]
+    [InlineData(30, 30, "")]
+    public void OnlyAContactThatStaysInsideTheSlopClicks(double farthest, double last, string expected)
+    {
+        InteractivePage p = Ix.Page("<button id=t style='width:200px;height:100px;touch-action:none'>b</button>", 300, 200);
+        var log = new List<string>();
+        foreach (string type in new[] { "mousedown", "mouseup", "click" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, e => log.Add(e.Type), new EventListenerOptions { Capture = true });
+        }
+
+        p.HandlePointer(Touch(PointerAction.Down, 50, 50, 0));
+        p.HandlePointer(Touch(PointerAction.Move, 50 + farthest, 50, 8));
+        p.HandlePointer(Touch(PointerAction.Up, 50 + last, 50, 16));
+        Assert.Equal(expected, string.Join(' ', log));
+    }
+
+    [Fact]
+    public void AContactLiftedFarFromWhereItWentDownClicksNothing()
+    {
+        InteractivePage p = Ix.Page("<button id=t style='width:200px;height:100px'>b</button>", 300, 200);
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Window, "click", _ => clicks++);
+        p.HandlePointer(Touch(PointerAction.Down, 50, 50, 0));
+        p.HandlePointer(Touch(PointerAction.Up, 90, 50, 16));
+        Assert.Equal(0, clicks);
+    }
+
     private static PointerInput Hover(double x, double y, double t) =>
         new() { Action = PointerAction.Move, X = x, Y = y, Time = t, PointerType = "touch", PointerId = 1, Button = 0, Buttons = MouseButtons.None };
 
