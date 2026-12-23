@@ -33,11 +33,10 @@ public class StyleFlushTests
     private static string Value(MutableDocument md, DocumentStyles styles, string id, string property) =>
         styles.GetStyle(md.Snapshot().ToNode(Find(md, id)))!.GetComputedValue(property);
 
-    // Between two edits of a random sequence: sometimes ask for the styles, and compare them with those of a second page on the same
-    // document that never asks and only flushes at the same points.
-    internal static void MaybeFlushStyles(InteractivePage p, InteractivePage never, MutableDocument md, Random rng, string where)
+    // Between two edits of a random sequence: sometimes ask for the styles, and compare them with those of a fresh page made with the
+    // same options (which serve the linked sheets).
+    internal static void MaybeFlushStyles(InteractivePage p, MutableDocument md, Random rng, HtmlPageOptions options, string where)
     {
-        never.Flush();
         if (rng.Next(2) == 0)
         {
             return;
@@ -45,7 +44,8 @@ public class StyleFlushTests
 
         DocumentStyles styles = p.FlushStyles();
         Assert.Same(md.Snapshot().Document, styles.Document);
-        AssertSameStyles(styles, never.FlushStyles(), where);
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options);
+        AssertSameStyles(styles, fresh.FlushStyles(), where);
     }
 
     private static void AssertSameStyles(DocumentStyles a, DocumentStyles b, string where)
