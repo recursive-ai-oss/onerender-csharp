@@ -421,11 +421,12 @@ public sealed partial class HtmlFrontEnd
     /// <summary>
     /// Whether a child can be added to the styled node made from <paramref name="element"/> without building the page again: 1 yes, 0 the
     /// children are not part of the tree (the element is <c>display: none</c>), -1 the element's content is built specially (a control, replaced
-    /// content, a fieldset, a table part) so the page must be built again.
+    /// content, a fieldset, a table part) so the page must be built again. A <c>button</c> takes its children like any element.
     /// </summary>
     internal int ChildPlacement(int styledIdx, Node element)
     {
-        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        ControlKind control = element.Namespace == ElementNamespace.Html ? Classify(element) : ControlKind.None;
+        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || (control != ControlKind.None && !HoldsOrdinaryContent(element, control)) || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
         {
             return -1;
         }
@@ -439,6 +440,10 @@ public sealed partial class HtmlFrontEnd
         // border) is read from the nearest table when a cell is made, so a row made later gets it too.
         return element.LocalName is "table" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
     }
+
+    // A button's children are laid out as any element's are (HTML rendering section 15.5.2); one inside a select is part of the control.
+    internal static bool HoldsOrdinaryContent(Node element, ControlKind control) =>
+        control == ControlKind.Button && !(element.Parent is { IsNull: false, IsElement: true } parent && parent.LocalName == "select");
 
     /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>
     internal bool UsesCounters => _numbers;
