@@ -366,18 +366,18 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
-    public void ChangesThatNeedAWholeBuildFallBackAndStillEqualAFreshPage()
+    public void ValueSheetAndControlChangesEqualAFreshPage()
     {
         (MutableDocument md, InteractivePage p) = Make(Head, Body);
         Find(md, "t").SetAttribute("value", "other");
         AssertSameAsFresh(p, md, "value attribute");
-        Assert.Equal(1, p.MutationRebuildCount);
+        Assert.Equal(0, p.MutationRebuildCount);
         MutableNode st = md.CreateElement("style");
         st.AppendChild(md.CreateTextNode(".hi{color:#0a0}#tail{color:#a00}"));
         md.DocumentElement.FirstChild.AppendChild(st);
         Find(md, "tail").AddClass("hi");
         AssertSameAsFresh(p, md, "style sheet");
-        Assert.Equal(1, p.MutationRebuildCount);
+        Assert.Equal(0, p.MutationRebuildCount);
         Find(md, "form").AppendChild(md.CreateElement("input"));
         AssertSameAsFresh(p, md, "control inserted");
     }
