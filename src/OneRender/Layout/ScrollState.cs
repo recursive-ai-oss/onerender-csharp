@@ -153,7 +153,7 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
             maxX = ScrollRange.Reach(ov.Right - border.Left - gutL, portW);
             if (flowsLeft)
             {
-                minX = -ScrollRange.Reach(bb.Width - border.Right - gutR - ov.X, portW);
+                minX = 0 - ScrollRange.Reach(bb.Width - border.Right - gutR - ov.X, portW);
                 maxX = 0;
             }
         }
@@ -164,7 +164,7 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
             maxY = ScrollRange.Reach(ov.Bottom - border.Top, portH);
             if (flowsUp)
             {
-                minY = -ScrollRange.Reach(bb.Height - border.Bottom - gutB - ov.Y, portH);
+                minY = 0 - ScrollRange.Reach(bb.Height - border.Bottom - gutB - ov.Y, portH);
                 maxY = 0;
             }
         }
@@ -415,7 +415,7 @@ public sealed class ScrollState
         if (ViewportOverflow.StartsAtRight(fragments.Boxes))
         {
             // The page starts at the right edge: what lies past it cannot be reached, what lies to the left can (negative positions).
-            return new ScrollRange(-ScrollRange.Reach(portW - ov.X, portW), 0, 0, maxY);
+            return new ScrollRange(0 - ScrollRange.Reach(portW - ov.X, portW), 0, 0, maxY);
         }
 
         return new ScrollRange(0, ScrollRange.Reach(ov.Right, portW), 0, maxY);
