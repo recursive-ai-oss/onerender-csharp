@@ -315,6 +315,92 @@ public class CounterMutationTests
         }
     }
 
+    // A menu of plain items on a page that numbers its headings: nothing shows the items' count.
+    private const string Unshown = "h2{counter-increment:h}h2::before{content:counter(h) '. '}ul{list-style:none}.n::before{content:counter(list-item)}"
+        + ".q::before{content:open-quote}.num{list-style:decimal}";
+
+    [Fact]
+    public void ACountThatNothingShowsChangesInPlace()
+    {
+        (InteractivePage p, MutableDocument md) = Load(Unshown, "<h2>a</h2><ul id=list><li>a</li><li id=b>b</li></ul><div id=other></div><h2 id=last>b</h2>");
+        MutableNode list = Find(md, "list"), other = Find(md, "other");
+        list.InsertBefore(Element(md, "li", "first"), list.FirstChild);
+        AssertSameAsFresh(p, md, "insert first");
+        MutableNode menu = md.CreateElement("ul");
+        menu.AppendChild(Element(md, "li", "x"));
+        menu.AppendChild(Element(md, "li", "y"));
+        other.AppendChild(menu);
+        AssertSameAsFresh(p, md, "insert a list");
+        other.RemoveChild(menu);
+        AssertSameAsFresh(p, md, "remove the list");
+        list.RemoveChild(list.FirstChild);
+        AssertSameAsFresh(p, md, "remove an item");
+        list.InsertBefore(list.LastChild, list.FirstChild);
+        AssertSameAsFresh(p, md, "move");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+
+        // Once something shows the count, it is right.
+        Find(md, "b").SetAttribute("class", "n");
+        AssertSameAsFresh(p, md, "shown");
+        list.InsertBefore(Element(md, "li", "again"), list.FirstChild);
+        AssertSameAsFresh(p, md, "insert before the shown item");
+        list.RemoveChild(list.FirstChild);
+        AssertSameAsFresh(p, md, "remove before the shown item");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void RandomEditsOfUnshownAndShownCountsEqualAFreshPage(int seed)
+    {
+        (InteractivePage p, MutableDocument md) = Load(Unshown, "<h2>a</h2><ul id=list><li>a</li><li>b</li></ul><div id=other><ul><li>c</li></ul></div><div id=box></div><h2>b</h2>");
+        var random = new Random(seed);
+        string[] tags = ["li", "li", "ul", "ol", "div", "h2"], classes = ["", "", "", "n", "q", "num"], containers = ["list", "other", "box"];
+        for (int step = 0; step < 40; step++)
+        {
+            MutableNode box = Find(md, containers[random.Next(containers.Length)]);
+            var children = new List<MutableNode>();
+            for (MutableNode c = box.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                children.Add(c);
+            }
+
+            int what = random.Next(5);
+            if (what < 2 || children.Count == 0)
+            {
+                string tag = tags[random.Next(tags.Length)];
+                MutableNode made = tag is "ul" or "ol" ? md.CreateElement(tag) : Element(md, tag, "n" + step, ("class", classes[random.Next(classes.Length)]));
+                if (tag is "ul" or "ol")
+                {
+                    made.AppendChild(Element(md, "li", "i" + step, ("class", classes[random.Next(classes.Length)])));
+                }
+
+                box.InsertBefore(made, children.Count == 0 ? default : children[random.Next(children.Count)]);
+            }
+            else if (what == 2)
+            {
+                box.RemoveChild(children[random.Next(children.Count)]);
+            }
+            else if (what == 3)
+            {
+                MutableNode child = children[random.Next(children.Count)];
+                MutableNode to = Find(md, containers[random.Next(containers.Length)]);
+                if (child.GetAttribute("id") is null && !to.Equals(box))
+                {
+                    to.AppendChild(child);
+                }
+            }
+            else if (children[random.Next(children.Count)] is { Kind: NodeKind.Element } target)
+            {
+                target.SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step);
+        }
+    }
+
     [Fact]
     public void NamesThatOnlySpellCountingWordsStayInPlace()
     {

@@ -43,7 +43,7 @@ internal abstract class DeclarationSource
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0, SystemColorPalette? Palette = null, bool ForcedColors = false);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0, SystemColorPalette? Palette = null, bool ForcedColors = false, double RootGutterWidth = 0, double RootGutterHeight = 0);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -180,8 +180,9 @@ internal sealed partial class StyleComputer
             RootChRatio = env.RootChRatio,
             RootIcRatio = env.RootIcRatio,
             RootLineHeight = env.RootLineHeight,
-            ViewportWidth = env.ViewportWidth,
-            ViewportHeight = env.ViewportHeight,
+            // CSS Values 4 §6.1.2: scrollbars the root shows or keeps room for unconditionally come off the viewport-percentage lengths.
+            ViewportWidth = Math.Max(0, env.ViewportWidth - env.RootGutterWidth),
+            ViewportHeight = Math.Max(0, env.ViewportHeight - env.RootGutterHeight),
         };
         // font-size itself is computed in the parent's font, so its ex and ch come from the parent's face (CSS Values 4 §6.1.1).
         _parentCtx = WithFontRatios(_parentCtx, in _parent);
@@ -191,8 +192,8 @@ internal sealed partial class StyleComputer
             _parentCtx = _parentCtx with
             {
                 HasContainer = true,
-                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : env.ViewportWidth,
-                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : env.ViewportHeight,
+                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : _parentCtx.ViewportWidth,
+                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : _parentCtx.ViewportHeight,
                 VerticalWritingMode = hasParent && _parent.WritingMode != WritingModeKind.HorizontalTb,
             };
         }

@@ -94,6 +94,10 @@ public sealed class TextFontProvider : IFontProvider
 
         // A size or stretch beyond what a float holds (or one that rounds to 0) would be rejected by the request; clamp it first.
         double size = style.FontSize > 0 && double.IsFinite(style.FontSize) ? Math.Clamp(style.FontSize, 0.001, 1_000_000) : style.FontSize > 0 ? 1_000_000 : 0.001;
+        // Browsers shape and measure at the size cut down to 1/64 px (14.4px text is as wide as 14.390625px text), which decides where lines
+        // break when one only just fits.
+        double grid = Math.Floor((float)size * 64.0) / 64;
+        size = grid > 0 ? grid : size;
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
