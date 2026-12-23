@@ -1,6 +1,6 @@
 # user-select
 
-CSS Basic User Interface 4 §6.1. The engine computes the property and answers the used value; it never selects text itself, so a host that implements selection and copy reads the value per element.
+CSS Basic User Interface 4 §6.1. The engine computes the property and answers the used value; it selects text itself only when `InteractivePage.PointerSelectsText` is on (see [selection.md](selection.md)); otherwise a host that implements selection and copy reads the value per element.
 
 ## Computed value
 
