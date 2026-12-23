@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
+- Paged output and columns: a table row can be cut in the room that vertical alignment leaves in its cells, so a tall row starts under its header instead of leaving nearly empty pages; a row is no longer cut through the lines of a cell beside a shorter one.
 - `InteractivePage.InvalidateFrame` no longer throws `NullReferenceException` when the page around the frame was laid out again since its last repaint.
 - Printing and paged output: a repeated table footer could cover content on later pages (versions 1.7.0 to 1.11.0). A header or footer group now repeats only when it is at most a quarter of the page or column high, as CSS Tables 3 says, so taller groups are printed once and some documents take fewer pages.
 - Printing and paged output: a repeated table header is drawn over a row that goes on from the page before, where its room was left empty.

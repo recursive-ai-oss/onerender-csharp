@@ -420,7 +420,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // `li { text-align: match-parent }`.
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } li[dir] { text-align: inherit; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } li[dir] { text-align: inherit; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
 
     // HTML §15.3.8 keeps a hidden row, row group or column as a collapsed table part; the reference browser does not render it at all,
     // and one that an author gives another display (or hidden=until-found) is visible.

@@ -122,6 +122,56 @@ public class RepeatedTableRowsTests
         Assert.All(Enumerable.Range(0, 24), i => Assert.Matches($@"\brow{i}\b", all));
     }
 
+    // As browsers print: thead and tfoot avoid breaks inside, so one that is told not to is split over pages like other rows and is
+    // not repeated; so is a group made with display, which does not avoid them unless told to.
+    [Fact]
+    public void AHeaderThatDoesNotAvoidBreaksInsideIsSplitAndNotRepeated()
+    {
+        string html = Sized(100, 100, Rows(60)).Replace("</style>", "thead{break-inside:auto}</style>", StringComparison.Ordinal);
+        List<string> pages = Pages(html);
+
+        Assert.Single(pages, p => p.Contains("HEADCELL", StringComparison.Ordinal));
+        Assert.Equal(pages.Count, pages.Count(p => p.Contains("FOOTCELL", StringComparison.Ordinal)));
+
+        string tall = Sized(0, 0, Rows(5)).Replace("<thead><tr><td style='height:0px'>HEADCELL</td></tr></thead>",
+            "<thead style='break-inside:auto'>" + Rows(40).Replace("row", "head", StringComparison.Ordinal) + "</thead>", StringComparison.Ordinal);
+        Assert.Contains("head0", Pages(tall)[0], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("middle")]
+    [InlineData("bottom")]
+    public void ARowTallerThanThePageStartsUnderTheHeader(string align)
+    {
+        string html = Sized(100, 0, "<tr><td style='height:1500px'>tall</td></tr>").Replace("td{padding:0}", "td{padding:0;vertical-align:" + align + "}", StringComparison.Ordinal);
+        List<string> pages = Pages(html);
+
+        // Three pages for the row and the header, and at most one more for what is left of them.
+        Assert.InRange(pages.Count, 3, 4);
+        Assert.Contains("HEADCELL", pages[0], StringComparison.Ordinal);
+        Assert.All(pages.Take(3), p => Assert.Contains("HEADCELL", p, StringComparison.Ordinal));
+    }
+
+    // Room that is empty in one cell alone is no place to cut: the neighbour has lines there.
+    [Theory]
+    [InlineData("top")]
+    [InlineData("middle")]
+    [InlineData("bottom")]
+    public void ACellBesideAShortOneKeepsAllItsLines(string align)
+    {
+        string lines = string.Concat(Enumerable.Range(0, 40).Select(i => $"<div style='height:20px'>row{i}</div>"));
+        foreach (int before in new[] { 310, 590 })
+        {
+            string html = Sized(0, 0, $"<tr><td>{lines}</td><td><div style='height:20px'>short</div></td></tr>")
+                .Replace("<thead><tr><td style='height:0px'>HEADCELL</td></tr></thead><tfoot><tr><td style='height:0px'>FOOTCELL</td></tr></tfoot>", "", StringComparison.Ordinal)
+                .Replace("td{padding:0}", "td{padding:0;vertical-align:" + align + "}", StringComparison.Ordinal)
+                .Replace("<p>opening</p>", $"<div style='height:{before}px'></div>", StringComparison.Ordinal);
+            string all = string.Join("\n", Pages(html));
+
+            Assert.All(Enumerable.Range(0, 40), i => Assert.Matches($@"\brow{i}\b", all));
+        }
+    }
+
     private static string Rows(int n) => string.Concat(Enumerable.Range(0, n).Select(i => $"<tr><td style='height:20px'>row{i}</td></tr>"));
 
     private static string Groups(int head, int foot) =>
