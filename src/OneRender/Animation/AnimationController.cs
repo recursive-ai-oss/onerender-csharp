@@ -398,6 +398,27 @@ internal sealed partial class AnimationController : IStyleHolder
         return touched;
     }
 
+    // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
+    internal bool Revisit(StyledTree tree, List<int> nodes, double now)
+    {
+        bool touched = false;
+        foreach (int node in nodes)
+        {
+            int key = KeyOf(tree, node);
+            if (!IsAnimatable(tree.KindOf(node)) || (_effects.TryGetValue(key, out ElementEffects? already) && already.Stamp == _stamp))
+            {
+                continue;
+            }
+
+            bool had = already is not null;
+            RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
+            touched |= had || _effects.ContainsKey(key);
+        }
+
+        SortEvents();
+        return touched;
+    }
+
     // One element of Recalc. `previous` is the tree the page showed before (a full rebuild); otherwise, when `useOld` is set, `oldStyle`
     // is the node's style before the change (a restyle in place).
     private void RecalcNode(StyledTree tree, int i, StyledTree? previous, bool useOld, StyleId oldStyle, double now)

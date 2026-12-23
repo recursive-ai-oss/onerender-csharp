@@ -51,43 +51,43 @@ public sealed partial class HtmlPage
         }
 
         // What the old sheets said still counts: boxes and split text made under their rules are on the page now.
-        bool withBoxes = _rulesBuiltWithBoxes, lines = _lineRules, fileButton = _fileButtonRules, backdrop = _backdropRules;
+        bool withBoxes = _rulesBuiltWithBoxes, selectParts = _selectPartRules, lines = _lineRules, fileButton = _fileButtonRules, backdrop = _backdropRules;
         ReadPseudoRules(new StyleSource(after));
         _lineRules |= lines;
         _fileButtonRules |= fileButton;
         _backdropRules |= backdrop;
-        return withBoxes || _rulesBuiltWithBoxes ? "pseudo-elements built with the boxes" : null;
+        _selectPartRules |= selectParts;
+        return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
     }
 
-    // An element that names a keyframes rule which came, went or changed starts, stops or changes an animation although its style is the same.
-    private bool UsesChangedKeyframes(StyledTree st)
+    // An element that names a keyframes rule which came, went or changed is looked at again although its style is the same: it may start
+    // an animation now (CSS Animations 1 section 3). Running ones keep their keyframes, as they do when the page is built again.
+    private bool RevisitChangedKeyframes(StyledTree st, Animation.AnimationController motion, double now)
     {
         if (_changedKeyframes is not { Count: > 0 } changed)
         {
             return false;
         }
 
+        List<int>? named = null;
         for (int i = 0; i < st.Capacity; i++)
         {
-            if (st.IsFreeSlot(i))
+            if (st.IsFreeSlot(i) || !st.Styles[st.StyleOf(i)].HasAnimations)
             {
                 continue;
             }
 
-            ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
-            if (v.HasAnimations)
+            foreach (string? name in st.Styles[st.StyleOf(i)].AnimationName)
             {
-                foreach (string? name in v.AnimationName)
+                if (name is not null && changed.Contains(name))
                 {
-                    if (name is not null && changed.Contains(name))
-                    {
-                        return true;
-                    }
+                    (named ??= []).Add(i);
+                    break;
                 }
             }
         }
 
-        return false;
+        return named is not null && motion.Revisit(st, named, now);
     }
 
     private readonly record struct SheetRules(string Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)

@@ -465,9 +465,9 @@ public sealed partial class HtmlPage
             return Fail("too many changed styles");
         }
 
-        if (fullRestyle && Motion is not null && UsesChangedKeyframes(st))
+        if (fullRestyle && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
         {
-            return Fail("keyframes");
+            _updater.InvalidateBoxes();
         }
 
         // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a

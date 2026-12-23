@@ -39,6 +39,7 @@ public class SheetEditEqualityTests
         "@media (min-width:100px){#a{font-size:22px}}",
         "html{font-size:20px}.s{padding-left:1rem}",
         "rect{fill:#0f0}",
+        "select::picker(select){color:#123}::checkmark{color:#321}.s{color:#456}",
         "#tab td{border:3px solid #999;padding:5px}",
         "#sc::-webkit-scrollbar{width:4px}",
         "#a{position:relative;top:4px;opacity:.5;transform:translateX(3px)}",
@@ -103,6 +104,18 @@ public class SheetEditEqualityTests
             Same(p, md, "removed " + css);
             Assert.True(p.MutationRebuildCount == 0, css + ": " + p.LastMutationRebuildReason);
         }
+    }
+
+    [Fact]
+    public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
+    {
+        (MutableDocument md, InteractivePage p) = Make();
+        MutableNode head = md.DocumentElement.FirstChild;
+        head.AppendChild(Sheet(md, "#a{animation:late 10s linear}"));
+        Same(p, md, "named");
+        head.AppendChild(Sheet(md, "@keyframes late{from{width:20px}to{width:60px}}"));
+        Same(p, md, "keyframes added");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
     [Theory]
