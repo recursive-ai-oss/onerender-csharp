@@ -152,6 +152,7 @@ internal sealed partial class AnimationController
                 RestoreFollowers(tree, e);
                 BuildFollowers(tree, e, n);
                 PropagateToFollowers(tree, tree.Styles, e);
+                ResolveCustomFollowers(tree, e);
             }
         }
     }
@@ -309,6 +310,32 @@ internal sealed partial class AnimationController
                 table.CopyProperty(inherited[i], ref target, in source);
             }
         }
+    }
+
+    // The cascaded values of a node whose row holds animated ones: an element with effects, or a follower of one.
+    internal bool TryGetCascaded(StyledTree tree, int node, out ComputedValues cascaded)
+    {
+        if (_effects.Count != 0)
+        {
+            if (_effects.TryGetValue(KeyOf(tree, node), out ElementEffects? own) && own.HasRow)
+            {
+                cascaded = own.Base;
+                return true;
+            }
+
+            for (int a = tree.ParentOf(node); a >= 0; a = tree.ParentOf(a))
+            {
+                if (_effects.TryGetValue(KeyOf(tree, a), out ElementEffects? e) && Array.IndexOf(e.FollowerNodes, node) is int f and >= 0
+                    && e.FollowerRows[f].Equals(tree.StyleOf(node)))
+                {
+                    cascaded = tree.Styles[e.FollowerOriginals[f]];
+                    return true;
+                }
+            }
+        }
+
+        cascaded = default;
+        return false;
     }
 
     /// <summary>
