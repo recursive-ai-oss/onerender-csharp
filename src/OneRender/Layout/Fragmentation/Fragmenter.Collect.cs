@@ -869,7 +869,7 @@ internal sealed partial class Fragmenter
             Insets tb = _t.BorderOf(tw.Frag), tp = _t.PaddingOf(tw.Frag);
             gapTop = tw.PrevFrag >= 0 ? tw.PrevBottom : tw.Top;
             // The margins between the captions are not room for content: only what lies beyond the larger of them is.
-            double margin = Math.Max(0, MarginPx(v.MarginTop, tw.ContentW));
+            double margin = Math.Max(0, BlockMargin(v.MarginTop, tw.ContentW));
             if (tw.PrevFrag >= 0)
             {
                 margin = Math.Max(margin, MarginPx(_boxes.Make(_t.BoxOf(tw.PrevFrag)).Values.MarginBottom, tw.ContentW));

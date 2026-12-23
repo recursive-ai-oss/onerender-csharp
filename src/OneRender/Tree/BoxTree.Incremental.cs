@@ -26,6 +26,16 @@ public sealed partial class BoxTree
     internal const byte HazardColumns = 2;
     internal const byte HazardTable = 4;
 
+    // The two below say that what is out of flow reaches outside the subtree; HazardOutOfFlow alone says only that something in it is out of flow.
+    // An absolutely positioned box whose containing block lies above the subtree: cleared at a box that is that containing block.
+    private const byte HazardLooseAbsolute = 8;
+
+    // A float, a fixed, anchored or top-layer box: never cleared.
+    private const byte HazardLoose = 16;
+
+    /// <summary>True when layout of the subtree of a box with these hazards depends on nothing outside it and changes nothing outside it.</summary>
+    internal static bool SelfContained(byte hazard) => (hazard & ~HazardOutOfFlow) == 0;
+
     private const int MaxTouched = 4096;
     private int[] _touched = new int[64];
     private bool[] _touchedByText = new bool[64];
@@ -265,13 +275,7 @@ public sealed partial class BoxTree
         for (int i = n - 1; i >= 0; i--)
         {
             int b = _order[i];
-            byte h = OwnHazard(b);
-            for (int c = _first[b]; c >= 0; c = _next[c])
-            {
-                h |= _hazard[c];
-            }
-
-            _hazard[b] = h;
+            _hazard[b] = SubtreeHazard(b);
         }
     }
 
@@ -287,6 +291,37 @@ public sealed partial class BoxTree
         }
     }
 
+    // The hazards of a box from its own style and those of its children, which are up to date.
+    private byte SubtreeHazard(int b)
+    {
+        byte below = 0;
+        for (int c = _first[b]; c >= 0; c = _next[c])
+        {
+            below |= _hazard[c];
+        }
+
+        if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(b))
+        {
+            below = (byte)(below & ~HazardLooseAbsolute);
+        }
+
+        return (byte)(below | OwnHazard(b));
+    }
+
+    // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
+    // decides it. Inline boxes and table parts are left out: the hazard is then cleared at a block around them.
+    private bool HoldsAbsolutes(int b)
+    {
+        if ((BoxKind)_kind[b] != BoxKind.Container
+            || (FormattingContext)_ctx[b] is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid))
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
+        return v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && b != 0);
+    }
+
     private byte OwnHazard(int b)
     {
         BoxKind kind = (BoxKind)_kind[b];
@@ -297,9 +332,14 @@ public sealed partial class BoxTree
 
         ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
         byte h = 0;
-        if (v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed)
+        if (v.Floating != FloatKind.None || v.Position == PositionKind.Fixed)
         {
-            h |= HazardOutOfFlow;
+            h |= HazardOutOfFlow | HazardLoose;
+        }
+        else if (v.Position == PositionKind.Absolute)
+        {
+            // An anchored box is placed by boxes elsewhere, and a box in the top layer by the viewport.
+            h |= (byte)(HazardOutOfFlow | (v.AnchorData is null && v.TopLayerOrder == 0 ? HazardLooseAbsolute : HazardLoose));
         }
 
         if (v.IsMulticol)
@@ -507,8 +547,7 @@ public sealed partial class BoxTree
         {
             keepsFlow = SameFlowPlacement(in Styled.Styles[new StyleId(_style[box])], in Styled.Styles[sid]);
             _style[box] = sid.Index;
-            byte own = OwnHazard(box);
-            UpdateHazard(box, own);
+            UpdateHazard(box);
         }
 
         if (layout)
@@ -519,16 +558,11 @@ public sealed partial class BoxTree
         RefreshAnonymousBelow(box, layout);
     }
 
-    private void UpdateHazard(int box, byte own)
+    private void UpdateHazard(int box)
     {
         for (int b = box; b >= 0; b = _parent[b])
         {
-            byte h = b == box ? own : OwnHazard(b);
-            for (int c = _first[b]; c >= 0; c = _next[c])
-            {
-                h |= _hazard[c];
-            }
-
+            byte h = SubtreeHazard(b);
             if (_hazard[b] == h)
             {
                 return;

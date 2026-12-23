@@ -27,9 +27,9 @@ public sealed partial class BlockLayoutEngine
             BorderOf(in tv, 1, out _, out L.Br);
             BorderOf(in tv, 2, out _, out L.Bb);
             BorderOf(in tv, 3, out _, out L.Bl);
-            L.Pt = Pad(tv.PaddingTop, basis);
+            L.Pt = BlockPad(tv.PaddingTop, basis);
             L.Pr = Pad(tv.PaddingRight, basis);
-            L.Pb = Pad(tv.PaddingBottom, basis);
+            L.Pb = BlockPad(tv.PaddingBottom, basis);
             L.Pl = Pad(tv.PaddingLeft, basis);
             L.SpacingH = tv.BorderSpacingH;
             L.SpacingV = tv.BorderSpacingV;

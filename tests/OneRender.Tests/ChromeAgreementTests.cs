@@ -1,3 +1,5 @@
+using System.Linq;
+using OneRender.Interaction;
 using System.Collections.Generic;
 using OneRender.Image;
 using Xunit;
@@ -20,6 +22,28 @@ public class ChromeAgreementTests
         }
 
         return map;
+    }
+
+    // CSS Inline 3 §2.2 and CSS2 §9.3: neither an empty inline box nor an absolutely positioned one makes a line box, so the margins
+    // around them adjoin.
+    [Theory]
+    [InlineData("<a></a><div style='position:fixed'>x</div>")]
+    [InlineData("<a></a><div style='position:absolute'><span>x</span></div>")]
+    public void AnEmptyInlineBesideAPositionedBoxLetsMarginsCollapse(string content)
+    {
+        InteractivePage p = Ix.Page("<div style='display:flow-root'><div style='margin-top:8px'>" + content + "<div id=c style='margin-top:8px;height:5px'></div></div></div>");
+        Assert.Equal(8, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Y);
+    }
+
+    // Top and bottom margins and padding are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
+    [Theory]
+    [InlineData("height:1px;margin-bottom:10.656px", 1164.0625)]
+    [InlineData("padding-top:0.666em", 1064.0625)]
+    [InlineData("height:1px;margin-bottom:-0.3px", 70.3125)]
+    public void WrittenLengthsAreCutToTheGrid(string declarations, double height)
+    {
+        InteractivePage p = Ix.Page("<div id=a style='display:flow-root'>" + string.Concat(Enumerable.Repeat("<div style='" + declarations + "'></div>", 100)) + "</div>");
+        Assert.Equal(height, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Height, 6);
     }
 
     // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length goes to the nearest step, halves up.
