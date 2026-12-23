@@ -1017,22 +1017,8 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.Button:
                 // HTML §15.5.2: the button's anonymous content box takes the button's inner display type, so a flex or grid button
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
-                if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
-                {
-                    // Padding stands in for the centring of one line of text; an element in it, whose height may be a
-                    // percentage of the button's content height, is centred by layout instead, once its own height is known.
-                    bool elementContent = false;
-                    for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
-                    {
-                        elementContent = c.IsElement;
-                    }
-
-                    if (!elementContent)
-                    {
-                        CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
-                    }
-                }
-                else if (v.Display.IsBlockLevel && v.Width.IsAuto)
+                // What is in a button, generated content included, is centred by layout once its height is known.
+                if (v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes && v.Display.IsBlockLevel && v.Width.IsAuto)
                 {
                     // HTML §15.5.2: a button whose inline-size is auto takes the fit-content inline size, also as a block-level flex or grid container.
                     v.Width = new Length(LengthKind.FitContent, 0);

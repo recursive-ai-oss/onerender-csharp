@@ -90,8 +90,9 @@ public class TouchTapCommitTests
         // The host shows what the listeners changed, or what its own timers did, before the finger lifts.
         if (editOn == "between")
         {
+            // A counter style rule builds the page again; plain rules are taken in place.
             MutableNode st = doc.CreateElement("style");
-            st.AppendChild(doc.CreateTextNode("#box{background:#eee}"));
+            st.AppendChild(doc.CreateTextNode("#box{background:#eee}@counter-style tick{system:cyclic;symbols:x}"));
             box.Parent.PrependChild(st);
             box.Parent.InsertBefore(doc.CreateElement("div"), box);
         }

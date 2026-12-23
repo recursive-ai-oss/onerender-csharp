@@ -113,8 +113,9 @@ public class CommitInDispatchTests
             Seen("button", e);
             if (rebuild == "style")
             {
+                // A counter style rule builds the page again; plain rules are taken in place.
                 MutableNode st = doc.CreateElement("style");
-                st.AppendChild(doc.CreateTextNode(DialogCss));
+                st.AppendChild(doc.CreateTextNode(DialogCss + "@counter-style tick{system:cyclic;symbols:x}"));
                 Tag(doc.Root, "head").AppendChild(st);
             }
             else if (rebuild == "type")
