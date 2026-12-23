@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - A change inside an absolutely positioned box that leaves the box the size it was lays out that box alone.
 - In a textarea, Home and End at the end of a line or on an empty line stay on that line: they went to another one.
