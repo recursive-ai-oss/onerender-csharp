@@ -237,7 +237,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             {
                 // What a later pass would measure again with the same result is kept: everything but the boxes whose bars changed and those
                 // around them. A pass that was repeated with hints for columns or anchors measured under different ones.
-                if (pass > 0 && KeepMeasuresAcrossPasses && !_passRepeated)
+                if ((pass > 0 || retried) && KeepMeasuresAcrossPasses && !_passRepeated)
                 {
                     KeepMeasures(boxes);
                 }
@@ -258,8 +258,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
                     guessed = false;
                     if (!GuessHeld(boxes, in input, output))
                     {
-                        // Start over as if nothing had been guessed.
-                        _passRepeated = true;
+                        // Start over as if nothing had been guessed. What was measured stands, as between any two scrollbar passes.
                         pass = -1;
                         retried = true;
                         _memoValid = false;
