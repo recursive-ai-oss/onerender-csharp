@@ -694,6 +694,8 @@ public sealed partial class HtmlFrontEnd
         bool dark = v.DarkScheme;
         v.BoxSizing = BoxSizingKind.BorderBox;
         double fz = v.Zoom;
+        // As on any button, the line is a normal one whatever the control's own line-height is (observed in Chrome).
+        v.LineHeight = Length.Normal;
         v.PaddingTop = v.PaddingBottom = Length.FromPx(fz);
         v.PaddingLeft = v.PaddingRight = Length.FromPx(6 * fz);
         v.MarginRight = Length.FromPx(4 * fz);
@@ -760,6 +762,11 @@ public sealed partial class HtmlFrontEnd
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-left")) { v.PaddingLeft = pr.PaddingLeft; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "padding-right")) { v.PaddingRight = pr.PaddingRight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-right")) { v.MarginRight = pr.MarginRight; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-left")) { v.MarginLeft = pr.MarginLeft; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-top")) { v.MarginTop = pr.MarginTop; }
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "margin-bottom")) { v.MarginBottom = pr.MarginBottom; }
+            // line-height is inherited, so only a value that differs from the input's own was set on the button.
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "line-height") && !pr.LineHeight.Equals(table[owner].LineHeight)) { v.LineHeight = pr.LineHeight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-size")) { v.FontSize = pr.FontSize; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-weight")) { v.FontWeight = pr.FontWeight; }
             if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "font-family")) { v.FontFamily = pr.FontFamily; }
@@ -1005,6 +1012,12 @@ public sealed partial class HtmlFrontEnd
                 AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
                 break;
             case ControlKind.ButtonInput:
+                // While it keeps the native look, a button input takes no line-height (observed in Chrome).
+                if (native)
+                {
+                    v.LineHeight = Length.Normal;
+                }
+
                 // The line a button keeps when its value is empty is content height: a specified height overrides it.
                 if (v.MinHeight.IsAuto && v.Height.IsAuto)
                 {
@@ -1027,14 +1040,23 @@ public sealed partial class HtmlFrontEnd
                 break;
             case ControlKind.Checkbox:
             case ControlKind.Radio:
-                if (native)
+                // Only appearance: none takes the widget away: an author's border or background leaves it, and padding never applies to it
+                // (observed in Chrome).
+                if (v.Appearance != AppearanceKind.None)
                 {
                     // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
+                    v.PaddingTop = v.PaddingRight = v.PaddingBottom = v.PaddingLeft = Length.Zero;
+                    v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
                     bool autoSize = v.Height.IsAuto;
                     SetContentWidth(ref v, 13 * v.Zoom, borderBox);
                     SetContentHeight(ref v, 13 * v.Zoom, borderBox);
                     v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
+                }
+                else if (v.Width.IsAuto && v.Display.IsBlockLevel)
+                {
+                    // A field's automatic width is its content's, also as a block; a plain checkbox has none.
+                    v.Width = new Length(LengthKind.FitContent, 0);
                 }
 
                 break;
@@ -1132,7 +1154,7 @@ public sealed partial class HtmlFrontEnd
         StampControl(element, kind, ref v);
         if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.SelectMenu or ControlKind.Temporal)
         {
-            v.InnerBaseline = InnerBaselineOf(fonts, in v, kind == ControlKind.SelectMenu);
+            v.InnerBaseline = InnerBaselineOf(fonts, in v, kind == ControlKind.SelectMenu && (native || !HasLineHeight(in v)));
         }
 
         return table.Derive(style, in v);
@@ -1579,6 +1601,11 @@ public sealed partial class HtmlFrontEnd
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text
     // rounded up plus those 20 px. The height is the rounded ascent and descent plus 2 px of padding inside the borders.
+    private static bool HasLineHeight(in ComputedValues v) => v.LineHeight.Kind is LengthKind.Number or LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+
+    private static double MenulistLine(Layout.IFontProvider? fonts, in ComputedValues v) =>
+        HasLineHeight(in v) ? FormMetrics.UsedLineHeight(fonts, in v) : FormMetrics.LineSpacing(fonts, in v, withGap: false);
+
     private void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
@@ -1607,7 +1634,8 @@ public sealed partial class HtmlFrontEnd
         }
 
         double inner = Math.Ceiling(widest);
-        double line = FormMetrics.LineSpacing(fonts, in v, withGap: false);
+        // The widget keeps a normal line whatever line-height says; with appearance none line-height applies (observed in Chrome).
+        double line = native ? FormMetrics.LineSpacing(fonts, in v, withGap: false) : MenulistLine(fonts, in v);
         if (native)
         {
             // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
