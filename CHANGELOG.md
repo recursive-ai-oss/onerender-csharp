@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page that uses counters takes a list added or removed in place when nothing shows the items' count, instead of being built again.
 - `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
 - A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.

@@ -8,8 +8,9 @@ namespace OneRender.Tree;
 // that counts where it is, counting what it did, leaves every value as it was.
 public sealed partial class HtmlFrontEnd
 {
-    // Styled nodes whose building set, changed or read a counter or a quotation depth. A reused slot is cleared when its new node is made.
-    private readonly HashSet<int> _counted = [];
+    // Styled nodes whose building set, changed or read a counter or a quotation depth, with what it touched (GeneratedContent's name bits).
+    // A reused slot is cleared when its new node is made.
+    private readonly Dictionary<int, ulong> _counted = [];
 
     /// <summary>
     /// Whether a change that leaves the counting alone can be applied to the built page. Strings and target references read text from
@@ -20,21 +21,36 @@ public sealed partial class HtmlFrontEnd
     /// <summary>Whether quotation marks are generated, whose characters follow the language of the content around them.</summary>
     internal bool UsesQuotes => (_use & SheetUse.Quotes) != 0;
 
-    /// <summary>Set by <see cref="BuildSubtree"/> when what it built counts, which only a full build numbers correctly.</summary>
+    /// <summary>
+    /// Set by <see cref="BuildSubtree"/> when what it built shows a counter or a quotation mark, or changes one that is shown, which only a
+    /// full build numbers correctly. A count that nothing shows (the items of a list without numbers) does not matter.
+    /// </summary>
     internal bool CountedInSubtree { get; private set; }
 
     private int CounterUses => _gc?.Uses ?? 0;
 
-    private void NoteCounted(int idx, int usesBefore)
+    private ulong BeginCounting() => _gc?.BeginCounting() ?? 0;
+
+    private ulong NoteCounted(int idx, int usesBefore, ulong outer)
     {
+        ulong touched = _gc?.EndCounting(outer) ?? 0;
         if (CounterUses != usesBefore)
         {
-            _counted.Add(idx);
+            _counted[idx] = _counted.GetValueOrDefault(idx) | touched;
         }
+
+        return touched;
     }
 
-    /// <summary>Whether a styled node or anything under it counts.</summary>
-    internal bool SubtreeCounts(int idx)
+    private ulong ShownNames => _gc?.ReadNames ?? 0;
+
+    /// <summary>Whether taking a styled node and everything under it away changes a count that is shown.</summary>
+    internal bool RemovalShows(int idx) => SubtreeTouches(idx, ShownNames);
+
+    /// <summary>Whether moving a styled node can change what is shown: it shows a count itself, or changes one that is shown.</summary>
+    internal bool MoveShows(int idx) => SubtreeTouches(idx, ShownNames | GeneratedContent.ReadsFlag);
+
+    private bool SubtreeTouches(int idx, ulong names)
     {
         if (_counted.Count == 0)
         {
@@ -43,7 +59,7 @@ public sealed partial class HtmlFrontEnd
 
         for (int n = idx; n >= 0;)
         {
-            if (_counted.Contains(n))
+            if (_counted.TryGetValue(n, out ulong touched) && (touched & names) != 0)
             {
                 return true;
             }
