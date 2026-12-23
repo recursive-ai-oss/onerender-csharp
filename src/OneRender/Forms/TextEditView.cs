@@ -56,12 +56,12 @@ public sealed class TextEditView
     /// <param name="textLength">The length of the field's text.</param>
     internal void FollowCaret(TextGeometry g, int textLength)
     {
-        if (Multiline || !g.TryContentRect(out Rect content))
+        if (Multiline || KeepScroll || !g.TryContentRect(out Rect content))
         {
             return;
         }
 
-        if (g.TryCaret(RevealOffset >= 0 ? RevealOffset : CaretOffset, out double cx, out _, out _) && g.TryCaret(textLength, out double endX, out _, out _))
+        if (g.TryCaret(CaretOffset, out double cx, out _, out _) && g.TryCaret(textLength, out double endX, out _, out _))
         {
             double sx = ScrollX;
             double local = cx - content.X, total = endX - content.X, w = content.Width;
@@ -80,8 +80,8 @@ public sealed class TextEditView
         }
     }
 
-    // Where the window onto the text goes instead of the caret: the start of a range a script selected, which is what browsers reveal.
-    internal int RevealOffset { get; set; } = -1;
+    // A selection a script made leaves the window onto the text where it is, as browsers do, until the user moves the caret.
+    internal bool KeepScroll { get; set; }
 
     /// <summary>The selection highlight color. Default Chrome's light-scheme selection blue.</summary>
     public PaintColor SelectionBackground { get; set; } = new(51 / 255f, 103 / 255f, 209 / 255f, 1f);

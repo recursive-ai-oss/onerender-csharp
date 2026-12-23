@@ -202,7 +202,7 @@ internal sealed class TextEditSession
         TextEditView w = View;
         int caret = Composing ? ReplaceStart + _preeditCaret : Editor.Focus;
         w.CaretOffset = caret;
-        w.RevealOffset = -1;
+        w.KeepScroll = false;
         w.SelectionStart = Composing ? caret : ToDisplay(Editor.Start);
         w.SelectionEnd = Composing ? caret : ToDisplay(Editor.End);
         w.CompositionStart = Composing ? ReplaceStart : -1;

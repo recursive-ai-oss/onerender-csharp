@@ -132,7 +132,9 @@ public sealed partial class Painter
 
     // The window onto a single-line field may be scrolled so that the end of the text is 1 px past its edge; the caret is drawn inside it.
     private static double CaretInWindow(in TextGeometry g, TextEditView e, double x) =>
-        !e.Multiline && g.TryContentRect(out Rect content) ? Math.Min(x, content.X + e.ScrollX + content.Width - 1) : x;
+        !e.Multiline && g.TryContentRect(out Rect content) && x - content.X - e.ScrollX <= content.Width + 1
+            ? Math.Min(x, content.X + e.ScrollX + content.Width - 1)
+            : x;
 
     private RectF CaretRectOf(double x, double y, double h)
     {

@@ -554,7 +554,7 @@ public sealed partial class InteractivePage
         int anchor = s.Editor.Anchor, focus = s.Editor.Focus;
         s.Editor.Select(start, end);
         s.UpdateView(_lastTime);
-        s.View.RevealOffset = s.Editor.IsCollapsed ? -1 : s.Editor.Start;
+        s.View.KeepScroll = true;
         bool changed = anchor != s.Editor.Anchor || focus != s.Editor.Focus;
         InputOutcome outcome = control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
         if (changed && fireSelectEvent)
