@@ -43,9 +43,6 @@ internal sealed class PipelineUpdater
     /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
     internal int ContainedLayouts => _engine.ContainedLayouts;
 
-    /// <summary>How many of them were of a box whose size the layout had to check.</summary>
-    internal int VerifiedLayouts => _engine.VerifiedLayouts;
-
     /// <summary>How many of those gave their box another outer size, with the boxes around it moved and resized without a layout of their own.</summary>
     internal int ShiftedLayouts => _engine.ShiftedLayouts;
 

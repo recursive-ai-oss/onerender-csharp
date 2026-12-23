@@ -96,7 +96,7 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
-            bool laid = LayoutContained(boxes, in input, output, cancellationToken) || TryLayoutVerified(boxes, in input, output);
+            bool laid = LayoutContained(boxes, in input, output, cancellationToken);
             if (laid)
             {
                 _layoutSerial++;
@@ -221,19 +221,6 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        if (SpliceAlone(boxes, in input, output, b))
-        {
-            return true;
-        }
-
-        string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
-        return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } refused && refused.StartsWith("outer size", StringComparison.Ordinal) ? refused : earlier);
-    }
-
-    // Lays <paramref name="b"/> out alone at the width it has and writes the result over its old fragments when everything about it that the
-    // boxes around could read came out as it was. False, with the published tree untouched, when it did not.
-    private bool SpliceAlone(BoxTree boxes, in LayoutInput input, FragmentTree output, Box b)
-    {
         int dst = output.FirstFragmentOfBox(b.Index);
         if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index)
         {
@@ -304,7 +291,8 @@ public sealed partial class BlockLayoutEngine
         if (!ok)
         {
             RevertBars(boxes);
-            return false;
+            string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
+            return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : earlier);
         }
 
         if (reshaped)
