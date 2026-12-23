@@ -1012,6 +1012,12 @@ public sealed partial class HtmlFrontEnd
                 AdjustTemporal(element, ref v, fonts, borderBox, TemporalInputs.TypeOf(element));
                 break;
             case ControlKind.ButtonInput:
+                // While it keeps the native look, a button input takes no line-height (observed in Chrome).
+                if (native)
+                {
+                    v.LineHeight = Length.Normal;
+                }
+
                 // The line a button keeps when its value is empty is content height: a specified height overrides it.
                 if (v.MinHeight.IsAuto && v.Height.IsAuto)
                 {
@@ -1034,14 +1040,23 @@ public sealed partial class HtmlFrontEnd
                 break;
             case ControlKind.Checkbox:
             case ControlKind.Radio:
-                if (native)
+                // Only appearance: none takes the widget away: an author's border or background leaves it, and padding never applies to it
+                // (observed in Chrome).
+                if (v.Appearance != AppearanceKind.None)
                 {
                     // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
+                    v.PaddingTop = v.PaddingRight = v.PaddingBottom = v.PaddingLeft = Length.Zero;
+                    v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
                     bool autoSize = v.Height.IsAuto;
                     SetContentWidth(ref v, 13 * v.Zoom, borderBox);
                     SetContentHeight(ref v, 13 * v.Zoom, borderBox);
                     v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
+                }
+                else if (v.Width.IsAuto && v.Display.IsBlockLevel)
+                {
+                    // A field's automatic width is its content's, also as a block; a plain checkbox has none.
+                    v.Width = new Length(LengthKind.FitContent, 0);
                 }
 
                 break;

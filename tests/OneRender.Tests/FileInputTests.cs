@@ -60,4 +60,25 @@ public class FileInputTests
         Assert.False(plain.AsSpan().SequenceEqual(disabled));
         Assert.False(Render("multiple").AsSpan().SequenceEqual(plain));
     }
+
+    // Chrome: padding and borders do not apply to a native checkbox, and line-height does not apply to a native button input.
+    [Theory]
+    [InlineData("<input type=checkbox id=f style='padding:6px;border:2px solid'>", 13, 13)]
+    [InlineData("<input type=radio id=f style='display:block;width:30px;padding:6px 12px'>", 30, 13)]
+    [InlineData("<input type=submit id=f value='' style='font:16px sans-serif;line-height:40px;height:auto;width:40px'>", 40, 24)]
+    public void WidgetsIgnoreWhatTheNativeLookDoesNotTake(string html, double width, double height)
+    {
+        InteractivePage p = Ix.Page("<div>" + html + "</div>", 600, 200);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "f"));
+        Assert.Equal(width, r.Width, 0.6);
+        Assert.Equal(height, r.Height, 1.1);
+    }
+
+    // Chrome: a block-level field gives the inline-block around it the baseline of its text.
+    [Fact]
+    public void ABlockFieldGivesItsInlineBlockABaseline()
+    {
+        InteractivePage p = Ix.Page("<div id=f style='font:16px/24px sans-serif'><div style='display:inline-block'><input style='display:block;font:inherit;padding:6px;border:1px solid'></div></div>", 600, 200);
+        Assert.Equal(38, p.Layout.GetBoundingClientRect(Ix.Id(p, "f")).Height, 0.6);
+    }
 }
