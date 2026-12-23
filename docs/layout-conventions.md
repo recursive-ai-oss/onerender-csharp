@@ -68,6 +68,8 @@ Evidence: thirteen probe pages (float above, float reaching, margins 0/1/10/40, 
 
 ## Geometry grid
 
+**A number line height scales the font size on the grid.** For `line-height: <number>` the used font size is first rounded to the nearest 1/64 px, then multiplied, then cut: at 11.9 px, `1.5` gives 1143/64 px while `17.85px`, `150%` and `1.5em` give 1142/64 px (measured in the reference browser with single lines and 100-line blocks). A results list of fifty entries in such a small size is more than 1 px off without it.
+
 **Line heights are cut to 1/64 px.** A used `line-height` that is not a whole number of 1/64 px (1.6 × 16 px = 25.6 px) is rounded down to the 1/64 px grid before the line box is built: 25.59375 px, not 25.6. Three such lines are 76.78125 px; without the rule they are 76.8 px, and over a long page the 0.02 px per paragraph adds up to whole pixels (the `report` and `statement` templates were off from the first mismatching paragraph to the end). Other lengths are not quantized: after this rule `templates` agrees with the browser to the tolerance everywhere else, so the engine keeps doubles. `LayoutUnits.Floor` is the one place the grid is written.
 
 Evidence: `testdata/templates/report` (Carlito 16 px / 1.6 inside `p`: browser heights 76.78 for three lines, 25.59 per `li`), `testdata/templates/statement`; before the rule 1,117 and 330 elements of the two templates were off, after it none.
