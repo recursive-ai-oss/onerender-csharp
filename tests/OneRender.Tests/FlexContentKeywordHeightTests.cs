@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.TestSupport;
 using Xunit;
 
