@@ -242,7 +242,7 @@ public sealed partial class InteractivePage
         }
 
         int scratch = 0, apply = 0;
-        bool topLayerChanged = false, onlyValues = true;
+        bool topLayerChanged = false, rebuild = false, onlyRemovals = true;
         for (int i = 0; i < _domForm.Count; i++)
         {
             FormStateChange c = _domForm[i];
@@ -268,18 +268,17 @@ public sealed partial class InteractivePage
                     }
                     else if (FocusRules.IsHtml(page, "option"))
                     {
-                        bool on = c.Value ?? FocusRules.HasAttribute(page, "selected");
-                        bool now = _page.Form.TryGetSelected(page, out bool s) ? s : FocusRules.HasAttribute(page, "selected");
-                        if (c.Value is null)
+                        bool now = IsOptionSelectedCore(page);
+                        if (c.Value is { } chosen)
                         {
-                            _page.Form.ClearSelected(page);
+                            _page.Form.SetSelected(page, chosen);
                         }
                         else
                         {
-                            _page.Form.SetSelected(page, on);
+                            _page.Form.ClearSelected(page);
                         }
 
-                        if (now != on)
+                        if (now != IsOptionSelectedCore(page))
                         {
                             AddScratch(ref scratch, page);
                             Node owner = page.Parent;
@@ -302,7 +301,9 @@ public sealed partial class InteractivePage
                 case FormStateKind.PopoverOpen:
                 case FormStateKind.Modal:
                     AddApply(ref apply, new FormStateChange(InSnapshot(page), c.Kind, c.Value));
-                    onlyValues = false;
+
+                    // The document reports every kind of an element that changed; only one with a value can set something new.
+                    onlyRemovals &= c.Value is null;
                     if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
                     {
                         // An element is in the top layer while it is a showing popover or a modal; a report about one of the two says nothing of the other.
@@ -323,7 +324,7 @@ public sealed partial class InteractivePage
 
                     break;
                 case FormStateKind.Value:
-                    if (IsEditableText(page) && TakeDocumentValue(page, c.Text, ref scratch))
+                    if (IsEditableText(page) ? TakeDocumentValue(page, c.Text, ref scratch) : TakeHeldValue(page, c.Text, ref scratch, ref rebuild))
                     {
                         // The cascade hears of it too, for :placeholder-shown, :valid and the rest that read the value.
                         AddApply(ref apply, FormStateChange.InputValue(InSnapshot(page), c.Text));
@@ -333,7 +334,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (scratch == 0 && apply == 0)
+        if (scratch == 0 && apply == 0 && !rebuild)
         {
             return InputOutcome.None;
         }
@@ -350,7 +351,7 @@ public sealed partial class InteractivePage
             LiveDocumentStyles live = EnsureLive();
             live.ApplyFormState(new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
             _viewStale = true;
-            if (onlyValues && scratch == 0 && !topLayerChanged && live.ChangedElementIndices.Length == 0)
+            if (onlyRemovals && scratch == 0 && !rebuild && !topLayerChanged && live.ChangedElementIndices.Length == 0)
             {
                 // What the user typed, coming back from the document: the page shows it already.
                 return InputOutcome.None;
@@ -362,7 +363,7 @@ public sealed partial class InteractivePage
             StyleFormState(scratch);
         }
 
-        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged);
+        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
         for (int i = 0; i < scratch; i++)
         {
             if (IsEditableText(_formScratch[i]))
@@ -403,6 +404,7 @@ public sealed partial class InteractivePage
 
         s.DocumentValue = value;
         string shown = value ?? HtmlFrontEnd.InitialValue(control, HtmlFrontEnd.Classify(control));
+        s.CascadeEmpty = shown.Length == 0;
         if (s.Editor.Text.SequenceEqual(shown))
         {
             return true;
@@ -433,7 +435,22 @@ public sealed partial class InteractivePage
     // (HTML §4.10.5.5: the value changes, and the dirty value flag is set, before the input event).
     private void PublishValue(Node control)
     {
-        if (_mutable is null || !IsEditableText(control) || !_page.Form.TryGetText(control, out TextEditSession? s))
+        if (_mutable is null || control.IsNull)
+        {
+            return;
+        }
+
+        if (!IsEditableText(control))
+        {
+            if (HeldValueOf(control) is { } held && _bridge.ToMutable(control) is { IsNull: false } target)
+            {
+                WriteHeld(target, control, held);
+            }
+
+            return;
+        }
+
+        if (!_page.Form.TryGetText(control, out TextEditSession? s))
         {
             return;
         }
@@ -446,6 +463,150 @@ public sealed partial class InteractivePage
         }
 
         WriteValue(m, s);
+    }
+
+    // Writes what the user chose in the options and ranges of the scratch list to the mutable document, as PublishValue does for text.
+    private void PublishChoices(int count)
+    {
+        if (_mutable is null)
+        {
+            return;
+        }
+
+        // Deselections first: selecting an option of a drop-down deselects the others on the document by itself.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                Node n = _formScratch[i];
+                if (FocusRules.IsHtml(n, "option"))
+                {
+                    bool want = IsOptionSelectedCore(n);
+                    if (want == (pass == 1) && _bridge.ToMutable(n) is { IsNull: false } m && m.Checked != want)
+                    {
+                        m.Checked = want;
+                    }
+                }
+                else if (pass == 0 && IsRange(n))
+                {
+                    PublishValue(n);
+                }
+            }
+        }
+    }
+
+    // The value of a control that has a value and no text editing session: a range, a date or time, a color. Null for anything else.
+    private string? HeldValueOf(Node control)
+    {
+        if (!FocusRules.IsHtml(control, "input"))
+        {
+            return null;
+        }
+
+        if (IsRange(control))
+        {
+            return GetRangeValue(control).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        if (TemporalInputs.TypeOf(control) != TemporalType.None)
+        {
+            return TemporalValueOf(control);
+        }
+
+        return IsColorInput(control) ? ColorValueOf(control) : null;
+    }
+
+    private void WriteHeld(MutableNode m, Node control, string value)
+    {
+        // A value the document holds already, perhaps written another way ("5.0" for 5), stays as it is.
+        string current = m.Value;
+        bool same = string.Equals(current, value, StringComparison.Ordinal)
+            || (IsRange(control) && FormValues.TryParseNumber(current, out double a) && FormValues.TryParseNumber(value, out double b) && a.Equals(b));
+        if (!same)
+        {
+            try
+            {
+                m.Value = value;
+            }
+            catch (DomException e) when (e.Kind == DomExceptionKind.LimitExceeded)
+            {
+                return;
+            }
+        }
+
+        _page.Form.SetHeld(control, m.ValueIsDirty ? m.Value : null);
+    }
+
+    // The document's value of a range, date, time or color input. As TakeDocumentValue, for controls that keep no editing session.
+    private bool TakeHeldValue(Node control, string? value, ref int scratch, ref bool rebuild)
+    {
+        if (!FocusRules.IsHtml(control, "input"))
+        {
+            return false;
+        }
+
+        bool range = IsRange(control), color = IsColorInput(control);
+        TemporalType temporal = TemporalInputs.TypeOf(control);
+        if (!range && !color && temporal == TemporalType.None)
+        {
+            return false;
+        }
+
+        string? held = _page.Form.GetHeld(control);
+        if (value is null && held is null)
+        {
+            return false;
+        }
+
+        if (string.Equals(value, held, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        _page.Form.SetHeld(control, value);
+        if (range)
+        {
+            double before = GetRangeValue(control);
+            if (value is not null && FormValues.TryParseNumber(value, out double number))
+            {
+                _page.Form.SetRangeValue(control, RangeOf(control).Snap(number));
+            }
+            else
+            {
+                _page.Form.ClearRangeValue(control);
+            }
+
+            if (!before.Equals(GetRangeValue(control)))
+            {
+                AddScratch(ref scratch, control);
+            }
+        }
+        else if (color)
+        {
+            string before = ColorValueOf(control);
+            if (value is null)
+            {
+                _page.Form.ClearColor(control);
+            }
+            else
+            {
+                _page.Form.SetColor(control, ColorValues.Sanitize(value));
+            }
+
+            rebuild |= !string.Equals(before, ColorValueOf(control), StringComparison.Ordinal);
+        }
+        else
+        {
+            string shown = value is null ? TemporalInputs.AttributeValue(control, temporal) : TemporalValues.Sanitize(temporal, value);
+            TemporalEditor? editor = TemporalFor(control, create: false);
+            if (editor is { IsBad: true } || !string.Equals(TemporalValueOf(control), shown, StringComparison.Ordinal))
+            {
+                ReplaceTemporal(control, temporal, shown);
+                rebuild = true;
+            }
+        }
+
+        return true;
     }
 
     private static void WriteValue(MutableNode m, TextEditSession s)

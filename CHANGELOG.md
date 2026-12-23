@@ -11,6 +11,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Range, date, time and color values set on the mutable document are drawn, and what the user drags or picks in them, or chooses in a `select`, is written to it.
+- `SetSelectedIndex(-1)`, and a drop-down with nothing selected, shows nothing and reports -1; with no `selected` attribute a drop-down selects its first enabled option.
+- `maxlength` no longer cuts a value given to `SetValue`, and `tooLong` applies only to a value the user edited.
+- `:placeholder-shown` follows typing as it happens, on parsed pages too.
+- A value replaced during `beforeinput` takes the edit, as in browsers.
 - The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
 - A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
 - A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
