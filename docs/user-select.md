@@ -6,7 +6,7 @@ CSS Basic User Interface 4 §6.1. The engine computes the property and answers t
 
 - Not inherited, initial `auto`, the computed value is the specified keyword (`auto`, `text`, `none`, `contain`, `all`). `inherit` takes the parent's computed keyword.
 - `-webkit-user-select` is a legacy alias (CSS Compatibility §3). The two spellings compete as one property: `!important` first, then origin, then the later declaration of the same rule or style attribute; across different rules the standard spelling wins.
-- The user agent style sheet gives `select` the value `none`.
+- A `select` computes `auto` like any other element. The text of its options is not part of the page's selection text.
 - `getComputedStyle().userSelect` and `ComputedStyleSerializer` return the keyword; `::before` and `::after` compute `auto` unless an author sets them.
 - `ComputedValues.UserSelect` is the typed value.
 
@@ -25,5 +25,4 @@ For an element, or a text node through its parent. The result is never `auto`.
 
 - Chrome drops `user-select: contain` as invalid (`CSS.supports` is false, the computed value stays `auto`); the specification and WPT `user-select-computed-contain` accept it, and so do we.
 - Chrome reports a child of a `none` or `all` element as `none` or `all` in `getComputedStyle`; the specification and WPT `user-select-inheritance` require `auto`, and we report `auto` (the used value carries the pass-through).
-- Chrome's user agent sheet has no `select { user-select: none }`; the rendering sheet we use does.
 - Chrome computes `auto` on contenteditable elements and text controls; so do we (`contain` is the used value).

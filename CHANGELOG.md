@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `GetDocumentSelectionText()` leaves out the options of a `select` the selection runs across, as browsers do.
 - `InteractivePage.GetTabOrder()` shows pending document edits first, like the other queries, so controls just added to a mutable document are in it.
 - A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
