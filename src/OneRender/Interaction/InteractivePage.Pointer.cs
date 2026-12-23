@@ -745,7 +745,9 @@ public sealed partial class InteractivePage
         int button = Math.Clamp(p.Button, 0, 4);
         FirePointerOnly("pointerup", true, true, target, in p, default);
         bool touchEndCanceled = touch && !FireTouch("touchend", slot, in p);
-        if (touchEndCanceled || (touch && slot is { PanBlocked: true } && slot.TouchCanceled))
+        // Only a tap is followed by the legacy mouse events and a click: not a contact that moved away, even one that came back.
+        bool dragged = touch && slot is { Moved: true };
+        if (touchEndCanceled || dragged || (touch && slot is { PanBlocked: true } && slot.TouchCanceled))
         {
             _touchMouse = false;
         }
@@ -796,7 +798,7 @@ public sealed partial class InteractivePage
         }
 
         // Click goes to the nearest common inclusive ancestor of the press and release targets (UI Events, click).
-        if (!down.IsNull && !touchEndCanceled && !(touch && slot is { TouchCanceled: true }))
+        if (!down.IsNull && !touchEndCanceled && !dragged && !(touch && slot is { TouchCanceled: true }))
         {
             Node clickTarget = CommonAncestor(down, target);
             if (!clickTarget.IsNull && !InDisabledControl(clickTarget))

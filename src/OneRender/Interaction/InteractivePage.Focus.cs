@@ -266,10 +266,11 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, EventTarget.Window);
     }
 
-    /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames).</summary>
+    /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames). Pending edits are shown first.</summary>
     /// <returns>The tab stops.</returns>
     public Node[] GetTabOrder()
     {
+        FlushPending();
         BuildTabOrder(default, true);
         return _order.AsSpan(0, _orderCount).ToArray();
     }

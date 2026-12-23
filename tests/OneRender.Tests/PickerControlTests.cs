@@ -414,6 +414,20 @@ public class PickerControlTests
     }
 
     [Fact]
+    public void AFileInputWithNoFileStillHasAnEntry()
+    {
+        InteractivePage p = Ix.Page("<form id=m><input type=file name=up><input type=file><button id=go name=go>go</button></form>", 400, 300);
+        var seen = new List<string>();
+        p.Events.AddEventListener(Ix.Id(p, "m"), "formdata", e => seen.Add(((FormDataEvent)e).FormData.Get("up") ?? "missing"));
+        FormEntries? sent = null;
+        p.FormSubmitted += (_, entries) => sent = entries;
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "go"));
+        Click(p, r.X + 3, r.Y + 3);
+        Assert.Equal([""], seen);
+        Assert.Equal(["up=", "go="], Enumerable.Range(0, sent!.Count).Select(i => sent[i].Key + "=" + sent[i].Value).ToArray());
+    }
+
+    [Fact]
     public void AnOrdinaryPickHasNoRelativePathAndABadOneIsRefused()
     {
         Assert.Equal(string.Empty, new HostFile("a.txt", 1).RelativePath);
