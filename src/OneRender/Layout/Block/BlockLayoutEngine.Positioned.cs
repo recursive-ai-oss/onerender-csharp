@@ -703,6 +703,10 @@ public sealed partial class BlockLayoutEngine
         double mrv = v.MarginRight.IsAuto ? double.NaN : MarginPx(v.MarginRight, cbw);
         double mtv = v.MarginTop.IsAuto ? double.NaN : MarginPx(v.MarginTop, cbw);
         double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
+        // CSS Overflow 3 §3 with CSS 2 §10.3.7: a width that comes from the content is that of the content plus the vertical scrollbar.
+        double gut = _sbOn && c.Kind == BoxKind.Container && c.Context != FormattingContext.Table && ScrollbarBits.Applies(in v)
+            && ((v.Width.IsAuto && v.AspectRatio <= 0) || IsContentKeyword(v.Width)) ? GutterWidth(c.Index, in v) : 0;
+        ph += gut;
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
         if (anchored)
@@ -805,6 +809,13 @@ public sealed partial class BlockLayoutEngine
             if (double.IsNaN(maxW))
             {
                 maxW = double.PositiveInfinity;
+            }
+
+            if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
+            {
+                // A content-box limit already holds the gutter.
+                minW = v.MinWidth.Kind == LengthKind.Px ? Math.Max(0, minW - gut) : minW;
+                maxW = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, maxW - gut) : maxW;
             }
 
             if (double.IsNaN(sizeW) && v.Width.Kind == LengthKind.Auto && v.AspectRatio > 0)

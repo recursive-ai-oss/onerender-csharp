@@ -300,8 +300,9 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            // A shrink-to-fit box is as wide as its content plus its gutters; any other box keeps the width it was given.
-            gutterInWidth = shrink && v.Width.IsAuto && gutL + gutR > 0 && !forced;
+            // A box sized by its content (shrink-to-fit or a sizing keyword) is as wide as that content plus its gutters; any other box
+            // keeps the width it was given.
+            gutterInWidth = ((shrink && v.Width.IsAuto) || IsContentKeyword(v.Width)) && gutL + gutR > 0 && !forced;
             double ratioW = double.NaN, tMinW = 0, tMaxW = double.PositiveInfinity;
             if (!replaced)
             {
