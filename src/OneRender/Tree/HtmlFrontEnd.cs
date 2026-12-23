@@ -431,7 +431,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
-        if (_tree.Styles[_tree.StyleOf(styledIdx)].Display.IsNone)
+        if (CascadedDisplayIsNone(styledIdx))
         {
             return 0;
         }
@@ -440,6 +440,12 @@ public sealed partial class HtmlFrontEnd
         // border) is read from the nearest table when a cell is made, so a row made later gets it too.
         return element.LocalName is "table" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
     }
+
+    // Which descendants a build makes follows the cascaded display: an animation or transition writes its own into the row after the build.
+    internal bool CascadedDisplayIsNone(int styledIdx) =>
+        _tree.CustomMotion is { } motion && motion.TryGetCascaded(_tree, styledIdx, out ComputedValues cascaded)
+            ? cascaded.Display.IsNone
+            : _tree.Styles[_tree.StyleOf(styledIdx)].Display.IsNone;
 
     // A button's children are laid out as any element's are (HTML rendering section 15.5.2); one inside a select is part of the control.
     internal static bool HoldsOrdinaryContent(Node element, ControlKind control) =>
@@ -1354,7 +1360,9 @@ public sealed partial class HtmlFrontEnd
 
     private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
     {
-        ComputedStyle? ps = styles.GetPseudoStyle(owner, kind);
+        // Without a declared content there is no box (CSS Content 3 section 2), and a utility framework declares custom properties on
+        // every ::before and ::after: asking first spares computing a style that is only thrown away.
+        ComputedStyle? ps = styles.HasGeneratedContent(owner, kind) ? styles.GetPseudoStyle(owner, kind) : null;
         if (ps is not null)
         {
             CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth, styles, kind);

@@ -49,7 +49,8 @@ public sealed partial class Painter
     // Whether the last full paint showed a document for the element a fragment belongs to.
     internal bool ShowsFrameOfNode(int styledNode)
     {
-        if (_journalTree is null)
+        // A layout since the paint hands the fragment numbers to other fragments, so they tell nothing any more.
+        if (_journalTree is null || _journalTree.Version != _journalVersion)
         {
             return false;
         }
@@ -200,6 +201,8 @@ public sealed partial class Painter
         _edCaretItem = Moved(_edCaretItem);
         _caretItem = Moved(_caretItem);
         _slotFirst = Moved(_slotFirst);
+        _recolorFirst = Moved(_recolorFirst);
+        _edRecolorFirst = Moved(_edRecolorFirst);
         _edSlotFirst = Moved(_edSlotFirst);
     }
 

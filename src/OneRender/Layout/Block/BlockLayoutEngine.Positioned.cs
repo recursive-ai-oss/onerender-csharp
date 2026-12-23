@@ -404,7 +404,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutes()
     {
-        if (_absCount == 0 || _out.Count == 0)
+        if ((_absCount == 0 && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -430,6 +430,7 @@ public sealed partial class BlockLayoutEngine
             ResolveOne(e);
         }
 
+        ApplyCopiedOverflow(0);
         PropagateAbsoluteOverflow();
     }
 
@@ -439,7 +440,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
     {
-        if (_absCount <= from || _out.Count == 0)
+        if ((_absCount <= from && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -467,6 +468,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        any |= ApplyCopiedOverflow(firstFragment);
         if (!any)
         {
             return;
@@ -696,13 +698,13 @@ public sealed partial class BlockLayoutEngine
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
         }
 
-        double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = Pad(v.PaddingTop, cbw), pb = Pad(v.PaddingBottom, cbw);
+        double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = BlockPad(v.PaddingTop, cbw), pb = BlockPad(v.PaddingBottom, cbw);
         double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
         double pv = pt + pb + v.BorderTopWidth + v.BorderBottomWidth;
         double mlv = v.MarginLeft.IsAuto ? double.NaN : MarginPx(v.MarginLeft, cbw);
         double mrv = v.MarginRight.IsAuto ? double.NaN : MarginPx(v.MarginRight, cbw);
-        double mtv = v.MarginTop.IsAuto ? double.NaN : MarginPx(v.MarginTop, cbw);
-        double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
+        double mtv = v.MarginTop.IsAuto ? double.NaN : BlockMargin(v.MarginTop, cbw);
+        double mbv = v.MarginBottom.IsAuto ? double.NaN : BlockMargin(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
         if (anchored)

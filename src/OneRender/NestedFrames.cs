@@ -423,7 +423,7 @@ internal sealed class NestedFrames
             }
         }
 
-        var resources = new FrameResources(parent.Images, parent.Replaced, baseUrl);
+        var resources = new DocumentHostLookups(baseUrl, parent.Images, parent.Replaced, nested: true);
         var options = new HtmlPageOptions(parent.Fonts)
         {
             ViewportWidth = Math.Max(1, width),
@@ -501,52 +501,5 @@ internal sealed class NestedFrames
         }
 
         return true;
-    }
-
-    // The host's lookups seen from a nested document: relative addresses resolve against the frame's own address first.
-    private sealed class FrameResources(IImageSource? images, IResourceResolver? resolver, string? baseUrl) : IImageSource, IResourceResolver
-    {
-        public bool TryGetImage(string address, out ImageInfo image)
-        {
-            image = default;
-            return images is not null && images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), out image);
-        }
-
-        public bool TryGetImage(string address, bool storedOrientation, out ImageInfo image)
-        {
-            image = default;
-            return images is not null && images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), storedOrientation, out image);
-        }
-
-        public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
-        {
-            width = height = 0;
-            return resolver is not null && resolver.TryGetNaturalSize(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out width, out height);
-        }
-
-        public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
-        {
-            ratio = 0;
-            return resolver is not null && resolver.TryGetNaturalRatio(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out ratio);
-        }
-
-        public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
-        {
-            width = height = 0;
-            alpha = default;
-            return resolver is not null && resolver.TryGetImageAlpha(ResourceAddress.Resolve(baseUrl, address.ToString()), out width, out height, out alpha);
-        }
-
-        public bool TryGetSvg(string address, out string? svg)
-        {
-            svg = null;
-            return resolver is not null && resolver.TryGetSvg(ResourceAddress.Resolve(baseUrl, address), out svg);
-        }
-
-        public bool TryGetDocument(string address, out string? html)
-        {
-            html = null;
-            return resolver is not null && resolver.TryGetDocument(ResourceAddress.Resolve(baseUrl, address), out html);
-        }
     }
 }

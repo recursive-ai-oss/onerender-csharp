@@ -445,6 +445,7 @@ public sealed partial class Painter
         _vbStart = _vbStart >= 0 ? _list.MapIndex(_vbStart) : -1;
         _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
         _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
+        _edRecolorFirst = _edRecolorFirst >= 0 ? _list.MapIndex(_edRecolorFirst) : -1;
     }
 
     // What the painter keeps of the list it brought up to date.

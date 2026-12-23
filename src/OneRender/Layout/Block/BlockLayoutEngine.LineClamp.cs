@@ -413,7 +413,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            double mb = MarginPx(v.MarginBottom, pw);
+            double mb = BlockMargin(v.MarginBottom, pw);
             if (mb > 0)
             {
                 pos = Math.Max(pos, mb);

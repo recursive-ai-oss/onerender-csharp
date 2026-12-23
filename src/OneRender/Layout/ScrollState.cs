@@ -60,6 +60,12 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     /// <inheritdoc />
     public override string ToString() => FormattableString.Invariant($"x {MinX:0.##}..{MaxX:0.##}, y {MinY:0.##}..{MaxY:0.##}");
 
+    // Whether content reaching this far scrolls in a port this long. Browsers compare the two rounded to whole px, so a fraction of a px
+    // past the edge makes no scrollbar (observed in Chrome: 800.49 in 800 does not scroll, 800.5 does, and so does 100.6 in 100.4).
+    internal static bool Overflows(double content, double port) => Math.Floor(content + 0.5 + 1e-6) > Math.Floor(port + 0.5 + 1e-6);
+
+    internal static double Reach(double content, double port) => Overflows(content, port) ? content - port : 0;
+
     /// <summary>
     /// Whether a horizontal box's content starts at its right edge, so its scroll positions run negative to the left. A grid lanes container
     /// whose grid axis (column lanes, <c>track-reverse</c>) or stacking axis (row lanes, <c>fill-reverse</c>) is reversed starts at the left
@@ -143,20 +149,22 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
         {
-            maxX = Math.Max(0, ov.Right - (bb.Width - border.Right - gutR));
+            double portW = bb.Width - border.Left - border.Right - gutL - gutR;
+            maxX = ScrollRange.Reach(ov.Right - border.Left - gutL, portW);
             if (flowsLeft)
             {
-                minX = Math.Min(0, ov.X - border.Left - gutL);
+                minX = 0 - ScrollRange.Reach(bb.Width - border.Right - gutR - ov.X, portW);
                 maxX = 0;
             }
         }
 
         if (v.OverflowY != OverflowKind.Visible && v.OverflowY != OverflowKind.Clip)
         {
-            maxY = Math.Max(0, ov.Bottom - (bb.Height - border.Bottom - gutB));
+            double portH = bb.Height - border.Top - border.Bottom - gutB;
+            maxY = ScrollRange.Reach(ov.Bottom - border.Top, portH);
             if (flowsUp)
             {
-                minY = Math.Min(0, ov.Y - border.Top);
+                minY = 0 - ScrollRange.Reach(bb.Height - border.Bottom - gutB - ov.Y, portH);
                 maxY = 0;
             }
         }
@@ -402,14 +410,15 @@ public sealed class ScrollState
         Rect ov = fragments.OverflowOf(0);
         Rect rootBox = fragments.BorderBoxOf(0);
         ov = new Rect(ov.X + rootBox.X, ov.Y + rootBox.Y, ov.Width, ov.Height);
-        double maxY = ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
+        double portW = viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? barWidth : 0);
+        double maxY = ScrollRange.Reach(ov.Bottom, viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? barHeight : 0));
         if (ViewportOverflow.StartsAtRight(fragments.Boxes))
         {
             // The page starts at the right edge: what lies past it cannot be reached, what lies to the left can (negative positions).
-            return new ScrollRange(Math.Min(0, ov.X), 0, 0, maxY);
+            return new ScrollRange(0 - ScrollRange.Reach(portW - ov.X, portW), 0, 0, maxY);
         }
 
-        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? barWidth : 0)), 0, maxY);
+        return new ScrollRange(0, ScrollRange.Reach(ov.Right, portW), 0, maxY);
     }
 
     /// <summary>A scroll container's position after clamping to what it can reach.</summary>

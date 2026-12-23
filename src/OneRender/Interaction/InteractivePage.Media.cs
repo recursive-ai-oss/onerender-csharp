@@ -156,7 +156,7 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(media);
         FlushPending();
         MediaFeatures current = CurrentMedia;
-        MediaFeatures next = media with { Type = current.Type, Width = current.Width, Height = current.Height, DevicePixelRatio = current.DevicePixelRatio };
+        MediaFeatures next = media with { Type = current.Type, Width = current.Width, Height = current.Height, DevicePixelRatio = current.DevicePixelRatio, Scripting = HtmlPage.Scripting(_options.HostRunsScripts) };
         SystemColorPalette? colors = systemColors is { IsDefault: true } ? null : systemColors;
         SystemColorPalette? currentColors = _options.SystemColors is { IsDefault: true } ? null : _options.SystemColors;
         if (!_mediaPending && next == current && Equals(colors, currentColors))
@@ -203,7 +203,7 @@ public sealed partial class InteractivePage
             {
                 // A media query can change which elements are rendered, so styled node numbers can move; scroll positions follow their elements.
                 HtmlPage old = _page;
-                _page = old.Rebuild(source.ToSnapshot(), cancellationToken, _motionNow);
+                _page = Rebuilt(old, source.ToSnapshot(), cancellationToken);
                 _page.Scroll.Remap(old.Styled, _page.Styled);
                 _hits = NewHitTester(_page);
                 _queries = new LayoutQueries(_page, _hits, this);

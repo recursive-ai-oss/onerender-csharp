@@ -50,7 +50,10 @@ public readonly struct PageSelection
     /// <summary><c>focusOffset</c>.</summary>
     public int FocusOffset { get; }
 
-    /// <summary>True when the focus comes before the anchor in tree order (a backward selection).</summary>
+    /// <summary>
+    /// True when the focus comes before the anchor in tree order (a backward selection). For the selection of a focused text control, whose
+    /// anchor and focus are the same point of its parent, true when the selection inside the control is backward.
+    /// </summary>
     public bool IsBackward { get; }
 
     /// <summary><c>rangeCount</c>: 0 or 1; the engine keeps one range, as browsers other than Firefox do.</summary>
@@ -102,7 +105,7 @@ public sealed partial class InteractivePage
                 index++;
             }
 
-            return new PageSelection(parent, index, parent, index, false, controlRange: !session.Editor.IsCollapsed);
+            return new PageSelection(parent, index, parent, index, session.Editor.Focus < session.Editor.Anchor, controlRange: !session.Editor.IsCollapsed);
         }
 
         return _selAnchor.IsNull ? default : new PageSelection(_selAnchor, _selAnchorOffset, _selFocus, _selFocusOffset, ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0);

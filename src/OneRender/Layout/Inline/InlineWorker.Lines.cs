@@ -189,6 +189,7 @@ internal sealed partial class InlineWorker
         minContent = 0;
         maxContent = 0;
         Collect();
+        TextOnly = HoldsOnlyText();
         if (_rawN == 0)
         {
             return;
@@ -240,6 +241,22 @@ internal sealed partial class InlineWorker
     }
 
     private bool _lastForced;
+
+    // See InlineLayoutEngine.MeasuredTextOnly.
+    internal bool TextOnly { get; private set; }
+
+    private bool HoldsOnlyText()
+    {
+        for (int i = 0; i < _rawN; i++)
+        {
+            if (_raw[i].Kind is EK.Atomic or EK.Float)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private const int MaxBalancedLines = 6;
 

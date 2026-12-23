@@ -37,7 +37,7 @@ internal sealed partial class Fragmenter
         }
 
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         int root = inp.Frag;
         double stripOrigin = -inp.ContentTop;
         // Walk the strip with an explicit stack for floats as wide as a column that start where a fragmentainer does.

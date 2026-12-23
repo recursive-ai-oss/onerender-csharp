@@ -193,6 +193,12 @@ public sealed partial class BlockLayoutEngine
     private int[] _memoKill = [];
     private FlexMemo[] _memoSpare = [];
     private int _memoUsed;
+    private bool _keepMeasures;
+    private bool _passRepeated;
+
+    // Off only for the test that compares the two.
+    internal static bool KeepMeasuresAcrossPasses { get; set; } = true;
+
     private bool[] _pctBlock = [];
     private int[] _pctOrder = [];
     private bool _pctReady;
@@ -219,18 +225,14 @@ public sealed partial class BlockLayoutEngine
             _memoUsed = 0;
         }
 
-        if (!_reuse)
+        if (!_reuse && !_keepMeasures)
         {
             _memoBase = _memoGen;
         }
         else
         {
             // A box changed in this layout takes its earlier measurements with it for good: once it is clean again they must not come back.
-            if (_memoKill.Length < boxCount)
-            {
-                Array.Resize(ref _memoKill, boxCount + (boxCount / 2) + 1);
-            }
-
+            GrowMemoKill(boxCount);
             for (int i = 0; i < _boxes.DirtyCount; i++)
             {
                 _memoKill[_boxes.DirtyAt(i)] = _memoGen - 1;
@@ -551,9 +553,9 @@ public sealed partial class BlockLayoutEngine
                 if ((p.Flags & FrameFlags.ScrollContainer) != 0)
                 {
                     ovL = Math.Min(ovL, -Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
-                    ovT = Math.Min(ovT, -Math.Max(0, MarginPx(mv.MarginTop, fx.CW)));
+                    ovT = Math.Min(ovT, -Math.Max(0, BlockMargin(mv.MarginTop, fx.CW)));
                     ovR = Math.Max(ovR, w + Math.Max(0, MarginPx(mv.MarginRight, fx.CW)));
-                    ovB = Math.Max(ovB, h + Math.Max(0, MarginPx(mv.MarginBottom, fx.CW)));
+                    ovB = Math.Max(ovB, h + Math.Max(0, BlockMargin(mv.MarginBottom, fx.CW)));
                 }
 
                 p.OvL = Math.Min(p.OvL, px + dx + ovL);
@@ -897,6 +899,29 @@ public sealed partial class BlockLayoutEngine
         }
 
         _pctReady = true;
+    }
+
+    private void GrowMemoKill(int boxCount)
+    {
+        if (_memoKill.Length < boxCount)
+        {
+            Array.Resize(ref _memoKill, boxCount + (boxCount / 2) + 1);
+        }
+    }
+
+    // Before another scrollbar pass over the same boxes: the measurements of the pass before stay, except those of the boxes whose bars
+    // changed in it and of the boxes that contain them.
+    private void KeepMeasures(BoxTree boxes)
+    {
+        _keepMeasures = true;
+        GrowMemoKill(boxes.Count);
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            for (int b = _sbTouched[i]; b >= 0 && _memoKill[b] != _memoGen; b = boxes.ParentOf(b))
+            {
+                _memoKill[b] = _memoGen;
+            }
+        }
     }
 
     // An entry is live when it was written by this layout, or by an earlier one for a box that has not changed since: a measurement

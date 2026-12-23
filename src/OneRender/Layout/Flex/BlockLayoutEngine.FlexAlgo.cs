@@ -130,7 +130,6 @@ public sealed partial class BlockLayoutEngine
         fx.CW = cw;
         fx.SpecH = fr.SpecH;
         // Flexbox §9.8: the used height of a flexed item of an indefinite column is not one a percentage of its content can resolve against.
-        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : fr.SpecH;
         fx.MinH = fr.MinH;
         fx.MaxH = fr.MaxH;
         fx.RatioCross = Math.Max(fr.MinH, Math.Min(fr.MaxH, fr.RatioH));
@@ -138,6 +137,9 @@ public sealed partial class BlockLayoutEngine
         FlexDirectionKind dir = v.FlexDirection;
         bool row = dir is FlexDirectionKind.Row or FlexDirectionKind.RowReverse;
         fx.Row = row;
+        // CSS Sizing 4 §5.1: a column container whose height comes from its preferred aspect ratio is as definite for its items' percentages.
+        double pctBasis = !row && double.IsNaN(fr.SpecH) ? fx.RatioCross : fr.SpecH;
+        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : pctBasis;
         fx.Rtl = rtl;
         fx.DirRev = dir is FlexDirectionKind.RowReverse or FlexDirectionKind.ColumnReverse;
         fx.MainRev = row ? fx.DirRev ^ rtl : fx.DirRev;
@@ -310,12 +312,12 @@ public sealed partial class BlockLayoutEngine
         it.Grow = iv.FlexGrow;
         it.Shrink = iv.FlexShrink;
         bool borderBox = iv.BoxSizing == BoxSizingKind.BorderBox;
-        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = Pad(iv.PaddingTop, cw), pb = Pad(iv.PaddingBottom, cw);
+        double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = BlockPad(iv.PaddingTop, cw), pb = BlockPad(iv.PaddingBottom, cw);
         double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + GutterWidth(k.Index, in iv);
         double pv = pt + pb + iv.BorderTopWidth + iv.BorderBottomWidth;
         bool mlA = iv.MarginLeft.IsAuto, mrA = iv.MarginRight.IsAuto, mtA = iv.MarginTop.IsAuto, mbA = iv.MarginBottom.IsAuto;
         double mL = mlA ? 0 : MarginPx(iv.MarginLeft, cw), mR = mrA ? 0 : MarginPx(iv.MarginRight, cw);
-        double mT = mtA ? 0 : MarginPx(iv.MarginTop, cw), mB = mbA ? 0 : MarginPx(iv.MarginBottom, cw);
+        double mT = mtA ? 0 : BlockMargin(iv.MarginTop, cw), mB = mbA ? 0 : BlockMargin(iv.MarginBottom, cw);
         int mask = 0;
         if (row)
         {

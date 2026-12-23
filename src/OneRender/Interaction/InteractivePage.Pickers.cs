@@ -66,6 +66,19 @@ public sealed partial class InteractivePage
         return ed is not null ? ed.Value : TemporalInputs.AttributeValue(input, TemporalInputs.TypeOf(input));
     }
 
+    // A new editor for a value given from outside: the seconds and millisecond fields of a time follow the value. The field being edited stays.
+    private TemporalEditor ReplaceTemporal(Node input, TemporalType type, string value)
+    {
+        TemporalEditor ed = TemporalInputs.NewEditor(input, type, value);
+        if (_page.Form.TryGetTemporal(input, out TemporalEditor? old))
+        {
+            ed.Active = Math.Min(old.Active, ed.FieldCount - 1);
+        }
+
+        _page.Form.SetTemporal(input, ed);
+        return ed;
+    }
+
     private bool TemporalIsBad(Node input) => TemporalFor(input, create: false) is { IsBad: true };
 
     private string ColorValueOf(Node input) => _page.Form.TryGetColor(input, out string v) ? v : ColorValues.Sanitize(DocumentSnapshots.Attr(input, "value"));
@@ -114,9 +127,8 @@ public sealed partial class InteractivePage
         TemporalType t = TemporalInputs.TypeOf(control);
         if (t != TemporalType.None)
         {
-            TemporalEditor ed = TemporalFor(control, create: true)!;
-            ed.Load(TemporalValues.Sanitize(t, value));
-            _page.Form.SetTemporal(control, ed);
+            ReplaceTemporal(control, t, TemporalValues.Sanitize(t, value));
+            PublishValue(control);
             outcome = Rebuild(ct);
             return true;
         }
@@ -124,6 +136,7 @@ public sealed partial class InteractivePage
         if (IsColorInput(control))
         {
             _page.Form.SetColor(control, ColorValues.Sanitize(value));
+            PublishValue(control);
             outcome = Rebuild(ct);
             return true;
         }
@@ -282,6 +295,7 @@ public sealed partial class InteractivePage
 
         _page.Form.SetColor(input, sanitized);
         InputOutcome o = Rebuild(cancellationToken);
+        PublishValue(input);
         FireSimple("input", true, false, input, _lastTime);
         return o;
     }

@@ -324,6 +324,9 @@ internal sealed partial class Fragmenter
         return double.IsNaN(m) ? 0 : m;
     }
 
+    // As BlockLayoutEngine cuts a top or bottom margin, so that both place a box alike.
+    private static double BlockMargin(Length l, double basis) => LayoutUnits.Cut(MarginPx(l, basis));
+
     /// <summary>
     /// Looks for the first flex container the last plan cuts through and unfolds it.
     /// </summary>
@@ -486,8 +489,8 @@ internal sealed partial class Fragmenter
                 Bottom = r.Bottom,
                 Left = r.X - MarginPx(iv.MarginLeft, cw),
                 Right = r.Right + MarginPx(iv.MarginRight, cw),
-                MTop = MarginPx(iv.MarginTop, cw),
-                MBottom = MarginPx(iv.MarginBottom, cw),
+                MTop = BlockMargin(iv.MarginTop, cw),
+                MBottom = BlockMargin(iv.MarginBottom, cw),
                 AutoHeight = iv.Height.Kind == LengthKind.Auto,
             };
         }
@@ -598,7 +601,7 @@ internal sealed partial class Fragmenter
     {
         for (int p = frag, n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
-            if (tree.KindOf(p) == (byte)FragmentKind.Box && _boxes.Make(tree.BoxOf(p)).Values.OverflowY != OverflowKind.Visible)
+            if (tree.KindOf(p) == (byte)FragmentKind.Box && ClipsBlockOverflow(_boxes.Make(tree.BoxOf(p))))
             {
                 return true;
             }

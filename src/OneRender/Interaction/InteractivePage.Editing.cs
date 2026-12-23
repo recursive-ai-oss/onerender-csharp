@@ -3,6 +3,7 @@ using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Selectors;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Interaction;
@@ -41,7 +42,14 @@ public sealed partial class InteractivePage
             e.InputType = inputType;
             e.Data = data;
             e.IsComposing = composing;
-            return page._events.Dispatch(e, page.TargetOf(page._editElement)) || composing;
+            bool proceed = page._events.Dispatch(e, page.TargetOf(page._editElement)) || composing;
+            if (proceed)
+            {
+                // A value a listener set is shown first, so the edit goes into it, at the caret the script left.
+                page._carriedOutcome |= page.DrainDomFormState(page._editToken);
+            }
+
+            return proceed;
         }
 
         public override void Input(string inputType, string? data, bool composing, double time)
@@ -52,6 +60,12 @@ public sealed partial class InteractivePage
             e.InputType = inputType;
             e.Data = data;
             e.IsComposing = composing;
+            if (page._page.Form.TryGetText(page._editElement, out TextEditSession? typed))
+            {
+                typed.NoteUserEdit();
+            }
+
+            page.PublishValue(page._editElement);
             page._events.Dispatch(e, page.TargetOf(page._editElement));
             page.OnTextEdited(page._editElement);
         }
@@ -84,6 +98,11 @@ public sealed partial class InteractivePage
 
         public override void Sync()
         {
+            if (page._page.Form.TryGetText(page._editElement, out TextEditSession? edited))
+            {
+                page.ShowEmptiness(page._editElement, edited);
+            }
+
             // The control being written is the focused one while the user edits it, but SetValue also writes controls that were never
             // focused: their session is the one the form state holds.
             if (!page._page.Form.TryGetText(page._editElement, out TextEditSession? session)
@@ -123,6 +142,28 @@ public sealed partial class InteractivePage
         return k is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea;
     }
 
+    // :placeholder-shown follows what the control holds (HTML §4.16.3), so the cascade is told when it becomes empty or stops being so.
+    private void ShowEmptiness(Node control, TextEditSession s)
+    {
+        bool empty = s.Editor.Length == 0;
+        if (empty == s.CascadeEmpty || !IsEditableText(control))
+        {
+            return;
+        }
+
+        s.CascadeEmpty = empty;
+        s.FedCascade = true;
+        LiveDocumentStyles live = EnsureLive();
+        live.ApplyFormState([FormStateChange.InputValue(InSnapshot(control), s.Editor.Text.ToString())]);
+        _viewStale = true;
+        if (live.ChangedElementIndices.Length > 0)
+        {
+            int n = 0;
+            AddScratch(ref n, control);
+            ApplyFormChangeStyled(n, _editToken);
+        }
+    }
+
     private TextEditSession? SessionFor(Node element, bool create)
     {
         if (!IsEditableText(element))
@@ -144,6 +185,7 @@ public sealed partial class InteractivePage
         s = new TextEditSession(kind, _options.FormTheme == Forms.FormTheme.Ios ? '\u25CF' : '\u2022');
         s.Editor.SetValue(HtmlFrontEnd.InitialValue(element, kind));
         s.Initial = s.Editor.Text.ToString();
+        s.CascadeEmpty = s.Editor.Length == 0;
         s.Editor.Select(0, 0);
         s.Placeholder = HtmlFrontEnd.PlaceholderOf(element, kind);
         s.RebuildDisplay();
@@ -186,6 +228,8 @@ public sealed partial class InteractivePage
         ComputedStyle? selection = _live is not null ? _live.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection) : _view.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection);
         if (selection is null)
         {
+            // Without a rule the selected glyphs are white on the highlight, as in browsers.
+            v.SelectionForeground = new Painting.PaintColor(1f, 1f, 1f, 1f);
             return;
         }
 
@@ -394,7 +438,7 @@ public sealed partial class InteractivePage
     /// <see cref="GetValue"/> returns during it: a host that writes back what it read changes nothing, so the preedit never becomes committed text.
     /// </summary>
     /// <param name="control">A text field or textarea.</param>
-    /// <param name="value">The new value (cut at the control's <c>maxlength</c>).</param>
+    /// <param name="value">The new value. As for a script's value, <c>maxlength</c> does not cut it: it limits typing.</param>
     /// <param name="cancellationToken">Cancels the relayout.</param>
     /// <returns>What changed on the page.</returns>
     public InputOutcome SetValue(Node control, string value, CancellationToken cancellationToken = default)
@@ -422,12 +466,8 @@ public sealed partial class InteractivePage
         _editOutcome = InputOutcome.None;
         ReadControlAttributes(control, s);
         s.CancelComposition(_editHost!, _lastTime);
+        bool untouched = s.ValueAtFocus is not null && s.Editor.Text.SequenceEqual(s.ValueAtFocus);
         s.Editor.SetValue(s.Multiline ? value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n') : value.Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal));
-        if (s.Editor.MaxLength >= 0 && s.Editor.Length > s.Editor.MaxLength)
-        {
-            s.Editor.SetValue(s.Editor.Text[..s.Editor.MaxLength]);
-        }
-
         if (s.Numeric && s.Editor.Length > 0 && !Forms.FormValues.TryParseNumber(s.Editor.Text.ToString(), out _))
         {
             // HTML §4.10.5.1.12: the value sanitization algorithm empties text that is not a valid floating-point number.
@@ -435,6 +475,24 @@ public sealed partial class InteractivePage
         }
 
         s.RebuildDisplay();
+        if (_mutable is not null && _bridge.ToMutable(control) is { IsNull: false } m)
+        {
+            // A host that mirrors a script's value passes what the document holds already, which may be longer than the control shows.
+            if (!string.Equals(m.Value, value, StringComparison.Ordinal))
+            {
+                WriteValue(m, s);
+            }
+            else
+            {
+                // A script's value: a control the user has not edited fires no change event for it later.
+                s.DocumentValue = m.ValueIsDirty ? m.Value : null;
+                if (untouched)
+                {
+                    s.ValueAtFocus = s.Editor.Text.ToString();
+                }
+            }
+        }
+
         _editHost!.Sync();
         s.UpdateView(_lastTime);
         _editElement = saved;
@@ -496,6 +554,7 @@ public sealed partial class InteractivePage
         int anchor = s.Editor.Anchor, focus = s.Editor.Focus;
         s.Editor.Select(start, end);
         s.UpdateView(_lastTime);
+        s.View.KeepScroll = true;
         bool changed = anchor != s.Editor.Anchor || focus != s.Editor.Focus;
         InputOutcome outcome = control.Equals(_editElement) ? InputOutcome.EditChanged : InputOutcome.None;
         if (changed && fireSelectEvent)

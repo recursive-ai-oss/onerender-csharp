@@ -27,6 +27,14 @@ public sealed partial class Painter
     private bool _edSlotsOk;
     private readonly ItemId[] _edSlotIds = new ItemId[SelectionSlots];
 
+    private int _edRecolorFirst = -1;
+    private int _edRecolorSlots;
+    private int _edRecolorTemplate = -1;
+    private int _edRecolorIds;
+    private readonly ItemId[] _edRecolorClipIds = new ItemId[SelectionSlots];
+    private readonly ItemId[] _edRecolorFillIds = new ItemId[SelectionSlots];
+    private readonly ItemId[] _edRecolorGlyphIds = new ItemId[SelectionSlots];
+
     // What the last paint through this painter recorded; valid until the next one.
     private bool _caretValid;
     private int _caretItem = -1;
@@ -35,6 +43,9 @@ public sealed partial class Painter
     private bool _caretEmpty;
     private int _slotFirst = -1;
     private int _slotFragment = -1;
+    private int _recolorFirst = -1;
+    private int _recolorSlots;
+    private int _recolorTemplate = -1;
     private readonly ItemId[] _slotIds = new ItemId[SelectionSlots];
     private FragmentTree? _caretTree;
     private RetainedDisplayList? _caretRetained;
@@ -70,6 +81,9 @@ public sealed partial class Painter
         _caretEmpty = _edEmpty;
         _slotFirst = _edSlotFirst;
         _slotFragment = _edFirst;
+        _recolorFirst = _edRecolorFirst;
+        _recolorSlots = _edRecolorSlots;
+        _recolorTemplate = _edRecolorTemplate;
         Array.Copy(_edSlotIds, _slotIds, SelectionSlots);
         _caretTree = fragments;
         _caretRetained = retained;
@@ -135,6 +149,12 @@ public sealed partial class Painter
             }
         }
 
+        // The selected glyphs have a slot each; a selection of more lines than there are slots is painted again. Counted before the highlight is collected: both use the same list.
+        if (!_caretEmpty && _recolorSlots < CountRecolored(in g, e))
+        {
+            return false;
+        }
+
         List<RectF> rects = _editRects;
         rects.Clear();
         if (!_caretEmpty)
@@ -146,9 +166,14 @@ public sealed partial class Painter
             }
         }
 
-        if (!g.TryCaret(_caretEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h))
+        if (!g.TryCaret(_caretEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h, painted: true))
         {
             return false;
+        }
+
+        if (!_caretEmpty)
+        {
+            x = CaretInWindow(in g, e, x);
         }
 
         DisplayList list = _list;
@@ -167,6 +192,18 @@ public sealed partial class Painter
             }
         }
 
+        if (!_caretEmpty && _recolorSlots > 0)
+        {
+            // Each slot is a clip, the highlight under the glyphs, the glyphs and the end of the clip.
+            list.BeginRewrite(_recolorFirst, _recolorSlots * 4, retained.Damage);
+            RewriteRecolorSlots(in g, e);
+            if (!list.EndRewrite())
+            {
+                _caretValid = false;
+                return false;
+            }
+        }
+
         list.BeginRewrite(_caretItem, 1, retained.Damage);
         list.FillRect(_caretId, CaretRectOf(x, y, h), e.CaretVisible ? CaretColorOf(in box.Values) : default(PaintColor));
         if (!list.EndRewrite())
@@ -177,6 +214,46 @@ public sealed partial class Painter
 
         CaretPatches++;
         return true;
+    }
+
+    private int CountRecolored(in TextGeometry g, TextEditView e)
+    {
+        int count = 0;
+        for (int i = _slotFragment; !e.SelectionForeground.IsTransparent && i >= 0 && e.SelectionEnd > e.SelectionStart && _tree.TextStartOf(i) < e.SelectionEnd; i = g.NextFragment(i))
+        {
+            if (HasInk(i))
+            {
+                _editRects.Clear();
+                FragmentSelection(in g, e, i, _editRects);
+                count += _editRects.Count > 0 && !_editRects[0].IsEmpty ? 1 : 0;
+            }
+        }
+
+        return count;
+    }
+
+    private void RewriteRecolorSlots(in TextGeometry g, TextEditView e)
+    {
+        int used = 0;
+        for (int i = _slotFragment; i >= 0 && e.SelectionEnd > e.SelectionStart && _tree.TextStartOf(i) < e.SelectionEnd; i = g.NextFragment(i))
+        {
+            if (!HasInk(i))
+            {
+                continue;
+            }
+
+            _editRects.Clear();
+            FragmentSelection(in g, e, i, _editRects);
+            if (_editRects.Count > 0 && !_editRects[0].IsEmpty)
+            {
+                EmitRecolorSlot(used++, i, _editRects[0], e);
+            }
+        }
+
+        for (; used < _recolorSlots; used++)
+        {
+            EmitRecolorSlot(used, _recolorTemplate, default, e);
+        }
     }
 
     private bool SameCaretOptions(in PaintOptions o)

@@ -18,7 +18,7 @@ namespace OneRender.Tests;
 [Collection("ContainedLayoutSwitch")]
 public class StructuralEditEqualityTests
 {
-    private const string Head =
+    internal const string Head =
         "<!DOCTYPE html><html><head><style>" +
         "html,body{margin:0}*{box-sizing:border-box}body{font:14px Liberation Sans}.h{display:none}.up{list-style-type:upper-roman}.alpha{list-style-type:lower-alpha}.c{display:contents}" +
         "ul{margin:0;padding-left:20px}li{height:18px}li:nth-child(odd){background:#eef}li:first-child{font-weight:bold}li+li{color:#335}li:last-child{border-bottom:1px solid #000}li:only-child{color:#a00}li~li:nth-last-child(2){background:#fed}" +
@@ -31,7 +31,7 @@ public class StructuralEditEqualityTests
         "table{border-collapse:collapse}td,th{border:1px solid #666;padding:2px 6px}tr:nth-child(even) td{background:#eee}" +
         "</style></head><body>";
 
-    private const string Body =
+    internal const string Body =
         "<ul id=list><li>one</li><li>two</li><li>three</li><li>four</li><li>five</li></ul>" +
         "<ol id=ol><li>a</li><li>b</li><li>c</li><li>d</li></ol>" +
         "<div id=flex><div>a</div><div>b</div><div>c</div><div>d</div></div>" +
@@ -67,7 +67,30 @@ public class StructuralEditEqualityTests
         return default;
     }
 
-    private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
+    internal static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump() + "\n--\n" + Overflows(p.Page.Fragments);
+
+    // The dump leaves out what scrolls: each fragment's scrollable overflow, in tree order.
+    private static string Overflows(FragmentTree tree)
+    {
+        var sb = new System.Text.StringBuilder();
+        var next = new Stack<int>();
+        if (tree.Count > 0)
+        {
+            next.Push(0);
+        }
+
+        while (next.Count > 0)
+        {
+            int f = next.Pop();
+            sb.Append(tree.OverflowOf(f).ToString()).Append('\n');
+            for (int c = tree.FirstChildOf(f); c >= 0; c = tree.NextSiblingOf(c))
+            {
+                next.Push(c);
+            }
+        }
+
+        return sb.ToString();
+    }
 
     internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null)
     {
@@ -149,7 +172,7 @@ public class StructuralEditEqualityTests
 
     private static readonly string[] Lists = ["list", "ol", "flex", "grid", "n1", "nest", "rows", "stack"];
 
-    private static void Edit(MutableDocument md, Random rng, bool includeDetails)
+    internal static void Edit(MutableDocument md, Random rng, bool includeDetails)
     {
         MutableNode c = Find(md, Lists[rng.Next(Lists.Length)]);
         switch (rng.Next(includeDetails ? 9 : 7))
@@ -306,6 +329,7 @@ public class StructuralEditEqualityTests
         MutableDocument md = MutableDocument.Parse(Head + Body);
         var p = InteractivePage.Create(md, Options());
         var rng = new Random(seed);
+        var styles = new Random(~seed);
         var reasons = new SortedSet<string>();
         for (int step = 0; step < steps; step++)
         {
@@ -313,6 +337,7 @@ public class StructuralEditEqualityTests
             for (int k = 0; k < edits; k++)
             {
                 Edit(md, rng, includeDetails: true);
+                StyleFlushTests.MaybeFlushStyles(p, md, styles, Options(), $"seed {seed} step {step} edit {k}");
             }
 
             int before = p.MutationRebuildCount;

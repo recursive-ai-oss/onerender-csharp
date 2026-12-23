@@ -57,7 +57,33 @@ internal sealed partial class Rasterizer
             {
                 float aT = top.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wT, aR = right.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wR;
                 float aB = bottom.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wB, aL = left.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wL;
-                FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL);
+                // On a rounded box a side that shows nothing still has the outer and inner curves on top of each other, which leaves an
+                // anti-aliased hairline: the ring is then cut to the parts of the sides that show.
+                Path? shown = null;
+                if (!radii.IsZero && !(aT > 0f && aR > 0f && aB > 0f && aL > 0f))
+                {
+                    for (int side = 0; side < 4; side++)
+                    {
+                        if ((side switch { 0 => aT, 1 => aR, 2 => aB, _ => aL }) > 0f)
+                        {
+                            Path part = Wedge(rect, radii, side, wT, wR, wB, wL);
+                            shown = shown is null ? part : Path.Combine(shown, part);
+                        }
+                    }
+                }
+
+                FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL, shown);
+            }
+
+            return;
+        }
+
+        // Four identical dashed or dotted sides are one line round the box, drawn once: cutting it at the diagonals leaves seams.
+        if (top == right && top == bottom && top == left && top.Style is BorderStyle.Dashed or BorderStyle.Dotted && wT > 0f)
+        {
+            if (!top.Color.IsTransparent)
+            {
+                PaintSide(rect, radii, 0, top, wT, wR, wB, wL, Path.Rectangle(rect.X, rect.Y, rect.Width, rect.Height));
             }
 
             return;
@@ -88,7 +114,7 @@ internal sealed partial class Rasterizer
 
             Path wedge = strips && side is 1 or 3
                 ? Path.Rectangle(side == 3 ? rect.X : rect.Right - wR, rect.Y, side == 3 ? wL : wR, rect.Height)
-                : Wedge(rect, side, wT, wR, wB, wL);
+                : Wedge(rect, radii, side, wT, wR, wB, wL);
             PaintSide(rect, radii, side, s, wT, wR, wB, wL, wedge);
         }
     }
@@ -288,22 +314,34 @@ internal sealed partial class Rasterizer
         _target.Fill(brush, ring, true, rule, 1f, OBlend.Normal, OneImage.AlphaComposition.SrcOver, false, _ctm, clip, IntersectionRule.NonZero);
     }
 
-    // The quadrilateral from an outer corner pair to the matching inner corner pair (CSS Backgrounds 3 §5.3). Where the widths of
-    // opposite sides exceed the box, the inner corners are squeezed together in proportion to the widths.
-    private static Path Wedge(in RectF r, int side, float wT, float wR, float wB, float wL)
+    // How far along the diagonal from an outer corner to the inner one a side's part reaches, in units of that step: past the inner
+    // corner when the corner is rounded, or the curve, which runs inside it, would belong to no side and not be drawn.
+    private static float Reach(float rx, float ry, float wx, float wy)
+    {
+        float k = Math.Min(wx > 0f ? rx / wx : float.PositiveInfinity, wy > 0f ? ry / wy : float.PositiveInfinity);
+        return float.IsFinite(k) && k > 1f ? k : 1f;
+    }
+
+    // The quadrilateral from an outer corner pair to the matching inner corner pair (CSS Backgrounds 3 §5.3), the diagonals carried on
+    // across a corner's curve. Where the widths of opposite sides exceed the box, the inner corners are squeezed together in proportion
+    // to the widths.
+    private static Path Wedge(in RectF r, in CornerRadii radii, int side, float wT, float wR, float wB, float wL)
     {
         float x0 = r.X, y0 = r.Y, x1 = r.Right, y1 = r.Bottom;
-        float ix0 = x0 + wL, ix1 = x1 - wR, iy0 = y0 + wT, iy1 = y1 - wB;
-        if (ix0 > ix1)
+        float kTl = Reach(radii.TopLeftX, radii.TopLeftY, wL, wT), kTr = Reach(radii.TopRightX, radii.TopRightY, wR, wT);
+        float kBr = Reach(radii.BottomRightX, radii.BottomRightY, wR, wB), kBl = Reach(radii.BottomLeftX, radii.BottomLeftY, wL, wB);
+        Vector2 tl = new(x0 + (kTl * wL), y0 + (kTl * wT)), tr = new(x1 - (kTr * wR), y0 + (kTr * wT));
+        Vector2 br = new(x1 - (kBr * wR), y1 - (kBr * wB)), bl = new(x0 + (kBl * wL), y1 - (kBl * wB));
+        if (x0 + wL > x1 - wR)
         {
             float f = (wL + wR) > 0f ? wL / (wL + wR) : 0.5f;
-            ix0 = ix1 = x0 + (r.Width * f);
+            tl.X = tr.X = br.X = bl.X = x0 + (r.Width * f);
         }
 
-        if (iy0 > iy1)
+        if (y0 + wT > y1 - wB)
         {
             float f = (wT + wB) > 0f ? wT / (wT + wB) : 0.5f;
-            iy0 = iy1 = y0 + (r.Height * f);
+            tl.Y = tr.Y = br.Y = bl.Y = y0 + (r.Height * f);
         }
 
         Vector2[] p = new Vector2[4];
@@ -312,26 +350,26 @@ internal sealed partial class Rasterizer
             case 0:
                 p[0] = new Vector2(x0, y0);
                 p[1] = new Vector2(x1, y0);
-                p[2] = new Vector2(ix1, iy0);
-                p[3] = new Vector2(ix0, iy0);
+                p[2] = tr;
+                p[3] = tl;
                 break;
             case 1:
                 p[0] = new Vector2(x1, y0);
                 p[1] = new Vector2(x1, y1);
-                p[2] = new Vector2(ix1, iy1);
-                p[3] = new Vector2(ix1, iy0);
+                p[2] = br;
+                p[3] = tr;
                 break;
             case 2:
                 p[0] = new Vector2(x1, y1);
                 p[1] = new Vector2(x0, y1);
-                p[2] = new Vector2(ix0, iy1);
-                p[3] = new Vector2(ix1, iy1);
+                p[2] = bl;
+                p[3] = br;
                 break;
             default:
                 p[0] = new Vector2(x0, y1);
                 p[1] = new Vector2(x0, y0);
-                p[2] = new Vector2(ix0, iy0);
-                p[3] = new Vector2(ix0, iy1);
+                p[2] = tl;
+                p[3] = bl;
                 break;
         }
 

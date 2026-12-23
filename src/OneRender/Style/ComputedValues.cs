@@ -8,6 +8,7 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
 {
     private readonly string[] _names;
     private readonly bool[] _generic;
+    private int _hash;
 
     internal FontFamilyList(string[] names, bool[] generic)
     {
@@ -92,13 +93,20 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var h = new HashCode();
-        foreach (string n in _names)
+        // Every computed style that is looked up hashes its font list, and a utility framework lists a dozen names: hashed once.
+        if (_hash == 0)
         {
-            h.Add(n, StringComparer.Ordinal);
+            var h = new HashCode();
+            foreach (string n in _names)
+            {
+                h.Add(n, StringComparer.Ordinal);
+            }
+
+            int code = h.ToHashCode();
+            _hash = code == 0 ? 1 : code;
         }
 
-        return h.ToHashCode();
+        return _hash;
     }
 
     /// <inheritdoc />
@@ -564,7 +572,7 @@ public partial struct ComputedValues
     internal bool AppearanceDisabled { get; set; }
 
     /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
-    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control == Forms.ControlKind.SelectMenu);
+    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control is Forms.ControlKind.SelectMenu or Forms.ControlKind.Checkbox or Forms.ControlKind.Radio);
 
     /// <summary>
     /// Whether a drop-down select is drawn as <c>menulist-button</c>: it asked for it, or an author declaration of an appearance-disabling
