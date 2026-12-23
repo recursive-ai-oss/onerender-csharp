@@ -253,6 +253,7 @@ public sealed partial class Painter
         CollectSelection(in g, e, first, rects);
         _edSlotFirst = _list.Count;
         _edFirst = first;
+        _edRecolorIds = 0;
         _edSlotsOk = rects.Count <= SelectionSlots;
         for (int k = 0; k < Math.Max(SelectionSlots, rects.Count); k++)
         {
@@ -264,6 +265,91 @@ public sealed partial class Painter
 
             _list.FillRect(id, k < rects.Count ? rects[k] : default, k < rects.Count ? e.SelectionBackground : default(PaintColor));
         }
+    }
+
+    // CSS Pseudo 4 section 3.2: the selected glyphs are drawn again in the ::selection color, clipped to the highlight. They sit in a
+    // block of their own after the text, one slot for each line of text (up to the number of highlight slots), so that the block has the
+    // same shape whatever is selected; a slot that is not needed is clipped to nothing.
+    private void EmitRecolorSlots(in TextGeometry g, TextEditView e)
+    {
+        _edRecolorFirst = _list.Count;
+        _edRecolorSlots = 0;
+        _edRecolorTemplate = -1;
+        if (e.SelectionForeground.IsTransparent)
+        {
+            return;
+        }
+
+        int lines = 0;
+        for (int i = _edFirst; i >= 0 && lines < SelectionSlots; i = g.NextFragment(i))
+        {
+            if (HasInk(i))
+            {
+                _edRecolorTemplate = _edRecolorTemplate < 0 ? i : _edRecolorTemplate;
+                lines++;
+            }
+        }
+
+        _edRecolorSlots = lines;
+        int used = 0;
+        List<RectF> rects = _editRects;
+        for (int i = _edFirst; i >= 0 && e.SelectionEnd > e.SelectionStart && _tree.TextStartOf(i) < e.SelectionEnd; i = g.NextFragment(i))
+        {
+            if (!HasInk(i))
+            {
+                continue;
+            }
+
+            rects.Clear();
+            FragmentSelection(in g, e, i, rects);
+            if (rects.Count == 0 || rects[0].IsEmpty)
+            {
+                continue;
+            }
+
+            if (used >= lines)
+            {
+                // More selected lines than slots: they are all drawn, and the next change paints the control again.
+                _edSlotsOk = false;
+            }
+
+            EmitRecolorSlot(used++, i, rects[0], e);
+        }
+
+        for (; used < lines; used++)
+        {
+            EmitRecolorSlot(used, _edRecolorTemplate, default, e);
+        }
+    }
+
+    private bool HasInk(int f)
+    {
+        GlyphRun run = _tree.GetGlyphRun(_tree.GlyphRunOf(f));
+        return run.GlyphCount > 0 && run.FontSize > 0 && _boxes.Make(_tree.BoxOf(f)).Values.Visibility == VisibilityKind.Visible;
+    }
+
+    private void EmitRecolorSlot(int slot, int f, RectF rect, TextEditView e)
+    {
+        bool kept = slot < SelectionSlots;
+        ItemId clip = kept && slot < _edRecolorIds ? _edRecolorClipIds[slot] : ControlId(_edFirst, EditPart + 600 + slot);
+        ItemId fill = kept && slot < _edRecolorIds ? _edRecolorFillIds[slot] : ControlId(_edFirst, EditPart + 900 + slot);
+        ItemId glyphs = kept && slot < _edRecolorIds ? _edRecolorGlyphIds[slot] : ControlId(_edFirst, EditPart + 1200 + slot);
+        if (kept && slot >= _edRecolorIds)
+        {
+            _edRecolorClipIds[slot] = clip;
+            _edRecolorFillIds[slot] = fill;
+            _edRecolorGlyphIds[slot] = glyphs;
+            _edRecolorIds = slot + 1;
+        }
+
+        _list.PushClipRect(clip, rect);
+        _list.FillRect(fill, rect, e.SelectionBackground);
+        _recolor = true;
+        _recolorColor = e.SelectionForeground;
+        _recolorId = glyphs;
+        PaintTextCore(f);
+        _recolor = false;
+        _list.PopClip();
     }
 
     private void PaintEditedText(int f)
@@ -288,15 +374,13 @@ public sealed partial class Painter
             }
         }
 
-        // With no IME text in progress and no ::selection color, the items a caret or selection change touches have a fixed number, so
-        // they can be rewritten in place (TryPatchCaret). Otherwise the control is painted as it always was.
         Rect bb = _tree.AbsoluteBorderBox(_tree.Make(f));
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
 
-        // With no IME text in progress and no selected glyphs to draw in another color, the items a caret or selection change touches have a
-        // fixed number, so they can be rewritten in place (TryPatchCaret). Otherwise the control is painted as it always was.
+        // With no IME text in progress, the items a caret or selection change touches have a fixed number, so they can be rewritten in
+        // place (TryPatchCaret). Otherwise the control is painted as it always was.
         bool hasSel = e.SelectionEnd > e.SelectionStart;
-        bool fixedItems = e.CompositionStart < 0 && (e.SelectionForeground.IsTransparent || !hasSel) && clipped == !e.Multiline;
+        bool fixedItems = e.CompositionStart < 0 && clipped == !e.Multiline;
         RectF selRect = default;
         if (fixedItems)
         {
@@ -353,6 +437,11 @@ public sealed partial class Painter
                     _list.FillRect(ControlId(f, EditPart + 8), SnapRect(Math.Min(t0, t1), y, Math.Abs(t1 - t0), 2), c);
                 }
             }
+        }
+
+        if (fixedItems && g.NextFragment(f) < 0)
+        {
+            EmitRecolorSlots(in g, e);
         }
 
         if (g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h, painted: true))

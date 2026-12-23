@@ -103,10 +103,8 @@ public class EditPatchTests
 
         Assert.True(s.Step(s.Blink, "blink off"), "blink off was a full paint");
         Assert.True(s.Step(s.Blink, "blink on"), "blink on was a full paint");
-        // Selected glyphs are drawn again in white, so making and dropping a selection paint in full.
-        s.Step(() => s.Page.SetSelection(f, 1, 6), "select");
-        s.Step(() => s.Page.SetSelection(f, 4, 4), "collapse");
-        Assert.True(s.Step(() => s.Page.SetSelection(f, 5, 5), "caret"), "caret move was a full paint");
+        Assert.True(s.Step(() => s.Page.SetSelection(f, 1, 6), "select"), "select was a full paint");
+        Assert.True(s.Step(() => s.Page.SetSelection(f, 4, 4), "caret"), "caret move was a full paint");
         foreach (char c in "typed text that runs past the edge of the field")
         {
             Assert.True(s.Step(() => s.Type(c.ToString()), "type " + c), "typing '" + c + "' was a full paint");
@@ -117,7 +115,27 @@ public class EditPatchTests
         Assert.True(s.Step(() => s.Key("Home"), "home"), "home was a full paint");
         Assert.True(s.Step(s.Blink, "blink after home"), "blink after home was a full paint");
         s.Step(() => s.Page.SelectAll(), "select all");
-        s.Step(() => s.Type("replaced"), "replace selection");
+        Assert.True(s.Step(() => s.Type("replaced"), "replace selection"), "replacing the selection was a full paint");
+    }
+
+    // The selected glyphs are drawn again over the highlight: the rewrite has to move them with it, over wrapped and scrolled lines and
+    // right-to-left runs, and give the pixels of a full paint.
+    [Theory]
+    [InlineData("<textarea id=f style='width:120px;height:60px'>one two three four five six seven eight nine ten\n\neleven twelve thirteen fourteen fifteen sixteen</textarea>")]
+    [InlineData("<input id=f style='width:200px' value='abc אבג def דה ghi'>")]
+    public void SelectionsRewrittenInPlaceMatchAFullPaint(string field)
+    {
+        var s = new Surface("<!DOCTYPE html><body>" + field);
+        Node f = Ix.Id(s.Page, "f");
+        s.Page.Focus(f);
+        s.Page.SetSelection(f, 0, 0);
+        s.Step(s.Blink, "first paint");
+        foreach ((int from, int to) in new[] { (1, 6), (2, 25), (0, 9), (14, 18), (3, 3), (5, 21), (0, 0) })
+        {
+            bool patched = s.Step(() => s.Page.SetSelection(f, from, to), $"select {from} to {to}");
+            // A move that scrolls the field's window paints it again.
+            Assert.True(patched || !field.StartsWith("<textarea", StringComparison.Ordinal), $"select {from} to {to} was a full paint");
+        }
     }
 
     [Fact]
