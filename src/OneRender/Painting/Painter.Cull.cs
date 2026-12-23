@@ -221,12 +221,20 @@ public sealed partial class Painter
     // Paints the list again from the layout of the last paint, which a scroll past the margin needs.
     private int RepaintForScroll(RetainedDisplayList retained)
     {
-        if (_cullTree is not { } tree || !ReferenceEquals(_cullRetained, retained) || tree.Version != _cullVersion || _trimmed)
+        if (_cullTree is not { } tree || !ReferenceEquals(_cullRetained, retained) || _trimmed)
         {
             return -1;
         }
 
-        PaintOptions options = _cullOptions;
+        // A repaint in place after the whole paint left the list showing a later layout of the same tree, which the journal records.
+        bool journaled = tree.Version != _cullVersion && _journalValid && ReferenceEquals(_journalRetained, retained) && ReferenceEquals(_journalTree, tree)
+            && tree.Version == _journalVersion;
+        if (tree.Version != _cullVersion && !journaled)
+        {
+            return -1;
+        }
+
+        PaintOptions options = journaled ? _journalOptions : _cullOptions;
         _reuseNext = !DisableReuse;
         Paint(tree, retained, in options);
         _reuseNext = false;

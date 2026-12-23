@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -20,6 +21,29 @@ public sealed partial class HtmlPage
     private static bool CustomElementAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
+    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    private bool BoxesIgnore(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+        && (name.Contains('-', StringComparison.Ordinal)
+            || (name == "popover" && Form.TopLayerCount == 0)
+            || (name == "value" && ValueIsNotShown(element)));
+
+    // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
+    private static bool ValueIsNotShown(Node element) => element.LocalName switch
+    {
+        "li" or "progress" or "meter" => false,
+        "input" => HtmlFrontEnd.Classify(element) is ControlKind.Checkbox or ControlKind.Radio,
+        _ => true,
+    };
+
+    // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
+    // value also decides the direction, so such a field is built again.
+    private static bool FieldShowsValue(Node element, string name) =>
+        name == "value" && element.Namespace == ElementNamespace.Html && element.LocalName == "input"
+        && HtmlFrontEnd.Classify(element) is ControlKind.TextField or ControlKind.Password
+        && !string.Equals(element.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase);
 
     // What an img's box is made from, besides its style.
     private static bool ImageAttribute(Node element, string name) =>
@@ -144,12 +168,13 @@ public sealed partial class HtmlPage
             AddFlatChange(again, to.ToNode(m));
         }
 
-        bool flatChanged = again.Count > 0;
-        if ((flatChanged || _front.HasShadowContent) && (changes.Inserted.Count > 0 || changes.Removed.Count > 0 || changes.Moved.Count > 0 || changes.ChildListChanged.Count > 0)
-            && !ChangesOnlyLightTrees(changes, from, to, again))
+        if (_front.HasShadowContent || again.Count > 0)
         {
-            return Fail("shadow content");
+            AddHostsAboveChanges(again, changes, from, to, oldToNew);
         }
+
+        var roots = RebuildRoots(again, changes, to);
+        bool flatChanged = roots.Count > 0;
 
         StyledNode root = st.Root;
         if (root.IsNull || doc.DocumentElement.IsNull || st.SourceIndexOf(root.Index) != doc.DocumentElement.Index)
@@ -159,6 +184,7 @@ public sealed partial class HtmlPage
 
         // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
         List<int>? images = null;
+        List<(Node Element, int Styled)>? fields = null;
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
@@ -167,7 +193,7 @@ public sealed partial class HtmlPage
                 MarkSvgOwnerDirty(st, el);
             }
 
-            if (el.IsNull || st.FindBySource(el.Index).IsNull)
+            if (el.IsNull || st.FindBySource(el.Index).IsNull || (flatChanged && (roots.Contains(el.Index) || InsideInserted(el, roots))))
             {
                 continue;
             }
@@ -188,7 +214,11 @@ public sealed partial class HtmlPage
                     return Fail("counters");
                 }
 
-                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName))
+                if (FieldShowsValue(el, d.LocalName))
+                {
+                    (fields ??= []).Add((el, st.FindBySource(el.Index).Index));
+                }
+                else if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName) && !BoxesIgnore(el, d.LocalName))
                 {
                     if (!ImageAttribute(el, d.LocalName))
                     {
@@ -201,10 +231,10 @@ public sealed partial class HtmlPage
         }
 
         // Counter values run through the whole document, so a page that uses them is built again when a change reaches what counts: a box
-        // that counts goes or moves, or one counts differently. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
+        // that counts goes or moves, or one counts differently. A counter no box shows (the items of lists without numbers) may change. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
         // scripts, metadata and hidden content come and go in place.
-        if (_front.UsesCounters && (flatChanged || (_front.CountsInPlace ? CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
-            : changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled))))
+        if (_front.UsesCounters && (_front.CountsInPlace ? RootsShowCounts(st, roots) || CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
+            : flatChanged || changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled)))
         {
             return Fail("counters");
         }
@@ -267,9 +297,11 @@ public sealed partial class HtmlPage
                 continue;
             }
 
-            if (InsideInserted(n, insertedRoot))
+            Node was = from.ToNode(changes.Moved[i].Node);
+            bool leftShadow = !was.IsNull && !InLightTree(was.Parent);
+            if (InsideInserted(n, insertedRoot) || InsideInserted(n, roots))
             {
-                // Built again with the inserted subtree it moved into.
+                // Built again with the inserted subtree or the host it moved into.
                 if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !SubtreeHasSideState(st, movedStyled[i], allowDetails: true))
                 {
                     ForgetDetails(st, movedStyled[i]);
@@ -283,6 +315,18 @@ public sealed partial class HtmlPage
                 continue;
             }
 
+            // What moved out of a shadow tree takes the light tree's styles: it is built again where it arrives.
+            if (leftShadow && movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0)
+            {
+                if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
+                {
+                    return Fail("moved out of shadow content");
+                }
+
+                st.Remove(st.Make(movedStyled[i]));
+                movedStyled[i] = -1;
+            }
+
             ops.Add((n.Index, movedStyled[i]));
         }
 
@@ -294,6 +338,11 @@ public sealed partial class HtmlPage
         {
             cancellationToken.ThrowIfCancellationRequested();
             Node n = doc.GetNode(newIndex);
+            if (InsideInserted(n, roots))
+            {
+                continue;
+            }
+
             if (!PlaceNode(st, view, n, existing, cancellationToken))
             {
                 return false;
@@ -304,7 +353,7 @@ public sealed partial class HtmlPage
         // assigned other nodes or switched to its fallback. The new styled subtree is what a full build makes for the element.
         if (flatChanged)
         {
-            foreach (int index in again)
+            foreach (int index in roots)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Node el = doc.GetNode(index);
@@ -325,9 +374,21 @@ public sealed partial class HtmlPage
                     return Fail("flat change under a table, fieldset or the root");
                 }
 
+                int parentSource = st.SourceIndexOf(parent);
+                if (parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
+                {
+                    return Fail("flat change in special content");
+                }
+
                 int next = st.NextSiblingOf(sn.Index);
+                ForgetDetails(st, sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
+                if (_front.UsesCounters && _front.CountedInSubtree)
+                {
+                    return Fail("counters");
+                }
+
                 if (made >= 0 && next >= 0)
                 {
                     st.Move(st.Make(made), st.Make(parent), st.Make(next));
@@ -344,7 +405,7 @@ public sealed partial class HtmlPage
         foreach ((int styled, MutableNode m) in textStyled)
         {
             Node n = to.ToNode(m);
-            if (n.IsNull || n.Kind != NodeKind.Text)
+            if (n.IsNull || n.Kind != NodeKind.Text || InsideInserted(n, roots))
             {
                 continue;
             }
@@ -363,6 +424,7 @@ public sealed partial class HtmlPage
             }
             else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
             {
+                // In a shadow tree or under a host, text that gets its first characters has no neighbours to be placed by.
                 if (_front.HasShadowContent && !InLightTree(n.Parent))
                 {
                     return Fail("text placed in shadow content");
@@ -398,37 +460,38 @@ public sealed partial class HtmlPage
             }
         }
 
-        LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (fullRestyle)
+        // A button centres a line of text and element content differently, so its style follows its children.
+        foreach (MutableNode m in changes.ChildListChanged)
         {
-            // Every computed style may differ: every styled node is computed again and compared, generated boxes and control parts included.
-            _front.MarkRangePartsDirty();
-            for (int i = 0; i < st.Count; i++)
-            {
-                if (!st.IsFreeSlot(i))
-                {
-                    st.MarkStyleDirty(i);
-                }
-            }
-        }
-
-        foreach (int index in restyled)
-        {
-            StyledNode sn = st.FindBySource(index);
-            if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
+            Node el = to.ToNode(m);
+            if (!el.IsNull && el.IsElement && el.LocalName == "button" && st.FindBySource(el.Index) is { IsNull: false } sn)
             {
                 st.MarkStyleDirty(sn.Index);
             }
-            else if (sn.IsNull)
+        }
+
+        LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
+        // With fullRestyle every computed style may differ, and every node is computed again below.
+        if (!fullRestyle)
+        {
+            foreach (int index in restyled)
             {
-                MarkSvgOwnerDirty(st, doc.GetNode(index));
+                StyledNode sn = st.FindBySource(index);
+                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
+                {
+                    st.MarkStyleDirty(sn.Index);
+                }
+                else if (sn.IsNull)
+                {
+                    MarkSvgOwnerDirty(st, doc.GetNode(index));
+                }
             }
         }
 
         // The boxes of ::before, ::after and ::marker of the elements whose cascade may have moved: restyled, or their element built again.
         List<int>? stalePseudo = null;
-        if (HasGeneratedPseudoRules(oldView))
+        if (HasGeneratedPseudoRules(oldView) || (fullRestyle && HasGeneratedPseudoRules(view)))
         {
             HashSet<int>? edited = null;
             foreach (AttributeChange a in changes.Attributes)
@@ -455,10 +518,35 @@ public sealed partial class HtmlPage
             }
         }
 
+        foreach ((Node element, int styled) in fields ?? [])
+        {
+            // An element built again above already shows it, and its old slot is free.
+            if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
+            {
+                _front.RefreshFieldText(element, styled);
+            }
+        }
+
+        if (fullRestyle)
+        {
+            st.RestyleEvery();
+        }
+
         _updater.Restyle();
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
+        }
+
+        // Asked after the transitions started: the build that follows compares against this tree.
+        if (fullRestyle && st.PendingOverflowed)
+        {
+            return Fail("too many changed styles");
+        }
+
+        if (fullRestyle && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
         {
             _updater.InvalidateBoxes();
         }
@@ -551,6 +639,11 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        if (again2 is not null)
+        {
+            Motion?.RefollowChanged(st);
+        }
+
         LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);
@@ -618,9 +711,14 @@ public sealed partial class HtmlPage
                 return Fail("display changed in special content");
             }
 
-            if (_front.UsesCounters && _front.SubtreeCounts(node))
+            if (_front.UsesCounters && _front.RemovalShows(node))
             {
                 return Fail("counters");
+            }
+
+            if (Motion?.MovesUnder(st, node) == true)
+            {
+                return Fail("animated element built again");
             }
 
             int next = st.NextSiblingOf(node);
@@ -695,6 +793,9 @@ public sealed partial class HtmlPage
         return false;
     }
 
+    // A node's parent, taking a shadow root's host as the parent of the root.
+    private static Node ParentOrHost(Node node) => node.IsShadowRoot ? node.Host : node.Parent;
+
     // Whether no host, slot or shadow tree is at or above a node: its place among its light tree neighbours is its place in the flat tree.
     private static bool InLightTree(Node node)
     {
@@ -709,10 +810,91 @@ public sealed partial class HtmlPage
         return true;
     }
 
-    // Whether every node that came, went or moved did so where the flat tree follows the light tree, and every host or slot that shows
-    // other nodes is inside a subtree that is built anyway.
-    private static bool ChangesOnlyLightTrees(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, SortedSet<int> flatChanged)
+    // The highest host or slot at or above a node: everything the flat tree shows differently below it is inside its subtree.
+    private static Node OutermostHost(Node node)
     {
+        Node found = default;
+        for (Node a = node; !a.IsNull; a = ParentOrHost(a))
+        {
+            if (a.IsElement && (a.IsShadowHost || a.IsSlot))
+            {
+                found = a;
+            }
+        }
+
+        return found;
+    }
+
+    // Where a node came, went or moved somewhere the flat tree differs from the light tree (CSS Scoping 2.2), the host above is built again.
+    private static void AddHostsAboveChanges(SortedSet<int> set, DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+    {
+        static void AddNew(SortedSet<int> set, Node parent)
+        {
+            if (!parent.IsNull && !InLightTree(parent) && OutermostHost(parent) is { IsNull: false } host)
+            {
+                set.Add(host.Index);
+            }
+        }
+
+        // A place in the old tree: the host above it, or what became of one of that host's ancestors.
+        static void AddOld(SortedSet<int> set, Node parent, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+        {
+            if (parent.IsNull || InLightTree(parent))
+            {
+                return;
+            }
+
+            for (Node a = parent; !a.IsNull; a = ParentOrHost(a))
+            {
+                if (oldToNew[a.Index] >= 0)
+                {
+                    AddNew(set, to.Document.GetNode(oldToNew[a.Index]));
+                    return;
+                }
+            }
+        }
+
+        foreach (InsertedNode n in changes.Inserted)
+        {
+            Node now = to.ToNode(n.Node);
+            if (!now.IsNull)
+            {
+                AddNew(set, now.Parent);
+            }
+        }
+
+        foreach (RemovedNode n in changes.Removed)
+        {
+            if (from.Contains(n.Node))
+            {
+                AddOld(set, from.ToNode(n.Node).Parent, to, oldToNew);
+            }
+        }
+
+        foreach (MovedNode n in changes.Moved)
+        {
+            Node was = from.ToNode(n.Node), now = to.ToNode(n.Node);
+            if (!was.IsNull)
+            {
+                AddOld(set, was.Parent, to, oldToNew);
+            }
+
+            if (!now.IsNull)
+            {
+                AddNew(set, now.Parent);
+            }
+        }
+    }
+
+    // The elements to build again: each the outermost of its hosts, and none that is itself inserted and so built anyway.
+    private static HashSet<int> RebuildRoots(SortedSet<int> flatChanged, DocumentChanges changes, WorkingSnapshot to)
+    {
+        var roots = new HashSet<int>();
+        if (flatChanged.Count == 0)
+        {
+            return roots;
+        }
+
         var inserted = new HashSet<int>();
         foreach (InsertedNode n in changes.Inserted)
         {
@@ -725,40 +907,35 @@ public sealed partial class HtmlPage
 
         foreach (int index in flatChanged)
         {
-            Node host = to.Document.GetNode(index);
-            if (!inserted.Contains(index) && !InsideInserted(host, inserted))
+            Node node = to.Document.GetNode(index);
+            Node host = OutermostHost(node);
+            if (!host.IsNull)
             {
-                return false;
+                node = host;
+            }
+
+            if (!inserted.Contains(node.Index) && !InsideInserted(node, inserted))
+            {
+                roots.Add(node.Index);
             }
         }
 
-        foreach (InsertedNode n in changes.Inserted)
+        return roots;
+    }
+
+    // Whether taking the boxes of an element about to be built again would change a count that is shown.
+    private bool RootsShowCounts(StyledTree st, HashSet<int> roots)
+    {
+        foreach (int index in roots)
         {
-            Node now = to.ToNode(n.Node);
-            if (!now.IsNull && !InsideInserted(now, inserted) && !InLightTree(now.Parent))
+            StyledNode n = st.FindBySource(index);
+            if (!n.IsNull && _front!.RemovalShows(n.Index))
             {
-                return false;
+                return true;
             }
         }
 
-        foreach (RemovedNode n in changes.Removed)
-        {
-            if (from.Contains(n.Node) && !InLightTree(from.ToNode(n.Node).Parent))
-            {
-                return false;
-            }
-        }
-
-        foreach (MovedNode n in changes.Moved)
-        {
-            Node was = from.ToNode(n.Node), now = to.ToNode(n.Node);
-            if ((!was.IsNull && !InLightTree(was.Parent)) || (!now.IsNull && !InLightTree(now.Parent)))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return false;
     }
 
     // Whether a removed or moved node holds a box that counts, or a restyled one would count differently.
@@ -766,7 +943,7 @@ public sealed partial class HtmlPage
     {
         foreach (int r in removed)
         {
-            if (_front!.SubtreeCounts(r))
+            if (_front!.RemovalShows(r))
             {
                 return true;
             }
@@ -774,7 +951,7 @@ public sealed partial class HtmlPage
 
         foreach (int m in moved)
         {
-            if (m >= 0 && _front!.SubtreeCounts(m))
+            if (m >= 0 && _front!.MoveShows(m))
             {
                 return true;
             }
@@ -842,7 +1019,7 @@ public sealed partial class HtmlPage
             return false;
         }
 
-        for (Node a = node.Parent; !a.IsNull; a = a.Parent)
+        for (Node a = ParentOrHost(node); !a.IsNull; a = ParentOrHost(a))
         {
             if (insertedRoots.Contains(a.Index))
             {

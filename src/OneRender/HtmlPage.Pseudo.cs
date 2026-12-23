@@ -15,14 +15,14 @@ public sealed partial class HtmlPage
 
     // Rules the comparison below does not follow: those naming pseudo-elements built with their boxes, and those that matter only when the
     // page has something for them to apply to (a first line or letter, a file control).
-    private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column", "::picker", "::checkmark"];
-    private bool _rulesBuiltWithBoxes, _lineRules, _fileButtonRules, _backdropRules;
+    private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column"];
+    private bool _rulesBuiltWithBoxes, _selectPartRules, _lineRules, _fileButtonRules, _backdropRules;
 
     private void ReadPseudoRules(StyleSource styles)
     {
         _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
         _sheetsUseHas = false;
-        _rulesBuiltWithBoxes = _lineRules = _fileButtonRules = _backdropRules = false;
+        _rulesBuiltWithBoxes = _selectPartRules = _lineRules = _fileButtonRules = _backdropRules = false;
         foreach (StyleSheetInfo info in styles.ToSnapshot().Sheets)
         {
             if (info.Origin != StyleOrigin.Author)
@@ -37,19 +37,36 @@ public sealed partial class HtmlPage
                 _rulesBuiltWithBoxes |= sheet.Mentions(name);
             }
 
+            _selectPartRules |= sheet.Mentions("::picker") || sheet.Mentions("::checkmark");
+
             _lineRules |= sheet.Mentions(":first-line") || sheet.Mentions(":first-letter");
             _fileButtonRules |= sheet.Mentions("::file-selector") || sheet.Mentions("::-webkit-file-upload");
             _backdropRules |= sheet.Mentions("::backdrop");
         }
 
-        _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_lineRules && !_fileButtonRules && !_backdropRules;
+        _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules && !_backdropRules;
+    }
+
+    // The picker and the check mark are parts of a select (CSS Forms 1): without one their rules make no box.
+    private static bool HasSelect(Document document)
+    {
+        for (int i = 0; i < document.NodeCount; i++)
+        {
+            Node node = document.GetNode(i);
+            if (node.IsElement && node.LocalName == "select")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Whether a pseudo-element rule the comparison does not follow has something on this page to apply to under these styles. When none
     // does, the page can be kept although its sheets name one.
     private bool UncomparedPseudoRulesApply(StyleSource styles)
     {
-        if (_rulesBuiltWithBoxes || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
+        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
         {
             return true;
         }

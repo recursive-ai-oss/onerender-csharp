@@ -462,11 +462,14 @@ public sealed partial class HtmlPage
         bool faces = false, conditional = before.Sheets.Count != after.Sheets.Count;
         ScanSheets(before, ref faces, ref conditional);
         ScanSheets(after, ref faces, ref conditional);
-        if (!faces || !conditional)
+        if (faces && conditional)
         {
-            return;
+            ReloadFontFaces(after, cancellationToken);
         }
+    }
 
+    private void ReloadFontFaces(DocumentStyles after, CancellationToken cancellationToken)
+    {
         Func<string, byte[]?>? bytes = Options.StylesheetBytes;
         FontCatalog catalog = Options.Fonts.Catalog;
         IFontResourceResolver? saved = catalog.Resolver;

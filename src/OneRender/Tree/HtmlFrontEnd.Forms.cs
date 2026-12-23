@@ -1017,22 +1017,8 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.Button:
                 // HTML §15.5.2: the button's anonymous content box takes the button's inner display type, so a flex or grid button
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
-                if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
-                {
-                    // Padding stands in for the centring of one line of text; an element in it, whose height may be a
-                    // percentage of the button's content height, is centred by layout instead, once its own height is known.
-                    bool elementContent = false;
-                    for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
-                    {
-                        elementContent = c.IsElement;
-                    }
-
-                    if (!elementContent)
-                    {
-                        CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
-                    }
-                }
-                else if (v.Display.IsBlockLevel && v.Width.IsAuto)
+                // What is in a button, generated content included, is centred by layout once its height is known.
+                if (v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes && v.Display.IsBlockLevel && v.Width.IsAuto)
                 {
                     // HTML §15.5.2: a button whose inline-size is auto takes the fit-content inline size, also as a block-level flex or grid container.
                     v.Width = new Length(LengthKind.FitContent, 0);
@@ -1405,6 +1391,43 @@ public sealed partial class HtmlFrontEnd
                 _tree.SetText(_tree.Make(c), text);
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Writes what a one-line text field shows into the text nodes it was built with: the editing text when there is an editing session,
+    /// else the value attribute, and the placeholder only while that is empty.
+    /// </summary>
+    internal void RefreshFieldText(Node element, int idx)
+    {
+        element = DocumentSnapshots.Current(element);
+        ControlKind kind = Classify(element);
+        TextEditSession? session = null;
+        Form?.TryGetText(element, out session);
+        string value = session is null ? InitialValue(element, kind) : string.Empty;
+        ReadOnlySpan<char> shown = session is not null ? session.Display
+            : kind == ControlKind.Password ? new string(FormTheme == FormTheme.Ios ? '\u25CF' : '\u2022', value.Length) : value;
+        bool placeholderNext = false;
+        for (int c = _tree.FirstChildOf(idx); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((StyledNodeKind)_tree.KindOf(c) != StyledNodeKind.Text)
+            {
+                continue;
+            }
+
+            if (placeholderNext)
+            {
+                _tree.SetText(_tree.Make(c), shown.IsEmpty ? PlaceholderOf(element, kind) : string.Empty);
+                return;
+            }
+
+            _tree.SetText(_tree.Make(c), shown);
+            if (PlaceholderOf(element, kind).Length == 0)
+            {
+                return;
+            }
+
+            placeholderNext = true;
         }
     }
 

@@ -839,6 +839,10 @@ public sealed partial class BlockLayoutEngine
             if (double.IsNaN(sizeW))
             {
                 GetIntrinsic(c, out fitMin, out fitMax);
+                // CSS Overflow 3 §3.2: a scrollbar takes room inside the box, so a size that comes from the content grows by it.
+                double gutter = GutterWidth(c.Index, in v);
+                fitMin += gutter;
+                fitMax += gutter;
                 if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !double.IsNaN(left) && !double.IsNaN(right))
                 {
                     // CSS Tables 3 §3.4: an auto-width table is shrink-to-fit even when both insets are given; it does not stretch like a block.
@@ -1389,6 +1393,13 @@ public sealed partial class BlockLayoutEngine
             // A box's border box is always inside its own scrollable overflow (replaced boxes record none).
             double ul = Math.Min(ov.X, 0), ut = Math.Min(ov.Y, 0);
             ov = new Rect(ul, ut, Math.Max(ov.Right, bb.Width) - ul, Math.Max(ov.Bottom, bb.Height) - ut);
+            if (abs && v.HasTransform)
+            {
+                // CSS Overflow 3 §2.2: a transformed box counts where it is drawn, not where it was laid out.
+                double tl = ov.X, tt = ov.Y, tr = ov.Right, tb = ov.Bottom;
+                TransformOverflow(in v, bb.Width, bb.Height, ref tl, ref tt, ref tr, ref tb);
+                ov = new Rect(tl, tt, tr - tl, tb - tt);
+            }
 
             double dx, dy;
             if (abs)

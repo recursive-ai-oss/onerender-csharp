@@ -227,10 +227,24 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         for (int pass = 0; ; pass++)
         {
             ScrollbarsBeginPass(boxes, pass);
-            LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
+            // A later pass takes nothing from the layout before it, but still records what the next change reuses: without that, the first
+            // change of any page that has a scrollbar lays the whole page out again.
+            if (pass > 0)
+            {
+                _memoValid = false;
+            }
+
+            LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
             LayoutPass(boxes, in run, output, cancellationToken);
             if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
             {
+                // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
+                // layout before: nothing may be patched from it.
+                if (pass > 0)
+                {
+                    Delta.Reset(false);
+                }
+
                 break;
             }
         }

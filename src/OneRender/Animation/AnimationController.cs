@@ -66,6 +66,8 @@ internal sealed partial class AnimationController : IStyleHolder
     private StyleTable? _registeredWith;
 
     /// <summary>Allocates a private row, first making sure the table's sweeps see the rows this controller holds.</summary>
+    private int _followStamp;
+
     private bool AllocateRow(StyleTable table, in ComputedValues values, out StyleId row)
     {
         if (!ReferenceEquals(_registeredWith, table))
@@ -218,6 +220,13 @@ internal sealed partial class AnimationController : IStyleHolder
             return true;
         }
 
+        return MovesUnder(tree, node);
+    }
+
+    // Whether the element or something under it has a CSS animation, or a transition or animation running: an element built again where
+    // it stands would not have them.
+    internal bool MovesUnder(StyledTree tree, int node)
+    {
         for (int i = node; i >= 0;)
         {
             if (IsAnimatable(tree.KindOf(i)) && (tree.Styles[tree.StyleOf(i)].HasAnimations
@@ -384,6 +393,28 @@ internal sealed partial class AnimationController : IStyleHolder
             }
 
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
+            touched |= had || _effects.ContainsKey(key);
+        }
+
+        RefollowChanged(tree);
+        SortEvents();
+        return touched;
+    }
+
+    // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
+    internal bool Revisit(StyledTree tree, List<int> nodes, double now)
+    {
+        bool touched = false;
+        foreach (int node in nodes)
+        {
+            int key = KeyOf(tree, node);
+            if (!IsAnimatable(tree.KindOf(node)) || (_effects.TryGetValue(key, out ElementEffects? already) && already.Stamp == _stamp))
+            {
+                continue;
+            }
+
+            bool had = already is not null;
+            RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
             touched |= had || _effects.ContainsKey(key);
         }
 
