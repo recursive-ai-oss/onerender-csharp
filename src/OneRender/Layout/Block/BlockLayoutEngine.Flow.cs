@@ -1113,12 +1113,12 @@ public sealed partial class BlockLayoutEngine
     /// A width, min-width or max-width as a content-box width in px, or NaN when it behaves as <c>auto</c> (or <c>none</c>).
     /// Intrinsic keywords come from CSS Sizing 3 §5.
     /// </summary>
-    private double ResolveWidthLength(Box c, Length l, double containing, double ph, BoxSizingKind sizing, double available, bool isMin)
+    private double ResolveWidthLength(Box c, Length l, double containing, double ph, BoxSizingKind sizing, double available, bool isMin, bool gutterInPadding = false)
     {
         _ = isMin;
         double v;
-        // CSS Overflow 3 §3.2: a size taken from the content also holds the box's scrollbar.
-        double gutter = l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent
+        // CSS Overflow 3 §3.2: a size taken from the content also holds the box's scrollbar, unless the caller's padding already does.
+        double gutter = !gutterInPadding && l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent
             ? GutterWidth(c.Index, in c.Values) : 0;
         switch (l.Kind)
         {
@@ -1166,7 +1166,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.Stretch:
                 return available;
             case LengthKind.CalcSize:
-                v = CalcSizeInline(c, l, containing, ph, sizing, available, 0);
+                v = CalcSizeInline(c, l, containing, ph, sizing, available, 0, gutterInPadding);
                 return double.IsNaN(v) ? double.NaN : Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             default:
                 return double.NaN;
@@ -1180,7 +1180,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private double _calcSizeAuto = double.NaN;
 
-    private double CalcSizeInline(Box c, Length l, double containing, double ph, BoxSizingKind sizing, double available, int depth)
+    private double CalcSizeInline(Box c, Length l, double containing, double ph, BoxSizingKind sizing, double available, int depth, bool gutterInPadding)
     {
         CalcSizeValue cs = l.CalcSize!;
         double size = 0;
@@ -1200,7 +1200,7 @@ public sealed partial class BlockLayoutEngine
                         return double.NaN;
                     }
 
-                    size = CalcSizeInline(c, b, containing, ph, sizing, available, depth + 1);
+                    size = CalcSizeInline(c, b, containing, ph, sizing, available, depth + 1, gutterInPadding);
                     break;
                 case LengthKind.Auto:
                     // What the property would resolve to as auto, when the caller worked it out (a ratio-derived or shrink-to-fit width).
@@ -1210,7 +1210,7 @@ public sealed partial class BlockLayoutEngine
                     size = available + (sizing == BoxSizingKind.BorderBox ? ph : 0);
                     break;
                 default:
-                    size = ResolveWidthLength(c, b, containing, ph, sizing, available, false) + (sizing == BoxSizingKind.BorderBox ? ph : 0);
+                    size = ResolveWidthLength(c, b, containing, ph, sizing, available, false, gutterInPadding) + (sizing == BoxSizingKind.BorderBox ? ph : 0);
                     break;
             }
 

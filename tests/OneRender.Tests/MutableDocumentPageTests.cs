@@ -366,19 +366,18 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
-    public void ChangesThatNeedAWholeBuildFallBackAndStillEqualAFreshPage()
+    public void ValueSheetAndControlChangesEqualAFreshPage()
     {
         (MutableDocument md, InteractivePage p) = Make(Head, Body);
-        Find(md, "t").SetAttribute("type", "checkbox");
-        AssertSameAsFresh(p, md, "type attribute");
-        Assert.Equal(1, p.MutationRebuildCount);
+        Find(md, "t").SetAttribute("value", "other");
+        AssertSameAsFresh(p, md, "value attribute");
+        Assert.Equal(0, p.MutationRebuildCount);
         MutableNode st = md.CreateElement("style");
         st.AppendChild(md.CreateTextNode(".hi{color:#0a0}#tail{color:#a00}"));
         md.DocumentElement.FirstChild.AppendChild(st);
         Find(md, "tail").AddClass("hi");
         AssertSameAsFresh(p, md, "style sheet");
-        Assert.Equal(2, p.MutationRebuildCount);
-        Assert.Equal("style sheets", p.LastMutationRebuildReason);
+        Assert.Equal(0, p.MutationRebuildCount);
         Find(md, "form").AppendChild(md.CreateElement("input"));
         AssertSameAsFresh(p, md, "control inserted");
     }
@@ -510,7 +509,7 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
-    public void ReorderingTheTextOfAStyleElementBuildsThePageAgainAndEqualsAFreshPage()
+    public void ReorderingTheTextOfAStyleElementEqualsAFreshPage()
     {
         MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style id=s>#a{height:10px}</style></head><body><div id=a>x</div></body></html>");
         InteractivePage p = InteractivePage.Create(md, Options());
@@ -520,7 +519,7 @@ public class MutableDocumentPageTests
         int rebuilds = p.MutationRebuildCount;
         style.InsertBefore(style.LastChild, style.FirstChild);
         p.Flush();
-        Assert.Equal(rebuilds + 1, p.MutationRebuildCount);
+        Assert.Equal(rebuilds, p.MutationRebuildCount);
         AssertSameAsFresh(p, md, "style text reordered");
     }
 

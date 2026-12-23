@@ -380,6 +380,7 @@ public sealed partial class HtmlFrontEnd
         _listCounts.Clear();
         _inSubtree = true;
         int uses = CounterUses;
+        ulong outer = BeginCounting();
         int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
         int idx = AddElement(styles, element, parentIdx, depth);
         if (idx >= 0 && ShouldDescend(idx))
@@ -412,7 +413,8 @@ public sealed partial class HtmlFrontEnd
 
         _pendingForeign = null;
         _popupParent = -1;
-        CountedInSubtree = CounterUses != uses;
+        ulong touched = _gc?.EndCounting(outer) ?? 0;
+        CountedInSubtree = CounterUses != uses && (touched & (ShownNames | GeneratedContent.ReadsFlag)) != 0;
         return idx;
     }
 
@@ -458,7 +460,10 @@ public sealed partial class HtmlFrontEnd
     /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
     internal bool UsesStyleImages { get; private set; }
 
-    /// <summary>True when the host now answers differently for an img element than when its box was made.</summary>
+    /// <summary>
+    /// True when an img element's box has to be made again for what the host now answers. A new address whose picture has the size of the
+    /// old one is taken into the box as it stands, and only painting changes.
+    /// </summary>
     internal bool ImageChanged(Node element, int idx, IResourceResolver resolver)
     {
         if (ShowsNothing(element))
@@ -480,7 +485,25 @@ public sealed partial class HtmlFrontEnd
         }
 
         double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
-        return broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio);
+        if (broken || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height) || !_tree.NaturalRatioOf(idx).Equals(ratio))
+        {
+            return true;
+        }
+
+        if (src.SequenceEqual(_tree.ReplacedSourceOf(idx)))
+        {
+            return false;
+        }
+
+        // Another picture of the same size: the box stands and only what is painted changes. With image-orientation: none the size comes
+        // from the stored pixels, which may differ although the upright sizes agree.
+        if (_tree.Styles[_tree.StyleOf(idx)].ImageOrientationNone)
+        {
+            return true;
+        }
+
+        _tree.SetReplacedSource(idx, src);
+        return false;
     }
 
     /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
@@ -701,8 +724,9 @@ public sealed partial class HtmlFrontEnd
         if (_gcConfigured && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
             int uses = CounterUses;
+            ulong outer = BeginCounting();
             _gc!.Enter(cs, element, depth, false);
-            NoteCounted(idx, uses);
+            NoteCounted(idx, uses, outer);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Length is 2 or 3 or 5 or 8 && IsSpanTag(tag))
@@ -879,6 +903,7 @@ public sealed partial class HtmlFrontEnd
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
             int uses = CounterUses;
+            ulong outer = BeginCounting();
             _listOrdinal = NextListOrdinal(element, parentIdx);
             if (!_counting && (_use & SheetUse.ListItemText) != 0 && ShowsNumber(in table[_tree.StyleOf(idx)]) && !IsInList(element, parentIdx))
             {
@@ -897,7 +922,7 @@ public sealed partial class HtmlFrontEnd
                 CreatePseudoNode(StyledNodeKind.Marker, marker, idx, element, depth + 1);
             }
 
-            NoteCounted(idx, uses);
+            NoteCounted(idx, uses, outer);
         }
 
         if (element.Namespace == ElementNamespace.Html && tag.Equals("details", StringComparison.Ordinal))
@@ -1350,6 +1375,7 @@ public sealed partial class HtmlFrontEnd
             _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             int uses = CounterUses;
+            ulong outer = BeginCounting();
             if (_gcConfigured)
             {
                 _gc!.Enter(cs, owner, depth, true);
@@ -1410,7 +1436,7 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
-            NoteCounted(idx, uses);
+            NoteCounted(idx, uses, outer);
             if (_gcConfigured)
             {
                 _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
