@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change inside a box under flex or grid containers is often laid out on that box alone, when the box comes out with the size, baseline and content widths it had.
 - **Since 1.10.0,** a running CSS animation or transition was lost when a script change made a `::before`, `::after` or `::marker` rule apply to the element or its parent, made either a list item, or changed the `src` or `alt` of an animated `img`: the element jumped to its style without the animation. It keeps running again.
 - **Since 1.10.0,** an animated element that a script inserted, or whose parent a script showed, never started its animation. It starts again.
 - **Since 1.10.0:** A script change that sets `scroll-marker-group: none` removes the marker group again, where the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
