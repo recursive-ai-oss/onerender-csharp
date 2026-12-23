@@ -559,6 +559,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         if (id is PropertyId.LineHeight or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent or PropertyId.TabSize
                 or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.TextAlign
+                or PropertyId.BorderSpacing or PropertyId.TextShadow or PropertyId.TextUnderlineOffset or PropertyId.TextEmphasisStyle
             && _style is not null && !_style.IsDeclared(name))
         {
             // The cascade hands a descendant the ancestor's specified text. Values with relative lengths (em, a line-height percentage)

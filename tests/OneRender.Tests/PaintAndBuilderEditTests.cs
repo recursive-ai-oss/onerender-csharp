@@ -96,6 +96,17 @@ public class PaintAndBuilderEditTests
         Assert.Equal(2, spec.Resolution);
     }
 
+    // HTML Standard §2.4.1: the first base element with an href counts, in the head or not, and later ones do not.
+    [Fact]
+    public void ABaseElementInTheBodyCounts()
+    {
+        byte[] pixel = new RgbaImage(1, 1, [255, 0, 0, 255]).ToPng();
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><body style='margin:0'><div><base target=_blank><base href='http://assets.test/v2/'></div><base href='http://other.test/'><img src='dot.png' width='10' height='10'></body>",
+            new HtmlRenderOptions { Width = 20, Height = 20, BaseUrl = "http://page.test/index.html", Resources = a => a == "http://assets.test/v2/dot.png" ? pixel : null });
+        Assert.Equal((255, 0, 0), Px(img, 5, 5));
+    }
+
     // HTML Standard, the base element: relative image addresses resolve against its href, not the address of the page.
     [Fact]
     public void ABaseElementSetsTheAddressImagesResolveAgainst()

@@ -29,6 +29,12 @@ public sealed partial class BlockLayoutEngine
         return double.IsNaN(v) ? 0 : v;
     }
 
+    // The top and bottom sides are cut to the layout grid (docs/layout-conventions.md): they add up down a page. The left and right
+    // sides are not, because text advances beside them are not on the grid.
+    private static double BlockPad(Length l, double basis) => LayoutUnits.Cut(Pad(l, basis));
+
+    private static double BlockMargin(Length l, double basis) => LayoutUnits.Cut(MarginPx(l, basis));
+
     /// <summary>CSS2 §9.4.1 and CSS Display 3 §2.1: whether a box is the root of a new block formatting context.</summary>
     private bool EstablishesBfc(Box c, in ComputedValues v, bool parentIsRoot) =>
         parentIsRoot
@@ -84,7 +90,7 @@ public sealed partial class BlockLayoutEngine
         if (!(n.IsAnonymous || v.Display.IsBlockLevel) || v.Floating != FloatKind.None || v.Clear != ClearKind.None
             || !(v.Height.IsAuto || (v.Height.IsPx && v.Height.Value == 0))
             || !(v.MinHeight.IsAuto || (v.MinHeight.IsPx && v.MinHeight.Value == 0))
-            || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0 || Pad(v.PaddingTop, 1000) != 0 || Pad(v.PaddingBottom, 1000) != 0
+            || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0 || BlockPad(v.PaddingTop, 1000) != 0 || BlockPad(v.PaddingBottom, 1000) != 0
             || EstablishesBfc(n, in v, false))
         {
             return false;

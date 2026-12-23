@@ -583,13 +583,13 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            padT = Pad(v.PaddingTop, pw);
-            padB = Pad(v.PaddingBottom, pw);
+            padT = BlockPad(v.PaddingTop, pw);
+            padB = BlockPad(v.PaddingBottom, pw);
         }
         else
         {
-            padT = Pad(v.PaddingTop, 0);
-            padB = Pad(v.PaddingBottom, 0);
+            padT = BlockPad(v.PaddingTop, 0);
+            padB = BlockPad(v.PaddingBottom, 0);
         }
 
         double h;
@@ -730,7 +730,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        total = Pad(v.PaddingTop, basis) + Pad(v.PaddingBottom, basis);
+        total = BlockPad(v.PaddingTop, basis) + BlockPad(v.PaddingBottom, basis);
         return true;
     }
 
@@ -1025,7 +1025,7 @@ public sealed partial class BlockLayoutEngine
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
             // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
             // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         bool box = borderBox && !v.AspectRatioAuto;
         double ratio = v.AspectRatio;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
