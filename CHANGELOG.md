@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+
+### Fixed
+
+- `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
+- An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
+- An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
+- A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+
 ## [1.12.0] - 2026-12-23
 
 - Moves to OneHtml 1.13.0.

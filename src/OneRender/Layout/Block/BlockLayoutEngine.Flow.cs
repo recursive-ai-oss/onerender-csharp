@@ -578,6 +578,8 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
             }
 
+            ShiftStaticTops(t.Frag, dy);
+
             if (!double.IsNaN(t.FirstBaseline))
             {
                 t.FirstBaseline += dy;
@@ -1606,14 +1608,7 @@ public sealed partial class BlockLayoutEngine
             _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
         }
 
-        for (int i = _absCount - 1; i >= 0; i--)
-        {
-            // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
-            if (_abs[i].Parent == t.Frag)
-            {
-                _abs[i].StaticTop += dy;
-            }
-        }
+        ShiftStaticTops(t.Frag, dy);
 
         if (!double.IsNaN(t.FirstBaseline))
         {
@@ -1621,6 +1616,18 @@ public sealed partial class BlockLayoutEngine
         }
 
         t.OvB += dy;
+    }
+
+    // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
+    private void ShiftStaticTops(int frag, double dy)
+    {
+        for (int i = _absCount - 1; i >= 0; i--)
+        {
+            if (_abs[i].Parent == frag)
+            {
+                _abs[i].StaticTop += dy;
+            }
+        }
     }
 
     private static bool CentersItsContent(ControlKind k, bool roomToSpare) =>

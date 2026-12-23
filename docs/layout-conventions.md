@@ -8,6 +8,8 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Body margin.** `body { margin: 8px }`, applied as a user-origin rule so author rules and presentational hints override it. HTML §15.3.2 (The page): when no `marginwidth`/`leftmargin`/`marginheight`/`topmargin` attribute gives the body's margins "a default value of 8px is expected to be used". Pages that do not reset it shift every box by 8 px.
 
+**List items keep the inherited `text-align`.** HTML §15.3.7 asks for `li { text-align: match-parent }`; the reference browser does not apply it. An item's computed value is its parent's (`start` stays `start`), so under `start` a left-to-right item in a right-to-left list, or a `unicode-bidi: plaintext` item with Latin text there, starts on the left. The supplement gives `li { text-align: inherit }`. One WPT test, `css-lists/list-marker-symbol-bidi`, fails in both engines for this reason.
+
 **`sub` and `sup` keep the inherited line height.** The shared sheet gives them `line-height: normal` (HTML §15.3.4 sample sheet); the user-origin supplement overrides it with `line-height: inherit`. The reference browser sizes the line around raised and lowered text with the paragraph's own line height (a 20px paragraph with `t<sub>s</sub>t<sup>u</sup>` is 30.52 px tall, the `sup` content area starts 2 px below the line top). Evidence: reference pages `inline/vertical-align`, `inline/line-height-mixed-fonts`, `hit/nested-inline`.
 
 ## Inline boxes, static positions and hit testing

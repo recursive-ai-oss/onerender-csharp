@@ -215,6 +215,16 @@ public sealed partial class BlockLayoutEngine
                     ae.StaticEnd = f.ContentLeft + (re - f.BfcLeft);
                 }
             }
+
+            // CSS Text 3 §7.2: that line's indent. The reference browser aligns the empty line's point first and then moves it by the whole
+            // indent, so both ends of the range move.
+            Length l = pv.TextIndent;
+            if (l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+            {
+                double indent = InlineWorker.IndentFor(in pv, true, false, l.Resolve(f.ContentWidth)) * (rtl ? -1 : 1);
+                ae.StaticStart += indent;
+                ae.StaticEnd += indent;
+            }
         }
     }
 
