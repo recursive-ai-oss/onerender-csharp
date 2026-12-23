@@ -36,6 +36,11 @@ public partial struct ComputedValues
     /// <summary>True for a query container (<c>container-type</c> other than normal): CSS Containment 3 section 3.1 makes its principal box an independent formatting context.</summary>
     internal readonly bool IsQueryContainer => Ext.ContainerType != 0 && ContainmentApplies;
 
+    // CSS Containment 3 §3.1: size queries read a container through size containment, which tables and internal table boxes, cells included, cannot
+    // have (Containment 2 §3.1). Such a box stays the nearest container, and size queries against it are unknown.
+    internal readonly bool IsSizeQueryContainer =>
+        IsQueryContainer && Display.Inside != InnerDisplay.Table && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption);
+
     internal readonly bool HasLayoutOrPaintContainment => ((Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 || ContentVisibility != ContentVisibilityKind.Visible) && ContainmentApplies;
 
     /// <summary>True when paint containment applies: <c>contain</c> includes <c>paint</c> or <c>content-visibility</c> is <c>hidden</c> or <c>auto</c> (Containment 2 §3.3, both imply it), and the box can be contained. Such a box clips its contents to the padding box.</summary>

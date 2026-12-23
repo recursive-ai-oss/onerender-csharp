@@ -16,6 +16,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `maxlength` no longer cuts a value given to `SetValue`, and `tooLong` applies only to a value the user edited.
 - `:placeholder-shown` follows typing as it happens, on parsed pages too.
 - A value replaced during `beforeinput` takes the edit, as in browsers.
+- Size queries against a table or a table cell with `container-type` are unknown, as size containment does not apply to them (CSS Containment 3 §3.1), instead of being answered from the box's content size.
+- Query containers nested more than four deep, where each query changes what the next level is, settle all the way down.
+- A table row with one cell whose content reaches below the cell's height no longer grows to that content's baseline.
+- After a change that built the page again, an element changed next is styled from the query container sizes the page shows, instead of the sizes from before; a container replaced by another of the same size answers its queries at once. A page with query containers built again is also styled and laid out once instead of twice when no container changed size.
 - The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
 - A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
 - A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
