@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A file input with no file chosen adds one entry with an empty value to the form's entry list, as in browsers, so `formdata` listeners and `FormSubmitted` see it.
 - The alt text of a broken image in a narrow box wraps below the icon when its first word has no room beside it, and is cut at the box's edges, as in browsers.
 - `GetDocumentSelectionText()` leaves out the options of a `select` the selection runs across, as browsers do.
 - `InteractivePage.GetTabOrder()` shows pending document edits first, like the other queries, so controls just added to a mutable document are in it.

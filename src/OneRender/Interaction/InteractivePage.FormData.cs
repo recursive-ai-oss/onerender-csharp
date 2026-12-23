@@ -147,7 +147,15 @@ public sealed partial class InteractivePage
 
                 break;
             case "file":
-                foreach (HostFile f in FilesOf(n))
+                HostFile[] files = FilesOf(n);
+                if (files.Length == 0)
+                {
+                    // HTML "constructing the entry list": no selected file is one entry with an empty application/octet-stream file, whose name,
+                    // the entry's value here, is empty.
+                    entries.Append(name, string.Empty);
+                }
+
+                foreach (HostFile f in files)
                 {
                     entries.Append(name, f.RelativePath.Length != 0 ? f.RelativePath : f.Name);
                 }
