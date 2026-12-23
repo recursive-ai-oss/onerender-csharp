@@ -25,8 +25,69 @@ public sealed partial class HtmlPage
     /// <summary>The document nodes of the containers the last <see cref="MeasureContainers"/> found changed (new or resized).</summary>
     internal List<int> ChangedContainers => _cqChanged;
 
-    /// <summary>The most times the page is laid out again because a container query answered differently after a size it measured.</summary>
+    /// <summary>The times the page may always be laid out again because a container query answered differently after a size it measured.</summary>
     internal const int MaxContainerPasses = 4;
+
+    /// <summary>The most times it is laid out again while each pass settles the containers of one more level of nesting.</summary>
+    internal const int MaxNestedContainerPasses = 32;
+
+    /// <summary>
+    /// Whether pass <paramref name="pass"/> (from 0) may give the cascade the measured sizes. Sizes settle from the outermost container inwards,
+    /// so containers nested deeper than <see cref="MaxContainerPasses"/> need a pass a level; beyond that number a pass is allowed only when the
+    /// shallowest container still to settle is deeper than at the pass before, which ends a query that answers back and forth.
+    /// </summary>
+    /// <param name="pass">The pass about to run.</param>
+    /// <param name="given">The sizes the cascade has.</param>
+    /// <param name="depth">The depth found at the pass before; -1 at the start.</param>
+    internal bool MaySettleContainers(int pass, ContainerSizes given, ref int depth)
+    {
+        if (pass < MaxContainerPasses - 1)
+        {
+            return true;
+        }
+
+        int before = depth;
+        depth = ShallowestUnsettled(given);
+        return pass < MaxContainerPasses || (pass < MaxNestedContainerPasses && depth > before);
+    }
+
+    // The element depth of the outermost container whose size the cascade does not have as measured, or has although it is no longer measured.
+    private int ShallowestUnsettled(ContainerSizes given)
+    {
+        Document? doc = Styled.SourceDocument;
+        int least = int.MaxValue;
+        var measured = new HashSet<int>(_cqCount);
+        for (int k = 0; doc is not null && k < _cqCount; k++)
+        {
+            int source = Styled.SourceIndexOf(_cqNode[k]);
+            measured.Add(source);
+            if (!HasSize(given, doc, k))
+            {
+                least = Math.Min(least, DepthOf(doc.GetNode(source)));
+            }
+        }
+
+        foreach ((Node node, ContainerSize _) in given.Entries)
+        {
+            if (!measured.Contains(node.Index))
+            {
+                least = Math.Min(least, DepthOf(node));
+            }
+        }
+
+        return least;
+
+        static int DepthOf(Node n)
+        {
+            int depth = 0;
+            for (Node p = n.FlatParent; p.IsElement; p = p.FlatParent)
+            {
+                depth++;
+            }
+
+            return depth;
+        }
+    }
 
     /// <summary>True when the page has style rows with a <c>container-type</c>, so measuring is worth doing.</summary>
     internal bool MayHaveContainers => Styled.Styles.HasContainers;
@@ -57,7 +118,7 @@ public sealed partial class HtmlPage
 
             ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
             // An SVG foreignObject is not a size query container (CSS Conditional 5, size containers).
-            if (!v.IsQueryContainer || st.Make(i).TagName.Equals("foreignObject", StringComparison.OrdinalIgnoreCase))
+            if (!v.IsSizeQueryContainer || st.Make(i).TagName.Equals("foreignObject", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

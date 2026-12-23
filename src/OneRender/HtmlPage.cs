@@ -756,10 +756,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         scroll ??= new ScrollState();
         HtmlPage page = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
         // Styles that already hold the sizes this layout measures (a page built again from the cascade it showed) need no second pass.
-        for (int pass = 0; pass < MaxContainerPasses && (page.MayHaveContainers || !styles.Context.ContainerSizes.IsEmpty); pass++)
+        int depth = -1;
+        for (int pass = 0; page.MayHaveContainers || !styles.Context.ContainerSizes.IsEmpty; pass++)
         {
             page.MeasureContainers();
-            if (page.ContainersMatch(styles.Context.ContainerSizes))
+            if (page.ContainersMatch(styles.Context.ContainerSizes) || !page.MaySettleContainers(pass, styles.Context.ContainerSizes, ref depth))
             {
                 break;
             }
