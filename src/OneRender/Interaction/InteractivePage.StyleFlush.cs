@@ -55,8 +55,7 @@ public sealed partial class InteractivePage
     /// the values returned here, as after <c>getComputedStyle</c> in a browser.
     /// </para>
     /// <para>
-    /// The method does a whole flush, layout included, when the styles depend on it (a page with container queries and query
-    /// containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
+    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
     /// state, and when a transition or animation has to start from an earlier call's styles. <see cref="Flush"/> reports that change.
     /// </para>
     /// </remarks>
@@ -352,14 +351,10 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    // CSS Conditional 5 section 5: what a container query answers depends on the containers' laid-out sizes.
+    // CSS Conditional 5 sections 5 and 6: container queries and container units answer from the containers' laid-out sizes. Units need no
+    // @container rule and can sit in a style attribute, so any query container counts.
     private bool StylesNeedLayout(StyleStep step)
     {
-        if (!Mentions(step.Styles, "@container"))
-        {
-            return false;
-        }
-
         if (_page.MayHaveContainers)
         {
             return true;
