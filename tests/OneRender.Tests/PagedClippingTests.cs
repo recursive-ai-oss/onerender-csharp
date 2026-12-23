@@ -160,6 +160,22 @@ public sealed class PagedClippingTests
         Assert.Equal(2, pages.Count);
     }
 
+    // Overflow set on the root, or on the body while the root has none, belongs to the viewport (CSS Overflow 3 section 3.3): the element
+    // then clips nothing and print output runs on. With both set the body keeps its own and clips.
+    [Theory]
+    [InlineData("body{overflow-x:hidden}", 5)]
+    [InlineData("body{overflow:hidden}", 5)]
+    [InlineData("body{overflow-y:auto}", 5)]
+    [InlineData("html{overflow:hidden}", 5)]
+    [InlineData("html,body{overflow-x:hidden}", 1)]
+    [InlineData("html,body{overflow:hidden}", 1)]
+    public void OverflowThatWentToTheViewportDoesNotStopThePages(string overflow, int count)
+    {
+        List<(bool Red, int LastRedRow)> pages = Render("<!doctype html><style>@page{size:300px 200px;margin:0}html,body{margin:0;height:100%}" + overflow
+            + "</style><div style='height:50px'></div><div style='height:700px;background:#f00'></div><div style='height:100px'></div>");
+        Assert.Equal(count, pages.Count);
+    }
+
     [Fact]
     public void ContentThatIsNotClippedStillRunsOnToLaterPages()
     {

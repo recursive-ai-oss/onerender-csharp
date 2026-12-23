@@ -38,6 +38,35 @@ public class RepeatedTableRowsTests
         return (runs, doc.PageCount, doc.Stride);
     }
 
+    // A header and footer that together are taller than the page leave no room for rows beside them: the
+    // table takes a number of pages in proportion to its height and what follows it is printed (CSS 2 section 17.5.2.2 lets a browser repeat them).
+    [Theory]
+    [InlineData(400, 400, 500, "", 7)]
+    [InlineData(400, 400, 500, "margin-top:-500px", 5)]
+    [InlineData(700, 0, 1300, "", 8)]
+    [InlineData(700, 700, 12000, "", 28)]
+    public void HeadersTallerThanThePageKeepThePageCountBounded(int head, int foot, int body, string tableStyle, int mostPages)
+    {
+        string group(string tag, string word, int height) => height == 0 ? "" : $"<{tag}><tr><td style='height:{height}px'>{word}</td></tr></{tag}>";
+        string html = "<!DOCTYPE html><html lang='en'><head><title>t</title><style>@page{size:400px 600px;margin:0}body{margin:0;font:14px Liberation Sans}p{height:20px}td{padding:0}</style></head><body>"
+            + $"<p>opening</p><table style='{tableStyle}'>" + group("thead", "HEADCELL", head) + group("tfoot", "FOOTCELL", foot) + group("tbody", "BODYCELL", body) + "</table><p>closing</p></body></html>";
+
+        byte[] pdf = HtmlPdf.ToPdf(html);
+        using PdfDocument doc = PdfDocument.Open(pdf);
+        var text = new StringBuilder();
+        foreach (PdfPage page in doc.Pages)
+        {
+            text.Append(page.ExtractText().Text).Append('\n');
+        }
+
+        string all = text.ToString();
+        Assert.InRange(doc.Pages.Count, 2, mostPages);
+        Assert.Contains("closing", all, StringComparison.Ordinal);
+        Assert.Contains("BODYCELL", all, StringComparison.Ordinal);
+        Assert.InRange(Regex.Count(all, "HEADCELL"), 0, 3);
+        Assert.Single(Regex.Matches(all, "closing"));
+    }
+
     [Fact]
     public void RepeatedHeaderAndFooterSitInsideEveryPageArea()
     {

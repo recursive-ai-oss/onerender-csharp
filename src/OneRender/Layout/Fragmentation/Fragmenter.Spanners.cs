@@ -60,7 +60,7 @@ internal sealed partial class Fragmenter
     private double LiftSpanners(FragmentTree tree, int root)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         _liftMoves = 0;
         _liftPending = 0;
         double total = 0;

@@ -10,6 +10,9 @@ using Xunit;
 namespace OneRender.Tests;
 
 /// <summary>Text editing in text fields and textareas: keys, selection, undo, clipboard, IME composition and their events.</summary>
+// Not run beside other classes: until the runtime has optimized a method its unoptimized code boxes values the optimized code does not,
+// and it only optimizes once no other test has been compiling for a moment, so the zero-allocation tests here would count the neighbours.
+[Collection("ProcessMemory")]
 public class TextEditingTests
 {
     private sealed class MemoryClipboard : ITextClipboard
