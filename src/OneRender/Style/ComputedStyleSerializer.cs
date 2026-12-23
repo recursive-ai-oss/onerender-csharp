@@ -325,6 +325,13 @@ public static class ComputedStyleSerializer
                     double used = isWidth ? bb.Width : bb.Height;
                     if (node.Values.BoxSizing != BoxSizingKind.BorderBox)
                     {
+                        // A scrollbar takes its room out of the content box, so the used width and height leave it out.
+                        if (ScrollbarBits.Applies(in fragment.Box.Values))
+                        {
+                            ScrollbarBits.PhysicalGuttersOf(fragment.Box.Tree!, fragment.Box.Index, in fragment.Box.Values, out double left, out double right, out double bottom);
+                            used -= isWidth ? left + right : bottom;
+                        }
+
                         Insets border = fragment.Border;
                         Insets padding = fragment.Padding;
                         used -= isWidth ? border.Horizontal + padding.Horizontal : border.Vertical + padding.Vertical;

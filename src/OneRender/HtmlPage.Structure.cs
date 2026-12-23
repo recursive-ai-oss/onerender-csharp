@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -20,6 +21,29 @@ public sealed partial class HtmlPage
     private static bool CustomElementAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
+    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    private bool BoxesIgnore(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+        && (name.Contains('-', StringComparison.Ordinal)
+            || (name == "popover" && Form.TopLayerCount == 0)
+            || (name == "value" && ValueIsNotShown(element)));
+
+    // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
+    private static bool ValueIsNotShown(Node element) => element.LocalName switch
+    {
+        "li" or "progress" or "meter" => false,
+        "input" => HtmlFrontEnd.Classify(element) is ControlKind.Checkbox or ControlKind.Radio,
+        _ => true,
+    };
+
+    // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
+    // value also decides the direction, so such a field is built again.
+    private static bool FieldShowsValue(Node element, string name) =>
+        name == "value" && element.Namespace == ElementNamespace.Html && element.LocalName == "input"
+        && HtmlFrontEnd.Classify(element) is ControlKind.TextField or ControlKind.Password
+        && !string.Equals(element.GetAttribute("dir"), "auto", StringComparison.OrdinalIgnoreCase);
 
     // What an img's box is made from, besides its style.
     private static bool ImageAttribute(Node element, string name) =>
@@ -159,6 +183,7 @@ public sealed partial class HtmlPage
 
         // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
         List<int>? images = null;
+        List<(Node Element, int Styled)>? fields = null;
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
@@ -188,7 +213,11 @@ public sealed partial class HtmlPage
                     return Fail("counters");
                 }
 
-                if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName))
+                if (FieldShowsValue(el, d.LocalName))
+                {
+                    (fields ??= []).Add((el, st.FindBySource(el.Index).Index));
+                }
+                else if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName) && !BoxesIgnore(el, d.LocalName))
                 {
                     if (!ImageAttribute(el, d.LocalName))
                     {
@@ -201,7 +230,7 @@ public sealed partial class HtmlPage
         }
 
         // Counter values run through the whole document, so a page that uses them is built again when a change reaches what counts: a box
-        // that counts goes or moves, or one counts differently. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
+        // that counts goes or moves, or one counts differently. A counter no box shows (the items of lists without numbers) may change. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
         // scripts, metadata and hidden content come and go in place.
         if (_front.UsesCounters && (flatChanged || (_front.CountsInPlace ? CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
             : changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled))))
@@ -400,35 +429,26 @@ public sealed partial class HtmlPage
 
         LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (fullRestyle)
+        // With fullRestyle every computed style may differ, and every node is computed again below.
+        if (!fullRestyle)
         {
-            // Every computed style may differ: every styled node is computed again and compared, generated boxes and control parts included.
-            _front.MarkRangePartsDirty();
-            for (int i = 0; i < st.Count; i++)
+            foreach (int index in restyled)
             {
-                if (!st.IsFreeSlot(i))
+                StyledNode sn = st.FindBySource(index);
+                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
                 {
-                    st.MarkStyleDirty(i);
+                    st.MarkStyleDirty(sn.Index);
                 }
-            }
-        }
-
-        foreach (int index in restyled)
-        {
-            StyledNode sn = st.FindBySource(index);
-            if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
-            {
-                st.MarkStyleDirty(sn.Index);
-            }
-            else if (sn.IsNull)
-            {
-                MarkSvgOwnerDirty(st, doc.GetNode(index));
+                else if (sn.IsNull)
+                {
+                    MarkSvgOwnerDirty(st, doc.GetNode(index));
+                }
             }
         }
 
         // The boxes of ::before, ::after and ::marker of the elements whose cascade may have moved: restyled, or their element built again.
         List<int>? stalePseudo = null;
-        if (HasGeneratedPseudoRules(oldView))
+        if (HasGeneratedPseudoRules(oldView) || (fullRestyle && HasGeneratedPseudoRules(view)))
         {
             HashSet<int>? edited = null;
             foreach (AttributeChange a in changes.Attributes)
@@ -455,10 +475,35 @@ public sealed partial class HtmlPage
             }
         }
 
+        foreach ((Node element, int styled) in fields ?? [])
+        {
+            // An element built again above already shows it, and its old slot is free.
+            if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
+            {
+                _front.RefreshFieldText(element, styled);
+            }
+        }
+
+        if (fullRestyle)
+        {
+            st.RestyleEvery();
+        }
+
         _updater.Restyle();
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
+        }
+
+        // Asked after the transitions started: the build that follows compares against this tree.
+        if (fullRestyle && st.PendingOverflowed)
+        {
+            return Fail("too many changed styles");
+        }
+
+        if (fullRestyle && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
         {
             _updater.InvalidateBoxes();
         }
@@ -551,6 +596,11 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        if (again2 is not null)
+        {
+            Motion?.RefollowChanged(st);
+        }
+
         LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);
@@ -618,9 +668,14 @@ public sealed partial class HtmlPage
                 return Fail("display changed in special content");
             }
 
-            if (_front.UsesCounters && _front.SubtreeCounts(node))
+            if (_front.UsesCounters && _front.RemovalShows(node))
             {
                 return Fail("counters");
+            }
+
+            if (Motion?.MovesUnder(st, node) == true)
+            {
+                return Fail("animated element built again");
             }
 
             int next = st.NextSiblingOf(node);
@@ -766,7 +821,7 @@ public sealed partial class HtmlPage
     {
         foreach (int r in removed)
         {
-            if (_front!.SubtreeCounts(r))
+            if (_front!.RemovalShows(r))
             {
                 return true;
             }
@@ -774,7 +829,7 @@ public sealed partial class HtmlPage
 
         foreach (int m in moved)
         {
-            if (m >= 0 && _front!.SubtreeCounts(m))
+            if (m >= 0 && _front!.MoveShows(m))
             {
                 return true;
             }

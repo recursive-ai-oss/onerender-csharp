@@ -283,7 +283,7 @@ public sealed class StyleTable
     /// <summary>The style remembered for a builder declaration (or layer key) under a parent style, if any.</summary>
     internal bool TryGetCachedWeak(object source, int version, StyleId parent, out StyleId id)
     {
-        if (_bySource.TryGetValue(source, out SourceCache? cache))
+        if (!_private[parent.Index] && _bySource.TryGetValue(source, out SourceCache? cache))
         {
             Entry[] entries = cache.Entries;
             for (int i = 0; i < cache.Count; i++)
@@ -345,7 +345,8 @@ public sealed class StyleTable
 
     internal bool TryGetCached(object source, int version, StyleId parent, out StyleId id)
     {
-        if (_intern.TryGetValue(new StyleKey(source, version, parent.Index, _rootEnv), out int row))
+        // A private row changes in place, so what was computed under it says nothing about what would be computed now.
+        if (!_private[parent.Index] && _intern.TryGetValue(new StyleKey(source, version, parent.Index, _rootEnv), out int row))
         {
             _used[row] = _epoch;
             id = new StyleId(row);
@@ -364,6 +365,17 @@ public sealed class StyleTable
             : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
         ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
+        if (isRoot)
+        {
+            (double gutterWidth, double gutterHeight) = RootGutters(in values);
+            if (gutterWidth > 0 || gutterHeight > 0)
+            {
+                // The root's own viewport-percentage lengths are reduced too.
+                env = env with { RootGutterWidth = gutterWidth, RootGutterHeight = gutterHeight };
+                values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
+            }
+        }
+
         if (_computer.InvalidCount > 0)
         {
             Diagnostics.Add(DiagnosticKind.InvalidValue, _computer.InvalidCount == 1
@@ -375,6 +387,7 @@ public sealed class StyleTable
         {
             _rootFontSize = values.FontSize;
             _rootEnv = _computer.WithRootFont(_rootEnv, in values);
+            SetRootGutters(in values);
         }
 
         if (!TryAdd(in values, out StyleId id))
@@ -395,6 +408,50 @@ public sealed class StyleTable
         return id;
     }
 
+    /// <summary>Whether scrollbars narrow what is beside them: classic scrollbars do, overlay ones and printed pages do not.</summary>
+    internal bool ScrollbarsTakeSpace { get; set; }
+
+    /// <summary>Takes the root's final style, with the scrollbars the cascade gave it, for the viewport-percentage lengths of its descendants.</summary>
+    internal void SetRootGutters(StyleId root) => SetRootGutters(in _rows[root.Index]);
+
+    private void SetRootGutters(in ComputedValues root)
+    {
+        (double width, double height) = RootGutters(in root);
+        _rootEnv = _rootEnv with { RootGutterWidth = width, RootGutterHeight = height };
+    }
+
+    // The room the root's scrollbars take whether or not the page overflows: overflow: scroll, or a stable gutter. A root with scrollbars of
+    // its own (::-webkit-scrollbar) takes nothing off the viewport-percentage lengths, as in Chrome.
+    private (double Width, double Height) RootGutters(in ComputedValues root)
+    {
+        if (!ScrollbarsTakeSpace || root.CustomScrollbar is not null
+            || (root.OverflowX != OverflowKind.Scroll && root.OverflowY != OverflowKind.Scroll && root.ScrollbarGutter == ScrollbarGutterKind.Auto))
+        {
+            return (0, 0);
+        }
+
+        // The viewport treats visible as auto (CSS Overflow 3 §3.3), and a stable gutter applies to it.
+        ComputedValues viewport = root;
+        if (viewport.OverflowY == OverflowKind.Visible)
+        {
+            viewport.OverflowY = OverflowKind.Auto;
+        }
+
+        byte bars = 0;
+        if (root.OverflowY == OverflowKind.Scroll)
+        {
+            bars |= Layout.ScrollbarBits.Vertical;
+        }
+
+        if (root.OverflowX == OverflowKind.Scroll)
+        {
+            bars |= Layout.ScrollbarBits.Horizontal;
+        }
+
+        Layout.ScrollbarBits.Gutters(in viewport, bars, out double left, out double right, out double bottom);
+        return (left + right, bottom);
+    }
+
     /// <summary>A copy of a style with some values changed (presentational hints), shared with any equal style.</summary>
     internal StyleId Derive(StyleId id, in ComputedValues changed) => TryAdd(in changed, out StyleId derived) ? derived : id;
 
@@ -404,7 +461,7 @@ public sealed class StyleTable
     public StyleId GetAnonymous(StyleId parent, DisplayType display)
     {
         long key = ((long)parent.Index << 8) | ((long)(byte)display.Outside << 4) | (long)(byte)display.Inside;
-        if (_anonymous.TryGetValue(key, out int row))
+        if (!_private[parent.Index] && _anonymous.TryGetValue(key, out int row))
         {
             _used[row] = _epoch;
             return new StyleId(row);

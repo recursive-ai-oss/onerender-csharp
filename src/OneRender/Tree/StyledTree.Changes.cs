@@ -971,6 +971,29 @@ public sealed partial class StyledTree
         return any;
     }
 
+    // Computes every node again from the root down and records only those whose style changed (RestyleAll leaves the change set incomplete).
+    internal void RestyleEvery()
+    {
+        int sp = 0;
+        EnsureWork(1);
+        if (_count > 0)
+        {
+            _work[sp++] = 0;
+        }
+
+        while (sp > 0)
+        {
+            int n = _work[--sp];
+            _chg[n] = (byte)(_chg[n] & ~PendingStyleBit);
+            Recompute(n);
+            for (int c = _first[n]; c >= 0; c = _next[c])
+            {
+                EnsureWork(sp + 1);
+                _work[sp++] = c;
+            }
+        }
+    }
+
     // Recomputes one node and, while styles keep changing, its descendants (explicit stack; no recursion on depth).
     private bool RecomputeAndPropagate(int start)
     {

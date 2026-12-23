@@ -16,6 +16,7 @@ internal sealed partial class AnimationController
     // follows exactly; em lengths of element descendants are not recomputed.
     private void BuildFollowers(StyledTree tree, ElementEffects e, int node)
     {
+        e.FollowedNode = node;
         e.FollowerNodes = [];
         e.FollowerRows = [];
         e.FollowerOriginals = [];
@@ -58,7 +59,15 @@ internal sealed partial class AnimationController
         {
             bool follows = FollowsParent(tree, table, d, e, inherited) && (!e.CustomDriven || FollowsCustom(tree, d, e));
             StyleId original = tree.StyleOf(d);
-            if (follows && AllocateRow(table, in table[original], out StyleId row))
+            if (follows && !e.CustomDriven && table.IsPrivateRow(original))
+            {
+                // It already has a row of its own, for what it animates itself or what another ancestor gives it: the inherited
+                // values are written there, whichever effect made it.
+                nodes.Add(d);
+                rows.Add(default);
+                originals.Add(default);
+            }
+            else if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
                 tree.ReplaceStyle(d, row);
                 nodes.Add(d);
@@ -102,6 +111,35 @@ internal sealed partial class AnimationController
         e.FollowerNodes = nodes.ToArray();
         e.FollowerRows = rows.ToArray();
         e.FollowerOriginals = originals.ToArray();
+    }
+
+    // A descendant that was put into the tree or restyled by itself took its inherited values from what its animated ancestor showed then,
+    // or from the ancestor's cascaded ones. The walk below each such ancestor is made again and given what the ancestor shows now, which
+    // for a filled animation that has ended is the only time the descendant gets it.
+    internal void RefollowChanged(StyledTree tree)
+    {
+        if (_effects.Count == 0)
+        {
+            return;
+        }
+
+        _followStamp++;
+        for (int k = 0; k < tree.PendingCount; k++)
+        {
+            for (int n = tree.PendingNode(k); n >= 0; n = tree.ParentOf(n))
+            {
+                if (!IsAnimatable(tree.KindOf(n)) || !_effects.TryGetValue(KeyOf(tree, n), out ElementEffects? e)
+                    || e.FollowStamp == _followStamp || !e.HasRow || (e.Inherited.Length == 0 && !e.CustomDriven) || e.FollowedNode != n)
+                {
+                    continue;
+                }
+
+                e.FollowStamp = _followStamp;
+                RestoreFollowers(tree, e);
+                BuildFollowers(tree, e, n);
+                PropagateToFollowers(tree, tree.Styles, e);
+            }
+        }
     }
 
     // Puts the descendants that followed an animated inherited value back on the styles they had, then frees their private rows. A
@@ -179,7 +217,7 @@ internal sealed partial class AnimationController
         return true;
     }
 
-    private static bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
+    private bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
     {
         byte kind = tree.KindOf(d);
         // A list marker inherits from its item like any child (CSS Lists 3 section 3.1), so an animated list-style-type reaches it.
@@ -189,14 +227,27 @@ internal sealed partial class AnimationController
         }
 
         ref readonly ComputedValues v = ref table[tree.StyleOf(d)];
-        if (kind == (byte)StyledNodeKind.Element && (HasTransitionsConfigured(in v) || v.HasAnimations))
+        // A descendant with animations, or with a running transition, writes its own row. One that only declares transitions still inherits,
+        // except for a property a transition of its own would ease; visibility shows as soon as either end is visible, so it is taken at once.
+        if (kind == (byte)StyledNodeKind.Element && (v.HasAnimations || (_effects.TryGetValue(KeyOf(tree, d), out ElementEffects? own) && (!own.HasRow || e.CustomDriven || Touches(own, inherited)))))
         {
             return false;
         }
 
+        if (kind == (byte)StyledNodeKind.Element && HasTransitionsConfigured(in v))
+        {
+            foreach (PropertyId id in inherited)
+            {
+                if (id != PropertyId.Visibility && TransitionListed(in v, id))
+                {
+                    return false;
+                }
+            }
+        }
+
         for (int i = 0; i < inherited.Length; i++)
         {
-            if (!PropertyAnimator.ValuesEqual(table, inherited[i], in v, in e.Base))
+            if (!PropertyAnimator.ValuesEqual(table, inherited[i], in v, in e.Base) && !PropertyAnimator.ValuesEqual(table, inherited[i], in v, in table[e.Row]))
             {
                 return false;
             }
@@ -205,8 +256,21 @@ internal sealed partial class AnimationController
         return true;
     }
 
+    private static bool Touches(ElementEffects e, PropertyId[] properties)
+    {
+        foreach (PropertyId id in properties)
+        {
+            if (Array.IndexOf(e.Touched, id) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Copies the animated inherited values into the followers' rows. Allocation free.
-    private static void PropagateToFollowers(StyleTable table, ElementEffects e)
+    private static void PropagateToFollowers(StyledTree tree, StyleTable table, ElementEffects e)
     {
         int[] rows = e.Inherited.Length == 0 ? [] : e.FollowerNodes;
         if (rows.Length == 0)
@@ -216,10 +280,16 @@ internal sealed partial class AnimationController
 
         ref readonly ComputedValues source = ref table[e.Row];
         PropertyId[] inherited = e.Inherited;
-        StyleId[] ids = e.FollowerRows;
-        for (int f = 0; f < ids.Length; f++)
+        for (int f = 0; f < rows.Length; f++)
         {
-            ref ComputedValues target = ref table.MutableRow(ids[f]);
+            int node = rows[f];
+            StyleId row;
+            if (node >= tree.Count || !table.IsPrivateRow(row = tree.StyleOf(node)))
+            {
+                continue;
+            }
+
+            ref ComputedValues target = ref table.MutableRow(row);
             for (int i = 0; i < inherited.Length; i++)
             {
                 table.CopyProperty(inherited[i], ref target, in source);
