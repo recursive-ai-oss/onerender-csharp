@@ -506,6 +506,20 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
+    /// <summary>True when the host's chosen source of an img element is not the one its box was made with.</summary>
+    internal bool ImageChoiceMoved(Node element, int idx, IResourceResolver resolver)
+    {
+        if (Images is null || ShowsNothing(element) || !Images.TryGetElementSource(element, out string chosen))
+        {
+            return false;
+        }
+
+        // A box holding the alt text of a missing image records no source: only a choice that can be shown changes it.
+        return _tree.ReplacedOf(idx) == ReplacedKind.Image
+            ? !chosen.AsSpan().SequenceEqual(_tree.ReplacedSourceOf(idx))
+            : resolver.TryGetNaturalSize(ReplacedKind.Image, chosen, out _, out _);
+    }
+
     /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
     internal void RefreshCanvas(Node element, int idx) =>
         _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);

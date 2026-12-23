@@ -245,11 +245,15 @@ public class ImageSwapTests
     }
 
     [Theory]
-    [InlineData(false, "green.png")]
-    [InlineData(false, "big.png")]
-    [InlineData(true, "green.png")]
-    [InlineData(true, "big.png")]
-    public void TheHostsChoiceFollowingTheViewport(bool ratio, string next)
+    [InlineData(false, true, "green.png")]
+    [InlineData(false, false, "green.png")]
+    [InlineData(false, true, "big.png")]
+    [InlineData(false, false, "big.png")]
+    [InlineData(true, true, "green.png")]
+    [InlineData(true, false, "green.png")]
+    [InlineData(true, true, "big.png")]
+    [InlineData(true, false, "big.png")]
+    public void TheHostsChoiceFollowingTheViewport(bool ratio, bool announced, string next)
     {
         var s = new Swap("<img src=red.png>");
         Assert.Equal("red", s.At(10, 10));
@@ -263,7 +267,11 @@ public class ImageSwapTests
             s.Page.Resize(120, 100);
         }
 
-        s.Page.ImageAvailable();
+        if (announced)
+        {
+            s.Page.ImageAvailable();
+        }
+
         Assert.Equal(Green(next), s.Seen());
     }
 
@@ -311,6 +319,33 @@ public class ImageSwapTests
         Assert.Equal("red", s.At(5, 5));
         s.Set("a", how, how == "class" ? "n" : rule);
         Assert.Equal("green", s.At(5, 5));
+    }
+
+    [Fact]
+    public void ForgetAsksAgainForAMissedImageAndForNewBytes()
+    {
+        byte[]? bytes = null;
+        var store = new ImageStore(_ => bytes, "https://a.example/d/");
+        InteractivePage p = InteractivePage.Create("<!DOCTYPE html><style>body{margin:0}img{display:block}</style><img src=p.png>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Images = store, Replaced = store, ViewportWidth = 100, ViewportHeight = 100 });
+        (byte, byte) At()
+        {
+            var list = new DisplayList();
+            p.Page.Paint(list, null, CancellationToken.None);
+            byte[] pixels = DisplayListRasterizer.Render(list, 100, 100, new RasterOptions { Background = PaintColor.White, Images = store }, CancellationToken.None).Pixels;
+            return (pixels[4040], pixels[4041]);
+        }
+
+        static byte[] Square(byte r, byte g) => new RgbaImage(20, 20, Enumerable.Range(0, 400).SelectMany(_ => new byte[] { r, g, 0, 255 }).ToArray()).ToPng();
+        foreach ((byte r, byte g, string address) in new[] { ((byte)255, (byte)0, "p.png"), ((byte)0, (byte)255, "https://a.example/d/p.png") })
+        {
+            bytes = Square(r, g);
+            p.ImageAvailable();
+            Assert.NotEqual((r, g), At()); // remembered: the miss the first time, the old picture the second
+            store.Forget(address);
+            p.ImageAvailable();
+            Assert.Equal((r, g), At());
+        }
     }
 
     [Theory]

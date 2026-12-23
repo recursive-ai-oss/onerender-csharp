@@ -4,8 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
+
 ### Fixed
 
+- A viewport or pixel-ratio change asks the host again which picture each `img` shows, without a call to `ImageAvailable()`.
 - `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
 - Viewport-percentage lengths are reduced by the scrollbar the root shows or reserves unconditionally (`overflow: scroll`, `scrollbar-gutter: stable`).
 - The computed `width` and `height` of a `content-box` scroll container leave the scrollbar out.
