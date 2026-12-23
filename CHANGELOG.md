@@ -15,6 +15,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+- `InteractivePage.InvalidateFrame` no longer throws `NullReferenceException` when the page around the frame was laid out again since its last repaint.
+- Printing and paged output: a repeated table footer could cover content on later pages (versions 1.7.0 to 1.11.0). A header or footer group now repeats only when it is at most a quarter of the page or column high, as CSS Tables 3 says, so taller groups are printed once and some documents take fewer pages.
+- Printing and paged output: a repeated table header is drawn over a row that goes on from the page before, where its room was left empty.
+- The descendants that read an animated or transitioning custom property no longer get borders and outlines whose style is `none`, which made their boxes larger.
 - Percentage heights in a column flex container that gets its height from `aspect-ratio` resolve against that height; content sized by them made the box grow past its ratio.
 - Printing and paged output: a page whose `body` has `overflow` set (with `height: 100%`, say) is no longer cut off after the first page.
 - Rounded borders are drawn at their corners when they are dashed or dotted, or when their sides differ in color or style: the curve was left out where the radius was larger than the border is wide.

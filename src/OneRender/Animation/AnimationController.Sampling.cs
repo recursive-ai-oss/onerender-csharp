@@ -383,6 +383,8 @@ internal sealed partial class AnimationController
                 }
             }
 
+            // The style just computed still holds its border and outline widths as declared: a none style makes them 0.
+            table.ResolveAnimatedWidths(ref source);
             ref ComputedValues target = ref table.MutableRow(e.FollowerRows[f]);
             ComputedValues was = target;
             for (int i = 0; i < Properties.Count; i++)
