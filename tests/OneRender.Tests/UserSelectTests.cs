@@ -61,10 +61,10 @@ public class UserSelectTests
     }
 
     [Fact]
-    public void TheUserAgentSheetMakesASelectUnselectableAndAuthorsOverrideIt()
+    public void ASelectComputesAutoAndAuthorsOverrideIt()
     {
         InteractivePage p = Page("<select id=s><option>o</option></select><select id=t><option>o</option></select>", "#t{user-select:text}");
-        Assert.Equal("none", Computed(p, "s"));
+        Assert.Equal("auto", Computed(p, "s"));
         Assert.Equal("text", Computed(p, "t"));
     }
 

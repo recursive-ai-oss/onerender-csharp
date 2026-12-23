@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Building a page no longer reads the whole text of its style sheets again each time.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
 - Pages whose style sheets have rules for `::backdrop`, `:first-letter` or `::-webkit-file-upload-button` that apply to nothing no longer build the whole page again on hover or a form state change; an image arriving, or an unknown attribute changing on a custom element, no longer does either.
@@ -20,7 +21,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
-
+- A file input with no file chosen adds one entry with an empty value to the form's entry list, as in browsers, so `formdata` listeners and `FormSubmitted` see it.
+- A touch that moved past the touch slop no longer clicks, nor fires the legacy mouse events, when it lifts on the element it started on.
+- The alt text of a broken image in a narrow box wraps below the icon when its first word has no room beside it, and is cut at the box's edges, as in browsers.
+- `GetDocumentSelectionText()` leaves out the options of a `select` the selection runs across, as browsers do.
+- `InteractivePage.GetTabOrder()` shows pending document edits first, like the other queries, so controls just added to a mutable document are in it.
+- A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
+- Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
+- A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
+- `getClientRects` of an inline that blocks split no longer throws `NullReferenceException` when one of its pieces made no line.
+- `getBoundingClientRect` of an inline that only holds blocks of no height is its first, empty rectangle, as in browsers.
+- A number `line-height` rounds the font size to 1/64 px before multiplying, as browsers do, so long lists in sizes like 11.9 px no longer drift upwards.
 - A flex item with `height: fit-content`, `min-content` or `max-content` (or the width keywords in a column) is no longer stretched across its line.
 - A transition of `display` that a state such as `:focus` starts runs again when it hides an element; the in-place restyle hid the box at once. Elements with such a transition, a CSS animation or running effects are restyled with the whole page when they show or hide.
 - A page updated in place after two rows of a long block came and went at once (a `::after` box moving from one row to another on hover) no longer draws one row where the other is.
@@ -30,7 +41,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An inline `<svg>`'s `width` and `height` attributes now set its CSS size where the author declares none, as in browsers: `width="1em"` icons no longer grow to fill their container, and a styled height no longer rescales the width.
 - A table's `cellpadding` now pads every side of a cell that the author did not style; a cell with, say, only `padding-right` set kept the browser's 1px on its other sides.
 - Scrolling something in a fixed box into view no longer scrolls the document.
-- A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image the host reports as 0 by 0 takes no room.
+- A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image whose chosen source the host leaves empty (a lazy image not fetched yet) takes no room.
+- A flex box inside an inline-block, inline flex or flex item keeps its baseline, so a row of icon links is no longer a few pixels too tall.
 - Items of a flex row stretch to a height that comes from the container’s aspect ratio.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.

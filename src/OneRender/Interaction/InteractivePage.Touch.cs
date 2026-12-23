@@ -25,7 +25,13 @@ public sealed partial class InteractivePage
             slot.TouchTarget = target;
             slot.PanBlocked = false;
             slot.TouchCanceled = false;
+            slot.Moved = false;
             AssignTouchId(slot);
+        }
+        else
+        {
+            double dx = p.X - slot.DownX, dy = p.Y - slot.DownY;
+            slot.Moved |= slot.Active && (dx * dx) + (dy * dy) > _io.TouchSlop * _io.TouchSlop;
         }
 
         slot.TouchX = p.X;

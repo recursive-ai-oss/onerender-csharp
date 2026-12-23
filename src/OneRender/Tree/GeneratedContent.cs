@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 
@@ -145,7 +146,7 @@ internal sealed class GeneratedContent
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
         {
-            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Text.Contains("running(", StringComparison.OrdinalIgnoreCase))
+            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Mentions("running("))
             {
                 return true;
             }
@@ -236,7 +237,7 @@ internal sealed class GeneratedContent
             }
 
             Stylesheet sheet = sheets[i].Sheet;
-            SheetUse text = TextUse(sheet.Text);
+            SheetUse text = TextUse(sheet);
             if (textOnly || text == SheetUse.None)
             {
                 use |= text;
@@ -249,30 +250,30 @@ internal sealed class GeneratedContent
         return use;
     }
 
-    private static SheetUse TextUse(string text)
+    private static SheetUse TextUse(Stylesheet sheet)
     {
         SheetUse use = SheetUse.None;
-        if (text.Contains("counter", StringComparison.OrdinalIgnoreCase))
+        if (sheet.Mentions("counter"))
         {
             use |= SheetUse.Counters | SheetUse.ListItemText | SheetUse.CounterStyle;
         }
 
-        if (text.Contains("list-item", StringComparison.OrdinalIgnoreCase))
+        if (sheet.Mentions("list-item"))
         {
             use |= SheetUse.Counters | SheetUse.ListItemText;
         }
 
-        if (text.Contains("string-set", StringComparison.OrdinalIgnoreCase))
+        if (sheet.Mentions("string-set"))
         {
             use |= SheetUse.Strings;
         }
 
-        if (text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+        if (sheet.Mentions("target-"))
         {
             use |= SheetUse.Targets | SheetUse.ListItemText;
         }
 
-        if (text.Contains("-quote", StringComparison.OrdinalIgnoreCase))
+        if (sheet.Mentions("-quote"))
         {
             use |= SheetUse.Quotes;
         }
