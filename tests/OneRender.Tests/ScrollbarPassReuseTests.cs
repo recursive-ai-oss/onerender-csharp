@@ -31,6 +31,8 @@ public class ScrollbarPassReuseTests
         "<p><span class=pad>boxed <b>bold</b></span> text with<br>a break, <code dir=ltr>code\u0009tab</code> and\u00adhyphen</p>",
         "<p class=first>a first line in its own style, long enough to run on to a second line and a third one</p>",
         "<ul><li>an item with <span style='padding:0 5%'>a part that depends on the width</span></li></ul>",
+        "<p><span style='position:relative;top:3px;left:2px'>moved <a href=#>link</a></span> beside <span style='text-shadow:1px 1px red'>shadowed</span> words that wrap</p>",
+        "<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-box:trim-both cap alphabetic'>one line that is cut off with an ellipsis where the column ends</div>",
         "<p dir=rtl>\u05d0\u05d1\u05d2 abc \u05d3\u05d4 and more words to wrap around the line</p>",
         "<div class=scroll>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen</div>",
     ];

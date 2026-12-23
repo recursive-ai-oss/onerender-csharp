@@ -164,7 +164,7 @@ internal sealed partial class InlineWorker
         if (request.HardLines is null && TryLoadPrepared())
         {
             BeginFirstLine();
-            return LayoutLines(in request);
+            return LayoutKept(in request);
         }
 
         Collect();
@@ -188,6 +188,7 @@ internal sealed partial class InlineWorker
         if (request.HardLines is null)
         {
             SavePrepared();
+            return LayoutKept(in request);
         }
 
         return LayoutLines(in request);

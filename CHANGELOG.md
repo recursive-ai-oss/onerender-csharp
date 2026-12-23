@@ -58,7 +58,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once, with its lines copied when it is placed again at the same width.
 
 ## [1.11.0] - 2026-12-23
 
