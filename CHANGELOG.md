@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-23
+
+- Moves to OneHtml 1.13.0.
+
 ### Added
 
 - `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch` style the parts of a colour input, and `height: auto` on the input follows from them.
