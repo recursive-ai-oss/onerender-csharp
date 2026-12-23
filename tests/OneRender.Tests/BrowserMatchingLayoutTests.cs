@@ -94,6 +94,29 @@ public class BrowserMatchingLayoutTests
         Near(a.X, 172.83);
     }
 
+    [Theory]
+    [InlineData("text-indent:-99px", "<span class=a></span>", -99, 0)]
+    [InlineData("text-indent:-99px", "<div class=a></div>", 0, 0)]
+    [InlineData("text-indent:50px", "<span class=a></span>abcd", 50, 0)]
+    [InlineData("text-indent:50px hanging", "abcd<br><span class=a></span>", 50, 18)]
+    [InlineData("text-indent:50px", "<div></div><span class=a></span>", 50, 0)]
+    [InlineData("text-indent:50px;text-align:right", "<span class=a></span>", 250, 0)]
+    [InlineData("text-indent:50px;text-align:center", "<span class=a></span>", 150, 0)]
+    [InlineData("text-indent:10%", "<span class=a></span>", 20, 0)]
+    [InlineData("text-indent:50px;direction:rtl", "<span class=a></span>", 149, 0)]
+    [InlineData("text-indent:50px;direction:rtl", "<span class=a></span>abcd", 149, 0)]
+    [InlineData("text-indent:-50px;text-align:right", "<span class=a></span>abcd", 165, 0)]
+    public void TheStaticPositionOfAnInlineBoxFirstOnItsLineFollowsTextIndent(string style, string content, double x, double y)
+    {
+        // Chrome's positions, relative to the 200px block: a box that was inline before positioning is indented as the line is.
+        InteractivePage p = Page("section{position:relative;width:200px;font:16px/18px 'Liberation Sans'}.a{position:absolute;width:1px;height:1px}",
+            "<section><div style='" + style + "'>" + content + "</div></section>");
+        int last = content.Contains("<br>", StringComparison.Ordinal) || content.StartsWith("<div></div>", StringComparison.Ordinal) ? 1 : 0;
+        ElementBox a = Box(p, "0/1/0/0/" + last);
+        Near(x, a.X, 1);
+        Near(y, a.Y, 1);
+    }
+
     [Fact]
     public void AWhiteSpaceOnlyInlineIsABoxOfNoSizeAndTheBlockCollapsesThrough()
     {

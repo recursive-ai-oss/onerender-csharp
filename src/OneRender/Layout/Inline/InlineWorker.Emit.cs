@@ -1246,7 +1246,7 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0);
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0, lineW);
                     break;
                 }
 

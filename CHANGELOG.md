@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
 - Percentage heights in a column flex container that gets its height from `aspect-ratio` resolve against that height; content sized by them made the box grow past its ratio.
 - Printing and paged output: a page whose `body` has `overflow` set (with `height: 100%`, say) is no longer cut off after the first page.
