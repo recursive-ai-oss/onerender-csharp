@@ -134,6 +134,34 @@ public sealed partial class BoxTree : IStyleHolder
 
     internal StyledNode NodeOf(int i) => Styled.Make(_node[i]);
 
+    // The body element's box, whose background, overflow and direction the root takes (CSS Backgrounds 3 §2.11.2, Overflow 3 §3.3,
+    // Writing Modes 4 §8). It is a child of the root box, or sits below anonymous boxes, as in a root with display: table.
+    internal Box BodyBox()
+    {
+        for (int c = _count == 0 ? -1 : _first[0]; c >= 0;)
+        {
+            if (_node[c] >= 0 && (BoxKind)_kind[c] == BoxKind.Container && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            {
+                return new Box(this, c);
+            }
+
+            if (((BoxTraits)_flags[c] & BoxTraits.Anonymous) != 0 && _first[c] >= 0)
+            {
+                c = _first[c];
+                continue;
+            }
+
+            while (c > 0 && _next[c] < 0)
+            {
+                c = _parent[c];
+            }
+
+            c = c > 0 ? _next[c] : -1;
+        }
+
+        return default;
+    }
+
     internal int ParentOf(int i) => _parent[i];
 
     /// <summary>The styled node a box was made from, or -1 for an anonymous box.</summary>
