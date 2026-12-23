@@ -7,7 +7,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
-- `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
 
 ### Fixed
 
@@ -42,6 +41,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A block-level text field or menu gives the inline-block around it its baseline.
 - In a file input, the button keeps a normal line height and honours all of its margins.
 - A listener for an animation or transition event that makes the page fire another one, for example by calling focus, no longer fails with "The event is being dispatched".
+- A change of style sheets on a page with `@position-try` rules is applied in place unless a rule that a box names came, went or changed.
+
+### Changed
+
+- A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
+
+## [1.11.0] - 2026-12-23
+
+- Moves to OneHtml 1.12.0.
+
+### Added
+
+- `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
+
+### Fixed
+
 - **Since 1.10.0,** a running CSS animation or transition was lost when a script change made a `::before`, `::after` or `::marker` rule apply to the element or its parent, made either a list item, or changed the `src` or `alt` of an animated `img`: the element jumped to its style without the animation. It keeps running again.
 - **Since 1.10.0,** an animated element that a script inserted, or whose parent a script showed, never started its animation. It starts again.
 - **Since 1.10.0:** A script change that sets `scroll-marker-group: none` removes the marker group again, where the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
@@ -49,8 +64,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Since 1.10.0:** `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one, where the old picture stayed.
 - A change that reaches an element with a running or filled animation or transition patches the boxes it touches instead of generating every box again and laying out the whole page.
 - A `RetainedDisplayList` kept up to date by `Repaint` no longer grows without end as hovering and other changes add and drop items.
-- A change of style sheets on a page with `@position-try` rules is applied in place unless a rule that a box names came, went or changed.
-- A change that reaches an element with a running or filled animation or transition patches the boxes it touches instead of generating every box again and laying out the whole page. Elements added by such a change, and elements a change of `display` makes again, now start their animations.
 - A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
 - An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
@@ -72,7 +85,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - A page that shows an `iframe`, `object` or `embed` document is now updated in place like any other, instead of being painted in full on every change.
 - On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
 - A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.
