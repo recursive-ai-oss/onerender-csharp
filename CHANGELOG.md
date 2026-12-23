@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-23
+
+- Moves to OneHtml 1.12.0.
+
 ### Added
 
 - `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
