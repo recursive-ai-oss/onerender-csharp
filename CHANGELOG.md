@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A script change that sets `scroll-marker-group: none` removes the marker group again; since 1.10.0 the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
+- A change of `quotes` on an open page shows the new quotation marks, and a list item whose `::marker` content starts to apply gets its marker back; since 1.10.0 the old ones stayed.
+- An open page changes its scroll buttons, scroll markers and marker groups as a fresh load does when a change reaches them or the scroller that has them.
+- An open page follows a change of `list-style-type` or `list-style` (the marker comes, goes or takes its number), of `content` replacing an element by an image, and of the display or layout properties of a `fieldset`.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
 - A button displayed as a block is as wide as its content, and `auto` margins centre it.

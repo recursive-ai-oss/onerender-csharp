@@ -1293,6 +1293,27 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
+    // A restyle may leave the fieldset's own style as it was while the content box's changed. A content box that comes or goes needs the
+    // page built again.
+    private void NoteFieldsetSplit(StyledTree tree, int node, bool wasSplit, int splitFrom)
+    {
+        bool split = _fieldsetOrig.TryGetValue(node, out int now);
+        if (split != wasSplit)
+        {
+            _generatedStale |= tree.FirstChildOf(node) >= 0;
+        }
+        else if (split && now != splitFrom)
+        {
+            for (int c = tree.FirstChildOf(node); c >= 0; c = tree.NextSiblingOf(c))
+            {
+                if (_wrapperOf.ContainsKey(c))
+                {
+                    tree.MarkStyleDirty(c);
+                }
+            }
+        }
+    }
+
     // The content box's style: what the fieldset inherits, with the fieldset's own display and the properties that arrange its children.
     private StyleId FieldsetContentStyle(StyleId fieldsetStyle, int fieldset)
     {

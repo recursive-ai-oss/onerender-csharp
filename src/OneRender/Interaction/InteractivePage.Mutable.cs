@@ -688,6 +688,8 @@ public sealed partial class InteractivePage
         }
 
         LastHitsMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
+        // The new snapshot may have other scroll parts while every scroll position stayed: their states are worked out again.
+        _controlsVersion = -1;
         SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;

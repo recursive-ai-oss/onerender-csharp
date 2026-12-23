@@ -147,15 +147,19 @@ public sealed partial class HtmlPage
             return PseudoChange.Rebuild;
         }
 
-        return own.Display.IsListItem ? Compare(st, styles, element, PseudoElementKind.Marker, marker, attributesChanged) : PseudoChange.None;
+        bool listStyled = own.ListStyleTypeIsString || own.ListStyleType != "none" || !own.ListStyleImage.Equals(ImageSpec.None);
+        return own.Display.IsListItem ? Compare(st, styles, element, PseudoElementKind.Marker, marker, attributesChanged, listStyled) : PseudoChange.None;
     }
 
-    private static PseudoChange Compare(StyledTree st, StyleSource styles, Node element, PseudoElementKind kind, int box, bool attributesChanged)
+    private static PseudoChange Compare(StyledTree st, StyleSource styles, Node element, PseudoElementKind kind, int box, bool attributesChanged, bool listStyled = false)
     {
         ComputedStyle? now = styles.GetPseudoStyle(element, kind);
         if (box < 0)
         {
-            return now is null || now.Display.Kind == DisplayKind.None || now.GetPropertyValue("content") is "none" or "normal" ? PseudoChange.None : PseudoChange.Rebuild;
+            // A list item's marker has a box although its content is normal, unless list-style makes none.
+            bool none = now is null || now.Display.Kind == DisplayKind.None
+                || now.GetPropertyValue("content") is "none" || (!listStyled && now.GetPropertyValue("content") is "normal");
+            return none ? PseudoChange.None : PseudoChange.Rebuild;
         }
 
         ComputedStyle? then = st.ComputedSourceOf(box);

@@ -65,7 +65,9 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
         StyleId resolved = WithScrollbar(WithOwnContainer(Resolve(cascaded, parentStyle, parent >= 0, parent < 0), source), source);
         resolved = HideNoscript(element, resolved);
+        bool wasSplit = _fieldsetOrig.TryGetValue(node, out int splitFrom);
         resolved = AdjustControlStyle(element, SplitFieldset(element, node, resolved), parent < 0 ? default : tree.StyleOf(parent));
+        NoteFieldsetSplit(tree, node, wasSplit, splitFrom);
         tree.SetUnvisitedStyle(node, _unvisitedStyle);
         if (tree.Styles[resolved].Control == Forms.ControlKind.Range)
         {
