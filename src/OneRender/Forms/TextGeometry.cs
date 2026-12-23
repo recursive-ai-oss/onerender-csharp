@@ -438,20 +438,27 @@ internal readonly struct TextGeometry
         return end > _tree.TextStartOf(f) && TextCharAt(f, end - 1) is '\n' ? end - 1 : end;
     }
 
+    // The fragment of the line that holds an offset. A line's text stops before the hard break that ends it, so an offset at the break is in no
+    // fragment: it belongs to the last one that starts at or before it, the end of its own line.
     private int FragmentAt(int offset)
     {
-        int last = -1;
+        int before = -1, beforeStart = -1, first = -1;
         for (int i = FirstFragment(); i >= 0; i = NextFragment(i))
         {
             int start = _tree.TextStartOf(i), end = start + _tree.TextLengthOf(i);
-            last = i;
             if (offset >= start && offset < end)
             {
                 return i;
             }
+
+            first = first < 0 ? i : first;
+            if (start <= offset && start >= beforeStart)
+            {
+                (before, beforeStart) = (i, start);
+            }
         }
 
-        return last;
+        return before >= 0 ? before : first;
     }
 
     /// <summary>The offset one visual line up or down at the given x, or <paramref name="offset"/> when there is no such line.</summary>

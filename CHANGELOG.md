@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- In a textarea, Home and End at the end of a line or on an empty line stay on that line: they went to another one.
+- `InteractivePage.DocumentSelection.IsBackward` is true when the selection inside the focused text field runs backward (it was always false).
 - Printing and paged output: content clipped by `clip-path`, a mask, `contain: paint` or `overflow: clip` no longer shows on the pages after the box, and adds no pages of its own. A clip shape given in lengths is measured from the whole box when the box is split between pages or columns.
 - Laying out left-to-right text that holds typographic punctuation, arrows, CJK or emoji is faster: the bidi algorithm runs only where right-to-left text or a direction control is present.
 - A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
