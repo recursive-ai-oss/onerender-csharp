@@ -212,7 +212,8 @@ public sealed partial class BlockLayoutEngine
         if (b.IsNull)
         {
             string why = "no boundary box holds the change";
-            return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : why);
+            return TryLayoutShifted(boxes, in input, output) || TryLayoutEach(boxes, in input, output)
+                || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : why);
         }
 
         // A block inside the boundary that can take another size on its own is laid out alone, with what lies around it moved, instead of the boundary.
@@ -221,7 +222,39 @@ public sealed partial class BlockLayoutEngine
             return true;
         }
 
-        int dst = output.FirstFragmentOfBox(b.Index);
+        if (!LayoutAlone(boxes, in input, output, b, out FragmentTree mini, out int dst, out bool reshaped))
+        {
+            string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
+            return TryLayoutShifted(boxes, in input, output) || TryLayoutEach(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : earlier);
+        }
+
+        if (reshaped)
+        {
+            output.SpliceReshaped(mini, dst, Delta);
+        }
+        else
+        {
+            output.Splice(mini, dst, Delta);
+        }
+
+        // The records of the boxes below B described the tree before; a later layout that does not lay them out again must not copy from them.
+        InvalidateRecordsBelow(boxes, b.Index);
+        _hits = 0;
+        _stores = 0;
+        _reuse = false;
+        _recording = false;
+        ContainedLayouts++;
+        ContainedRefusal = null;
+        boxes.ClearDirty();
+        return true;
+    }
+
+    // Lays b out alone into a spare tree and says whether it came out as it was and can be written over fragment dst. Writes nothing.
+    private bool LayoutAlone(BoxTree boxes, in LayoutInput input, FragmentTree output, Box b, out FragmentTree mini, out int dst, out bool reshaped)
+    {
+        mini = null!;
+        reshaped = false;
+        dst = output.FirstFragmentOfBox(b.Index);
         if (dst < 0 || output.NextOfBoxOf(dst) >= 0 || (FragmentKind)output.KindOf(dst) != FragmentKind.Box || output.BoxOf(dst) != b.Index)
         {
             return Refuse("the boundary has no single fragment");
@@ -249,9 +282,8 @@ public sealed partial class BlockLayoutEngine
             return Refuse("the boundary holds an anchor name or a long paragraph record");
         }
 
-        FragmentTree mini = BeginMiniRun(boxes, in input, b.Index);
+        mini = BeginMiniRun(boxes, in input, b.Index);
         bool ok;
-        bool reshaped = false;
         try
         {
             _absForce = true;
@@ -306,21 +338,107 @@ public sealed partial class BlockLayoutEngine
         if (!ok)
         {
             RevertBars(boxes);
-            string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
-            return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : earlier);
         }
 
-        if (reshaped)
+        return ok;
+    }
+
+    private const int MaxParts = 8;
+    private readonly int[] _partRoot = new int[MaxParts];
+    private readonly int[] _partDst = new int[MaxParts];
+    private readonly FragmentTree?[] _parts = new FragmentTree?[MaxParts];
+
+    // Several changes that no one box holds: each is laid out alone in the lowest box that can be, when all of them come out as they were with
+    // the fragments they had. Nothing is written until the last one has.
+    private bool TryLayoutEach(BoxTree boxes, in LayoutInput input, FragmentTree output)
+    {
+        int count = 0;
+        for (int i = 0; i < boxes.OwnDirtyCount; i++)
         {
-            output.SpliceReshaped(mini, dst, Delta);
-        }
-        else
-        {
-            output.Splice(mini, dst, Delta);
+            int d = boxes.OwnDirtyAt(i);
+            int found = -1;
+            int climbed = 0;
+            for (int p = boxes.OwnDirtyIsChildrenOnly(i) ? d : boxes.ParentOf(d); p > 0 && climbed < 12; p = boxes.ParentOf(p), climbed++)
+            {
+                if (IsBoundary(boxes, boxes.Make(p)))
+                {
+                    found = p;
+                    break;
+                }
+            }
+
+            // A box that has left the tree has no way up to the root, and finds none here either.
+            if (found < 0 || !IsAtOrBelow(boxes, found, 0))
+            {
+                return false;
+            }
+
+            if (_partRoot.AsSpan(0, count).Contains(found))
+            {
+                continue;
+            }
+
+            if (count == MaxParts)
+            {
+                return false;
+            }
+
+            _partRoot[count++] = found;
         }
 
-        // The records of the boxes below B described the tree before; a later layout that does not lay them out again must not copy from them.
-        InvalidateRecordsBelow(boxes, b.Index);
+        // A part inside another part is laid out with it.
+        int parts = 0;
+        for (int i = 0; i < count; i++)
+        {
+            bool inside = false;
+            for (int j = 0; j < count && !inside; j++)
+            {
+                inside = i != j && _partRoot[j] >= 0 && IsAtOrBelow(boxes, _partRoot[i], _partRoot[j]);
+            }
+
+            if (inside)
+            {
+                _partRoot[i] = -1;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (_partRoot[i] >= 0)
+            {
+                _partRoot[parts++] = _partRoot[i];
+            }
+        }
+
+        if (parts < 2)
+        {
+            return false;
+        }
+
+        FragmentTree? spare = _mini;
+        bool ok = true;
+        for (int i = 0; i < parts && ok; i++)
+        {
+            _mini = _parts[i];
+            ok = LayoutAlone(boxes, in input, output, boxes.Make(_partRoot[i]), out FragmentTree mini, out _partDst[i], out bool reshaped) && !reshaped;
+            _parts[i] = ok ? mini : _mini;
+        }
+
+        _mini = spare;
+        if (!ok)
+        {
+            return false;
+        }
+
+        int before = output.Version;
+        Delta.Reset(true);
+        for (int i = 0; i < parts; i++)
+        {
+            output.SpliceMore(_parts[i]!, _partDst[i], Delta);
+            InvalidateRecordsBelow(boxes, _partRoot[i]);
+        }
+
+        output.JoinSplices(before);
         _hits = 0;
         _stores = 0;
         _reuse = false;

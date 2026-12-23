@@ -76,6 +76,22 @@ public sealed partial class FragmentTree
     internal void Splice(FragmentTree src, int dst, LayoutDelta delta)
     {
         delta.Reset(true);
+        SpliceMore(src, dst, delta);
+    }
+
+    /// <summary>
+    /// Makes the splices since version <paramref name="before"/>, each of another subtree, one change: the version moves on by one, and no
+    /// single subtree stands for what was rewritten.
+    /// </summary>
+    internal void JoinSplices(int before)
+    {
+        _version = before + 1;
+        SpliceVersion = -1;
+    }
+
+    /// <summary><see cref="Splice"/>, adding to what <paramref name="delta"/> already holds.</summary>
+    internal void SpliceMore(FragmentTree src, int dst, LayoutDelta delta)
+    {
         AnyScrollShift |= src.AnyScrollShift;
         int sp = 0;
         PushPair(ref sp, dst, 0);
