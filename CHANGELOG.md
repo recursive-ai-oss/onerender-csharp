@@ -71,6 +71,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change in or beside a part of a page that holds the containing blocks of its absolutely positioned boxes lays out that part alone, or copies it from the layout before, instead of laying it out again.
 - A page that shows an `iframe`, `object` or `embed` document is now updated in place like any other, instead of being painted in full on every change.
 - On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
 - A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.

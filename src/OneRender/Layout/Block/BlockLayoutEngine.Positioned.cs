@@ -404,7 +404,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutes()
     {
-        if (_absCount == 0 || _out.Count == 0)
+        if ((_absCount == 0 && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -430,6 +430,7 @@ public sealed partial class BlockLayoutEngine
             ResolveOne(e);
         }
 
+        ApplyCopiedOverflow(0);
         PropagateAbsoluteOverflow();
     }
 
@@ -439,7 +440,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
     {
-        if (_absCount <= from || _out.Count == 0)
+        if ((_absCount <= from && _copiedOverflowCount == 0) || _out.Count == 0)
         {
             return;
         }
@@ -467,6 +468,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        any |= ApplyCopiedOverflow(firstFragment);
         if (!any)
         {
             return;
