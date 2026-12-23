@@ -14,6 +14,14 @@ internal static class LayoutUnits
     internal static double Floor(double v) => Math.Floor(v * Scale) / Scale;
 
     /// <summary>
+    /// A margin, padding, gap or height written as a length or percentage, cut toward zero to a multiple of 1/64 px. A value a
+    /// rounding error short of a step (2.4 × 10 in binary) still reaches it.
+    /// </summary>
+    /// <param name="v">A length in px; NaN and infinity pass through.</param>
+    /// <returns>The length on the grid.</returns>
+    internal static double Cut(double v) => Math.Truncate((v * Scale) + Math.CopySign(1e-6, v)) / Scale;
+
+    /// <summary>
     /// The line height a length or percentage <c>line-height</c> gives: the nearest multiple of 1/64 px, halves up. 22.4 px is 1434/64 px.
     /// </summary>
     /// <param name="v">The line height in px.</param>

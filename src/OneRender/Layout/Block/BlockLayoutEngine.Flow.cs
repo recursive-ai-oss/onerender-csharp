@@ -15,7 +15,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double v = l.Resolve(basis);
-        return double.IsNaN(v) || v < 0 ? 0 : v;
+        return double.IsNaN(v) || v < 0 ? 0 : LayoutUnits.Cut(v);
     }
 
     private static double MarginPx(Length l, double basis)
@@ -26,7 +26,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double v = l.Resolve(basis);
-        return double.IsNaN(v) ? 0 : v;
+        return double.IsNaN(v) ? 0 : LayoutUnits.Cut(v);
     }
 
     /// <summary>CSS2 §9.4.1 and CSS Display 3 §2.1: whether a box is the root of a new block formatting context.</summary>
@@ -967,7 +967,7 @@ public sealed partial class BlockLayoutEngine
         switch (hl.Kind)
         {
             case LengthKind.Px:
-                val = hl.Value;
+                val = LayoutUnits.Cut(hl.Value);
                 break;
             case LengthKind.Percent or LengthKind.Calc:
                 // CSS2 §10.5: a percentage height against a containing block whose height depends on content computes to auto.
@@ -1542,7 +1542,7 @@ public sealed partial class BlockLayoutEngine
 
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
-            double v = l.Resolve(basis);
+            double v = LayoutUnits.Cut(l.Resolve(basis));
             return Math.Max(0, borderBox ? v - pv : v);
         }
 

@@ -357,7 +357,7 @@ internal sealed partial class InlineWorker
         }
     }
 
-    private static double Edge(Length l, double basis) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : 0;
+    private static double Edge(Length l, double basis) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? LayoutUnits.Cut(l.Resolve(basis)) : 0;
 
     private static bool IsSpaceChar(char c) => c is ' ' or '\u00A0';
 

@@ -34,12 +34,12 @@ public sealed partial class BlockLayoutEngine
         switch (g.Kind)
         {
             case LengthKind.Px:
-                return Math.Max(0, g.Value);
+                return Math.Max(0, LayoutUnits.Cut(g.Value));
             case LengthKind.Percent:
             case LengthKind.Calc:
                 // Box Alignment 3 §8.1: a percentage against an indefinite size counts as 0, so a calc() keeps its fixed part.
                 double r = g.Resolve(double.IsNaN(basis) ? 0 : basis);
-                return double.IsNaN(r) ? 0 : Math.Max(0, r);
+                return double.IsNaN(r) ? 0 : Math.Max(0, LayoutUnits.Cut(r));
             default:
                 return 0;
         }
@@ -61,6 +61,7 @@ public sealed partial class BlockLayoutEngine
                 return double.NaN;
             }
 
+            v = LayoutUnits.Cut(v);
             return Math.Max(0, borderBox ? v - pb : v);
         }
 

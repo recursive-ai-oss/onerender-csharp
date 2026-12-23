@@ -1,3 +1,5 @@
+using System.Linq;
+using OneRender.Interaction;
 using System.Collections.Generic;
 using OneRender.Image;
 using Xunit;
@@ -20,6 +22,18 @@ public class ChromeAgreementTests
         }
 
         return map;
+    }
+
+    // Margins, padding, gaps and heights are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
+    [Theory]
+    [InlineData("height:1px;margin-bottom:10.656px", 1164.0625)]
+    [InlineData("height:1px;padding-top:0.666em", 1164.0625)]
+    [InlineData("height:10.656px", 1064.0625)]
+    [InlineData("height:1px;margin-bottom:-0.3px", 70.3125)]
+    public void WrittenLengthsAreCutToTheGrid(string declarations, double height)
+    {
+        InteractivePage p = Ix.Page("<div id=a style='display:flow-root'>" + string.Concat(Enumerable.Repeat("<div style='" + declarations + "'></div>", 100)) + "</div>");
+        Assert.Equal(height, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Height, 6);
     }
 
     // A number line-height scales the font size rounded to 1/64 px (11.9px is 762/64), a length goes to the nearest step, halves up.

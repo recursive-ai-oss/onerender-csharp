@@ -321,7 +321,7 @@ internal sealed partial class Fragmenter
         }
 
         double m = l.Resolve(basis);
-        return double.IsNaN(m) ? 0 : m;
+        return double.IsNaN(m) ? 0 : LayoutUnits.Cut(m);
     }
 
     /// <summary>
