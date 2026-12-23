@@ -354,7 +354,8 @@ internal sealed partial class Fragmenter
                     // every fragment). The row group's own box starts at the top of the piece and holds that room, so measure from its first row.
                     int firstRow = tree.FirstChildOf(firstBody);
                     double rowTop = tree.BorderBoxOf(firstBody).Y + (firstRow >= 0 ? tree.BorderBoxOf(firstRow).Y : rec.HeaderReserve);
-                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, rowTop - rec.HeaderReserve, hr.Width, hr.Height));
+                    // A row that was cut goes on at the top of the piece, the room for the header inside it.
+                    tree.CloneSubtree(rec.Header, piece, new Rect(hr.X, Math.Max(0, rowTop - rec.HeaderReserve), hr.Width, hr.Height));
                 }
 
                 if (k < pieces.Count - 1 && rec.Footer >= 0 && lastBody >= 0)

@@ -67,6 +67,76 @@ public class RepeatedTableRowsTests
         Assert.Single(Regex.Matches(all, "closing"));
     }
 
+    // CSS Tables 3 section 9.1: a group is repeated when it is at most a quarter of the page high.
+    [Theory]
+    [InlineData(150, 150, true, true)]
+    [InlineData(151, 100, false, true)]
+    [InlineData(100, 151, true, false)]
+    [InlineData(400, 400, false, false)]
+    public void OnlyGroupsUpToAQuarterOfThePageRepeat(int head, int foot, bool headRepeats, bool footRepeats)
+    {
+        List<string> pages = Pages(Sized(head, foot, Rows(60)));
+
+        Assert.True(pages.Count >= 3, "pages: " + pages.Count);
+        Assert.Equal(headRepeats ? pages.Count : 1, pages.Count(p => p.Contains("HEADCELL", StringComparison.Ordinal)));
+        Assert.Equal(footRepeats ? pages.Count : 1, pages.Count(p => p.Contains("FOOTCELL", StringComparison.Ordinal)));
+        Assert.All(Enumerable.Range(0, 60), i => Assert.Single(pages, p => Regex.IsMatch(p, $@"\brow{i}\b")));
+    }
+
+    [Fact]
+    public void HeaderRepeatsOverARowThatGoesOnFromPageToPage()
+    {
+        string lines = string.Concat(Enumerable.Range(0, 90).Select(i => $"<div style='height:20px'>row{i}</div>"));
+        List<string> pages = Pages(Sized(100, 100, "<tr><td>" + lines + "</td></tr>"));
+
+        Assert.True(pages.Count >= 4, "pages: " + pages.Count);
+        Assert.All(pages, p => Assert.Single(Regex.Matches(p, "HEADCELL")));
+    }
+
+    [Fact]
+    public void NestedTablesLeaveRoomForTheirRows()
+    {
+        string body = Rows(40);
+        for (int i = 0; i < 4; i++)
+        {
+            body = "<tr><td><table>" + Groups(150, 150) + body + "</tbody></table></td></tr>";
+        }
+
+        List<string> pages = Pages(Sized(150, 150, body));
+
+        Assert.InRange(pages.Count, 2, 20);
+        Assert.All(Enumerable.Range(0, 40), i => Assert.Single(pages, p => Regex.IsMatch(p, $@"\brow{i}\b")));
+    }
+
+    [Theory]
+    [InlineData(40, true)]
+    [InlineData(120, false)]
+    public void ColumnsRepeatOnlyGroupsUpToAQuarterOfTheirHeight(int group, bool repeats)
+    {
+        string html = Sized(group, group, Rows(24)).Replace("<table>", "<div style='columns:4;column-fill:auto;height:200px'><table>", StringComparison.Ordinal)
+            .Replace("<p>closing", "</div><p>closing", StringComparison.Ordinal);
+        string all = string.Concat(Pages(html));
+
+        Assert.Equal(repeats, Regex.Count(all, "HEADCELL") > 1);
+        Assert.Equal(repeats, Regex.Count(all, "FOOTCELL") > 1);
+        Assert.All(Enumerable.Range(0, 24), i => Assert.Matches($@"\brow{i}\b", all));
+    }
+
+    private static string Rows(int n) => string.Concat(Enumerable.Range(0, n).Select(i => $"<tr><td style='height:20px'>row{i}</td></tr>"));
+
+    private static string Groups(int head, int foot) =>
+        $"<thead><tr><td style='height:{head}px'>HEADCELL</td></tr></thead><tfoot><tr><td style='height:{foot}px'>FOOTCELL</td></tr></tfoot><tbody>";
+
+    private static string Sized(int head, int foot, string rows) =>
+        "<!DOCTYPE html><html lang='en'><head><title>t</title><style>@page{size:400px 600px;margin:0}body{margin:0;font:14px Liberation Sans}p{height:20px;margin:0}td{padding:0}table{border-spacing:0;width:100%}</style></head><body>"
+        + "<p>opening</p><table>" + Groups(head, foot) + rows + "</tbody></table><p>closing</p></body></html>";
+
+    private static List<string> Pages(string html)
+    {
+        using PdfDocument doc = PdfDocument.Open(HtmlPdf.ToPdf(html));
+        return doc.Pages.Select(p => p.ExtractText().Text).ToList();
+    }
+
     [Fact]
     public void RepeatedHeaderAndFooterSitInsideEveryPageArea()
     {
