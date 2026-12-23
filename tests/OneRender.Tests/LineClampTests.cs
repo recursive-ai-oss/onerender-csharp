@@ -225,6 +225,19 @@ public class LineClampTests
         Assert.Equal("b", Ix.IdOf(p.ElementFromPoint(5, 30)));
     }
 
+    [Theory]
+    [InlineData("overflow:hidden")]
+    [InlineData("overflow:visible")]
+    public void WhatTheClampSuppressesTakesNoPointer(string style)
+    {
+        InteractivePage p = Legacy("<div class=c><span id=a>a</span><br><span id=b>b</span><br><span id=x>c</span></div>", style);
+        Assert.Equal("b", Ix.IdOf(p.ElementFromPoint(3, 30)));
+        Assert.Equal("html", Ix.IdOf(p.ElementFromPoint(3, 50)));
+        InteractivePage blocks = Legacy("<div class=c><div id=a>a<br>b</div><div id=x style='height:30px;background:red'></div></div>", style);
+        Assert.Equal("html", Ix.IdOf(blocks.ElementFromPoint(3, 50)));
+        Assert.Equal(40, Box(blocks, "x").Y);
+    }
+
     [Fact]
     public void ABlockThatHoldsTheClampPointEndsThereAndLaterBlocksAfterTheirFirstLine()
     {

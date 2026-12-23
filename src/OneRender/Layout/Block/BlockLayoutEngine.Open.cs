@@ -1019,7 +1019,7 @@ public sealed partial class BlockLayoutEngine
                 if (r.ClampReached && _frames[clampFrame].ClampKeeps)
                 {
                     _frames[clampFrame].ClampDone = true;
-                    (t.Cut, t.CutCursor, t.Cursor) = (true, r.Height, r.FullHeight);
+                    (t.Cut, t.CutCursor, t.Cursor, t.CutLast) = (true, r.Height, r.FullHeight, r.ClampLastFragment);
                 }
                 else if (r.ClampReached)
                 {

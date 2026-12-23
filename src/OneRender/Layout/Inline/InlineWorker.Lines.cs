@@ -398,6 +398,7 @@ internal sealed partial class InlineWorker
         // A -webkit-line-clamp container goes on laying lines out past its clamp point; these are what it had there.
         double clampY = double.NaN, clampBaseline = double.NaN;
         int clampLines = 0;
+        int clampLast = request.PastClampPoint ? _out.LastChildOf(_parent.Index) : -1; // the last fragment before the clamp point
         bool balancing = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.NoBalance && !(request.HasLineLimit && request.LineLimit <= 0);
         double balanceW = double.PositiveInfinity;
         if (request.HasLineLimit && request.LineLimit <= 0)
@@ -660,7 +661,7 @@ internal sealed partial class InlineWorker
                     break;
                 }
 
-                (clampY, clampBaseline, clampLines) = (y, _lastBaseline, lines);
+                (clampY, clampBaseline, clampLines, clampLast) = (y, _lastBaseline, lines, _out.LastChildOf(_parent.Index));
                 // The lines after the clamp point break where they would without it: what the ellipsis displaced is not carried over.
                 // A first line styled by ::first-line renumbers the content, so there the displaced content is carried.
                 if (!_flOn && (naturalE > e || naturalE == e && naturalC > c))
@@ -682,7 +683,7 @@ internal sealed partial class InlineWorker
             DiscardAfterClamp(in request, e, _elN, y);
         }
 
-        return new InlineLayoutResult(height, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped, FullHeight = y };
+        return new InlineLayoutResult(height, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped, FullHeight = y, ClampLastFragment = clampLast };
     }
 
     // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.

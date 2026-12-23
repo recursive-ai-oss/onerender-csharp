@@ -101,6 +101,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool ClampDone;
         public bool Cut;
         public double CutCursor;
+        public int CutLast; // the last child fragment before the clamp point, -1 when there is none
         // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
         public int BalanceLeft;
 

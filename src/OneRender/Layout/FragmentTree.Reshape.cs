@@ -114,6 +114,7 @@ public sealed partial class FragmentTree
         delta.Reset(false);
         delta.BeginReshape(dst);
         AnyScrollShift |= src.AnyScrollShift;
+        AnyHidden |= src.AnyHidden;
         ForgetChainsBelow(dst);
 
         int sp = 0;

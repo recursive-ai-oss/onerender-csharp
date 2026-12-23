@@ -507,6 +507,7 @@ public sealed partial class BlockLayoutEngine
         {
             t.Cursor = t.CutCursor;
             _pos = _neg = 0;
+            SuppressAfter(t.Frag, t.CutLast);
         }
 
         double cursor = t.Cursor;
@@ -808,6 +809,7 @@ public sealed partial class BlockLayoutEngine
         {
             _frames[pi].Cut = true;
             _frames[pi].CutCursor = _frames[pi].Cursor;
+            _frames[pi].CutLast = t.Frag;
         }
 
         _sp--;

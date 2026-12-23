@@ -22,6 +22,7 @@ public sealed partial class FragmentTree
         (_anchorBox, other._anchorBox) = (other._anchorBox, _anchorBox);
         (_anchorAxes, other._anchorAxes) = (other._anchorAxes, _anchorAxes);
         (AnyScrollShift, other.AnyScrollShift) = (other.AnyScrollShift, AnyScrollShift);
+        (AnyHidden, other.AnyHidden) = (other.AnyHidden, AnyHidden);
         (_box, other._box) = (other._box, _box);
         (_parent, other._parent) = (other._parent, _parent);
         (_first, other._first) = (other._first, _first);
@@ -169,6 +170,7 @@ public sealed partial class FragmentTree
         Array.Copy(source._anchorBox, s0, _anchorBox, d0, n);
         Array.Copy(source._anchorAxes, s0, _anchorAxes, d0, n);
         AnyScrollShift |= source.AnyScrollShift;
+        AnyHidden |= source.AnyHidden;
         Array.Copy(source._box, s0, _box, d0, n);
         Array.Copy(source._textStart, s0, _textStart, d0, n);
         Array.Copy(source._textLength, s0, _textLength, d0, n);
@@ -460,6 +462,7 @@ public sealed partial class FragmentTree
         _anchorBox[i] = source._anchorBox[c];
         _anchorAxes[i] = source._anchorAxes[c];
         AnyScrollShift |= source.AnyScrollShift;
+        AnyHidden |= source.AnyHidden;
         _textStart[i] = source._textStart[c];
         _textLength[i] = source._textLength[c];
         _fragmentainer[i] = source._fragmentainer[c];

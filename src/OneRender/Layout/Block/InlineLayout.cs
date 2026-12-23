@@ -159,6 +159,9 @@ public readonly struct InlineLayoutResult
     // The height of all the lines laid out, those past a kept clamp point included.
     internal double FullHeight { get; init; }
 
+    // The container's last child fragment before a kept clamp point, or -1 when everything it holds comes after it.
+    internal int ClampLastFragment { get; init; }
+
     /// <summary>Total height of the line boxes in px.</summary>
     public double Height { get; }
 
