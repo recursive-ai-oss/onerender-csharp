@@ -443,6 +443,8 @@ public sealed partial class Painter
         }
 
         _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
+        _painted.Clear();
+        _frameMet = false;
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
@@ -543,7 +545,16 @@ public sealed partial class Painter
         _prepassTags = options.Tags;
         _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
         long tEx = System.Diagnostics.Stopwatch.GetTimestamp();
-        Execute(ct);
+        _running = true;
+        try
+        {
+            Execute(ct);
+        }
+        finally
+        {
+            _running = false;
+        }
+
         LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(tEx).TotalMilliseconds;
         while (_list.TopIsTag)
         {
@@ -723,13 +734,13 @@ public sealed partial class Painter
             _noPatch = true;
         }
 
+        _jflags[i] = JournalFlagsOf(b, in v);
         if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
         {
-            // A nested document is painted through a second painter into this list; the patch paths know nothing of it.
-            _noPatch = true;
+            // A change to the box that shows a document paints the page again; what is inside it is painted by RepaintFrames.
+            _jflags[i] |= JSpecial;
         }
 
-        _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
         if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
