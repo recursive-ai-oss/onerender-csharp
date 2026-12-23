@@ -1393,7 +1393,7 @@ public sealed partial class BlockLayoutEngine
             // A box's border box is always inside its own scrollable overflow (replaced boxes record none).
             double ul = Math.Min(ov.X, 0), ut = Math.Min(ov.Y, 0);
             ov = new Rect(ul, ut, Math.Max(ov.Right, bb.Width) - ul, Math.Max(ov.Bottom, bb.Height) - ut);
-            if (v.HasTransform)
+            if (abs && v.HasTransform)
             {
                 // CSS Overflow 3 §2.2: a transformed box counts where it is drawn, not where it was laid out.
                 double tl = ov.X, tt = ov.Y, tr = ov.Right, tb = ov.Bottom;
