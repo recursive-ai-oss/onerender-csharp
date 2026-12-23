@@ -230,7 +230,7 @@ public sealed partial class HtmlPage
         }
 
         // Counter values run through the whole document, so a page that uses them is built again when a change reaches what counts: a box
-        // that counts goes or moves, or one counts differently. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
+        // that counts goes or moves, or one counts differently. A counter no box shows (the items of lists without numbers) may change. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
         // scripts, metadata and hidden content come and go in place.
         if (_front.UsesCounters && (flatChanged || (_front.CountsInPlace ? CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
             : changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled))))
@@ -668,7 +668,7 @@ public sealed partial class HtmlPage
                 return Fail("display changed in special content");
             }
 
-            if (_front.UsesCounters && _front.SubtreeCounts(node))
+            if (_front.UsesCounters && _front.RemovalShows(node))
             {
                 return Fail("counters");
             }
@@ -821,7 +821,7 @@ public sealed partial class HtmlPage
     {
         foreach (int r in removed)
         {
-            if (_front!.SubtreeCounts(r))
+            if (_front!.RemovalShows(r))
             {
                 return true;
             }
@@ -829,7 +829,7 @@ public sealed partial class HtmlPage
 
         foreach (int m in moved)
         {
-            if (m >= 0 && _front!.SubtreeCounts(m))
+            if (m >= 0 && _front!.MoveShows(m))
             {
                 return true;
             }

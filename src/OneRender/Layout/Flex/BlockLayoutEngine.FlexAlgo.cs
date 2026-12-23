@@ -441,9 +441,9 @@ public sealed partial class BlockLayoutEngine
         // cross size less the N - 1 gaps; percentages still resolve against the container.
         double shareW = !row && fx.Wrap && fx.MinLines > 1 ? Math.Max(0, (cw - ((fx.MinLines - 1) * fx.CrossGap)) / fx.MinLines) : cw;
         double availInner = Math.Max(0, shareW - mL - mR - ph);
-        double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
-        double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
-        double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
+        double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
+        double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true, gutterInPadding: true);
+        double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
         double gutter = GutterWidth(k.Index, in iv);
         if (gutter > 0 && !borderBox)
         {
@@ -548,7 +548,7 @@ public sealed partial class BlockLayoutEngine
                     _calcSizeAuto = double.IsNaN(mainS) ? basisMax : mainS;
                 }
 
-                basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false);
+                basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
                 if (gutter > 0 && !borderBox)
                 {
                     basis = DropGutter(fb, basis, gutter);

@@ -131,6 +131,44 @@ internal sealed class GeneratedContent
     /// <summary>Goes up each time a counter or the quotation depth is set, changed or read.</summary>
     public int Uses { get; private set; }
 
+    // Which counters the boxes made since the last BeginCounting changed (a bit per name), and whether they showed any. ReadNames holds every
+    // counter or quotation depth that has been shown since Configure: a change to one that nothing shows cannot be seen.
+    public const ulong ReadsFlag = 1UL << 63, QuoteName = 1UL;
+    private const int LastNameBit = 62;
+    private readonly Dictionary<string, int> _nameBits = new(StringComparer.Ordinal);
+    private ulong _touched;
+
+    public ulong ReadNames { get; private set; }
+
+    public ulong BeginCounting()
+    {
+        ulong outer = _touched;
+        _touched = 0;
+        return outer;
+    }
+
+    /// <summary>What was touched since the matching <see cref="BeginCounting"/>, which is also added to the surrounding span.</summary>
+    public ulong EndCounting(ulong outer)
+    {
+        ulong mine = _touched;
+        _touched |= outer;
+        return mine;
+    }
+
+    // Bit 0 is the quotation depth; names past the last bit share it, which only makes a rebuild more likely.
+    private ulong NameBit(string name)
+    {
+        if (!_nameBits.TryGetValue(name, out int bit))
+        {
+            bit = Math.Min(_nameBits.Count + 1, LastNameBit);
+            _nameBits.Add(name, bit);
+        }
+
+        return 1UL << bit;
+    }
+
+    private void NoteRead(ulong names) => ReadNames |= names;
+
     /// <summary>Whether counters are being tracked for this build.</summary>
     public bool CountersOn => _counters;
 
@@ -379,6 +417,8 @@ internal sealed class GeneratedContent
         _targets = (use & SheetUse.Targets) != 0;
         _n = 0;
         _quoteDepth = 0;
+        _nameBits.Clear();
+        _touched = ReadNames = 0;
         _containN = 0;
         UsesLeaders = false;
         UsesPageReferences = false;
@@ -599,6 +639,7 @@ internal sealed class GeneratedContent
                 continue;
             }
 
+            _touched |= NameBit(name);
             switch (mode)
             {
                 case 0:
@@ -1188,6 +1229,10 @@ internal sealed class GeneratedContent
         if (it.Kind is not (GeneratedItemKind.Text or GeneratedItemKind.Attr or GeneratedItemKind.Leader))
         {
             Uses++;
+            if (it.Kind is not (GeneratedItemKind.NoOpenQuote or GeneratedItemKind.NoCloseQuote))
+            {
+                _touched |= ReadsFlag;
+            }
         }
 
         switch (it.Kind)
@@ -1204,6 +1249,7 @@ internal sealed class GeneratedContent
                     break;
                 }
 
+                NoteRead(NameBit(it.A));
                 int k = Find(it.A);
                 CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B, _user);
                 break;
@@ -1211,6 +1257,7 @@ internal sealed class GeneratedContent
 
             case GeneratedItemKind.Counters:
             {
+                NoteRead(NameBit(it.A));
                 bool any = false;
                 for (int k = 0; k < _n; k++)
                 {
@@ -1246,10 +1293,14 @@ internal sealed class GeneratedContent
 
                 break;
             case GeneratedItemKind.OpenQuote:
+                NoteRead(QuoteName);
+                _touched |= QuoteName;
                 AppendQuote(_quoteDepth, close: false);
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
+                NoteRead(QuoteName);
+                _touched |= QuoteName;
                 // CSS2 section 12.3.1: a close-quote at depth 0 leaves the depth at 0 and draws nothing.
                 if (_quoteDepth > 0)
                 {
@@ -1259,9 +1310,11 @@ internal sealed class GeneratedContent
 
                 break;
             case GeneratedItemKind.NoOpenQuote:
+                _touched |= QuoteName;
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.NoCloseQuote:
+                _touched |= QuoteName;
                 _quoteDepth = Math.Max(0, _quoteDepth - 1);
                 break;
             case GeneratedItemKind.TargetCounter:

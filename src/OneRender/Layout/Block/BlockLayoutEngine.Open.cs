@@ -1171,6 +1171,8 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        // HTML §15.5 (the button element): an auto inline size is the fit-content size even for a block, whose auto margins still centre it.
+        bool fitsContent = v.Control is Forms.ControlKind.Button or Forms.ControlKind.ButtonInput;
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, fill - mlFixed - mrFixed - ph);
         double cw, minW, maxW;
@@ -1183,7 +1185,7 @@ public sealed partial class BlockLayoutEngine
             {
                 autoW = ratioW;
             }
-            else if (shrink || c.Context == FormattingContext.Table)
+            else if (shrink || fitsContent || c.Context == FormattingContext.Table)
             {
                 GetIntrinsic(c, out double imin, out double imax);
                 autoW = Math.Min(imax, Math.Max(imin, availContent));
@@ -1200,17 +1202,17 @@ public sealed partial class BlockLayoutEngine
             }
 
             _calcSizeAuto = autoW;
-            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: gut > 0);
             _calcSizeAuto = autoMin;
-            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true, gutterInPadding: gut > 0);
             _calcSizeAuto = double.NaN;
-            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: gut > 0);
         }
         else
         {
-            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
-            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
-            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: gut > 0);
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true, gutterInPadding: gut > 0);
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: gut > 0);
         }
 
         if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
@@ -1262,7 +1264,7 @@ public sealed partial class BlockLayoutEngine
                 maxW = Math.Min(explicitMax, Math.Max(maxW, rmin));
             }
         }
-        else if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
+        else if (double.IsNaN(cw) && (shrink || fitsContent || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
         {
             // CSS2 §10.3.5: shrink-to-fit is min(max(preferred minimum, available), preferred). An auto-width table always does this (CSS2 §17.5.2.2).
             GetIntrinsic(c, out double imin, out double imax);

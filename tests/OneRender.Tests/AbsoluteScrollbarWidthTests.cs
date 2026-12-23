@@ -41,4 +41,16 @@ public class AbsoluteScrollbarWidthTests
             Assert.Equal(165, p.Layout.GetBoundingClientRect(Ix.Id(p, "o")).Width);
         }
     }
+
+    // Flex and grid items: their padding already counts the scrollbar, so it is held once.
+    [Theory]
+    [InlineData("display:flex")]
+    [InlineData("display:grid;justify-content:start")]
+    public void AContentSizedScrollingItemHoldsItsScrollbarOnce(string container)
+    {
+        InteractivePage p = InteractivePage.Create(
+            "<!DOCTYPE html><body style='margin:0'><div style='" + container + "'><div id=a style='overflow-y:scroll;height:40px;min-width:min-content'><div style='width:150px'></div></div></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        Assert.Equal(165, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Width);
+    }
 }
