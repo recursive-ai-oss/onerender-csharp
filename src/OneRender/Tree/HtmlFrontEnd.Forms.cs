@@ -397,12 +397,13 @@ public sealed partial class HtmlFrontEnd
             // CSS Forms 1 base appearance: a 24 px square with a 1 px currentcolor border and .5em corners, the swatch filling it.
             ApplyBaseAppearance(ref v, ControlKind.Button, baseSource, in table[parentStyle]);
             v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.Zero;
-            if (v.Width.IsAuto)
+            bool ownWidth = !AppearanceDisabling.IsAuthorDeclared(baseSource, "width"), ownHeight = !AppearanceDisabling.IsAuthorDeclared(baseSource, "height");
+            if (ownWidth)
             {
                 v.Width = Length.FromPx(24 * z);
             }
 
-            if (v.Height.IsAuto)
+            if (ownHeight)
             {
                 v.Height = Length.FromPx(24 * z);
             }
@@ -420,13 +421,15 @@ public sealed partial class HtmlFrontEnd
         {
             // Safari on iOS: a round 28 px button whose rainbow ring (from the theme's style sheet) holds the chosen color in a white disc.
             v.BoxSizing = BoxSizingKind.BorderBox;
-            if (v.Width.IsAuto)
+            // The author's size stands; the user agent's 50 x 27 px gives way.
+            ComputedStyle? sized = _current.IsNull ? null : _current.GetStyle(element);
+            if (sized is null || !AppearanceDisabling.IsAuthorDeclared(sized, "width"))
             {
                 v.Width = Length.FromPx(28 * z);
                 v.WidthIsIntrinsic = true;
             }
 
-            if (v.Height.IsAuto)
+            if (sized is null || !AppearanceDisabling.IsAuthorDeclared(sized, "height"))
             {
                 v.Height = Length.FromPx(28 * z);
                 v.HeightIsIntrinsic = true;
@@ -474,19 +477,10 @@ public sealed partial class HtmlFrontEnd
             v.Cursor = CursorKind.Default;
         }
 
-        // 50 x 27 outside, whatever the box-sizing; a width or height the author gave replaces it.
+        // The user agent's sheet makes the input 50 x 27 px; a size the author sets back to auto follows from the swatch.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        if (v.Width.IsAuto)
-        {
-            v.Width = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, true));
-            v.WidthIsIntrinsic = true;
-        }
-
-        if (v.Height.IsAuto)
-        {
-            v.Height = Length.FromPx(borderBox ? 27 * z : (27 * z) - FormMetrics.Extra(in v, false));
-            v.HeightIsIntrinsic = true;
-        }
+        v.WidthIsIntrinsic = authoredStyle is null || !AppearanceDisabling.IsAuthorDeclared(authoredStyle, "width");
+        v.HeightIsIntrinsic = authoredStyle is null || !AppearanceDisabling.IsAuthorDeclared(authoredStyle, "height");
 
         if (v.Height.Kind == LengthKind.Px)
         {
@@ -584,43 +578,47 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // The wrapper (4 px 2 px of padding) and the swatch in it (a 1 px #777 border around the value color), Chrome 156 probe: the swatch is 40 x 15
-    // inside the 44 x 23 content box.
+    // The wrapper and the swatch in it, styled by ::-webkit-color-swatch-wrapper and ::-webkit-color-swatch (the user agent's rules give the
+    // wrapper 4 px 2 px of padding and the swatch a 1 px #777 border; the input's value is the swatch's background colour, over any the author
+    // gives it). The base appearance has neither padding nor border of its own.
     private void AddColorInputParts(Node element, int idx)
     {
         StyleTable table = _tree.Styles;
         StyleId owner = _tree.StyleOf(idx);
-        StyleId wrapStyle = table.GetAnonymous(owner, DisplayType.Block);
-        ComputedValues w = table[wrapStyle];
         bool plain = table[owner].Appearance == AppearanceKind.Base;
-        double z = table[owner].Zoom;
         if (FormTheme == FormTheme.Ios && !plain)
         {
             AddIosColorParts(element, idx, owner);
             return;
         }
 
-        w.BoxSizing = BoxSizingKind.BorderBox;
-        w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4 * z);
-        w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2 * z);
-        w.Width = Length.FromPercent(100);
-        w.Height = Length.FromPercent(100);
-        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(wrapStyle, in w), -1);
+        if (_current.IsNull
+            || _current.GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatchWrapper) is not { } wrapRules
+            || _current.GetPseudoStyle(element, PseudoElementKind.WebkitColorSwatch) is not { } swatchRules)
+        {
+            return;
+        }
+
+        ComputedValues w = table[Resolve(wrapRules, owner, true, false)];
+        if (plain && !AppearanceDisabling.IsAuthorDeclared(wrapRules, "padding-top"))
+        {
+            w.PaddingTop = w.PaddingBottom = w.PaddingLeft = w.PaddingRight = Length.Zero;
+        }
+
+        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(owner, in w), -1);
         if (wrap < 0)
         {
             return;
         }
 
-        StyleId swatchStyle = table.GetAnonymous(_tree.StyleOf(wrap), DisplayType.Block);
-        ComputedValues s = table[swatchStyle];
-        s.BoxSizing = BoxSizingKind.BorderBox;
-        s.Height = Length.FromPercent(100);
-        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = plain ? 0 : z;
-        s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
-        var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
-        s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
+        ComputedValues s = table[Resolve(swatchRules, _tree.StyleOf(wrap), true, false)];
+        if (plain && !AppearanceDisabling.IsAuthorDeclared(swatchRules, "border-top-width"))
+        {
+            s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = 0;
+        }
+
         s.BackgroundColor = ColorOfHex(CurrentColor(element));
-        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
+        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(_tree.StyleOf(wrap), in s), -1);
     }
 
     // The white disc inside the ring of an iOS color input, 2 px clear of the ring, and the swatch in it, 18 px across.
