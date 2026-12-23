@@ -17,14 +17,19 @@ public sealed partial class HtmlFrontEnd
         Node element = _current.Document.GetNode(sourceIndex);
         CustomScrollbar? custom = ScrollbarOf(_current, element, sid);
         StyleTable table = _tree.Styles;
-        if (Equals(table[sid].CustomScrollbar, custom))
+        if (!Equals(table[sid].CustomScrollbar, custom))
         {
-            return sid;
+            ComputedValues v = table[sid];
+            v.CustomScrollbar = custom;
+            sid = table.Derive(sid, in v);
         }
 
-        ComputedValues v = table[sid];
-        v.CustomScrollbar = custom;
-        return table.Derive(sid, in v);
+        if (element.Index == _current.Document.DocumentElement.Index)
+        {
+            table.SetRootGutters(sid);
+        }
+
+        return sid;
     }
 
     /// <summary>Whether the scrollbar rules now give an element's styled node other scrollbars than it holds.</summary>

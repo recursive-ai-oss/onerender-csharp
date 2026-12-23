@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Text;
 using OneRender.Style;
@@ -48,8 +49,8 @@ internal sealed class SvgLengthEnv
             RootCapRatio = _env.RootCapRatio,
             RootChRatio = _env.RootChRatio,
             RootIcRatio = _env.RootIcRatio,
-            ViewportWidth = _env.ViewportWidth,
-            ViewportHeight = _env.ViewportHeight,
+            ViewportWidth = Math.Max(0, _env.ViewportWidth - _env.RootGutterWidth),
+            ViewportHeight = Math.Max(0, _env.ViewportHeight - _env.RootGutterHeight),
         };
     }
 
