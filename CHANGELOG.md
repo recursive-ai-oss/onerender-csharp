@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Padding and borders no longer apply to a native checkbox or radio button, and `line-height` no longer applies to a native button input.
 - A block-level text field or menu gives the inline-block around it its baseline.
 - In a file input, the button keeps a normal line height and honours all of its margins.
+- A listener for an animation or transition event that makes the page fire another one, for example by calling focus, no longer fails with "The event is being dispatched".
 - **Since 1.10.0,** a running CSS animation or transition was lost when a script change made a `::before`, `::after` or `::marker` rule apply to the element or its parent, made either a list item, or changed the `src` or `alt` of an animated `img`: the element jumped to its style without the animation. It keeps running again.
 - **Since 1.10.0,** an animated element that a script inserted, or whose parent a script showed, never started its animation. It starts again.
 - **Since 1.10.0:** A script change that sets `scroll-marker-group: none` removes the marker group again, where the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
