@@ -305,7 +305,6 @@ public class StructuralEditEqualityTests
         var p = InteractivePage.Create(md, Options());
         var rng = new Random(seed);
         var styles = new Random(~seed);
-        var never = InteractivePage.Create(md, Options());
         var reasons = new SortedSet<string>();
         for (int step = 0; step < steps; step++)
         {
@@ -313,7 +312,7 @@ public class StructuralEditEqualityTests
             for (int k = 0; k < edits; k++)
             {
                 Edit(md, rng, includeDetails: true);
-                StyleFlushTests.MaybeFlushStyles(p, never, md, styles, $"seed {seed} step {step} edit {k}");
+                StyleFlushTests.MaybeFlushStyles(p, md, styles, Options(), $"seed {seed} step {step} edit {k}");
             }
 
             int before = p.MutationRebuildCount;
