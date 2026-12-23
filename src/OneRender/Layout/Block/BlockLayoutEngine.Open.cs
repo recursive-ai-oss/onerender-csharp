@@ -1301,7 +1301,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>
     /// CSS2 §9.5: the border box of a block-level replaced box or of a box that establishes a block formatting context must not
     /// overlap the margin box of a float in the same block formatting context. The box goes beside the floats when it fits there
-    /// (an <c>auto</c> width shrinks to the room between them, but not below its min-content width) and otherwise moves down to
+    /// (an <c>auto</c> width shrinks to the room between them; a table's not below its min-content width) and otherwise moves down to
     /// the next float edge. The room is measured at the box's top edge.
     /// </summary>
     private void AvoidFloats(int pi, Box c, in ComputedValues v, bool replaced, double replacedWidth, double ph, double pv, double basisH, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, ref double y, ref double x, ref double borderW, ref double ml, ref double mr, ref double contentW)
@@ -1372,10 +1372,16 @@ public sealed partial class BlockLayoutEngine
                 // CSS2 §10.3.3: when the width is over-constrained the margin at the end of the line is dropped, so it does not count.
                 fits = borderW + (rtl ? mrFixed + Math.Min(0, mlFixed) : mlFixed + Math.Min(0, mrFixed)) <= fill + FitEpsilon;
             }
-            else
+            else if (c.Context == FormattingContext.Table)
             {
                 GetIntrinsic(c, out double imin, out _);
                 fits = fill > 0 && contentW + FitEpsilon >= imin;
+            }
+            else
+            {
+                // An auto width takes whatever room there is, however wide the content, which then overflows; only a minimum width, or
+                // borders and padding wider than the room, move the box down (CSS2 §9.5 leaves this to the user agent).
+                fits = fill > 0 && borderW + Math.Min(0, mlFixed) + Math.Min(0, mrFixed) <= fill + FitEpsilon;
             }
 
             if (fits && !replaced && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !double.IsPositiveInfinity(next))
@@ -1419,7 +1425,7 @@ public sealed partial class BlockLayoutEngine
         // A table wrapper box (CSS2 section 17.4) and a box whose start margin is auto (centred in the room left, section 10.3.3) keep their whole
         // margin box clear of the floats, so their margin is laid out inside the room beside them.
         bool marginBoxClear = mlAuto || c.Context == FormattingContext.Table;
-        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, mlv) : (bandLeft - cbL) + ml);
     }
 
     // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.

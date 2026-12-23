@@ -2095,6 +2095,19 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // A block-level field or menu has the baseline of its text although it clips, as an inline one does (observed in Chrome).
+                if (!v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && !double.IsNaN(v.InnerBaseline) && v.Control is OneRender.Forms.ControlKind.TextField
+                    or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Temporal or OneRender.Forms.ControlKind.SelectMenu or OneRender.Forms.ControlKind.ButtonInput)
+                {
+                    best = off + r.Y + cur.Border.Top + cur.Padding.Top + v.InnerBaseline;
+                    if (first)
+                    {
+                        return best;
+                    }
+
+                    inColumnsDone = true;
+                }
+
                 // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
                 // inside it replace this one.
                 if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
