@@ -12,16 +12,28 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Text fields draw the caret and selection as browsers do: selected text is white on the browser's blue, selected line breaks show, the caret of an empty field follows `text-align` and direction, shows on empty lines and not in read-only fields, sits on whole pixels, a range set by a script scrolls to its start, and a focused field shows no ellipsis.
+- An empty inline element beside an absolutely positioned box no longer stops the margins around it from collapsing.
+- A `base` element outside `head` now sets the base address, as the HTML Standard says.
+- `border-spacing`, `text-shadow`, `text-underline-offset` and `text-emphasis` written in `em` on a parent are inherited as the parent computed them, not worked out again against the child’s font size.
+- Top and bottom margins and padding are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
+- A range input taller than its thumb sits on its bottom edge among text, as in browsers.
 - Range, date, time and color values set on the mutable document are drawn, and what the user drags or picks in them, or chooses in a `select`, is written to it.
 - `SetSelectedIndex(-1)`, and a drop-down with nothing selected, shows nothing and reports -1; with no `selected` attribute a drop-down selects its first enabled option.
 - `maxlength` no longer cuts a value given to `SetValue`, and `tooLong` applies only to a value the user edited.
 - `:placeholder-shown` follows typing as it happens, on parsed pages too.
 - A value replaced during `beforeinput` takes the edit, as in browsers.
+- Size queries against a table or a table cell with `container-type` are unknown, as size containment does not apply to them (CSS Containment 3 §3.1), instead of being answered from the box's content size.
+- Query containers nested more than four deep, where each query changes what the next level is, settle all the way down.
+- A table row with one cell whose content reaches below the cell's height no longer grows to that content's baseline.
+- After a change that built the page again, an element changed next is styled from the query container sizes the page shows, instead of the sizes from before; a container replaced by another of the same size answers its queries at once. A page with query containers built again is also styled and laid out once instead of twice when no container changed size.
 - The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
 - A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
 - A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
 - A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.
 - A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.
+- An image under size containment with `contain-intrinsic-size`, such as a lazy image with `sizes="auto"`, keeps the ratio of its `width` and `height` attributes when a width limit shrinks it.
+- A fixed table layout whose column lengths and percentages do not add up to the table now shares the width as browsers do: percentage columns shrink to what the columns with a length leave, and columns with a length take what is left over, where the table overflowed or every column was stretched.
+- Content that reaches less than half a px past a scroll container or the viewport no longer makes a scrollbar or a scroll range: the two sizes are compared in whole px, as browsers do.
 - A listener for a focus, blur or pointer event reads the styles and layout of the new state, instead of the one before the event.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.

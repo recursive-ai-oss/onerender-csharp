@@ -551,9 +551,9 @@ public sealed partial class BlockLayoutEngine
                 if ((p.Flags & FrameFlags.ScrollContainer) != 0)
                 {
                     ovL = Math.Min(ovL, -Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
-                    ovT = Math.Min(ovT, -Math.Max(0, MarginPx(mv.MarginTop, fx.CW)));
+                    ovT = Math.Min(ovT, -Math.Max(0, BlockMargin(mv.MarginTop, fx.CW)));
                     ovR = Math.Max(ovR, w + Math.Max(0, MarginPx(mv.MarginRight, fx.CW)));
-                    ovB = Math.Max(ovB, h + Math.Max(0, MarginPx(mv.MarginBottom, fx.CW)));
+                    ovB = Math.Max(ovB, h + Math.Max(0, BlockMargin(mv.MarginBottom, fx.CW)));
                 }
 
                 p.OvL = Math.Min(p.OvL, px + dx + ovL);

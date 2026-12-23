@@ -101,7 +101,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double mv = (v.MarginTop.IsPx ? v.MarginTop.Value : 0) + (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0);
-        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
         double ph = FixedPadding(child.Index, in v);
         bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
         double outerH = Math.Max(0, inner - mv);

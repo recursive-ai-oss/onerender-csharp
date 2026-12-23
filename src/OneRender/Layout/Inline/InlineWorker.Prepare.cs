@@ -1504,6 +1504,12 @@ internal sealed partial class InlineWorker
             // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).
             return;
         }
+        if (bv.Control == OneRender.Forms.ControlKind.Range)
+        {
+            // A slider sits on its bottom border edge (set above) wherever its thumb is: the parts inside it give it no baseline.
+            return;
+        }
+
         if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && (bv.Contain & ContainParts.Layout) == 0)
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its

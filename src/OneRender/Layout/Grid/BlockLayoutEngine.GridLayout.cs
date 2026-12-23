@@ -210,10 +210,10 @@ public sealed partial class BlockLayoutEngine
         int s1 = Math.Min(it.O1, Math.Max(0, ax1.Count - 1)), e1 = Math.Min(Math.Max(it.O1 + it.Span1, 1), ax1.Count);
         double areaTop = ax1.Count == 0 ? 0 : ax1.Start[s1];
         double areaH = ax1.Count == 0 ? 0 : Math.Max(0, ax1.End[Math.Max(e1 - 1, 0)] - areaTop);
-        double padV = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, aw) + Pad(v.PaddingBottom, aw);
+        double padV = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, aw) + BlockPad(v.PaddingBottom, aw);
         double padH = v.BorderLeftWidth + v.BorderRightWidth + Pad(v.PaddingLeft, aw) + Pad(v.PaddingRight, aw);
         bool sub1 = it.Child >= 0 && L.Ctx[it.Child].Sub1;
-        double mt = MarginPx(v.MarginTop, aw), mb = MarginPx(v.MarginBottom, aw);
+        double mt = BlockMargin(v.MarginTop, aw), mb = BlockMargin(v.MarginBottom, aw);
         bool mtAuto = v.MarginTop.IsAuto, mbAuto = v.MarginBottom.IsAuto;
         double basisH = Math.Max(0, areaH - it.ES1 - it.EE1);
         double avail = Math.Max(0, basisH - mt - mb);
@@ -388,7 +388,7 @@ public sealed partial class BlockLayoutEngine
         {
             frag = _out.AddBox(parent, b, new Rect(localX + relDx, localY + relDy, it.W, h));
             _out.SetEdges(frag, new Insets(v.BorderTopWidth, v.BorderRightWidth, v.BorderBottomWidth, v.BorderLeftWidth),
-                new Insets(Pad(v.PaddingTop, aw), Pad(v.PaddingRight, aw), Pad(v.PaddingBottom, aw), Pad(v.PaddingLeft, aw)));
+                new Insets(BlockPad(v.PaddingTop, aw), Pad(v.PaddingRight, aw), BlockPad(v.PaddingBottom, aw), Pad(v.PaddingLeft, aw)));
             _out.SetBaseline(frag, double.NaN);
             ref GCtx child = ref L.Ctx[it.Child];
             child.Frag = frag.Index;
@@ -1028,7 +1028,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // Grid 3 §5: row lanes whose row tracks repeat to fill need the container's block size to know how many lanes there are,
                 // even when only the inline size is being measured.
-                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + Pad(b.Values.PaddingTop, 0) + Pad(b.Values.PaddingBottom, 0);
+                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + BlockPad(b.Values.PaddingTop, 0) + BlockPad(b.Values.PaddingBottom, 0);
                 ResolveHeights(in b.Values, double.NaN, pv, 0, 0, double.NaN, double.NaN, out double specH, out double minH, out double maxH, out _);
                 rc.CH = specH;
                 rc.MinCH = minH;

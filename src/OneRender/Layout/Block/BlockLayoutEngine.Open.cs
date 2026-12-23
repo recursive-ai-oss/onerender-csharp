@@ -144,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             _pctBasis = double.NaN;
         }
 
-        double pl = Pad(v.PaddingLeft, pw), pr = Pad(v.PaddingRight, pw), pt = Pad(v.PaddingTop, pw), pb = Pad(v.PaddingBottom, pw);
+        double pl = Pad(v.PaddingLeft, pw), pr = Pad(v.PaddingRight, pw), pt = BlockPad(v.PaddingTop, pw), pb = BlockPad(v.PaddingBottom, pw);
         double bl = v.BorderLeftWidth, br = v.BorderRightWidth, bt = v.BorderTopWidth, bb = v.BorderBottomWidth;
         TableLevel? tableLevel = null;
         bool tableCell = false;
@@ -189,7 +189,7 @@ public sealed partial class BlockLayoutEngine
             forceW = _fx[f.FlexIndex].ForceW;
             forceH = _fx[f.FlexIndex].ForceH;
         }
-        double mt = MarginPx(v.MarginTop, pw), mb = MarginPx(v.MarginBottom, pw);
+        double mt = BlockMargin(v.MarginTop, pw), mb = BlockMargin(v.MarginBottom, pw);
         double mlv = MarginPx(v.MarginLeft, pw), mrv = MarginPx(v.MarginRight, pw);
         // CSS Box 4 section 3.3.1: the block-start margin of the first in-flow block-level child of a container that trims it is discarded,
         // and so is any margin collapsed with it (the next siblings' while earlier children have collapsed through, a first child's own first child).
@@ -901,11 +901,22 @@ public sealed partial class BlockLayoutEngine
             {
                 if (d.Kind == BoxKind.Inline)
                 {
-                    _out.AddBox(parent, d, empty);
+                    // Inline boxes inside an absolutely positioned box are laid out with that box, not here.
+                    Box up = d.Parent;
+                    while (up.Index != c.Index && up.Kind == BoxKind.Inline)
+                    {
+                        up = up.Parent;
+                    }
+
+                    if (up.Index == c.Index)
+                    {
+                        _out.AddBox(parent, d, empty);
+                    }
                 }
             }
 
             _frames[ni].NextChild = -1;
+            QueueInlineAbsolutes(ni);
             return;
         }
 
@@ -1030,19 +1041,27 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding.
+    // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding, beside
+    // any absolutely positioned boxes.
     private static bool HasOnlyPhantomLines(Box c)
     {
         Box cur = c.FirstChild;
         int visited = 0;
         while (true)
         {
-            if (++visited > 256 || (cur.Flags & BoxTraits.OutOfFlow) != 0)
+            // An absolutely positioned box takes no room on a line, so it leaves the line a phantom; a float does not. One inside an
+            // inline box may have that box as its containing block, which only line layout can tell, so only a direct child counts here.
+            bool positioned = (cur.Flags & BoxTraits.OutOfFlow) != 0;
+            if (++visited > 256 || (positioned && (cur.Parent.Index != c.Index || cur.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))))
             {
                 return false;
             }
 
-            if (cur.Kind == BoxKind.Text)
+            if (positioned)
+            {
+                // Its own content is laid out with it.
+            }
+            else if (cur.Kind == BoxKind.Text)
             {
                 // White space that collapses away leaves no text on the line (CSS Text 3 §4.1.1 step 1).
                 if (!IsCollapsibleSpace(cur))
@@ -1056,7 +1075,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             Box child = cur.FirstChild;
-            if (!child.IsNull)
+            if (!child.IsNull && !positioned)
             {
                 cur = child;
                 continue;
@@ -1315,7 +1334,7 @@ public sealed partial class BlockLayoutEngine
         double bandH = 0;
         if (v.Height.Kind == LengthKind.Px && v.Height.Value > 0)
         {
-            bandH = v.Height.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing));
+            bandH = v.Height.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, containing) + BlockPad(v.PaddingBottom, containing));
         }
 
         // CSS2 section 9.5: the border box may not overlap a float anywhere along its height, also when the height comes from the content. It is
@@ -1388,7 +1407,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // A box whose height follows from its width through an aspect ratio must also fit the room beside the floats vertically,
                 // as Chrome places it; otherwise it goes on down to where the floats end (CSS2 §9.5: it may not overlap them).
-                double pvr = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing);
+                double pvr = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, containing) + BlockPad(v.PaddingBottom, containing);
                 bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
                 double hr = boxRatio ? borderW / v.AspectRatio : contentW / v.AspectRatio + pvr;
                 fits = hr <= next - by + FitEpsilon;
@@ -1504,7 +1523,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref readonly ComputedValues v = ref c.Values;
-            if (depth >= MaxMarginChain || c.ChildLayout != ChildLayout.Block || EstablishesBfc(c, in v, false) || v.BorderTopWidth != 0 || Pad(v.PaddingTop, basis) != 0)
+            if (depth >= MaxMarginChain || c.ChildLayout != ChildLayout.Block || EstablishesBfc(c, in v, false) || v.BorderTopWidth != 0 || BlockPad(v.PaddingTop, basis) != 0)
             {
                 break;
             }
@@ -1521,7 +1540,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             c = k;
-            margin = MarginPx(k.Values.MarginTop, basis);
+            margin = BlockMargin(k.Values.MarginTop, basis);
         }
 
         return p + n;
