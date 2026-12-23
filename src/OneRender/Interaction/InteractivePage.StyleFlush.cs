@@ -14,11 +14,9 @@ public sealed partial class InteractivePage
     private sealed class StyleStep
     {
         public required WorkingSnapshot To;
-        public required DocumentStyles Styles;
-        public required LiveDocumentStyles? Live;
 
-        // What a query at this version answers from: the styles with the interaction and form state.
-        public required DocumentStyles Current;
+        // The cascade, with the interaction and form state moved to this version's nodes.
+        public required DocumentStyles Styles;
 
         // The net change from the version the page shows, and everything the cascades since then restyled, in the numbering of To.
         public required DocumentChanges Changes;
@@ -57,8 +55,7 @@ public sealed partial class InteractivePage
     /// the values returned here, as after <c>getComputedStyle</c> in a browser.
     /// </para>
     /// <para>
-    /// The method does a whole flush, layout included, when the styles depend on it (a page with container queries and query
-    /// containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
+    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
     /// state, and when a transition or animation has to start from an earlier call's styles. <see cref="Flush"/> reports that change.
     /// </para>
     /// </remarks>
@@ -90,13 +87,14 @@ public sealed partial class InteractivePage
         }
 
         ApplyHostStates();
+        ShowMovedStates(cancellationToken);
         MutableDocument md = _mutable;
         if (!md.HasPendingChanges)
         {
             StyleStep? step = PendingStep();
             if (step is not null && step.To.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, step.To))
             {
-                return step.Current;
+                return step.Styles;
             }
 
             if (step is null && _snap!.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, _snap))
@@ -134,7 +132,7 @@ public sealed partial class InteractivePage
         // The edits since the last flush cancelled out, so the page kept its snapshot; the caller still gets styles of the document's current one.
         WorkingSnapshot to = md.Snapshot(cancellationToken);
         _styleStep = NextStep(null, to, md.ChangesSince(_snap!), cancellationToken);
-        return _styleStep.Current;
+        return _styleStep.Styles;
     }
 
     /// <summary>
@@ -203,7 +201,7 @@ public sealed partial class InteractivePage
             StyleStep? prior = PendingStep();
             if (prior is not null && prior.To.Version == to.Version)
             {
-                return prior.Current;
+                return prior.Styles;
             }
 
             if (prior is null && to.Version == _snap!.Version)
@@ -218,19 +216,21 @@ public sealed partial class InteractivePage
             }
 
             StyleStep step = NextStep(prior, to, changes, ct);
-            if (StylesNeedLayout(step))
-            {
-                return null;
-            }
-
             if (prior is not null && StartsMotion(prior, step))
             {
                 _carriedOutcome |= ShowStep(prior, ct);
                 continue;
             }
 
+            if (StylesNeedLayout(step))
+            {
+                // The whole flush that follows takes this cascade over.
+                _styleStep = step;
+                return null;
+            }
+
             _styleStep = step;
-            return step.Current;
+            return step.Styles;
         }
     }
 
@@ -251,23 +251,16 @@ public sealed partial class InteractivePage
     {
         long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles pageView = CurrentView();
-        LiveDocumentStyles pageLive = EnsureLive();
         WorkingSnapshot from = prior?.To ?? _snap!;
-        DocumentStyles view = prior?.Current ?? pageView;
-        LiveDocumentStyles previousLive = prior is null ? pageLive : prior.Live ?? LiveDocumentStyles.Create(view);
+        DocumentStyles view = prior?.Styles ?? pageView;
+
+        // The restyle moves the interaction and form state of the styles it starts from to the new nodes. Live styles, which hold a few
+        // arrays the size of the document, are made only when the page is brought up to date.
         RestyleResult rs = view.Restyle(prior is null ? changes : _mutable!.ChangesSince(from), from, to, ct);
         LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
-
-        // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
-        // overrides of nodes that stay move through the node map instead of running the cascade again.
-        // After a full recompute the page is built again from the new cascade, which already holds the interaction state: live styles made now
-        // would compute every style a second time, so they are made when a state next changes.
-        LiveDocumentStyles? live = rs.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
-        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         bool full = rs.FullRecompute || (prior?.Full ?? false);
-        IReadOnlyList<int> restyled = full ? [] : Merge(rs, live);
+        IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;
         IReadOnlyList<int>? pseudo = rs.PseudoElementsMayDiffer;
         if (prior is not null && !full)
         {
@@ -281,8 +274,6 @@ public sealed partial class InteractivePage
         {
             To = to,
             Styles = rs.Styles,
-            Live = live,
-            Current = live?.ToSnapshot() ?? rs.Styles,
             Changes = changes,
             Full = full,
             Restyled = restyled,
@@ -290,7 +281,7 @@ public sealed partial class InteractivePage
             Last = rs,
             PageSnapshot = _snap!,
             PageView = pageView,
-            PageLive = pageLive,
+            PageLive = _live,
         };
     }
 
@@ -363,14 +354,10 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    // CSS Conditional 5 section 5: what a container query answers depends on the containers' laid-out sizes.
+    // CSS Conditional 5 sections 5 and 6: container queries and container units answer from the containers' laid-out sizes. Units need no
+    // @container rule and can sit in a style attribute, so any query container counts.
     private bool StylesNeedLayout(StyleStep step)
     {
-        if (!Mentions(step.Styles, "@container"))
-        {
-            return false;
-        }
-
         if (_page.MayHaveContainers)
         {
             return true;
@@ -378,7 +365,7 @@ public sealed partial class InteractivePage
 
         foreach (Node n in LastRestyled(step))
         {
-            if (step.Current.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
+            if (step.Styles.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
             {
                 return true;
             }
@@ -401,20 +388,56 @@ public sealed partial class InteractivePage
             }
 
             Node old = earlier.To.ToNode(m);
-            if (Starts(earlier.Current.GetStyle(old), step.Current.GetStyle(n)))
+            // Starting from the earlier styles gives what starting from the page's gives where the two agree on the element.
+            Node shown = earlier.PageSnapshot.Contains(m) ? earlier.PageSnapshot.ToNode(m) : default;
+            if (Starts(earlier.Styles.GetStyle(old), step.Styles.GetStyle(n))
+                && !SameAsShown(earlier, old, shown, null))
             {
                 return true;
             }
 
-            if (pseudos
-                && (Starts(earlier.Current.GetPseudoStyle(old, PseudoElementKind.Before), step.Current.GetPseudoStyle(n, PseudoElementKind.Before))
-                    || Starts(earlier.Current.GetPseudoStyle(old, PseudoElementKind.After), step.Current.GetPseudoStyle(n, PseudoElementKind.After))))
+            if (!pseudos)
             {
-                return true;
+                continue;
+            }
+
+            foreach (PseudoElementKind kind in (ReadOnlySpan<PseudoElementKind>)[PseudoElementKind.Before, PseudoElementKind.After])
+            {
+                if (Starts(earlier.Styles.GetPseudoStyle(old, kind), step.Styles.GetPseudoStyle(n, kind)) && !SameAsShown(earlier, old, shown, kind))
+                {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    // Whether the element (or its pseudo-element) was styled at the earlier step as the page shows it, inside ancestors displayed as then:
+    // an element that was not rendered in between starts nothing.
+    private static bool SameAsShown(StyleStep earlier, Node then, Node shown, PseudoElementKind? pseudo)
+    {
+        if (shown.IsNull)
+        {
+            return false;
+        }
+
+        ComputedStyle? a = pseudo is { } k ? earlier.Styles.GetPseudoStyle(then, k) : earlier.Styles.GetStyle(then);
+        ComputedStyle? b = pseudo is { } j ? earlier.PageView.GetPseudoStyle(shown, j) : earlier.PageView.GetStyle(shown);
+        if (a is null || b is null || !a.ValueEquals(b))
+        {
+            return false;
+        }
+
+        for (Node x = then.FlatParent, y = shown.FlatParent; x.IsElement || y.IsElement; x = x.FlatParent, y = y.FlatParent)
+        {
+            if (!x.IsElement || !y.IsElement || earlier.Styles.GetStyle(x)?.GetComputedValue("display") != earlier.PageView.GetStyle(y)?.GetComputedValue("display"))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)

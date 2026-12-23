@@ -344,7 +344,8 @@ public sealed partial class InteractivePage
             return;
         }
 
-        // Copy first: a listener may call back into the page, which may queue more. The copy lives in a buffer kept between frames.
+        // Copy first: a listener may call back into the page, which may queue more. The copy lives in a buffer kept between frames,
+        // which the loop holds as its own: a listener that makes the page dispatch again gets another.
         int count = pending.Length;
         if (_eventBatch.Length < count)
         {
@@ -354,6 +355,7 @@ public sealed partial class InteractivePage
         pending.CopyTo(_eventBatch);
         motion.ClearEvents();
         PendingMotionEvent[] batch = _eventBatch;
+        _eventBatch = [];
         Document doc = _page.Document;
         for (int i = 0; i < count; i++)
         {
@@ -386,7 +388,8 @@ public sealed partial class InteractivePage
             };
             if (transition)
             {
-                TransitionEvent e = _transitionEvent ??= new TransitionEvent(type);
+                TransitionEvent e = _transitionEvent is { IsDispatching: false } free ? free : new TransitionEvent(type);
+                _transitionEvent ??= e;
                 e.Reset(type, true, false, _lastTime);
                 e.PropertyName = p.Name;
                 e.PseudoElement = pseudoName;
@@ -395,7 +398,8 @@ public sealed partial class InteractivePage
             }
             else
             {
-                AnimationEvent e = _animationEvent ??= new AnimationEvent(type);
+                AnimationEvent e = _animationEvent is { IsDispatching: false } free ? free : new AnimationEvent(type);
+                _animationEvent ??= e;
                 e.Reset(type, true, false, _lastTime);
                 e.AnimationName = p.Name;
                 e.PseudoElement = pseudoName;
@@ -403,5 +407,7 @@ public sealed partial class InteractivePage
                 _events.Dispatch(e, TargetOf(target));
             }
         }
+
+        _eventBatch = batch;
     }
 }

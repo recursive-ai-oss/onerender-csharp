@@ -4,6 +4,7 @@ using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Events;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -33,11 +34,10 @@ public class StyleFlushTests
     private static string Value(MutableDocument md, DocumentStyles styles, string id, string property) =>
         styles.GetStyle(md.Snapshot().ToNode(Find(md, id)))!.GetComputedValue(property);
 
-    // Between two edits of a random sequence: sometimes ask for the styles, and compare them with those of a second page on the same
-    // document that never asks and only flushes at the same points.
-    internal static void MaybeFlushStyles(InteractivePage p, InteractivePage never, MutableDocument md, Random rng, string where)
+    // Between two edits of a random sequence: sometimes ask for the styles, and compare them with those of a fresh page made with the
+    // same options (which serve the linked sheets).
+    internal static void MaybeFlushStyles(InteractivePage p, MutableDocument md, Random rng, HtmlPageOptions options, string where)
     {
-        never.Flush();
         if (rng.Next(2) == 0)
         {
             return;
@@ -45,7 +45,8 @@ public class StyleFlushTests
 
         DocumentStyles styles = p.FlushStyles();
         Assert.Same(md.Snapshot().Document, styles.Document);
-        AssertSameStyles(styles, never.FlushStyles(), where);
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options);
+        AssertSameStyles(styles, fresh.FlushStyles(), where);
     }
 
     private static void AssertSameStyles(DocumentStyles a, DocumentStyles b, string where)
@@ -66,8 +67,26 @@ public class StyleFlushTests
                 }
             }
 
-            void Same(ComputedStyle? s, ComputedStyle? t, string part) =>
-                Assert.True(s is null ? t is null : t is not null && s.ValueEquals(t), $"{where}: {x.LocalName} {x.GetAttribute("id")}{part} differs in {(s is null || t is null ? "presence" : s.FirstDifference(t))}");
+            // Property by property, as getComputedStyle reads them: ValueEquals does not see values resolved from container sizes.
+            void Same(ComputedStyle? s, ComputedStyle? t, string part)
+            {
+                string element = x.LocalName + " " + x.GetAttribute("id") + part;
+                Assert.True(s is null == t is null, $"{where}: {element} differs in presence");
+                if (s is null)
+                {
+                    return;
+                }
+
+                Assert.True(s.ValueEquals(t!), $"{where}: {element} differs in {s.FirstDifference(t!)}");
+                foreach (PropertyInfo property in PropertyTable.All)
+                {
+                    string mine = s.GetComputedValue(property.Name), theirs = t!.GetComputedValue(property.Name);
+                    if (!string.Equals(mine, theirs, StringComparison.Ordinal))
+                    {
+                        Assert.Fail($"{where}: {element} {property.Name} is {mine}, not {theirs}");
+                    }
+                }
+            }
         }
     }
 
@@ -177,6 +196,41 @@ public class StyleFlushTests
         Assert.Equal("7px", Value(md, styles, "mark", "width"));
     }
 
+    // getComputedStyle on a hovered, pressed or focused element answers with those states; the values are Chrome's for the same page and
+    // pointer input, a mouse click focusing a button without :focus-visible among them.
+    [Fact]
+    public void PointerAndFocusStatesAreInTheStylesAsInABrowser()
+    {
+        (MutableDocument md, InteractivePage p) = Make(
+            "<!DOCTYPE html><style>body{margin:0}div{width:100px;height:40px;color:rgb(0,0,0)}#a:hover{color:rgb(0,100,0);width:300px}body:hover #b{color:rgb(1,2,3)}" +
+            "#a::before{content:'x'}#a:hover::before{color:rgb(9,9,9)}#c:hover{color:rgb(5,5,5)}#c:focus{height:7px}#c:focus-visible{width:9px}#c:active{height:11px}</style>" +
+            "<body><div id=a>a</div><div id=b>b</div><button id=c>c</button>");
+        int edit = 0;
+        DocumentStyles Read()
+        {
+            Find(md, "b").SetAttribute("data-n", (edit++).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return p.FlushStyles();
+        }
+
+        void Pointer(PointerAction action, double y) => p.HandlePointer(new PointerInput { Action = action, X = 10, Y = y, Button = 0, Buttons = action == PointerAction.Down ? MouseButtons.Primary : default, ClickCount = 1 });
+        Pointer(PointerAction.Move, 10);
+        DocumentStyles styles = Read();
+        Assert.Equal("rgb(0, 100, 0)", Value(md, styles, "a", "color"));
+        Assert.Equal("300px", Value(md, styles, "a", "width"));
+        Assert.Equal("rgb(1, 2, 3)", Value(md, styles, "b", "color"));
+        Assert.Equal("rgb(9, 9, 9)", styles.GetPseudoStyle(md.Snapshot().ToNode(Find(md, "a")), PseudoElementKind.Before)!.GetComputedValue("color"));
+        Pointer(PointerAction.Move, 90);
+        Pointer(PointerAction.Down, 90);
+        styles = Read();
+        Assert.Equal("rgb(0, 0, 0)", Value(md, styles, "a", "color"));
+        Assert.Equal("rgb(5, 5, 5)", Value(md, styles, "c", "color"));
+        Assert.Equal("11px", Value(md, styles, "c", "height"));
+        Pointer(PointerAction.Up, 90);
+        styles = Read();
+        Assert.Equal("7px", Value(md, styles, "c", "height"));
+        Assert.NotEqual("9px", Value(md, styles, "c", "width"));
+    }
+
     [Fact]
     public void TakingAwayTheHoveredElementSettlesItAtOnce()
     {
@@ -220,13 +274,77 @@ public class StyleFlushTests
         Assert.Equal("rgb(1, 2, 3)", Value(md, p.FlushStyles(), "a", "color"));
     }
 
-    // CSS Transitions 1 section 3: reading a style is a style change event, so a transition starts from what was read.
+    [Fact]
+    public void AListenerForAFocusChangeReadsTheNewFocusStyles()
+    {
+        (MutableDocument md, InteractivePage p) = Make(
+            "<!DOCTYPE html><style>div{outline-color:rgb(1,1,1);width:100px}:focus-visible{outline:solid thick rgb(0,128,0);width:200px}</style><body><div id=t tabindex=0>x</div>");
+        MutableNode t = Find(md, "t");
+        var seen = new List<string>();
+        void Read() => seen.Add(
+            p.FlushStyles().GetStyle(md.Snapshot().ToNode(t))!.GetComputedValue("outline-color") + " " + p.GetResolvedValue(t, "outline-color") + " " + p.GetBoundingClientRect(t).Width);
+        t.AddEventListener("focus", _ => Read());
+        t.AddEventListener("blur", _ => Read());
+        Assert.Equal(InputOutcome.Relaid, p.Focus(t) & InputOutcome.Relaid);
+        Assert.Equal(InputOutcome.Relaid, p.Focus(default(MutableNode)) & InputOutcome.Relaid);
+        Assert.Equal(["rgb(0, 128, 0) rgb(0, 128, 0) 200", "rgb(1, 1, 1) rgb(1, 1, 1) 100"], seen);
+    }
+
+    // Container queries and container units answer from laid-out sizes: every read equals that of a page that is flushed as a whole first,
+    // whatever the change does to a container's size, type or name, or to which container an element is in.
     [Theory]
-    [InlineData("transition:width 1s linear", "width:200px", "width:300px")]
-    [InlineData("", "width:0px", "transition:width 1s linear;width:200px")]
-    [InlineData("transition:width 1s linear", "width:200px", "width:100px")]
-    [InlineData("transition:width 1s linear;display:none", "width:200px", "width:200px;display:block")]
-    public void AReadBetweenTwoChangesStartsTransitionsAsAFlushDoes(string before, string first, string second)
+    [InlineData("@container (min-width:150px){.q{color:rgb(1,2,3)}}@container side (min-width:150px){.q{height:13px}}")]
+    [InlineData(".q{font-size:10cqw;text-indent:5cqi}")]
+    [InlineData("@container (min-width:150px){.q{container-type:inline-size;width:80%}.q .q{color:rgb(4,5,6)}}.q>.q{margin-left:10cqw}")]
+    public void EveryReadOnAPageWithContainersEqualsAWholeFlush(string rules)
+    {
+        string html = "<!DOCTYPE html><style>body{margin:0;width:400px}.c{container-type:inline-size}.n{container-name:side}.w{width:120px}.f{display:flex}" + rules +
+            "</style><body><div id=o><div id=a class=c><div class=q>x</div></div><div id=b class=w><div id=m class=q><div class=q>y</div></div></div></div><div id=z class=q>z</div>";
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            (MutableDocument md, InteractivePage p) = Make(html);
+            InteractivePage whole = InteractivePage.Create(md, Options());
+            var rng = new Random(seed);
+            MutableNode[] boxes = [Find(md, "o"), Find(md, "a"), Find(md, "b"), Find(md, "z")];
+            MutableNode moving = Find(md, "m");
+            for (int step = 0; step < 30; step++)
+            {
+                MutableNode box = boxes[rng.Next(boxes.Length)];
+                string what;
+                switch (rng.Next(6))
+                {
+                    case 0: box.ClassList.Toggle(what = "c"); break;
+                    case 1: box.ClassList.Toggle(what = "n"); break;
+                    case 2: box.ClassList.Toggle(what = "w"); break;
+                    case 3: box.ClassList.Toggle(what = "f"); break;
+                    case 4:
+                        what = "move";
+                        boxes[rng.Next(1, 3)].AppendChild(moving);
+                        break;
+                    default:
+                        what = "new";
+                        MutableNode added = md.CreateElement("div");
+                        added.SetAttribute("class", rng.Next(2) == 0 ? "q" : "q c");
+                        added.AppendChild(md.CreateTextNode("n"));
+                        box.AppendChild(added);
+                        break;
+                }
+
+                DocumentStyles styles = p.FlushStyles();
+                whole.Flush();
+                AssertSameStyles(styles, whole.FlushStyles(), $"seed {seed} step {step} {what}");
+            }
+        }
+    }
+
+    // CSS Transitions 1 section 3: reading a style is a style change event, so a transition starts from what was read. The widths right
+    // after the second change are those Chrome answers for the same script.
+    [Theory]
+    [InlineData("transition:width 1s linear", "width:200px", "width:300px", 100)]
+    [InlineData("", "width:0px", "transition:width 1s linear;width:200px", 0)]
+    [InlineData("transition:width 1s linear", "width:200px", "width:100px", 100)]
+    [InlineData("transition:width 1s linear;display:none", "width:200px", "width:200px;display:block", 200)]
+    public void AReadBetweenTwoChangesStartsTransitionsAsAFlushDoes(string before, string first, string second, double atOnce)
     {
         double[] Run(bool stylesOnly, bool read)
         {
@@ -260,7 +378,24 @@ public class StyleFlushTests
             return widths;
         }
 
-        Assert.Equal(Run(stylesOnly: false, read: true), Run(stylesOnly: true, read: true));
+        double[] flushed = Run(stylesOnly: false, read: true);
+        Assert.Equal(atOnce, flushed[0]);
+        Assert.Equal(flushed, Run(stylesOnly: true, read: true));
+    }
+
+    // A transition on an element the earlier read found as it is on the page starts without laying out what that read saw.
+    [Fact]
+    public void AChangeToAnotherElementAfterAReadDoesNotLayOutTwice()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html><style>body{margin:0}div{width:100px;height:10px;transition:width 1s linear}.on{width:300px}</style><body><div id=a></div><div id=b></div>");
+        Find(md, "a").ClassList.Add("on");
+        p.FlushStyles();
+        Find(md, "b").ClassList.Add("on");
+        p.Advance(0);
+        Assert.Equal(1, p.MutationFlushCount);
+        p.Advance(500);
+        Assert.Equal(200, p.GetBoundingClientRect(Find(md, "a")).Width);
+        Assert.Equal(200, p.GetBoundingClientRect(Find(md, "b")).Width);
     }
 
     // The same for an element that did not exist at the last flush, and for an animation taken off and put back.

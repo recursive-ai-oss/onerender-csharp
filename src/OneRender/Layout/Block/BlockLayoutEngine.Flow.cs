@@ -518,9 +518,13 @@ public sealed partial class BlockLayoutEngine
                 contentH = Math.Max(contentH, cursor + _pos + _neg);
             }
 
-            // A grid container's content height is its tracks' total, not the height it was given.
-            bool gridTracks = !double.IsNaN(t.InflowEnd) && _boxes.Make(t.Box).Context == FormattingContext.Grid;
-            ContentKeywordClamp(in t, ref contentH, gridTracks ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg);
+            // A grid container's content height is its tracks' total and a flex container's is where its items end, not the height it was
+            // given; neither moves the block cursor. A flex container that was only measured has no placed items, and its height is
+            // already its content's.
+            FormattingContext context = _boxes.Make(t.Box).Context;
+            bool fromItems = !double.IsNaN(t.InflowEnd) && context is FormattingContext.Grid or FormattingContext.Flex;
+            double autoH = fromItems ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg;
+            ContentKeywordClamp(in t, ref contentH, context == FormattingContext.Flex && !(autoH > 0) ? contentH : autoH);
             _pos = _neg = 0;
         }
         else
