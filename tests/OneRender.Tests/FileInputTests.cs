@@ -23,6 +23,27 @@ public class FileInputTests
         Assert.Equal(height, r.Height, 0.6);
     }
 
+    // Chrome: the button keeps a normal line whatever the input's line-height, and its margins are the author's, so a button with
+    // negative margins as large as its padding adds nothing to the box.
+    [Theory]
+    [InlineData("font-size:16px;line-height:40px", "", 40)]
+    [InlineData("appearance:none;font:16px/24px sans-serif;padding:6px 12px;border:1px solid", "#f::file-selector-button{padding:6px 12px;margin:-6px -12px;margin-right:12px;border:0}", 38)]
+    public void TheButtonsLineAndMarginsDoNotGrowTheBox(string style, string css, double height)
+    {
+        InteractivePage p = Ix.Page("<style>" + css + "</style><div><input type=file id=f style='" + style + "'></div>", 600, 200);
+        Assert.Equal(height, p.Layout.GetBoundingClientRect(Ix.Id(p, "f")).Height, 0.6);
+    }
+
+    // Chrome: line-height does not reach a menu list's widget, but applies once appearance is none.
+    [Theory]
+    [InlineData("", 21)]
+    [InlineData("appearance:none", 38)]
+    public void LineHeightAppliesToASelectWithoutAppearance(string appearance, double height)
+    {
+        InteractivePage p = Ix.Page("<select id=s style='font:16px/24px sans-serif;" + appearance + (height > 30 ? ";padding:6px 12px;border:1px solid" : "") + "'><option>a</select>", 600, 200);
+        Assert.Equal(height, p.Layout.GetBoundingClientRect(Ix.Id(p, "s")).Height, 1.1);
+    }
+
     [Fact]
     public void TheButtonAndLabelAreDrawnAndADisabledInputDiffers()
     {
