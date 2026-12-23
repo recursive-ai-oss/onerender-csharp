@@ -60,15 +60,8 @@ internal static class ScrollbarBits
             return null;
         }
 
-        for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)
-        {
-            if (c.Kind == BoxKind.Container && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
-            {
-                return c.Values.CustomScrollbar ?? rv.CustomScrollbar;
-            }
-        }
-
-        return rv.CustomScrollbar;
+        Box body = boxes.BodyBox();
+        return (body.IsNull ? null : body.Values.CustomScrollbar) ?? rv.CustomScrollbar;
     }
 
     /// <summary>The width of the viewport's bar at the side and the height of its bar at the bottom, in px.</summary>

@@ -238,6 +238,13 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             LayoutPass(boxes, in run, output, cancellationToken);
             if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
             {
+                // A later pass wrote over an earlier pass of this same layout, so what it says it changed is not the change since the
+                // layout before: nothing may be patched from it.
+                if (pass > 0)
+                {
+                    Delta.Reset(false);
+                }
+
                 break;
             }
         }

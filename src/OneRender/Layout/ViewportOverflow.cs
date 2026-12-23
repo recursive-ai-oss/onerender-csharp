@@ -41,27 +41,23 @@ internal static class ViewportOverflow
 
         if (!root.Node.IsNull && root.Node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
-            for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+            Box c = boxes.BodyBox();
+            if (c.IsNull)
             {
-                if (c.Kind != BoxKind.Container || c.Node.IsNull || !c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                ref readonly ComputedValues bv = ref c.Values;
-                if ((bv.Contain & PropagationBlockers) != 0)
-                {
-                    return;
-                }
-
-                if (bv.OverflowX != OverflowKind.Visible || bv.OverflowY != OverflowKind.Visible)
-                {
-                    source = c.Index;
-                    x = Map(bv.OverflowX);
-                    y = Map(bv.OverflowY);
-                }
-
                 return;
+            }
+
+            ref readonly ComputedValues bv = ref c.Values;
+            if ((bv.Contain & PropagationBlockers) != 0)
+            {
+                return;
+            }
+
+            if (bv.OverflowX != OverflowKind.Visible || bv.OverflowY != OverflowKind.Visible)
+            {
+                source = c.Index;
+                x = Map(bv.OverflowX);
+                y = Map(bv.OverflowY);
             }
         }
     }
@@ -83,12 +79,10 @@ internal static class ViewportOverflow
         ref readonly ComputedValues v = ref root.Values;
         if (!root.Node.IsNull && root.Node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
-            for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+            Box c = boxes.BodyBox();
+            if (!c.IsNull)
             {
-                if (c.Kind == BoxKind.Container && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
-                {
-                    return FlowsLeft(in c.Values);
-                }
+                return FlowsLeft(in c.Values);
             }
         }
 

@@ -154,6 +154,13 @@ public sealed partial class InteractivePage
         _viewportPending = false;
         _generation++;
         outcome |= InputOutcome.Relaid;
+
+        // HTML §4.8.4.3 "react to environment changes": the host may choose another picture for the new viewport or pixel ratio.
+        if (_page.ImageChoicesMoved())
+        {
+            outcome |= ImageAvailable(cancellationToken);
+        }
+
         if (_page.Motion is { } motion)
         {
             DispatchMotionEvents(motion);

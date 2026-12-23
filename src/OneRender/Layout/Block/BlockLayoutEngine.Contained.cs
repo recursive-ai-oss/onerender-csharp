@@ -265,7 +265,7 @@ public sealed partial class BlockLayoutEngine
                 // The same fragments as before, or other ones (a line more in a text area) that can still be written over the old subtree.
                 reshaped = !output.CanSplice(mini, dst);
                 // A margin that left the box can have reached its edge even when the box measures what it did.
-                ok = !ChildMarginsMayEscape(boxes, output, dst, b) && (!reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)));
+                ok = !ChildMarginsMayEscape(boxes, output, dst, b) && !EdgeMarginsChanged(boxes, output, dst, mini, b) && (!reshaped || (ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)));
                 if (!ok)
                 {
                     ContainedRefusal = "the fragments cannot be written over the old ones";
