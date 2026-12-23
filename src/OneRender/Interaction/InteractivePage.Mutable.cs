@@ -622,7 +622,12 @@ public sealed partial class InteractivePage
             from.MapTo(to, oldToNew);
         }
 
-        LiveDocumentStyles? live = step.Live;
+        // The live styles of the new version: the restyle's styles hold the interaction state and the form overrides of the nodes that stayed.
+        // After a full recompute the page is built again from the new cascade, which already holds them: live styles made now would compute
+        // every style a second time, so they are made when a state next changes.
+        phase = System.Diagnostics.Stopwatch.GetTimestamp();
+        LiveDocumentStyles? live = step.Last.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Create(step.Styles);
+        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         // From here the page and its state are numbered by the new snapshot.
         if (_events.Depth == 0 && _holdReplaced == 0)
@@ -757,23 +762,6 @@ public sealed partial class InteractivePage
         }
 
         return [.. list];
-    }
-
-    // The indices of the elements to restyle: the cascade's own list plus the elements the form state moved.
-    private static int[] Merge(RestyleResult rs, LiveDocumentStyles? live)
-    {
-        if (live is null || live.ChangedElementCount == 0)
-        {
-            return [.. rs.RestyledElements];
-        }
-
-        var set = new SortedSet<int>(rs.RestyledElements);
-        foreach (int i in live.ChangedElementIndices)
-        {
-            set.Add(i);
-        }
-
-        return [.. set];
     }
 
     private FormStateChange[] FormStyleChanges(Document doc)

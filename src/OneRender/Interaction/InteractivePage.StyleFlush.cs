@@ -14,11 +14,9 @@ public sealed partial class InteractivePage
     private sealed class StyleStep
     {
         public required WorkingSnapshot To;
-        public required DocumentStyles Styles;
-        public required LiveDocumentStyles? Live;
 
-        // What a query at this version answers from: the styles with the interaction and form state.
-        public required DocumentStyles Current;
+        // The cascade, with the interaction and form state moved to this version's nodes.
+        public required DocumentStyles Styles;
 
         // The net change from the version the page shows, and everything the cascades since then restyled, in the numbering of To.
         public required DocumentChanges Changes;
@@ -96,7 +94,7 @@ public sealed partial class InteractivePage
             StyleStep? step = PendingStep();
             if (step is not null && step.To.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, step.To))
             {
-                return step.Current;
+                return step.Styles;
             }
 
             if (step is null && _snap!.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, _snap))
@@ -134,7 +132,7 @@ public sealed partial class InteractivePage
         // The edits since the last flush cancelled out, so the page kept its snapshot; the caller still gets styles of the document's current one.
         WorkingSnapshot to = md.Snapshot(cancellationToken);
         _styleStep = NextStep(null, to, md.ChangesSince(_snap!), cancellationToken);
-        return _styleStep.Current;
+        return _styleStep.Styles;
     }
 
     /// <summary>
@@ -203,7 +201,7 @@ public sealed partial class InteractivePage
             StyleStep? prior = PendingStep();
             if (prior is not null && prior.To.Version == to.Version)
             {
-                return prior.Current;
+                return prior.Styles;
             }
 
             if (prior is null && to.Version == _snap!.Version)
@@ -230,7 +228,7 @@ public sealed partial class InteractivePage
             }
 
             _styleStep = step;
-            return step.Current;
+            return step.Styles;
         }
     }
 
@@ -251,23 +249,16 @@ public sealed partial class InteractivePage
     {
         long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles pageView = CurrentView();
-        LiveDocumentStyles pageLive = EnsureLive();
         WorkingSnapshot from = prior?.To ?? _snap!;
-        DocumentStyles view = prior?.Current ?? pageView;
-        LiveDocumentStyles previousLive = prior is null ? pageLive : prior.Live ?? LiveDocumentStyles.Create(view);
+        DocumentStyles view = prior?.Styles ?? pageView;
+
+        // The restyle moves the interaction and form state of the styles it starts from to the new nodes. Live styles, which hold a few
+        // arrays the size of the document, are made only when the page is brought up to date.
         RestyleResult rs = view.Restyle(prior is null ? changes : _mutable!.ChangesSince(from), from, to, ct);
         LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
-
-        // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
-        // overrides of nodes that stay move through the node map instead of running the cascade again.
-        // After a full recompute the page is built again from the new cascade, which already holds the interaction state: live styles made now
-        // would compute every style a second time, so they are made when a state next changes.
-        LiveDocumentStyles? live = rs.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
-        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         bool full = rs.FullRecompute || (prior?.Full ?? false);
-        IReadOnlyList<int> restyled = full ? [] : Merge(rs, live);
+        IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;
         IReadOnlyList<int>? pseudo = rs.PseudoElementsMayDiffer;
         if (prior is not null && !full)
         {
@@ -281,8 +272,6 @@ public sealed partial class InteractivePage
         {
             To = to,
             Styles = rs.Styles,
-            Live = live,
-            Current = live?.ToSnapshot() ?? rs.Styles,
             Changes = changes,
             Full = full,
             Restyled = restyled,
@@ -290,7 +279,7 @@ public sealed partial class InteractivePage
             Last = rs,
             PageSnapshot = _snap!,
             PageView = pageView,
-            PageLive = pageLive,
+            PageLive = _live,
         };
     }
 
@@ -378,7 +367,7 @@ public sealed partial class InteractivePage
 
         foreach (Node n in LastRestyled(step))
         {
-            if (step.Current.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
+            if (step.Styles.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
             {
                 return true;
             }
@@ -401,14 +390,14 @@ public sealed partial class InteractivePage
             }
 
             Node old = earlier.To.ToNode(m);
-            if (Starts(earlier.Current.GetStyle(old), step.Current.GetStyle(n)))
+            if (Starts(earlier.Styles.GetStyle(old), step.Styles.GetStyle(n)))
             {
                 return true;
             }
 
             if (pseudos
-                && (Starts(earlier.Current.GetPseudoStyle(old, PseudoElementKind.Before), step.Current.GetPseudoStyle(n, PseudoElementKind.Before))
-                    || Starts(earlier.Current.GetPseudoStyle(old, PseudoElementKind.After), step.Current.GetPseudoStyle(n, PseudoElementKind.After))))
+                && (Starts(earlier.Styles.GetPseudoStyle(old, PseudoElementKind.Before), step.Styles.GetPseudoStyle(n, PseudoElementKind.Before))
+                    || Starts(earlier.Styles.GetPseudoStyle(old, PseudoElementKind.After), step.Styles.GetPseudoStyle(n, PseudoElementKind.After))))
             {
                 return true;
             }
