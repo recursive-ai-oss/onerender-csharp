@@ -24,6 +24,17 @@ public class ChromeAgreementTests
         return map;
     }
 
+    // CSS Inline 3 §2.2 and CSS2 §9.3: neither an empty inline box nor an absolutely positioned one makes a line box, so the margins
+    // around them adjoin.
+    [Theory]
+    [InlineData("<a></a><div style='position:fixed'>x</div>")]
+    [InlineData("<a></a><div style='position:absolute'><span>x</span></div>")]
+    public void AnEmptyInlineBesideAPositionedBoxLetsMarginsCollapse(string content)
+    {
+        InteractivePage p = Ix.Page("<div style='display:flow-root'><div style='margin-top:8px'>" + content + "<div id=c style='margin-top:8px;height:5px'></div></div></div>");
+        Assert.Equal(8, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Y);
+    }
+
     // Margins, padding, gaps and heights are cut toward zero to 1/64 px, so 100 of 10.656 px add up to 100 of 681/64 px.
     [Theory]
     [InlineData("height:1px;margin-bottom:10.656px", 1164.0625)]

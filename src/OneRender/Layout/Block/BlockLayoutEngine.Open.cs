@@ -901,11 +901,22 @@ public sealed partial class BlockLayoutEngine
             {
                 if (d.Kind == BoxKind.Inline)
                 {
-                    _out.AddBox(parent, d, empty);
+                    // Inline boxes inside an absolutely positioned box are laid out with that box, not here.
+                    Box up = d.Parent;
+                    while (up.Index != c.Index && up.Kind == BoxKind.Inline)
+                    {
+                        up = up.Parent;
+                    }
+
+                    if (up.Index == c.Index)
+                    {
+                        _out.AddBox(parent, d, empty);
+                    }
                 }
             }
 
             _frames[ni].NextChild = -1;
+            QueueInlineAbsolutes(ni);
             return;
         }
 
@@ -1030,19 +1041,27 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding.
+    // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding, beside
+    // any absolutely positioned boxes.
     private static bool HasOnlyPhantomLines(Box c)
     {
         Box cur = c.FirstChild;
         int visited = 0;
         while (true)
         {
-            if (++visited > 256 || (cur.Flags & BoxTraits.OutOfFlow) != 0)
+            // An absolutely positioned box takes no room on a line, so it leaves the line a phantom; a float does not. One inside an
+            // inline box may have that box as its containing block, which only line layout can tell, so only a direct child counts here.
+            bool positioned = (cur.Flags & BoxTraits.OutOfFlow) != 0;
+            if (++visited > 256 || (positioned && (cur.Parent.Index != c.Index || cur.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))))
             {
                 return false;
             }
 
-            if (cur.Kind == BoxKind.Text)
+            if (positioned)
+            {
+                // Its own content is laid out with it.
+            }
+            else if (cur.Kind == BoxKind.Text)
             {
                 // White space that collapses away leaves no text on the line (CSS Text 3 §4.1.1 step 1).
                 if (!IsCollapsibleSpace(cur))
@@ -1056,7 +1075,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             Box child = cur.FirstChild;
-            if (!child.IsNull)
+            if (!child.IsNull && !positioned)
             {
                 cur = child;
                 continue;
