@@ -200,6 +200,8 @@ public sealed partial class BlockLayoutEngine
             int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
             _minContent = new double[size];
             _maxContent = new double[size];
+            _textMin = new double[size];
+            _textMax = new double[size];
         }
 
         if (_gridRowLength.Length < boxCount)
@@ -211,6 +213,10 @@ public sealed partial class BlockLayoutEngine
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (!_keepMeasures)
+        {
+            Array.Fill(_textMin, double.NaN, 0, boxCount);
+        }
         if (_minInner.Length > 0)
         {
             Array.Fill(_minInner, double.NaN);
@@ -958,7 +964,7 @@ public sealed partial class BlockLayoutEngine
         }
         else if (b.Kind == BoxKind.Container && b.ChildLayout == ChildLayout.Inline)
         {
-            _inline.Measure(b, _fonts, out min, out max);
+            MeasureInline(b, out min, out max);
             if (double.IsNaN(min) || min < 0)
             {
                 min = 0;
@@ -980,6 +986,28 @@ public sealed partial class BlockLayoutEngine
 
         _minContent[b.Index] = min;
         _maxContent[b.Index] = max;
+    }
+
+    // The widths of inline content that holds only text and inline boxes follow from its characters and styles alone. They are kept until
+    // the box changes: the sizes of the box around them are dropped again when a grid gives its item a height, and each scrollbar pass
+    // starts over.
+    private double[] _textMin = [], _textMax = [];
+
+    private void MeasureInline(Box b, out double min, out double max)
+    {
+        if (!double.IsNaN(_textMin[b.Index]))
+        {
+            min = _textMin[b.Index];
+            max = _textMax[b.Index];
+            return;
+        }
+
+        _inline.Measure(b, _fonts, out min, out max);
+        if (_inline is InlineLayoutEngine { MeasuredTextOnly: true })
+        {
+            _textMin[b.Index] = min;
+            _textMax[b.Index] = max;
+        }
     }
 
     // A scroll container's intrinsic contribution includes its gutters (CSS Overflow 4 §3): the room `overflow: scroll` or
