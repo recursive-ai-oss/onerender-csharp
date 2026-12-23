@@ -123,6 +123,14 @@ public class FlexLayoutTests
     }
 
     [Fact]
+    public void OrderTakesAMathFunctionRoundedToTheNearestInteger()
+    {
+        const string Size = "width:10px;height:10px;";
+        Lay l = Run(Flex("width:300px;--row:2", Item("a", Size + "order:calc(4 * (var(--row) - 1) + 3)"), Item("b", Size + "order:calc(1.5)"), Item("c", Size)));
+        Assert.Equal((20.0, 10.0, 0.0), (l["a"].X, l["b"].X, l["c"].X));
+    }
+
+    [Fact]
     public void BoxSizingAndPaddingStayOutsideTheFlexibleSize()
     {
         Lay l = Run(Flex("width:300px", Item("a", "flex:1 1 0;padding:0 10px;height:10px"), Item("b", "flex:1 1 0;height:10px;box-sizing:border-box;padding:0 10px")));
