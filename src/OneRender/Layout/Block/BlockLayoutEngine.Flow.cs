@@ -1402,9 +1402,10 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Neither is specified: natural size, else ratio, else the 300 x 150 default (CSS2 §10.3.2).
-        if (!v.AspectRatioAuto && v.AspectRatio > 0 && !double.IsNaN(nw) && !contained)
+        if (v.AspectRatio > 0 && !double.IsNaN(nw) && (contained ? nw > 0 : !v.AspectRatioAuto))
         {
-            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one: the natural size is coerced to it, keeping the natural width.
+            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one: the natural size is coerced to it, keeping the natural width. A
+            // size contained box has no natural ratio, so there the one after auto applies too (a lazy image's width and height attributes).
             w = nw;
             h = ratioBorderBox ? Math.Max(0, (nw + ph) / ratio - pv) : nw / ratio;
         }
