@@ -37,6 +37,17 @@ public class FormControlTests
         Assert.True(y > 70, y.ToString());
     }
 
+    // Chrome 156: a slider's baseline is its bottom border edge with either appearance, however far below its thumb that is.
+    [Theory]
+    [InlineData("")]
+    [InlineData("appearance:none;")]
+    public void ATallSliderSitsOnItsBottomEdge(string appearance)
+    {
+        InteractivePage p = Page(
+            "<div style='line-height:48px'><input id=r type=range style='" + appearance + "height:40px;margin:0'><span id=m style='display:inline-block;width:5px;height:0'></span></div>");
+        Assert.Equal(p.Layout.GetBoundingClientRect(Ix.Id(p, "r")).Bottom, p.Layout.GetBoundingClientRect(Ix.Id(p, "m")).Y);
+    }
+
     [Fact]
     public void ADefinitePercentageHeightStillSizesAControl()
     {
