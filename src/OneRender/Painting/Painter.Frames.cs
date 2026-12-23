@@ -45,7 +45,6 @@ public sealed partial class Painter
 
     private readonly List<PaintedFrame> _painted = [];
     private bool _running, _repaintingFrames, _frameMet;
-    private long _fullPayload;
 
     // Whether the last full paint showed a document for the element a fragment belongs to.
     internal bool ShowsFrameOfNode(int styledNode)
@@ -81,9 +80,8 @@ public sealed partial class Painter
         }
 
         DisplayList list = retained.Current;
-        // A replaced range leaves its old payload behind. The limit is taken from the last full paint: patches around the frames move
-        // their own limit along, which would let the list grow without end.
-        if (list.PayloadSize > (2 * _fullPayload) + 4096)
+        // A replaced range leaves its old payload behind until a full paint.
+        if (list.PayloadSize > (2 * _journalPayload) + 4096)
         {
             _journalValid = false;
             _journalRecoverable = false;

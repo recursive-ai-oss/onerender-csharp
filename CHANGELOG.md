@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `RetainedDisplayList` kept up to date by `Repaint` no longer grows without end as hovering and other changes add and drop items.
 - A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
 - An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
