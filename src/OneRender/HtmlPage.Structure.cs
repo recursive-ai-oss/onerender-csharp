@@ -533,6 +533,11 @@ public sealed partial class HtmlPage
         }
 
         _updater.Restyle();
+        if (_front.TakeGeneratedStale())
+        {
+            return Fail("generated content");
+        }
+
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
@@ -549,6 +554,14 @@ public sealed partial class HtmlPage
         if (fullRestyle && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
         {
             _updater.InvalidateBoxes();
+        }
+
+        // Scroll buttons, marker groups and markers are boxes beside and above the element whose rule asks for them, so no one element can be
+        // built again with its own (CSS Overflow 5 section 3): a change at or inside a scroller that has them, or that asks for them, builds the
+        // page again.
+        if ((HasScrollPartRules(oldView) || HasScrollPartRules(view)) && ReachesScrollParts(st, styles, changes, to, restyled))
+        {
+            return Fail("scroll controls");
         }
 
         // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a
@@ -569,7 +582,13 @@ public sealed partial class HtmlPage
 
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
+            // Which quotation mark a quote shows runs through the document, as counters do.
+            if (QuotesChanged(st, node))
+            {
+                return Fail("counters");
+            }
+
+            if (BoxesMadeAnew(st, node))
             {
                 if (before.IsNone != after.IsNone && Motion?.NeedsRebuildToToggle(st, node) == true)
                 {
@@ -577,7 +596,7 @@ public sealed partial class HtmlPage
                 }
 
                 // The wrapper of a details element's content has no source node: the details element is built again.
-                (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : node);
+                (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
         }
 
@@ -649,6 +668,149 @@ public sealed partial class HtmlPage
         _updater.UpdateBoxesAndLayout(cancellationToken);
         LastBoxesLayoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         return true;
+    }
+
+    // Whether a restyled element's boxes are no longer the ones its new style makes: its display came, went or changes what it holds, or a
+    // property read when the boxes are made moved.
+    private static bool BoxesMadeAnew(StyledTree st, int node)
+    {
+        StyleId was = st.OldStyleOf(node), now = st.StyleOf(node);
+        ref readonly ComputedValues a = ref st.Styles[was];
+        ref readonly ComputedValues b = ref st.Styles[now];
+        DisplayType before = a.Display, after = b.Display;
+        if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents
+            || SkipsContents(st, was) != SkipsContents(st, now))
+        {
+            return true;
+        }
+
+        if (st.KindOf(node) != (byte)StyledNodeKind.Element)
+        {
+            return false;
+        }
+
+        // The marker of a list item is made from list-style-type, and content can replace an element by an image.
+        if (after.IsListItem && (a.ListStyleTypeIsString != b.ListStyleTypeIsString || !string.Equals(a.ListStyleType, b.ListStyleType, StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        return a.Content != b.Content || !a.ContentImage.Equals(b.ContentImage);
+    }
+
+    // The element to build again for a node whose boxes are made anew. A marker that shows a number takes it from the item's place, so a
+    // list whose items start to be numbered is built again whole; later changes renumber it (see HasMarkerText).
+    private static int RebuiltFor(StyledTree st, int node)
+    {
+        ref readonly ComputedValues now = ref st.Styles[st.StyleOf(node)];
+        int parent = st.ParentOf(node);
+        return !st.HasMarkerText && parent > 0 && now.Display.IsListItem && !now.ListStyleTypeIsString && now.ListStyleType is not ("disc" or "circle" or "square" or "none")
+            ? parent : node;
+    }
+
+    private static bool QuotesChanged(StyledTree st, int node) =>
+        !string.Equals(st.Styles[st.OldStyleOf(node)].Quotes, st.Styles[st.StyleOf(node)].Quotes, StringComparison.Ordinal);
+
+    private bool _scannedScrollParts, _scrollPartRules;
+    private System.Collections.Generic.IReadOnlyList<StyleSheetInfo>? _scrollPartScan;
+
+    // Whether an author sheet has rules for scroll buttons or scroll markers.
+    private bool HasScrollPartRules(DocumentStyles styles)
+    {
+        if (!_scannedScrollParts || !ReferenceEquals(_scrollPartScan, styles.Sheets))
+        {
+            _scannedScrollParts = true;
+            _scrollPartScan = styles.Sheets;
+            _scrollPartRules = false;
+            foreach (StyleSheetInfo info in styles.Sheets)
+            {
+                if (info.Origin == StyleOrigin.Author && (info.Sheet.Mentions("::scroll-") || info.Sheet.Mentions("::column")))
+                {
+                    _scrollPartRules = true;
+                    break;
+                }
+            }
+        }
+
+        return _scrollPartRules;
+    }
+
+    // Whether a restyled element's scroll parts may come or go: it starts or stops being a scroll container with a marker group, or its own
+    // box is made again while it has parts beside it.
+    private static bool ScrollPartsMayChange(StyledTree st, int node)
+    {
+        ref readonly ComputedValues a = ref st.Styles[st.OldStyleOf(node)];
+        ref readonly ComputedValues b = ref st.Styles[st.StyleOf(node)];
+        return a.Ext.ScrollMarkerGroup != b.Ext.ScrollMarkerGroup
+            || (b.Ext.ScrollMarkerGroup != 0 && a.IsScrollContainer != b.IsScrollContainer)
+            || (st.ScrollParts.Count > 0 && st.SourceIndexOf(node) >= 0 && st.HasScrollPartHost(st.SourceIndexOf(node)) && BoxesMadeAnew(st, node));
+    }
+
+    // Whether a change is at or inside a scroller that has parts (markers are made from the elements inside it), or one of the changed
+    // elements asks for a scroll button or a marker group.
+    private static bool ReachesScrollParts(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, ReadOnlySpan<int> restyled)
+    {
+        foreach (int index in restyled)
+        {
+            if (ReachesScrollParts(st, styles, styles.Document.GetNode(index)))
+            {
+                return true;
+            }
+        }
+
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            if (ReachesScrollParts(st, styles, to.ToNode(a.Element)))
+            {
+                return true;
+            }
+        }
+
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            if (ReachesScrollParts(st, styles, to.ToNode(m)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ReachesScrollParts(StyledTree st, StyleSource styles, Node element)
+    {
+        if (element.IsNull || !element.IsElement)
+        {
+            return false;
+        }
+
+        if (st.ScrollParts.Count > 0)
+        {
+            for (Node at = element; !at.IsNull && at.IsElement; at = at.FlatParent)
+            {
+                if (st.HasScrollPartHost(at.Index))
+                {
+                    return true;
+                }
+            }
+        }
+
+        StyledNode sn = st.FindBySource(element.Index);
+        if (!sn.IsNull && st.Styles[st.StyleOf(sn.Index)].Ext.ScrollMarkerGroup != 0)
+        {
+            return true;
+        }
+
+        for (PseudoElementKind kind = PseudoElementKind.ScrollButtonUp; kind <= PseudoElementKind.ScrollButtonNext; kind++)
+        {
+            if (styles.GetPseudoStyle(element, kind) is { } button && button.GetPropertyValue("content") is not ("none" or "normal"))
+            {
+                return true;
+            }
+        }
+
+        // The group property may be coming with this change, before the styled node has it.
+        return styles.GetStyle(element).GetPropertyValue("scroll-marker-group") is { Length: > 0 } group && group != "none";
     }
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
@@ -733,6 +895,11 @@ public sealed partial class HtmlPage
             if (made >= 0 && next >= 0)
             {
                 st.Move(st.Make(made), st.Make(parent), st.Make(next));
+            }
+
+            if (made >= 0)
+            {
+                Motion?.RecalcRebuilt(st, made);
             }
         }
 

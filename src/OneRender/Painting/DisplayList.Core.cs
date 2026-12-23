@@ -283,7 +283,7 @@ public sealed partial class DisplayList
     private int _owRewalkCount;
 
     /// <summary>Payload entries (numbers, glyphs, text, paths, gradients, states) in use; a rewriting caller compares it with the size of the last full build to decide when to rebuild.</summary>
-    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount;
+    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount + _verbCount + _pathCount;
 
     /// <summary>Makes room for rewriting to append twice what the list holds, so rewriting does not allocate until a full rebuild is due.</summary>
     internal void ReserveHeadroom()
@@ -305,6 +305,47 @@ public sealed partial class DisplayList
 
     /// <summary>True when a rewrite since the flag was last cleared changed an image item (its handle or where it is drawn). The host's image visibility report depends only on those.</summary>
     internal bool ImagesRewritten { get; set; }
+
+    // The end (exclusive) of the scope the push at `push` opens; -1 when it is not a closed push.
+    internal int EndOfScope(int push) => IsPush(_items[push].Kind) && _items[push].Match > push ? _items[push].Match + 1 : -1;
+
+    /// <summary>How much of each payload array is in use, to give back what items dropped again had taken.</summary>
+    internal readonly record struct PayloadMark(int Num, int Glyphs, int Text, int Coords, int Stops, int States, int Gradients, int Strings, int Verbs, int Paths);
+
+    internal RectF DeviceBoundsOf(int i) => _items[i].Device;
+
+    internal PayloadMark MarkPayload() => new(_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount);
+
+    /// <summary>
+    /// When the items built since <paramref name="newFirst"/> draw what the retired range from <paramref name="start"/> to <paramref name="end"/> draws,
+    /// drops them, gives the range their ids and returns true.
+    /// </summary>
+    internal bool TryKeepRange(int start, int end, int newFirst, in PayloadMark mark)
+    {
+        int count = end - start;
+        if (_count - newFirst != count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsSameItem(ref _items[start + i], ref _items[newFirst + i]))
+            {
+                return false;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            _items[start + i].Id = _items[newFirst + i].Id;
+        }
+
+        _count = newFirst;
+        (_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount) = mark;
+        RebuildIdIndex();
+        return true;
+    }
 
     /// <summary>Drops the items built at the tail past <paramref name="count"/> by a rewrite that gave up.</summary>
     internal void TruncateTo(int count)

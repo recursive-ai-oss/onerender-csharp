@@ -65,7 +65,12 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        _repaintList = null;
+        // The frames a list already shows are painted again by the next repaint; a document that shows for the first time needs a full one.
+        if (_repaintPainter is null || !_repaintPainter.ShowsFrameOfNode(node.Index))
+        {
+            _repaintList = null;
+        }
+
         _generation++;
         return InputOutcome.Relaid;
     }
@@ -165,6 +170,7 @@ public sealed partial class InteractivePage
         }
 
         _pointerFrame = null;
+        _repaintList = null;
         _generation++;
         return InputOutcome.Relaid;
     }

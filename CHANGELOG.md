@@ -10,18 +10,25 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- **Since 1.10.0,** a running CSS animation or transition was lost when a script change made a `::before`, `::after` or `::marker` rule apply to the element or its parent, made either a list item, or changed the `src` or `alt` of an animated `img`: the element jumped to its style without the animation. It keeps running again.
+- **Since 1.10.0,** an animated element that a script inserted, or whose parent a script showed, never started its animation. It starts again.
+- **Since 1.10.0:** A script change that sets `scroll-marker-group: none` removes the marker group again, where the group stayed when the change came from a style attribute, painted and listed by `GetScrollControls`.
+- **Since 1.10.0:** A change of `quotes` on an open page shows the new quotation marks, and a list item whose `::marker` content starts to apply gets its marker back, where the old ones stayed.
+- **Since 1.10.0:** `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one, where the old picture stayed.
+- A change that reaches an element with a running or filled animation or transition patches the boxes it touches instead of generating every box again and laying out the whole page.
+- A `RetainedDisplayList` kept up to date by `Repaint` no longer grows without end as hovering and other changes add and drop items.
 - A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
 - An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
 - A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
+- An open page changes its scroll buttons, scroll markers and marker groups as a fresh load does when a change reaches them or the scroller that has them.
+- An open page follows a change of `list-style-type` or `list-style` (the marker comes, goes or takes its number), of `content` replacing an element by an image, and of the display or layout properties of a `fieldset`.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
-- An element built again in place keeps its running animations and transitions (the page is built again for it).
 - Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
 - A button displayed as a block is as wide as its content, and `auto` margins centre it.
 - An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it. The body of a root with `display: table` still gives the root its background, overflow and direction.
 - Text of a fractional font size is as wide as in browsers, which cut the size down to 1/64 px, so lines break at the same words.
 - A page that uses counters takes a list added or removed in place when nothing shows the items' count, instead of being built again.
-- `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
 - Viewport-percentage lengths are reduced by the scrollbar the root shows or reserves unconditionally (`overflow: scroll`, `scrollbar-gutter: stable`).
 - The computed `width` and `height` of a `content-box` scroll container leave the scrollbar out.
 - A viewport or pixel-ratio change asks the host again which picture each `img` shows, without a call to `ImageAvailable()`.
@@ -31,6 +38,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A page that shows an `iframe`, `object` or `embed` document is now updated in place like any other, instead of being painted in full on every change.
 - On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
 - A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.
 
@@ -320,7 +328,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `font-variant-caps: all-small-caps` and `all-petite-caps` draw every character of the run at the small size, spaces and punctuation too.
 - `font-variant-position: sub | super` no longer synthesizes a smaller, shifted run when the font has no such glyphs; as in a browser the text is drawn as it is (a font with `subs` or `sups` still uses them).
 - Moving selected text inside one `input` or `textarea` by dragging is one step of undo: `insertFromDrop` and `deleteByDrag` go back and come back together.
-
 
 - The spelling squiggle scales with the device pixel ratio as Chrome's does (a zigzag above 1x).
 - Audio controls: Tab visits play, timeline, volume, mute, overflow (Chrome's order); the focus rings of the timeline, volume slider, mute and more buttons have Chrome's size, and the element's own ring lies under the pill.

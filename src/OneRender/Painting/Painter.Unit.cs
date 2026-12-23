@@ -71,7 +71,7 @@ public sealed partial class Painter
 
             _journalValid = true;
             UnitRepaints++;
-            return true;
+            return RepaintFrames(fragments, retained);
         }
         finally
         {
@@ -453,7 +453,6 @@ public sealed partial class Painter
         _journalVersion = _tree.Version;
         _journalCount = _tree.Count;
         _journalItems = _list.Count;
-        _journalPayload = _list.PayloadSize;
         _journalOptions = options;
         _journalSpelling = options.Spelling is not null;
         _journalSpell = options.Spelling is { Count: > 0 } sv ? [.. sv.Entries] : null;

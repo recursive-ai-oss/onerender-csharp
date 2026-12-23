@@ -356,7 +356,8 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <param name="tree">The styled tree, restyled but not yet cleared of its pending changes.</param>
     /// <param name="now">The host's time in ms.</param>
     /// <param name="styles">The cascade the tree was restyled from; may be null.</param>
-    /// <returns>True when any restyled element has, or had, transitions or animations (its style row may differ in content from the recorded old style).</returns>
+    /// <returns>True when the boxes must be generated again, because a row the boxes may read was rewritten without the tree recording a
+    /// change of the node that holds it. Otherwise every node whose values may differ is pending with its old row intact.</returns>
     public bool RecalcPending(StyledTree tree, double now, StyleSource styles = default)
     {
         ArgumentNullException.ThrowIfNull(tree);
@@ -369,10 +370,19 @@ internal sealed partial class AnimationController : IStyleHolder
         _table = tree.Styles;
         _stamp++;
         _changedCount = 0;
-        bool touched = false;
+        ReleaseRetiredRows();
+        _retiredTable = tree.Styles;
+        _preserveRows = true;
+        _mustRebuild = false;
         int count = tree.PendingCount;
         for (int k = 0; k < count; k++)
         {
+            if ((tree.PendingKinds(k) & NodeChanges.Added) != 0)
+            {
+                StartAdded(tree, tree.PendingNode(k), now, false);
+                continue;
+            }
+
             if ((tree.PendingKinds(k) & NodeChanges.Style) == 0)
             {
                 continue;
@@ -385,20 +395,93 @@ internal sealed partial class AnimationController : IStyleHolder
             }
 
             int key = KeyOf(tree, node);
-            bool had = _effects.TryGetValue(key, out ElementEffects? already);
+            _effects.TryGetValue(key, out ElementEffects? already);
             if (already is not null && already.Stamp == _stamp)
             {
                 // The change log can name a node twice; its effects were already brought up to date in this call.
                 continue;
             }
 
+            // Custom property effects write into values the cascade resolves again, which no recorded change describes.
+            _mustRebuild |= already is { CustomDriven: true };
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
-            touched |= had || _effects.ContainsKey(key);
+            _mustRebuild |= _effects.TryGetValue(key, out ElementEffects? after) && after.CustomDriven;
         }
 
         RefollowChanged(tree);
+        _preserveRows = false;
         SortEvents();
-        return touched;
+        return _mustRebuild;
+    }
+
+    // While a change set is recalculated, the boxes still name the rows the page showed. Rewriting one would hide what changed (a box that
+    // grew, a display that came or went), so the new values go into a new row and the old one is kept until the next recalculation or frame.
+    private readonly List<StyleId> _retiredRows = [];
+    private bool _preserveRows, _mustRebuild;
+
+    private StyleTable? _retiredTable;
+
+    private void ReleaseRetiredRows()
+    {
+        foreach (StyleId row in _retiredRows)
+        {
+            _retiredTable!.ReleasePrivate(row);
+        }
+
+        _retiredRows.Clear();
+    }
+
+    private void Release(StyleTable table, StyleId row)
+    {
+        if (_preserveRows)
+        {
+            _retiredRows.Add(row);
+        }
+        else
+        {
+            table.ReleasePrivate(row);
+        }
+    }
+
+    // Elements built again after the change set was recalculated (a display that came or went) show the cascade until given their effects.
+    internal void RecalcRebuilt(StyledTree tree, int root)
+    {
+        if (_tree == tree)
+        {
+            _preserveRows = true;
+            StartAdded(tree, root, Clock, true);
+            _preserveRows = false;
+            SortEvents();
+        }
+    }
+
+    // What a change added starts its animations as at a build; it has no earlier style, so no transitions (CSS Transitions 2 section 3).
+    private void StartAdded(StyledTree tree, int root, double now, bool madeAgain)
+    {
+        if (tree.IsFreeSlot(root) || (root != 0 && tree.ParentOf(root) < 0))
+        {
+            return;
+        }
+
+        for (int node = root; node >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(node)) && (!_effects.TryGetValue(KeyOf(tree, node), out ElementEffects? e) || madeAgain || e.Stamp != _stamp))
+            {
+                RecalcNode(tree, node, null, false, default, now);
+            }
+
+            int next = tree.FirstChildOf(node);
+            while (next < 0 && node != root)
+            {
+                next = tree.NextSiblingOf(node);
+                if (next < 0)
+                {
+                    node = tree.ParentOf(node);
+                }
+            }
+
+            node = next;
+        }
     }
 
     // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
@@ -506,6 +589,11 @@ internal sealed partial class AnimationController : IStyleHolder
             // restyle that led here already gave the element and its followers their cascaded styles.
             if (e.HasRow && _sameTable)
             {
+                if (_preserveRows)
+                {
+                    RestoreFollowers(tree, e);
+                }
+
                 ReleaseRows(tree.Styles, e);
             }
 
@@ -531,8 +619,23 @@ internal sealed partial class AnimationController : IStyleHolder
         }
         else
         {
-            // The row keeps what the last tick wrote; the cascaded values of the properties no effect touches may have changed.
-            table.MutableRow(e.Row) = e.Base;
+            if (_preserveRows)
+            {
+                RestoreFollowers(tree, e);
+            }
+
+            if (_preserveRows && AllocateRow(table, in e.Base, out StyleId fresh))
+            {
+                Release(table, e.Row);
+                e.Row = fresh;
+            }
+            else
+            {
+                // The row keeps what the last tick wrote; the cascaded values of the properties no effect touches may have changed.
+                _mustRebuild |= _preserveRows;
+                table.MutableRow(e.Row) = e.Base;
+            }
+
             e.CustomApplied = false;
             ReleaseFollowerRows(table, e);
         }
@@ -549,11 +652,11 @@ internal sealed partial class AnimationController : IStyleHolder
         AddChanged(node);
     }
 
-    private static void ReleaseFollowerRows(StyleTable table, ElementEffects e)
+    private void ReleaseFollowerRows(StyleTable table, ElementEffects e)
     {
         foreach (StyleId row in e.FollowerRows)
         {
-            table.ReleasePrivate(row);
+            Release(table, row);
         }
 
         e.FollowerRows = [];
@@ -561,10 +664,10 @@ internal sealed partial class AnimationController : IStyleHolder
         e.FollowerOriginals = [];
     }
 
-    private static void ReleaseRows(StyleTable table, ElementEffects e)
+    private void ReleaseRows(StyleTable table, ElementEffects e)
     {
         ReleaseFollowerRows(table, e);
-        table.ReleasePrivate(e.Row);
+        Release(table, e.Row);
     }
 
     private void AddChanged(int node)
@@ -594,6 +697,8 @@ internal sealed partial class AnimationController : IStyleHolder
     {
         now = EffectTiming.ClampTime(now);
         AdvanceClock(now);
+        ReleaseRetiredRows();
+
         if (frame)
         {
             _changedCount = 0;

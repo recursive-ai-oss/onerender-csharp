@@ -545,6 +545,19 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void ReplaceStyle(int i, StyleId style) => _style[i] = style.Index;
 
+    // The same as a change of the node's style that a restyle found, so the boxes are patched from it.
+    internal void ReplaceStyleRecorded(int i, StyleId style)
+    {
+        if ((_chg[i] & (byte)NodeChanges.Style) == 0)
+        {
+            _oldStyle[i] = _style[i];
+            _oldCustom[i] = _custom[i];
+        }
+
+        _style[i] = style.Index;
+        Note(i, (byte)NodeChanges.Style);
+    }
+
     private Dictionary<int, StyleId>? _unvisited;
 
     /// <summary>The style a node had before its visited-link colors were put on it; queries answer from it so the history cannot be read back.</summary>
