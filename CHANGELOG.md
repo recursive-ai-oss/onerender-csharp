@@ -15,6 +15,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Query containers nested more than four deep, where each query changes what the next level is, settle all the way down.
 - A table row with one cell whose content reaches below the cell's height no longer grows to that content's baseline.
 - After a change that built the page again, an element changed next is styled from the query container sizes the page shows, instead of the sizes from before; a container replaced by another of the same size answers its queries at once. A page with query containers built again is also styled and laid out once instead of twice when no container changed size.
+- The `scripting` media feature is `enabled` when `HostRunsScripts` is true and `none` otherwise, so `@media (scripting: none)` rules no longer apply to pages whose scripts run.
+- A value or selectedness set on the mutable document (`MutableNode.Value`, `option.Checked`, `ResetFormState`) is drawn after `Flush`: text fields, `textarea` and `select` kept showing the old text, and `:placeholder-shown` did not follow. Text the user types, and `SetValue`, are now written to the mutable document, so scripts read it and a later clear counts as a change.
+- A number `line-height` whose product with the font size is a hair under a whole value, such as `1.4736842105` at 19 px, now gives that value, as in browsers.
+- A `line-height` given as a length or percentage goes to the nearest 1/64 px, as in browsers: `22.4px` is no longer a hair short, which added up down long lists.
+- A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.
 - A listener for a focus, blur or pointer event reads the styles and layout of the new state, instead of the one before the event.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.

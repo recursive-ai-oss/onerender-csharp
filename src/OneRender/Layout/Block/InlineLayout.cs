@@ -286,9 +286,9 @@ public sealed class PlaceholderInlineLayout : IInlineLayout
         return lh.Kind switch
         {
             LengthKind.Number => LayoutUnits.NumberLineHeight(lh.Value, v.FontSize),
-            LengthKind.Px => LayoutUnits.Floor(lh.Value),
-            LengthKind.Percent => LayoutUnits.Floor(lh.Value / 100 * v.FontSize),
-            LengthKind.Calc => LayoutUnits.Floor(lh.Resolve(v.FontSize)),
+            LengthKind.Px => LayoutUnits.LengthLineHeight(lh.Value),
+            LengthKind.Percent => LayoutUnits.LengthLineHeight(lh.Value / 100 * v.FontSize),
+            LengthKind.Calc => LayoutUnits.LengthLineHeight(lh.Resolve(v.FontSize)),
             _ => v.FontSize * 1.2,
         };
     }

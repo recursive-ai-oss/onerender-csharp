@@ -1419,6 +1419,12 @@ public sealed partial class HtmlFrontEnd
     {
         element = DocumentSnapshots.Current(element);
         ControlKind kind = ClassifyHere(element);
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.TextArea)
+        {
+            RefreshFieldText(element, idx);
+            return;
+        }
+
         if (kind != ControlKind.SelectMenu)
         {
             return;

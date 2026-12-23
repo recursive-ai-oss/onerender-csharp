@@ -156,7 +156,7 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(media);
         FlushPending();
         MediaFeatures current = CurrentMedia;
-        MediaFeatures next = media with { Type = current.Type, Width = current.Width, Height = current.Height, DevicePixelRatio = current.DevicePixelRatio };
+        MediaFeatures next = media with { Type = current.Type, Width = current.Width, Height = current.Height, DevicePixelRatio = current.DevicePixelRatio, Scripting = HtmlPage.Scripting(_options.HostRunsScripts) };
         SystemColorPalette? colors = systemColors is { IsDefault: true } ? null : systemColors;
         SystemColorPalette? currentColors = _options.SystemColors is { IsDefault: true } ? null : _options.SystemColors;
         if (!_mediaPending && next == current && Equals(colors, currentColors))

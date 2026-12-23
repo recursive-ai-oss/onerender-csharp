@@ -1,4 +1,5 @@
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Selectors;
 
@@ -782,6 +783,18 @@ public sealed partial class InteractivePage
             FlushStates(default);
             _options = _options.WithEnvironmentValues(_options.Environment, value);
             _page.Options = _options;
+
+            // The cascade moves with it: style sheets can ask whether scripting is enabled.
+            MediaFeatures media = CurrentMedia with { Scripting = HtmlPage.Scripting(value) };
+            if (media.Scripting != CurrentMedia.Scripting)
+            {
+                DocumentStyles before = CurrentView();
+                _view = before.WithContext(before.Context with { Media = media }, default);
+                _live = null;
+                _viewStale = false;
+                _hostMedia = _hostMedia is null ? null : media;
+                _page.RefreshFontFaces(before, _view, default);
+            }
 
             // Always built again, also with no noscript yet: one inserted later must follow the new value.
             HtmlPage old = _page;
