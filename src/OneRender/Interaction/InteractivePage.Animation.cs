@@ -143,9 +143,19 @@ public sealed partial class InteractivePage
         HtmlPage page = _page;
         if (page.Updater is { } updater)
         {
-            page.Boxes.ApplyAnimatedRows(motion.ChangedNodes, true);
-            updater.LayoutAll(ct);
-            _hits.RebuildAfterSplice();
+            if (motion.TakeStructureStale())
+            {
+                updater.InvalidateBoxes();
+                updater.UpdateBoxesAndLayout(ct);
+                _hits.Rebuild();
+            }
+            else
+            {
+                page.Boxes.ApplyAnimatedRows(motion.ChangedNodes, true);
+                updater.LayoutAll(ct);
+                _hits.RebuildAfterSplice();
+            }
+
             _generation++;
             return;
         }

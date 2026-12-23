@@ -166,7 +166,7 @@ internal sealed partial class Fragmenter
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;
-                    if (abs && !v.ClipsBlockOverflow)
+                    if (abs && !ClipsBlockOverflow(b))
                     {
                         h = Math.Max(h, _t.OverflowOf(node).Bottom);
                     }
@@ -183,7 +183,7 @@ internal sealed partial class Fragmenter
                     }
                 }
 
-                if (v.ClipsBlockOverflow || (_kind == FragmentationKind.Column && IsMono(node, b)))
+                if (ClipsBlockOverflow(b) || (_kind == FragmentationKind.Column && IsMono(node, b)))
                 {
                     // What a monolithic box holds is part of it: it never makes fragmentainers of its own.
                     childClip = true;

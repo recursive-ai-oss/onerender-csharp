@@ -130,7 +130,6 @@ public sealed partial class BlockLayoutEngine
         fx.CW = cw;
         fx.SpecH = fr.SpecH;
         // Flexbox §9.8: the used height of a flexed item of an indefinite column is not one a percentage of its content can resolve against.
-        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : fr.SpecH;
         fx.MinH = fr.MinH;
         fx.MaxH = fr.MaxH;
         fx.RatioCross = Math.Max(fr.MinH, Math.Min(fr.MaxH, fr.RatioH));
@@ -138,6 +137,9 @@ public sealed partial class BlockLayoutEngine
         FlexDirectionKind dir = v.FlexDirection;
         bool row = dir is FlexDirectionKind.Row or FlexDirectionKind.RowReverse;
         fx.Row = row;
+        // CSS Sizing 4 §5.1: a column container whose height comes from its preferred aspect ratio is as definite for its items' percentages.
+        double pctBasis = !row && double.IsNaN(fr.SpecH) ? fx.RatioCross : fr.SpecH;
+        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : pctBasis;
         fx.Rtl = rtl;
         fx.DirRev = dir is FlexDirectionKind.RowReverse or FlexDirectionKind.ColumnReverse;
         fx.MainRev = row ? fx.DirRev ^ rtl : fx.DirRev;

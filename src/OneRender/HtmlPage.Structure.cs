@@ -1253,7 +1253,7 @@ public sealed partial class HtmlPage
                 StyledNode s = st.FindBySource(a.Index);
                 if (!s.IsNull)
                 {
-                    if (_front!.ChildPlacement(s.Index, a) != 0 && a.IsElement && !st.Styles[st.StyleOf(s.Index)].Display.IsNone)
+                    if (_front!.ChildPlacement(s.Index, a) != 0 && a.IsElement && !_front.CascadedDisplayIsNone(s.Index))
                     {
                         return Fail("content of " + a.LocalName);
                     }
