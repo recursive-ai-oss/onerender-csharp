@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
 - A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
 - `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
