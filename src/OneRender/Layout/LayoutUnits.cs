@@ -21,11 +21,17 @@ internal static class LayoutUnits
     internal static double LengthLineHeight(double v) => Math.Round(v * Scale, MidpointRounding.AwayFromZero) / Scale;
 
     /// <summary>
-    /// The line height a number <c>line-height</c> gives: the font size is rounded to the nearest 1/64 px before it is multiplied, and the
-    /// product is cut to the grid. 1.5 × 11.9 px is 1143/64 px this way, where the same 17.85 px written as a length is 1142/64 px, the nearest.
+    /// The line height a number <c>line-height</c> gives. The font size is rounded to the nearest 1/64 px, the number is taken as a percentage
+    /// in single precision, and their product, in single precision too, is cut to the grid. So 1.5 × 11.9 px is 1143/64 px, where the same
+    /// 17.85 px written as a length is 1142/64 px, and 1.4736842105 × 19 px is 28 px although the exact product falls just short of it.
     /// </summary>
     /// <param name="factor">The number.</param>
     /// <param name="fontSize">The used font size in px.</param>
     /// <returns>The line height in px.</returns>
-    internal static double NumberLineHeight(double factor, double fontSize) => Floor(factor * (Math.Round(fontSize * Scale, MidpointRounding.AwayFromZero) / Scale));
+    internal static double NumberLineHeight(double factor, double fontSize)
+    {
+        float percent = (float)(factor * 100);
+        float size = (float)(Math.Round(fontSize * Scale, MidpointRounding.AwayFromZero) / Scale);
+        return Floor((float)((float)(percent * size) / 100f));
+    }
 }

@@ -33,6 +33,10 @@ public class ChromeAgreementTests
     [InlineData("14px", "1.6em", 1434)]
     [InlineData("14px", "calc(1.6 * 1em)", 1434)]
     [InlineData("14px", "1.6", 1433)]
+    [InlineData("19px", "1.4736842105", 1792)]
+    [InlineData("19px", "1.4210526316", 1728)]
+    [InlineData("14px", "1.2857142857", 1152)]
+    [InlineData("18px", "1.3888888", 1600)]
     [InlineData("10.7px", "10", 6850)]
     [InlineData("13px", "1.4", 1164)]
     public void ANumberLineHeightScalesTheFontSizeOnTheGrid(string size, string height, int sixtyFourths)
