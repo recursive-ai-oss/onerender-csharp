@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change that reaches an element with a running or filled animation or transition patches the boxes it touches instead of generating every box again and laying out the whole page. Elements added by such a change, and elements a change of `display` makes again, now start their animations.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
 - Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
