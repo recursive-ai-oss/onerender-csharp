@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `base` element no longer loses the images a host chose (`srcset`, `picture`, lazy loading), canvas bitmaps and animations, or the ratio of an SVG image that has only a `viewBox`.
 - A box with an auto width that starts a formatting context now takes the room left beside floats however wide its content is, as browsers do, instead of moving below them; its start margin may lie under the float.
 - `line-height` applies to a drop-down `select` with `appearance: none`.
 - A flex container with a `max-height` of `min-content`, `max-content` or `fit-content` keeps its content height instead of collapsing to nothing.
