@@ -365,6 +365,17 @@ public sealed class StyleTable
             : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
         ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
+        if (isRoot)
+        {
+            (double gutterWidth, double gutterHeight) = RootGutters(in values);
+            if (gutterWidth > 0 || gutterHeight > 0)
+            {
+                // The root's own viewport-percentage lengths are reduced too.
+                env = env with { RootGutterWidth = gutterWidth, RootGutterHeight = gutterHeight };
+                values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
+            }
+        }
+
         if (_computer.InvalidCount > 0)
         {
             Diagnostics.Add(DiagnosticKind.InvalidValue, _computer.InvalidCount == 1
@@ -376,6 +387,7 @@ public sealed class StyleTable
         {
             _rootFontSize = values.FontSize;
             _rootEnv = _computer.WithRootFont(_rootEnv, in values);
+            SetRootGutters(in values);
         }
 
         if (!TryAdd(in values, out StyleId id))
@@ -394,6 +406,50 @@ public sealed class StyleTable
         }
 
         return id;
+    }
+
+    /// <summary>Whether scrollbars narrow what is beside them: classic scrollbars do, overlay ones and printed pages do not.</summary>
+    internal bool ScrollbarsTakeSpace { get; set; }
+
+    /// <summary>Takes the root's final style, with the scrollbars the cascade gave it, for the viewport-percentage lengths of its descendants.</summary>
+    internal void SetRootGutters(StyleId root) => SetRootGutters(in _rows[root.Index]);
+
+    private void SetRootGutters(in ComputedValues root)
+    {
+        (double width, double height) = RootGutters(in root);
+        _rootEnv = _rootEnv with { RootGutterWidth = width, RootGutterHeight = height };
+    }
+
+    // The room the root's scrollbars take whether or not the page overflows: overflow: scroll, or a stable gutter. A root with scrollbars of
+    // its own (::-webkit-scrollbar) takes nothing off the viewport-percentage lengths, as in Chrome.
+    private (double Width, double Height) RootGutters(in ComputedValues root)
+    {
+        if (!ScrollbarsTakeSpace || root.CustomScrollbar is not null
+            || (root.OverflowX != OverflowKind.Scroll && root.OverflowY != OverflowKind.Scroll && root.ScrollbarGutter == ScrollbarGutterKind.Auto))
+        {
+            return (0, 0);
+        }
+
+        // The viewport treats visible as auto (CSS Overflow 3 §3.3), and a stable gutter applies to it.
+        ComputedValues viewport = root;
+        if (viewport.OverflowY == OverflowKind.Visible)
+        {
+            viewport.OverflowY = OverflowKind.Auto;
+        }
+
+        byte bars = 0;
+        if (root.OverflowY == OverflowKind.Scroll)
+        {
+            bars |= Layout.ScrollbarBits.Vertical;
+        }
+
+        if (root.OverflowX == OverflowKind.Scroll)
+        {
+            bars |= Layout.ScrollbarBits.Horizontal;
+        }
+
+        Layout.ScrollbarBits.Gutters(in viewport, bars, out double left, out double right, out double bottom);
+        return (left + right, bottom);
     }
 
     /// <summary>A copy of a style with some values changed (presentational hints), shared with any equal style.</summary>

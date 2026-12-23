@@ -76,7 +76,7 @@ public sealed partial class BoxTree
             int next = _next[c];
             int role = RoleOf(c);
             bool proper = ctx == FormattingContext.Table ? role is >= RoleCaption and <= RoleRow : role == properRole;
-            if (IsNeutral(c) && !IsFloat(c))
+            if (IsNeutral(c) && !IsOutOfFlowBox(c))
             {
                 if (runHead >= 0)
                 {
@@ -165,6 +165,8 @@ public sealed partial class BoxTree
         head = tail = -1;
     }
 
+    private bool IsOutOfFlowBox(int b) => ((BoxTraits)_flags[b] & BoxTraits.OutOfFlow) != 0;
+
     private bool IsFloat(int b) => ((BoxTraits)_flags[b] & BoxTraits.OutOfFlow) != 0 && Styled.Styles[new StyleId(_style[b])].Floating != FloatKind.None;
 
     private void FlushTableRun(int parent, FormattingContext ctx, ref int head, ref int tail)
@@ -174,13 +176,14 @@ public sealed partial class BoxTree
             return;
         }
 
-        // A float is content here: it goes into an anonymous row or cell like any other non-table child (CSS2 §17.2.1).
+        // A float or an absolutely positioned box is content here: it goes into an anonymous row or cell like any other non-table child
+        // (CSS2 §17.2.1), as in browsers, where the row or cell takes border spacing and gives the box its static position.
         bool kept = TrimRun(ref head, ref tail);
         if (!kept && head >= 0)
         {
             for (int c = head; c >= 0; c = c == tail ? -1 : _next[c])
             {
-                if (IsFloat(c))
+                if (IsOutOfFlowBox(c))
                 {
                     kept = true;
                     break;
