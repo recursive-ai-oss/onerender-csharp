@@ -165,4 +165,24 @@ public sealed class PagedClippingTests
     {
         Assert.True(Render(Head + "<div style='height:300px'>" + Tall + "</div>").Count > 3);
     }
+
+    // The same holds between the columns of a page on screen.
+    [Theory]
+    [InlineData("contain:paint")]
+    [InlineData("clip-path:inset(0)")]
+    [InlineData("overflow:clip")]
+    public void NothingShowsInTheColumnsAfterTheBox(string clip)
+    {
+        RgbaImage image = HtmlRender.ToImage("<body style='margin:0'><div style='column-count:3;column-gap:0;column-fill:auto;width:300px;height:100px'><div style='height:50px;"
+            + clip + "'><div style='height:900px;background:#f00'></div></div><div style='height:250px'></div></div>", new HtmlRenderOptions { Width = 300, Height = 100 });
+        for (int y = 0; y < 100; y++)
+        {
+            for (int x = 0; x < 300; x++)
+            {
+                int p = ((y * 300) + x) * 4;
+                bool red = image.Pixels[p] > 200 && image.Pixels[p + 1] < 80;
+                Assert.Equal(x < 100 && y < 50, red);
+            }
+        }
+    }
 }
