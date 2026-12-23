@@ -114,4 +114,15 @@ public class ScrollbarPassReuseTests
         InteractivePage kept = Build(html.ToString(), true), again = Build(html.ToString(), false);
         Assert.Equal(StructuralEditEqualityTests.Describe(again), StructuralEditEqualityTests.Describe(kept));
     }
+
+    [Theory]
+    [InlineData("<style>html,body{height:100%}.app{display:flex;flex-direction:column;height:100vh}.main{flex:1;display:flex;min-height:0}.list{flex:1;overflow:auto}</style><div class=app><header>h</header><div class=main><nav>n</nav><div class=list>rows</div></div></div>", true)]
+    [InlineData("<style>html,body,.app{height:100%}.list{height:100%;overflow-y:scroll}</style><div class=app><div class=list>rows</div></div>", true)]
+    [InlineData("<style>html,body{height:100%}pre{overflow:auto}.box{height:80px;overflow:auto}</style><main><pre>code</pre><div class=box>small</div></main>", false)]
+    [InlineData("<style>nav{max-height:100vh;overflow:auto}</style><div><nav>contents</nav><article>a long text</article></div>", false)]
+    public void APageThatScrollsInsideItselfIsNotGivenAViewportScrollbarInAdvance(string html, bool inside)
+    {
+        InteractivePage page = Build(html, keep: true);
+        Assert.Equal(inside, BlockLayoutEngine.ScrollsInside(page.Page.Boxes.Root, 300));
+    }
 }
