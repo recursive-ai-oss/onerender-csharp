@@ -59,9 +59,10 @@ internal sealed partial class AnimationController
         {
             bool follows = FollowsParent(tree, table, d, e, inherited) && (!e.CustomDriven || FollowsCustom(tree, d, e));
             StyleId original = tree.StyleOf(d);
-            if (follows && _effects.ContainsKey(KeyOf(tree, d)))
+            if (follows && !e.CustomDriven && table.IsPrivateRow(original))
             {
-                // It has a row of its own for what it animates itself; the inherited values are written there.
+                // It already has a row of its own, for what it animates itself or what another ancestor gives it: the inherited
+                // values are written there, whichever effect made it.
                 nodes.Add(d);
                 rows.Add(default);
                 originals.Add(default);
@@ -279,18 +280,13 @@ internal sealed partial class AnimationController
 
         ref readonly ComputedValues source = ref table[e.Row];
         PropertyId[] inherited = e.Inherited;
-        StyleId[] ids = e.FollowerRows;
-        for (int f = 0; f < ids.Length; f++)
+        for (int f = 0; f < rows.Length; f++)
         {
-            StyleId row = ids[f];
-            if (row.Index == 0)
+            int node = rows[f];
+            StyleId row;
+            if (node >= tree.Count || !table.IsPrivateRow(row = tree.StyleOf(node)))
             {
-                // A follower with effects of its own: whatever private row it has now, if it still has one.
-                int node = e.FollowerNodes[f];
-                if (node >= tree.Count || !table.IsPrivateRow(row = tree.StyleOf(node)))
-                {
-                    continue;
-                }
+                continue;
             }
 
             ref ComputedValues target = ref table.MutableRow(row);

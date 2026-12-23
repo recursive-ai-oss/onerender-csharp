@@ -133,6 +133,35 @@ public class AnimatedInheritanceTests
         Assert.Equal(1, Glyphs(p));
     }
 
+    [Fact]
+    public void TwoAnimatedAncestorsBothReachADescendant()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>#a{visibility:hidden;animation:show 1s linear .5s forwards}@keyframes show{to{visibility:visible}}"
+            + "#b{color:red;transition:color .1s}#b.k{color:blue}#d{transition:margin 1s}</style></head><body><div id=a><div id=b><div id=d><p id=c>text</p></div></div></div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 });
+        p.Advance(100);
+        MutableNode html = md.Root.FirstChild;
+        while (html.Kind != NodeKind.Element)
+        {
+            html = html.NextSibling;
+        }
+
+        MutableNode b = html.LastChild.FirstChild.FirstChild;
+        b.SetAttribute("class", "k");
+        p.Flush();
+        for (int t = 200; t <= 3200; t += 100)
+        {
+            p.Advance(t);
+        }
+
+        Assert.Equal(1, Glyphs(p));
+        b.RemoveAttribute("class");
+        p.Flush();
+        p.Advance(3300);
+        p.Advance(4000);
+        Assert.Equal(1, Glyphs(p));
+    }
+
     private static int Glyphs(InteractivePage p)
     {
         var list = new DisplayList();
