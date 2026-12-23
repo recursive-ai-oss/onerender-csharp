@@ -643,18 +643,6 @@ public sealed partial class BlockLayoutEngine
                     best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
                 }
             }
-            else if (kind == FragmentKind.Box && !opposite && FlexOrGridBaseline(cur) is double own && !double.IsNaN(own))
-            {
-                // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
-                // inside it below replace this one.
-                best = off + cur.BorderBox.Y + own;
-                if (!cur.FirstChild.IsNull)
-                {
-                    off += cur.BorderBox.Y;
-                    cur = cur.FirstChild;
-                    continue;
-                }
-            }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {
                 off += cur.BorderBox.Y;
@@ -685,20 +673,6 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The most items of a column grid lanes container whose last baseline set is searched; larger ones fall back to the last line.</summary>
-    private double FlexOrGridBaseline(Fragment frag)
-    {
-        int box = _out.BoxOf(frag.Index);
-        if (box < 0)
-        {
-            return double.NaN;
-        }
-
-        Box b = _boxes.Make(box);
-        return !b.IsNull && b.Context is FormattingContext.Flex or FormattingContext.Grid && b.Values.OwnFrame == FlowFrame.HorizontalTb
-            ? frag.Baseline
-            : double.NaN;
-    }
-
     private const int MaxLanesBaselineItems = 2048;
 
     /// <summary>

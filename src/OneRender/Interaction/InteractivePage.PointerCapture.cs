@@ -32,6 +32,9 @@ public sealed partial class InteractivePage
         public double TouchX, TouchY, Width, Height, Force, Rotation;
         public int TouchId;
         public bool PanBlocked, TouchCanceled;
+
+        // The contact has been farther than the touch slop from where it went down: it is no longer a tap, so it clicks nothing.
+        public bool Moved;
     }
 
     private readonly PointerSlot?[] _slots = new PointerSlot?[MaxPointers];

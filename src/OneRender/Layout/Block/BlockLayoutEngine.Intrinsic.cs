@@ -196,7 +196,8 @@ public sealed partial class BlockLayoutEngine
     {
         if (_minContent.Length < boxCount)
         {
-            int size = Math.Max(boxCount, _minContent.Length * 2);
+            // Room to spare, as the records of a layout have: a change that adds a few boxes must still be able to continue from this one.
+            int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
             _minContent = new double[size];
             _maxContent = new double[size];
         }

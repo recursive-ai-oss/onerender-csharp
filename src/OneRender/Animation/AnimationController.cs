@@ -66,6 +66,8 @@ internal sealed partial class AnimationController : IStyleHolder
     private StyleTable? _registeredWith;
 
     /// <summary>Allocates a private row, first making sure the table's sweeps see the rows this controller holds.</summary>
+    private int _followStamp;
+
     private bool AllocateRow(StyleTable table, in ComputedValues values, out StyleId row)
     {
         if (!ReferenceEquals(_registeredWith, table))
@@ -394,6 +396,7 @@ internal sealed partial class AnimationController : IStyleHolder
             touched |= had || _effects.ContainsKey(key);
         }
 
+        RefollowChanged(tree);
         SortEvents();
         return touched;
     }

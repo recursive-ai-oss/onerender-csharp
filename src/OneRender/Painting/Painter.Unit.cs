@@ -267,6 +267,12 @@ public sealed partial class Painter
             _spanCount[dead] = 0;
         }
 
+        // The change may have added boxes since the last full paint sized this.
+        if (_boxOrdinal.Length < _boxes.Count)
+        {
+            Array.Resize(ref _boxOrdinal, Math.Max(_boxes.Count, _boxOrdinal.Length * 2));
+        }
+
         // Fragments of one box are numbered in tree order, as the full walk numbers them, and the ids carry the number.
         for (int q = _tree.FirstChildOf(b); q >= 0;)
         {

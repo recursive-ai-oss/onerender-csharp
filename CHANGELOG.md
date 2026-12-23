@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.
+- A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
+- A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
+
+### Changed
+
+- On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
+- A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.
+
+## [1.10.0] - 2026-12-23
+
 ### Added
 
 - `::-webkit-scrollbar`, `-track`, `-thumb` and `-corner` rules size and paint scrollbars as Chrome does, so pages that style their scrollbars lay out at Chrome's widths.
@@ -14,6 +27,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
+- Moves to OneHtml 1.11.0, which matches selectors and restyles large pages much faster and with less memory.
+- Letter-spaced text is slightly wider: spacing now follows every character, the last one of a line and of an inline box included, and lies on the right of right-to-left letters, as in the reference browser. Shrink-wrapped boxes grow by one spacing, right-aligned and centred lines move, and lines may wrap sooner. Compare output with this in mind.
 - Building a page no longer reads the whole text of its style sheets again each time.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
@@ -22,6 +37,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
+- A file input with no file chosen adds one entry with an empty value to the form's entry list, as in browsers, so `formdata` listeners and `FormSubmitted` see it.
+- A touch that moved past the touch slop no longer clicks, nor fires the legacy mouse events, when it lifts on the element it started on.
+- The alt text of a broken image in a narrow box wraps below the icon when its first word has no room beside it, and is cut at the box's edges, as in browsers.
+- `GetDocumentSelectionText()` leaves out the options of a `select` the selection runs across, as browsers do.
+- `InteractivePage.GetTabOrder()` shows pending document edits first, like the other queries, so controls just added to a mutable document are in it.
 - A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
 - A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.
@@ -39,7 +59,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Scrolling something in a fixed box into view no longer scrolls the document.
 - A button whose overflow is not visible sits on its text’s baseline, a `vertical-align: middle` inline box is centred with its rounded half-leading, and an image whose chosen source the host leaves empty (a lazy image not fetched yet) takes no room.
 - A flex box inside an inline-block, inline flex or flex item keeps its baseline, so a row of icon links is no longer a few pixels too tall.
-- Items of a flex row stretch to a height that comes from the container’s aspect ratio.
 - A first line made by a shorter block inside a list item moves down to the outside marker’s baseline, a broken image of a given size sits on the baseline by its content box, and U+3000 takes one em when no font has it.
 - Date and time inputs compute one pixel of padding at the inline start, so an author width or `padding: 0` gives the size Chrome gives.
 - `<center>`, the `align` attribute on `div`, rows and cells, and `text-align: -webkit-center`, `-webkit-left` and `-webkit-right` place tables and other blocks without auto margins, and a table no longer passes that alignment on to the text in its cells.
@@ -47,7 +66,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Interactive pages update far more in place: hover and other states on pages whose `::before`, `::after` or `::marker` rules read them, class and attribute changes that move those boxes, `display` changing to or from `none`, `img` attributes, late images, and scripts or hidden content coming and going on pages with counters no longer lay the whole page out again. A recomputed cascade is computed once, and still images are decoded when first drawn.
 - A page whose style sheets only spell words such as `counter`, `list-item` or `-quote` in class names or comments, or make ordinary list items with `display: list-item`, now updates in place after script changes; counters are decided from the declarations. Pages that do use counters or quotation marks update in place too, unless the change reaches a box that counts or what one counts.
 - A container that shrinks to its content is no longer wider than it by the space before a float.
-- Letter-spaced text is slightly wider: spacing now follows every character, the last one of a line and of an inline box included, and lies on the right of right-to-left letters, as in the reference browser. Shrink-wrapped boxes grow by one spacing, right-aligned and centred lines move, and lines may wrap sooner. Compare output with this in mind.
 - An image that failed to load and lacks a width or a height is an ordinary box outside quirks mode, as in the reference browser: a block fills its container and an inline one takes no width or height (16 px icon with no `alt`, nothing with an empty one); it was a replaced 16 px square or nothing.
 
 ## [1.9.0] - 2026-12-22

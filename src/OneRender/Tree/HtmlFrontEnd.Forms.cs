@@ -1408,6 +1408,43 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    /// <summary>
+    /// Writes what a one-line text field shows into the text nodes it was built with: the editing text when there is an editing session,
+    /// else the value attribute, and the placeholder only while that is empty.
+    /// </summary>
+    internal void RefreshFieldText(Node element, int idx)
+    {
+        element = DocumentSnapshots.Current(element);
+        ControlKind kind = Classify(element);
+        TextEditSession? session = null;
+        Form?.TryGetText(element, out session);
+        string value = session is null ? InitialValue(element, kind) : string.Empty;
+        ReadOnlySpan<char> shown = session is not null ? session.Display
+            : kind == ControlKind.Password ? new string(FormTheme == FormTheme.Ios ? '\u25CF' : '\u2022', value.Length) : value;
+        bool placeholderNext = false;
+        for (int c = _tree.FirstChildOf(idx); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((StyledNodeKind)_tree.KindOf(c) != StyledNodeKind.Text)
+            {
+                continue;
+            }
+
+            if (placeholderNext)
+            {
+                _tree.SetText(_tree.Make(c), shown.IsEmpty ? PlaceholderOf(element, kind) : string.Empty);
+                return;
+            }
+
+            _tree.SetText(_tree.Make(c), shown);
+            if (PlaceholderOf(element, kind).Length == 0)
+            {
+                return;
+            }
+
+            placeholderNext = true;
+        }
+    }
+
     // The baseline of a line of the control's text, from the top of its content box: the rounded ascent, moved by half the difference
     // between the used line height and the face's line spacing. Probe: 12 px below the content top for Arial 13.33 px (input baseline 15).
     private static double InnerBaselineOf(Layout.IFontProvider? fonts, in ComputedValues v, bool menulist)
