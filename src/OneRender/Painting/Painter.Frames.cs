@@ -200,6 +200,8 @@ public sealed partial class Painter
         _edCaretItem = Moved(_edCaretItem);
         _caretItem = Moved(_caretItem);
         _slotFirst = Moved(_slotFirst);
+        _recolorFirst = Moved(_recolorFirst);
+        _edRecolorFirst = Moved(_edRecolorFirst);
         _edSlotFirst = Moved(_edSlotFirst);
     }
 
