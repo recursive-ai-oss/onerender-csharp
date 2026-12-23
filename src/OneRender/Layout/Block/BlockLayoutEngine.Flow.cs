@@ -1117,6 +1117,9 @@ public sealed partial class BlockLayoutEngine
     {
         _ = isMin;
         double v;
+        // CSS Overflow 3 §3.2: a size taken from the content also holds the box's scrollbar.
+        double gutter = l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent
+            ? GutterWidth(c.Index, in c.Values) : 0;
         switch (l.Kind)
         {
             case LengthKind.Px:
@@ -1139,18 +1142,20 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.MinContent:
                 GetIntrinsic(c, out v, out double unusedMax);
                 RatioContribution(c, in c.Values, ph, true, ref v, ref unusedMax);
-                return v;
+                return v + gutter;
             case LengthKind.MaxContent:
                 GetIntrinsic(c, out double unusedMin, out v);
                 RatioContribution(c, in c.Values, ph, true, ref unusedMin, ref v);
-                return v;
+                return v + gutter;
             case LengthKind.FitContent:
                 GetIntrinsic(c, out double a, out double b);
                 RatioContribution(c, in c.Values, ph, true, ref a, ref b);
-                return Math.Min(b, Math.Max(a, available));
+                return Math.Min(b + gutter, Math.Max(a + gutter, available));
             case LengthKind.FitContentPx:
             case LengthKind.FitContentPercent:
                 GetIntrinsic(c, out double a2, out double b2);
+                a2 += gutter;
+                b2 += gutter;
                 double arg = l.Kind == LengthKind.FitContentPx ? l.Value : l.Value / 100 * containing;
                 if (sizing == BoxSizingKind.BorderBox)
                 {
