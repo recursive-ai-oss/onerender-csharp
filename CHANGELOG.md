@@ -10,6 +10,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
 - A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
 
+### Changed
+
+- On a page with a scrollbar, the first change after a build or a change of scrollbars is laid out on what it touches instead of the whole page.
+- A page following a mutable document no longer builds itself again when a script sets the `value` of a text field (the field's text is written where it stands), or sets `value`, `popover` or a hyphenated attribute that no box reads.
+
 ## [1.10.0] - 2026-12-23
 
 ### Added
