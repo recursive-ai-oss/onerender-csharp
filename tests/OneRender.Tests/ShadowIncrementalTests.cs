@@ -170,4 +170,128 @@ public class ShadowIncrementalTests
             }
         }
     }
+
+    // A page that counts, with a host whose shadow tree a script fills and refills, and buttons whose content comes and goes.
+    private const string Controls =
+        "<!DOCTYPE html><html><head><style>body{margin:0;font:14px Liberation Sans}h2{counter-increment:h}h2::before{content:counter(h) ' '}"
+        + "ul{list-style:none}.n{display:list-item;list-style-type:decimal}.f{display:flex}.wide{width:200px;height:40px}i{display:inline-block;width:8px;height:8px;background:#c33}</style></head>"
+        + "<body><h2>a</h2><x-t id=t><template shadowrootmode=open><span id=s>then</span></template><em>light</em></x-t> after"
+        + "<button id=b1 class=wide>one</button><button id=b2 class='wide f'><i></i></button><ul id=list><li>a</li></ul><h2>b</h2></body></html>";
+
+    private static (MutableDocument, InteractivePage) Make(string html)
+    {
+        MutableDocument md = MutableDocument.Parse(html);
+        return (md, InteractivePage.Create(md, Options()));
+    }
+
+    [Fact]
+    public void TextAndElementsInAShadowTreeAndInButtonsAreShownInPlace()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Controls);
+        MutableNode host = Find(md, "t"), root = host.ShadowRoot, span = root.FirstChild;
+        void Same(string where)
+        {
+            AssertSameAsFresh(p, md, where);
+            Assert.True(p.MutationRebuildCount == 0, where + ": " + p.LastMutationRebuildReason);
+        }
+
+        span.RemoveChild(span.FirstChild);
+        span.AppendChild(md.CreateTextNode("2 days ago"));
+        Same("text replaced");
+        span.RemoveChild(span.FirstChild);
+        Same("text gone");
+        span.AppendChild(md.CreateTextNode("now"));
+        Same("text back");
+        root.AppendChild(md.CreateElement("i"));
+        Same("element in the root");
+        root.RemoveChild(span);
+        Same("span gone");
+        root.AppendChild(md.CreateElement("slot"));
+        Same("slot added");
+        host.AppendChild(md.CreateElement("i"));
+        Same("light child added");
+        host.RemoveChild(host.FirstChild);
+        Same("light child removed");
+
+        MutableNode b1 = Find(md, "b1"), b2 = Find(md, "b2");
+        MutableNode icon = md.CreateElement("i");
+        b1.InsertBefore(icon, b1.FirstChild);
+        Same("element into a text button");
+        b1.RemoveChild(icon);
+        Same("element out again");
+        b2.AppendChild(md.CreateElement("i"));
+        Same("element into a flex button");
+        b2.AppendChild(md.CreateTextNode("go"));
+        Same("text into a flex button");
+        b2.RemoveChild(b2.FirstChild);
+        Same("element out of a flex button");
+        b2.AppendChild(host);
+        AssertSameAsFresh(p, md, "host into a button");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void RandomEditsOfShadowTreesAndButtonsEqualAFreshPage(int seed)
+    {
+        (MutableDocument md, InteractivePage p) = Make(Controls);
+        MutableNode host = Find(md, "t"), root = host.ShadowRoot;
+        var random = new Random(seed);
+        string[] tags = ["i", "span", "div", "slot", "button", "li", "#"], classes = ["", "", "n", "f", "wide"];
+        for (int step = 0; step < 30; step++)
+        {
+            var parents = new List<MutableNode> { root, host, Find(md, "b1"), Find(md, "b2"), Find(md, "list") };
+            for (MutableNode c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.Kind == NodeKind.Element)
+                {
+                    parents.Add(c);
+                }
+            }
+
+            MutableNode parent = parents[random.Next(parents.Count)];
+            var children = new List<MutableNode>();
+            for (MutableNode c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                children.Add(c);
+            }
+
+            int what = random.Next(6);
+            if (what < 2 || children.Count == 0)
+            {
+                string tag = tags[random.Next(tags.Length)];
+                MutableNode made = tag == "#" ? md.CreateTextNode("t" + step + " ") : md.CreateElement(tag);
+                if (tag != "#")
+                {
+                    made.SetAttribute("class", classes[random.Next(classes.Length)]);
+                    made.AppendChild(md.CreateTextNode("e" + step));
+                }
+
+                parent.InsertBefore(made, children.Count == 0 ? default : children[random.Next(children.Count)]);
+            }
+            else if (what == 2)
+            {
+                parent.RemoveChild(children[random.Next(children.Count)]);
+            }
+            else if (what == 3)
+            {
+                MutableNode child = children[random.Next(children.Count)];
+                MutableNode to = parents[random.Next(5)];
+                if (!to.Equals(parent) && !child.Equals(host) && child.GetAttribute("id") is null)
+                {
+                    to.AppendChild(child);
+                }
+            }
+            else if (children[random.Next(children.Count)] is { Kind: NodeKind.Element } target)
+            {
+                target.SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step);
+        }
+    }
 }

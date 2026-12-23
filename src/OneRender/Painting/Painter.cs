@@ -1328,33 +1328,16 @@ public sealed partial class Painter
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {
-            // A paginated tree holds the root's content in page fragments; the body is on the first of them.
-            int scan = _tree.FirstChildOf(root);
-            if (scan >= 0 && (FragmentKind)_tree.KindOf(scan) == FragmentKind.Column)
+            Box b = _boxes.BodyBox();
+            if (!b.IsNull && ((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) == 0)
             {
-                scan = _tree.FirstChildOf(scan);
-            }
-
-            for (int c = scan; c >= 0; c = _tree.NextSiblingOf(c))
-            {
-                if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box)
+                bgValues = b.Values;
+                bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
+                Fragment body = _tree.FragmentOf(b);
+                if (!body.IsNull)
                 {
-                    continue;
-                }
-
-                Box b = _boxes.Make(_tree.BoxOf(c));
-                if (!b.IsAnonymous && b.Kind == BoxKind.Container && string.Equals(b.Node.TagName, "body", StringComparison.Ordinal))
-                {
-                    if (((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) != 0)
-                    {
-                        break;
-                    }
-
-                    bgValues = b.Values;
-                    bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
-                    _skipBackground = c;
-                    _skipBox = _tree.BoxOf(c);
-                    break;
+                    _skipBackground = body.Index;
+                    _skipBox = b.Index;
                 }
             }
         }

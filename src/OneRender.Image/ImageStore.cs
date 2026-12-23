@@ -57,6 +57,57 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         _lazy.Add(null);
     }
 
+    /// <summary>
+    /// Drops what the store holds for an image, a remembered miss included, so that the next request for it asks the host again. Call it when
+    /// the bytes behind an address have arrived or changed, then <c>ImageAvailable()</c> on the page.
+    /// </summary>
+    /// <param name="address">The address as written in the document, or its absolute form: every way of writing it that resolves to the
+    /// same address is dropped. Pixels registered with <see cref="Add"/> are dropped too. An address the store does not hold changes nothing.</param>
+    /// <remarks>Handles given out for the image are not used again and stop resolving, so a display list painted before draws nothing there
+    /// until it is painted again.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
+    public void Forget(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        const string Stored = "\u0001stored:";
+        string absolute = ResourceAddress.Resolve(_baseUrl, address);
+        List<string> keys = [];
+        foreach (string key in _byAddress.Keys)
+        {
+            string written = key.StartsWith(Stored, StringComparison.Ordinal) ? key[Stored.Length..] : key;
+            if (written == address || ResourceAddress.Resolve(_baseUrl, written) == absolute)
+            {
+                keys.Add(key);
+            }
+        }
+
+        foreach (string key in keys)
+        {
+            _byAddress.Remove(key, out int index);
+            if (_owner[index] is { } animation)
+            {
+                _animations.Remove(animation);
+                foreach (int handle in animation.Handles)
+                {
+                    Release(handle);
+                }
+            }
+            else
+            {
+                Release(index);
+            }
+        }
+    }
+
+    private void Release(int handle)
+    {
+        _images[handle] = null;
+        _svg[handle] = null;
+        _owner[handle] = null;
+        _lazy[handle] = null;
+        _undecoded.Remove(handle);
+    }
+
     /// <inheritdoc/>
     public bool TryGetImage(string address, out ImageInfo image) => TryGetImage(address, false, out image);
 

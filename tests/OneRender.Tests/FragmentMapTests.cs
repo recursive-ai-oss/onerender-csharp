@@ -77,9 +77,11 @@ public class FragmentMapTests
     [InlineData(200, 3, false)]
     public void ThePairingOfTwoLayoutsDescribesTheChange(int rows, int seed, bool inPlace)
     {
-        bool wasMapped = FragmentTree.MapEnabled, wasWindow = BoxTree.WindowedRegenerationEnabled;
+        bool wasMapped = FragmentTree.MapEnabled, wasWindow = BoxTree.WindowedRegenerationEnabled, wasContained = BlockLayoutEngine.ContainedLayoutEnabled;
         FragmentTree.MapEnabled = true;
         BoxTree.WindowedRegenerationEnabled = inPlace;
+        // Only two whole layouts are paired, and without windows these edits are otherwise laid out where they are.
+        BlockLayoutEngine.ContainedLayoutEnabled = inPlace;
         try
         {
             Run(rows, seed);
@@ -88,6 +90,7 @@ public class FragmentMapTests
         {
             FragmentTree.MapEnabled = wasMapped;
             BoxTree.WindowedRegenerationEnabled = wasWindow;
+            BlockLayoutEngine.ContainedLayoutEnabled = wasContained;
         }
     }
 

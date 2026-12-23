@@ -4,17 +4,27 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ImageStore.Forget(address)` drops an image, or a remembered miss, so that it is asked for again.
+
 ### Fixed
 
+- A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
+- An absolutely positioned box counts in the scrollable overflow where its transform draws it.
+- `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
+- A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
+- Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
 - A button displayed as a block is as wide as its content, and `auto` margins centre it.
-- An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it.
+- An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it. The body of a root with `display: table` still gives the root its background, overflow and direction.
 - Text of a fractional font size is as wide as in browsers, which cut the size down to 1/64 px, so lines break at the same words.
 - A page that uses counters takes a list added or removed in place when nothing shows the items' count, instead of being built again.
 - `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
 - Viewport-percentage lengths are reduced by the scrollbar the root shows or reserves unconditionally (`overflow: scroll`, `scrollbar-gutter: stable`).
 - The computed `width` and `height` of a `content-box` scroll container leave the scrollbar out.
+- A viewport or pixel-ratio change asks the host again which picture each `img` shows, without a call to `ImageAvailable()`.
 - `order` takes a math function such as `calc()`, and `z-index` rounds a calculated half toward positive infinity.
 - A value an animation gives an element, such as `visibility`, now reaches descendants that declare transitions of other properties; a fading-in panel no longer keeps its contents hidden.
 - A box sized by its content (`min-content`, `max-content`, `fit-content`, or an automatic width when absolutely positioned) is wider by its vertical scrollbar, not narrower inside it.
