@@ -82,4 +82,20 @@ public class ColorInputTests
         Assert.Equal(144, r.Width, 0.01);
         Assert.Equal(94, r.Height, 0.01);
     }
+
+    [Fact]
+    public void ASizeSetBackToAutoFollowsFromTheSwatch()
+    {
+        // 1 px border and 1 px of padding around a wrapper with 4 px 2 px of padding and a swatch with a 1 px border (Chrome 149: 50 x 14 and 12 x 27).
+        Assert.Equal(14, Render("<input type=color style='display:block;margin:0;height:auto'>").Box.Height, 0.01);
+    }
+
+    [Fact]
+    public void TheSwatchTakesItsRules()
+    {
+        var (_, px) = Render("<style>::-webkit-color-swatch-wrapper{padding:0}::-webkit-color-swatch{border:3px solid #0000ff}</style>"
+            + "<input type=color value='#ff0000' style='display:block;margin:0'>");
+        Assert.Equal((0, 0, 255), px(3, 13));
+        Assert.Equal((255, 0, 0), px(25, 13));
+    }
 }

@@ -59,6 +59,49 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Most pages of any size are longer than the viewport, so their first layout is thrown away once the viewport's scrollbar narrows
+    // it. A large page that is laid out for the first time therefore starts with that bar. The guess stands only when the content turns
+    // out so much longer than the viewport that the bar's width could not decide it; otherwise the layout starts again without it.
+    private const int GuessFromBoxes = 1000;
+
+    // Off only for the test that compares the two.
+    internal static bool GuessViewportBars { get; set; } = true;
+
+    private bool GuessViewportBar(BoxTree boxes, in LayoutInput input)
+    {
+        if (!GuessViewportBars || !_sbOn || boxes.ViewportBars != 0 || boxes.Count < GuessFromBoxes
+            || input.Reuse && _memoValid && ReferenceEquals(_memoBoxes, boxes)
+            || !(input.AvailableWidth > 0 && input.AvailableHeight > 0 && double.IsFinite(input.AvailableHeight)))
+        {
+            return false;
+        }
+
+        ViewportOverflow.Resolve(boxes, out _, out OverflowKind overflowY, out _);
+        if (overflowY != OverflowKind.Auto || ScrollbarBits.ViewportSize(boxes).Width <= 0)
+        {
+            return false;
+        }
+
+        boxes.ViewportBars = ScrollbarBits.Vertical;
+        return true;
+    }
+
+    private bool GuessHeld(BoxTree boxes, in LayoutInput input, FragmentTree output)
+    {
+        if (output.Count > 0 && output.OverflowOf(0).Bottom + output.BorderBoxOf(0).Y > input.AvailableHeight * 1.25)
+        {
+            return true;
+        }
+
+        boxes.ViewportBars = 0;
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            boxes.SetBars(_sbTouched[i], _sbStart[_sbTouched[i]]);
+        }
+
+        return false;
+    }
+
     // Writes the bars a scroll container wants once its content is laid out; remembers what the box had when the pass began.
     private void SetBars(int box, byte want)
     {

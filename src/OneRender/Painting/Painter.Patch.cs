@@ -1071,6 +1071,8 @@ public sealed partial class Painter
         _edCaretItem = _edCaretItem >= 0 ? _list.MapIndex(_edCaretItem) : -1;
         _caretItem = _caretItem >= 0 ? _list.MapIndex(_caretItem) : -1;
         _slotFirst = _slotFirst >= 0 ? _list.MapIndex(_slotFirst) : -1;
+        _recolorFirst = _recolorFirst >= 0 ? _list.MapIndex(_recolorFirst) : -1;
+        _edRecolorFirst = _edRecolorFirst >= 0 ? _list.MapIndex(_edRecolorFirst) : -1;
         _edSlotFirst = _edSlotFirst >= 0 ? _list.MapIndex(_edSlotFirst) : -1;
         _spanStart[x] = start;
         _spanCount[x] = newCount;

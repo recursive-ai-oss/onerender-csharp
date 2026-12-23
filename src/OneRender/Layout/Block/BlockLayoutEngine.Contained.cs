@@ -576,6 +576,7 @@ public sealed partial class BlockLayoutEngine
 
             _minContent[d] = double.NaN;
             _maxContent[d] = double.NaN;
+            _textMin[d] = double.NaN;
             if (d < _gridRowLength.Length)
             {
                 _gridRowLength[d] = double.NaN;

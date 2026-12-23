@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch` style the parts of a colour input, and `height: auto` on the input follows from them.
 - `InteractivePage.FlushStyles` brings the styles of a page that follows a mutable document up to date without laying it out, for `getComputedStyle`; the next flush does not run the cascade again. `InteractivePage.SetRegisteredProperties` takes the custom properties a script registers.
 
 ### Fixed
@@ -50,6 +51,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, and text is measured once.
 
 ## [1.11.0] - 2026-12-23
 

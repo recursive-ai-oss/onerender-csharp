@@ -23,6 +23,9 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     private IAtomicInlineHost? _host;
     private int _depth;
 
+    // Whether the content last measured had no atomic inline and no float: its widths asked nothing of the block layout.
+    internal bool MeasuredTextOnly { get; private set; }
+
     /// <summary>Creates an inline layout. Pass it to <see cref="BlockLayoutEngine"/>, which supplies the atomic-inline services.</summary>
     public InlineLayoutEngine()
     {
@@ -64,6 +67,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     {
         minContent = 0;
         maxContent = 0;
+        MeasuredTextOnly = false;
         if (container.IsNull || fonts is null || _depth >= MaxDepth)
         {
             return;
@@ -74,6 +78,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
         try
         {
             worker.Measure(container, fonts, _host, out minContent, out maxContent);
+            MeasuredTextOnly = worker.TextOnly;
         }
         finally
         {
