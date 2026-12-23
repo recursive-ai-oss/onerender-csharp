@@ -16,7 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An element built again in place keeps its running animations and transitions (the page is built again for it).
 - Script changes inside shadow trees and under shadow hosts, and children added to or moved within a `button`, are shown in place instead of building the page again.
 - A button displayed as a block is as wide as its content, and `auto` margins centre it.
-- An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it.
+- An absolutely positioned box among table rows or cells takes an anonymous row or cell, so it is placed where browsers place it. The body of a root with `display: table` still gives the root its background, overflow and direction.
 - Text of a fractional font size is as wide as in browsers, which cut the size down to 1/64 px, so lines break at the same words.
 - A page that uses counters takes a list added or removed in place when nothing shows the items' count, instead of being built again.
 - `ImageAvailable()` shows a new choice of picture for an `img` (`IImageSource.TryGetElementSource`: `srcset`, `picture`, a viewport or pixel-ratio change) also when it has the same size as the old one; since 1.10.0 the old picture stayed.
