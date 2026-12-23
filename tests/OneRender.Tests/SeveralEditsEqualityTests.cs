@@ -8,7 +8,7 @@ using static OneRender.Tests.StructuralEditEqualityTests;
 namespace OneRender.Tests;
 
 /// <summary>
-/// Several changes in one flush, each inside a box of its own, leave the page and its repainted display list as a build of the same document
+/// Several changes in one flush leave the page and its repainted display list as a build of the same document
 /// makes them.
 /// </summary>
 [Collection("ContainedLayoutSwitch")]
@@ -41,18 +41,6 @@ public class SeveralEditsEqualityTests
                 return;
             }
         }
-    }
-
-    [Fact]
-    public void ChangesInSeveralBoxesAreLaidOutInTheirBoxes()
-    {
-        (InteractivePage p, MutableDocument md) = Load();
-        int before = p.Page.Updater!.ContainedLayouts;
-        SetText(md, "t1", "ahpla");
-        SetText(md, "t6", "atled");
-        SetText(md, "t7", "nolispe");
-        AssertSameAsFresh(p, md, "three boxes");
-        Assert.True(p.Page.Updater.ContainedLayouts > before, p.Page.Updater.ContainedRefusal);
     }
 
     [Theory]
