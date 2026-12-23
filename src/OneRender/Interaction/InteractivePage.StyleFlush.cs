@@ -87,6 +87,7 @@ public sealed partial class InteractivePage
         }
 
         ApplyHostStates();
+        ShowMovedStates(cancellationToken);
         MutableDocument md = _mutable;
         if (!md.HasPendingChanges)
         {

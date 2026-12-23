@@ -4,6 +4,7 @@ using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Events;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
@@ -271,6 +272,22 @@ public class StyleFlushTests
             "<!DOCTYPE html><style>body{margin:0}#box{container-type:inline-size;width:100px}@container (min-width:200px){#a{color:rgb(1,2,3)}}</style><body><div id=box><div id=a>a</div></div>");
         Find(md, "box").SetAttribute("style", "width:250px");
         Assert.Equal("rgb(1, 2, 3)", Value(md, p.FlushStyles(), "a", "color"));
+    }
+
+    [Fact]
+    public void AListenerForAFocusChangeReadsTheNewFocusStyles()
+    {
+        (MutableDocument md, InteractivePage p) = Make(
+            "<!DOCTYPE html><style>div{outline-color:rgb(1,1,1);width:100px}:focus-visible{outline:solid thick rgb(0,128,0);width:200px}</style><body><div id=t tabindex=0>x</div>");
+        MutableNode t = Find(md, "t");
+        var seen = new List<string>();
+        void Read() => seen.Add(
+            p.FlushStyles().GetStyle(md.Snapshot().ToNode(t))!.GetComputedValue("outline-color") + " " + p.GetResolvedValue(t, "outline-color") + " " + p.GetBoundingClientRect(t).Width);
+        t.AddEventListener("focus", _ => Read());
+        t.AddEventListener("blur", _ => Read());
+        Assert.Equal(InputOutcome.Relaid, p.Focus(t) & InputOutcome.Relaid);
+        Assert.Equal(InputOutcome.Relaid, p.Focus(default(MutableNode)) & InputOutcome.Relaid);
+        Assert.Equal(["rgb(0, 128, 0) rgb(0, 128, 0) 200", "rgb(1, 1, 1) rgb(1, 1, 1) 100"], seen);
     }
 
     // Container queries and container units answer from laid-out sizes: every read equals that of a page that is flushed as a whole first,

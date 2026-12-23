@@ -144,7 +144,20 @@ public sealed partial class InteractivePage
         }
 
         _carriedOutcome |= DrainDomFormState(default);
+        ShowMovedStates(default);
         RunAutofocus();
+    }
+
+    // Hover, press and focus move before their events run (UI Events 5.2, HTML focus update steps), and the cascade follows when the input
+    // is done. A listener that reads the page in between is answered with the new states, as in a browser.
+    private void ShowMovedStates(CancellationToken ct)
+    {
+        if (_statesDirty && !_flushing && !_disposed)
+        {
+            // Both the input being handled and the next Flush report it.
+            _carriedStates = FlushStates(ct);
+            _carriedOutcome |= _carriedStates;
+        }
     }
 
     /// <summary>
