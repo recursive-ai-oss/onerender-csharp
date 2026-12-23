@@ -8,6 +8,7 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
 {
     private readonly string[] _names;
     private readonly bool[] _generic;
+    private int _hash;
 
     internal FontFamilyList(string[] names, bool[] generic)
     {
@@ -92,13 +93,20 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
     /// <inheritdoc />
     public override int GetHashCode()
     {
-        var h = new HashCode();
-        foreach (string n in _names)
+        // Every computed style that is looked up hashes its font list, and a utility framework lists a dozen names: hashed once.
+        if (_hash == 0)
         {
-            h.Add(n, StringComparer.Ordinal);
+            var h = new HashCode();
+            foreach (string n in _names)
+            {
+                h.Add(n, StringComparer.Ordinal);
+            }
+
+            int code = h.ToHashCode();
+            _hash = code == 0 ? 1 : code;
         }
 
-        return h.ToHashCode();
+        return _hash;
     }
 
     /// <inheritdoc />
