@@ -37,6 +37,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private int _depth;
     private bool _depthReported;
     private bool _shrinkNext;
+    private BoxTree? _laidOut;
 
     /// <summary>Creates a block layout that uses <see cref="InlineLayoutEngine"/> for inline content.</summary>
     public BlockLayoutEngine()
@@ -225,8 +226,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // adds or removes bars on boxes whose content moved).
         ScrollbarsBegin(boxes, in input);
         _keepMeasures = false;
-        // A layout that continues an earlier one lays little out, and allocates nothing: it keeps no paragraphs.
-        var paragraphs = input.Reuse && _memoValid && ReferenceEquals(_memoBoxes, boxes) ? null : _inline as InlineLayoutEngine;
+        // Only the first layout of a box tree keeps paragraphs: a later one allocates nothing.
+        var paragraphs = ReferenceEquals(_laidOut, boxes) ? null : _inline as InlineLayoutEngine;
+        _laidOut = boxes;
         paragraphs?.BeginLayout();
         bool guessed = GuessViewportBar(boxes, in input), retried = false;
         try
