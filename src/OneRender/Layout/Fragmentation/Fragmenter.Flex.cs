@@ -601,7 +601,7 @@ internal sealed partial class Fragmenter
     {
         for (int p = frag, n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
-            if (tree.KindOf(p) == (byte)FragmentKind.Box && _boxes.Make(tree.BoxOf(p)).Values.ClipsBlockOverflow)
+            if (tree.KindOf(p) == (byte)FragmentKind.Box && ClipsBlockOverflow(_boxes.Make(tree.BoxOf(p))))
             {
                 return true;
             }

@@ -146,7 +146,7 @@ internal sealed partial class Fragmenter
         }
 
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         ComputeOofExtent(0, 0);
         bool moved = OpenAbsBreaks(0, in _plans[0], ct);
         if (moved)
@@ -164,7 +164,7 @@ internal sealed partial class Fragmenter
     internal string? PageNameAt(FragmentTree tree, int root, double y)
     {
         _t = tree;
-        _boxes = tree.Boxes;
+        UseBoxes(tree.Boxes);
         int node = root;
         double off = 0;
         string? name = null;

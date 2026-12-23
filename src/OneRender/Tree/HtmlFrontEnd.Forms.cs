@@ -379,6 +379,10 @@ public sealed partial class HtmlFrontEnd
     private static bool IsColorInput(Node element) =>
         IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("color", StringComparison.OrdinalIgnoreCase);
 
+    // No size of the author's: the value is auto, or the default a user agent sheet may give the input.
+    private static bool IsUnsized(Length size, double usual, ComputedStyle? style, string property) =>
+        (size.IsAuto || (size.IsPx && size.Value == usual)) && (style is null || !AppearanceDisabling.IsAuthorDeclared(style, property));
+
     // HTML rendering §15.5 (input type=color): an inline-block button, 50 x 27 px with a 1 px border and 1 px 2 px of padding (Chrome 156 probe), that
     // clips a swatch inside it. The native look is the push button's (#efefef face, #767676 line, 3 px corners); an author border, background or
     // other appearance-disabling property leaves the user agent's plain box (a 1 px black border on #efefef).
@@ -397,7 +401,7 @@ public sealed partial class HtmlFrontEnd
             // CSS Forms 1 base appearance: a 24 px square with a 1 px currentcolor border and .5em corners, the swatch filling it.
             ApplyBaseAppearance(ref v, ControlKind.Button, baseSource, in table[parentStyle]);
             v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.Zero;
-            bool ownWidth = !AppearanceDisabling.IsAuthorDeclared(baseSource, "width"), ownHeight = !AppearanceDisabling.IsAuthorDeclared(baseSource, "height");
+            bool ownWidth = IsUnsized(v.Width, 50 * z, baseSource, "width"), ownHeight = IsUnsized(v.Height, 27 * z, baseSource, "height");
             if (ownWidth)
             {
                 v.Width = Length.FromPx(24 * z);
@@ -408,7 +412,8 @@ public sealed partial class HtmlFrontEnd
                 v.Height = Length.FromPx(24 * z);
             }
 
-            v.WidthIsIntrinsic = v.HeightIsIntrinsic = true;
+            v.WidthIsIntrinsic = ownWidth || v.Width.IsAuto;
+            v.HeightIsIntrinsic = ownHeight || v.Height.IsAuto;
             v.Control = ControlKind.ButtonInput;
             v.AppearanceDisabled = true;
             v.NativeFrame = false;
@@ -423,13 +428,13 @@ public sealed partial class HtmlFrontEnd
             v.BoxSizing = BoxSizingKind.BorderBox;
             // The author's size stands; the user agent's 50 x 27 px gives way.
             ComputedStyle? sized = _current.IsNull ? null : _current.GetStyle(element);
-            if (sized is null || !AppearanceDisabling.IsAuthorDeclared(sized, "width"))
+            if (IsUnsized(v.Width, 50 * z, sized, "width"))
             {
                 v.Width = Length.FromPx(28 * z);
                 v.WidthIsIntrinsic = true;
             }
 
-            if (sized is null || !AppearanceDisabling.IsAuthorDeclared(sized, "height"))
+            if (IsUnsized(v.Height, 27 * z, sized, "height"))
             {
                 v.Height = Length.FromPx(28 * z);
                 v.HeightIsIntrinsic = true;
@@ -477,10 +482,19 @@ public sealed partial class HtmlFrontEnd
             v.Cursor = CursorKind.Default;
         }
 
-        // The user agent's sheet makes the input 50 x 27 px; a size the author sets back to auto follows from the swatch.
+        // 50 x 27 px outside, whatever the box-sizing, where the author gave no size; a size the author sets back to auto follows from the swatch.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        v.WidthIsIntrinsic = authoredStyle is null || !AppearanceDisabling.IsAuthorDeclared(authoredStyle, "width");
-        v.HeightIsIntrinsic = authoredStyle is null || !AppearanceDisabling.IsAuthorDeclared(authoredStyle, "height");
+        if (IsUnsized(v.Width, 50 * z, authoredStyle, "width"))
+        {
+            v.Width = Length.FromPx(borderBox ? 50 * z : (50 * z) - FormMetrics.Extra(in v, true));
+            v.WidthIsIntrinsic = true;
+        }
+
+        if (IsUnsized(v.Height, 27 * z, authoredStyle, "height"))
+        {
+            v.Height = Length.FromPx(borderBox ? 27 * z : (27 * z) - FormMetrics.Extra(in v, false));
+            v.HeightIsIntrinsic = true;
+        }
 
         if (v.Height.Kind == LengthKind.Px)
         {
