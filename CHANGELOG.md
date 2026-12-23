@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A button centres its generated content as well as its text and elements, and its computed `padding-top` is the authored one.
+- An absolutely positioned box counts in the scrollable overflow where its transform draws it.
 - `Painter.PatchScroll` paints the list again for a far scroll after the page was repainted in place, instead of answering -1 and leaving the old picture.
 - A script change that starts or stops a child’s margin reaching through the boxes around it (padding, border or height given or taken away) moves them as it should, instead of leaving them where they were.
 - A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
