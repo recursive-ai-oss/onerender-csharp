@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `base` element outside `head` now sets the base address, as the HTML Standard says.
 - An inherited property an element does not declare takes the parent’s computed value: `border-spacing`, `text-shadow`, `text-underline-offset`, `text-emphasis` and others written in `em` are no longer worked out again against the child’s font size.
 - Margins, padding, gaps and heights written as lengths or percentages are cut to 1/64 px, as in browsers, so long lists with sizes such as `0.666rem` no longer drift by whole pixels.
 - A range input taller than its thumb sits on its bottom edge among text, as in browsers.
