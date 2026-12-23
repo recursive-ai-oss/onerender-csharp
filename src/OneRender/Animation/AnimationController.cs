@@ -218,6 +218,13 @@ internal sealed partial class AnimationController : IStyleHolder
             return true;
         }
 
+        return MovesUnder(tree, node);
+    }
+
+    // Whether the element or something under it has a CSS animation, or a transition or animation running: an element built again where
+    // it stands would not have them.
+    internal bool MovesUnder(StyledTree tree, int node)
+    {
         for (int i = node; i >= 0;)
         {
             if (IsAnimatable(tree.KindOf(i)) && (tree.Styles[tree.StyleOf(i)].HasAnimations

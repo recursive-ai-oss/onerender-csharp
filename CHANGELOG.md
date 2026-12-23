@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A script change that adds, removes, edits or disables a style sheet no longer builds the page again when only computed styles differ.
 - Building a page no longer reads the whole text of its style sheets again each time.
 - A page with a shadow root now updates in place when a script adds, removes or moves nodes outside hosts, slots and shadow trees, also when the change makes every style be computed again. Such a change used to build the whole page again.
 - A script change that makes an element start to match a `::first-line` or `::first-letter` rule is now shown; before, the line or letter kept its old style until something else built the page again.
@@ -20,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An element built again in place keeps its running animations and transitions (the page is built again for it).
 - A tall `inline-flex` box inside a flex item sits on the line by its text’s baseline, not by its bottom edge.
 - Grid rows that a shorter spanning item already fits keep their size when a longer span needs more room.
 - A row flex container whose height comes from `aspect-ratio` stretches its items to that height, and what a stretched item holds no longer makes the container taller.

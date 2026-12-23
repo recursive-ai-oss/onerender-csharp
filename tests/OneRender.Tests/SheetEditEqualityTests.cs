@@ -1,0 +1,182 @@
+using System.Text;
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.TestSupport;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// Inserting, removing, editing and disabling style sheets leave a page that follows a mutable document exactly as a page built from the
+/// same document is, and do not build the page again where computed styles are all that changed.
+/// </summary>
+[Collection("ContainedLayoutSwitch")]
+public class SheetEditEqualityTests
+{
+    private const string Head = "<!DOCTYPE html><html><head><style>body{margin:0;font:14px Liberation Sans}</style></head><body>";
+
+    private const string Body =
+        "<div id=a class=box>alpha beta</div><div id=b><span class=s>gamma</span> delta <em>eps</em></div>" +
+        "<ul id=list><li>one</li><li class=s>two</li><li>three</li></ul><input id=i placeholder=hint><button class=box>go</button>" +
+        "<table id=tab><tbody><tr><td class=s>a</td><td>b</td></tr></tbody></table>" +
+        "<div id=sc style=\"height:40px;overflow:auto\"><div class=box>x<br>y<br>z<br>w</div></div>" +
+        "<svg id=g width=20 height=20><rect class=s width=10 height=10></rect></svg><div id=hid class=h>hidden</div></body></html>";
+
+    // Sheets a page takes in place.
+    private static readonly string[] Plain =
+    [
+        ".s{color:#a00;font-weight:bold}",
+        ".box{width:200px;border:2px solid #333;padding:3px}",
+        ":root{--gap:6px}#a,#b{margin:var(--gap)}",
+        "#b{display:flex;gap:4px}",
+        ".h{display:none}#b>em{display:block}",
+        "#hid{display:block!important}",
+        "#list{display:contents}",
+        ".box::before{content:'[';color:#00a}.box::after{content:']'}",
+        "li::marker{color:#0a0}input::placeholder{color:#f0a}",
+        "@media (min-width:100px){#a{font-size:22px}}",
+        "html{font-size:20px}.s{padding-left:1rem}",
+        "rect{fill:#0f0}",
+        "#tab td{border:3px solid #999;padding:5px}",
+        "#sc::-webkit-scrollbar{width:4px}",
+        "#a{position:relative;top:4px;opacity:.5;transform:translateX(3px)}",
+        "@keyframes unused{from{opacity:0}to{opacity:1}}.s{letter-spacing:1px}",
+        "head,style{display:block}style{height:3px}",
+        "body{background:#eee;writing-mode:horizontal-tb}",
+    ];
+
+    // Sheets that may need the page built again.
+    private static readonly string[] Hard =
+    [
+        "li{counter-increment:n}li::before{content:counter(n)}",
+        ".s::first-letter{font-size:30px}",
+        "@font-face{font-family:x;src:local('Liberation Mono')}#a{font-family:x}",
+        "#a{animation:k 10s linear}@keyframes k{from{width:10px}to{width:90px}}",
+        "@keyframes k{from{width:40px}to{width:90px}}",
+        "#tab{display:block}#b{display:list-item}",
+    ];
+
+    private static readonly Dictionary<string, string> Files = new(StringComparer.Ordinal)
+    {
+        ["https://example.test/0.css"] = ".s{text-decoration:underline}",
+        ["https://example.test/1.css"] = "#a{height:60px;background:#ccf}",
+    };
+
+    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault())
+    {
+        ViewportWidth = 500,
+        ViewportHeight = 700,
+        BaseUrl = "https://example.test/",
+        StylesheetBytes = url => Files.TryGetValue(url, out string? css) ? Encoding.UTF8.GetBytes(css) : null,
+    };
+
+    private static (MutableDocument, InteractivePage) Make()
+    {
+        MutableDocument md = MutableDocument.Parse(Head + Body);
+        return (md, InteractivePage.Create(md, Options()));
+    }
+
+    private static MutableNode Sheet(MutableDocument md, string css)
+    {
+        MutableNode style = md.CreateElement("style");
+        style.AppendChild(md.CreateTextNode(css));
+        return style;
+    }
+
+    private static void Same(InteractivePage p, MutableDocument md, string where) => StructuralEditEqualityTests.AssertSameAsFresh(p, md, where, Options());
+
+    [Fact]
+    public void AddingEditingAndRemovingASheetIsAppliedInPlace()
+    {
+        foreach (string css in Plain)
+        {
+            (MutableDocument md, InteractivePage p) = Make();
+            MutableNode head = md.DocumentElement.FirstChild;
+            MutableNode style = Sheet(md, css);
+            head.AppendChild(style);
+            Same(p, md, "added " + css);
+            style.FirstChild.SetData(css + " #a{color:#070}");
+            Same(p, md, "edited " + css);
+            head.RemoveChild(style);
+            Same(p, md, "removed " + css);
+            Assert.True(p.MutationRebuildCount == 0, css + ": " + p.LastMutationRebuildReason);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void SeededRandomSheetEditsEqualAFreshPage(int seed)
+    {
+        var rng = new Random(seed);
+        (MutableDocument md, InteractivePage p) = Make();
+        MutableNode head = md.DocumentElement.FirstChild, body = head.NextSibling;
+        var added = new List<MutableNode>();
+        var links = new List<MutableNode>();
+        var log = new StringBuilder();
+        for (int step = 0; step < 40; step++)
+        {
+            int what = rng.Next(8);
+            log.Append(what).Append(' ');
+            
+            string css = rng.Next(6) == 0 ? Hard[rng.Next(Hard.Length)] : Plain[rng.Next(Plain.Length)];
+            switch (what)
+            {
+                case 0 or 1:
+                    MutableNode style = Sheet(md, css);
+                    added.Add(style);
+                    (rng.Next(4) == 0 ? body : head).AppendChild(style);
+                    break;
+                case 2 when added.Count > 0:
+                    int gone = rng.Next(added.Count);
+                    added[gone].Parent.RemoveChild(added[gone]);
+                    added.RemoveAt(gone);
+                    break;
+                case 3 when added.Count > 0:
+                    added[rng.Next(added.Count)].FirstChild.SetData(css);
+                    break;
+                case 4 when links.Count < 2:
+                    MutableNode link = md.CreateElement("link");
+                    link.SetAttribute("rel", "stylesheet");
+                    link.SetAttribute("href", links.Count + ".css");
+                    links.Add(link);
+                    head.InsertBefore(link, head.FirstChild);
+                    break;
+                case 5 when links.Count > 0:
+                    MutableNode l = links[rng.Next(links.Count)];
+                    if (l.GetAttribute("disabled") is null)
+                    {
+                        l.SetAttribute("disabled", "");
+                    }
+                    else
+                    {
+                        l.RemoveAttribute("disabled");
+                    }
+
+                    break;
+                case 6 when added.Count > 0:
+                    added[rng.Next(added.Count)].SetAttribute("media", rng.Next(2) == 0 ? "print" : "screen");
+                    break;
+                default:
+                    MutableNode target = StructuralEditEqualityTests.Find(md, rng.Next(2) == 0 ? "a" : "b");
+                    MutableNode child = md.CreateElement("span");
+                    child.SetAttribute("class", rng.Next(2) == 0 ? "s" : "box");
+                    child.AppendChild(md.CreateTextNode("n" + step));
+                    target.AppendChild(child);
+                    break;
+            }
+
+            Same(p, md, $"seed {seed} step {step} ({log}) {css}");
+        }
+    }
+}
