@@ -30,6 +30,24 @@ public class MotionPageTests
     }
 
     [Fact]
+    public void AListenerMayMakeThePageFireMoreAnimationEvents()
+    {
+        // A handler that reads the page after a change (focus() does) flushes it, and the new animation's event fires inside the handler.
+        InteractivePage p = Page("<div id=a style='animation:fade 1s linear both'>x</div><div id=b>y</div>", "@keyframes fade{from{opacity:0}to{opacity:1}}.go{animation:fade 1s linear both}");
+        List<string> log = [];
+        Log(p, log, "b", "animationstart");
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "a")), "animationstart", e =>
+        {
+            p.SetClassName(Ix.Id(p, "b"), "go");
+            p.Flush();
+            p.Advance(10);
+            log.Add(e.Type + " " + ((AnimationEvent)e).AnimationName);
+        });
+        p.Advance(0);
+        Assert.Equal(["animationstart:fade", "animationstart fade"], log);
+    }
+
+    [Fact]
     public void KeyframesInterpolateOverTheHostClock()
     {
         InteractivePage p = Page("<div id=a style='animation:fade 1s linear both'>x</div>", "@keyframes fade{from{opacity:0}to{opacity:1}}");
