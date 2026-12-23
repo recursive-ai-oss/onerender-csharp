@@ -19,6 +19,7 @@ public class HostImageTests
         public readonly Dictionary<string, (int Handle, double W, double H)> Images = [];
         public readonly Dictionary<string, string> Chosen = [];
         public int? CanvasHandle;
+        public readonly Dictionary<string, double> Ratios = [];
         public double FrameWidth = 1;
         public double FrameHeight = 1;
         public int Misses;
@@ -48,6 +49,10 @@ public class HostImageTests
 
             return false;
         }
+
+        public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio) => Ratios.TryGetValue(source.ToString(), out ratio);
+
+        public bool TryGetImageRatio(string address, out double ratio) => Ratios.TryGetValue(address, out ratio);
 
         public bool TryGetElementSource(Node element, out string address) => Chosen.TryGetValue(element.GetAttribute("id") ?? "", out address!);
 
@@ -90,6 +95,28 @@ public class HostImageTests
         }
 
         return r;
+    }
+
+    // HTML, the base element: it changes where addresses resolve, and nothing else the host answers. The host's own name for a chosen
+    // source is not an address written in the document, so it goes back as it is.
+    [Fact]
+    public void ABaseElementKeepsEveryHostLookup()
+    {
+        var host = new Host { CanvasHandle = 9, FrameWidth = 30, FrameHeight = 20 };
+        host.Images["http://assets.test/a.svg"] = (1, 100, 50);
+        host.Ratios["http://assets.test/a.svg"] = 2;
+        host.Images["b.png\u00012"] = (2, 12, 6);
+        host.Images["chosen.png"] = (3, 14, 7);
+        host.Chosen["b"] = "b.png\u00012";
+        host.Chosen["c"] = "chosen.png";
+        InteractivePage p = InteractivePage.Create(
+            "<!DOCTYPE html><head><base href='http://assets.test/'></head><body style='margin:0'><img id=a src=a.svg style='display:block;width:40px'>"
+            + "<img id=b src=x.png style='display:block'><img id=c src=x.png style='display:block'><canvas id=d></canvas>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, BaseUrl = "http://page.test/", Images = host, Replaced = host, ScriptingEnabled = true });
+        Assert.Equal(20, Box(p, "a").Height);
+        Assert.Equal((12, 6), (Box(p, "b").Width, Box(p, "b").Height));
+        Assert.Equal((14, 7), (Box(p, "c").Width, Box(p, "c").Height));
+        Assert.Contains(Images(Paint(p)), i => i.Image.Value == 9);
     }
 
     [Theory]
