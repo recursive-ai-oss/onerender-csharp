@@ -2126,8 +2126,8 @@ internal sealed partial class InlineWorker
                     inColumnsDone = true;
                 }
 
-                // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
-                // inside it replace this one.
+                // Box Alignment 3 §9.1: a flex or grid container has the baseline it computed from its items, with or without a line in them.
+                // Browsers give an enclosing inline-block its first baseline, not that of the lines inside, so the walk goes no deeper.
                 if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
                     && v.OwnFrame == FlowFrame.HorizontalTb && !v.IsScrollContainer && (v.Contain & ContainParts.Layout) == 0 && !double.IsNaN(cur.Baseline))
                 {
@@ -2136,6 +2136,8 @@ internal sealed partial class InlineWorker
                     {
                         return best;
                     }
+
+                    inColumnsDone = true;
                 }
 
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).

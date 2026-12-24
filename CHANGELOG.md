@@ -16,6 +16,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
+- A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
+- An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers.
 - In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.

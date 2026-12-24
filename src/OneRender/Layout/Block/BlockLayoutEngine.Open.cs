@@ -428,7 +428,7 @@ public sealed partial class BlockLayoutEngine
                 f.Cursor += before;
             }
 
-            StrutAdd(mt);
+            StrutAdd(mt, QuirkyStart(in v));
             pending = !bfc && bt == 0 && pt == 0;
             clearedPending = clearing && pending;
             clearedEdge = clearEdge;
@@ -678,7 +678,7 @@ public sealed partial class BlockLayoutEngine
 
             double lOvL = ovL0, lOvT = ovT0, lOvR = ovR0, lOvB = ovB0;
             TransformOverflow(in v, borderW, bh, ref lOvL, ref lOvT, ref lOvR, ref lOvB);
-            Attach(pi, x, y, borderW, bh, mb, double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
+            Attach(pi, x, y, borderW, bh, mb, QuirkyEnd(in v, false), double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
             RecordTop(pi, rf, mt, mr, mb, ml);
             return;
         }
@@ -768,12 +768,14 @@ public sealed partial class BlockLayoutEngine
         int settled = pending ? SettledOf(pi) : 0;
 
         // A float lays out its content in a block formatting context of its own, away from the margin run of the flow it sits in.
-        double savedPos = 0, savedNeg = 0;
+        double savedPos = 0, savedNeg = 0, savedFirmPos = 0, savedFirmNeg = 0;
         if (isFloat)
         {
             savedPos = _pos;
             savedNeg = _neg;
-            _pos = _neg = 0;
+            savedFirmPos = _firmPos;
+            savedFirmNeg = _firmNeg;
+            StrutClear();
         }
 
         if (_probeBox == c.Index)
@@ -838,6 +840,8 @@ public sealed partial class BlockLayoutEngine
             Settled = settled,
             SavedPos = savedPos,
             SavedNeg = savedNeg,
+            SavedFirmPos = savedFirmPos,
+            SavedFirmNeg = savedFirmNeg,
             ClearBfc = clearedEdge,
             TrimTop = MarginTrimApplies(c, in v) && ((v.Ext.MarginTrim & 1) != 0 || (trimmedStart && pending)),
             TrimmedStart = trimmedStart,
@@ -1526,8 +1530,15 @@ public sealed partial class BlockLayoutEngine
     private double CollapsedTopMargin(Box c, double basis, double margin)
     {
         double p = _pos, n = _neg;
+        bool atStart = _quirks && AtQuirkyStart();
         for (int depth = 0; ; depth++)
         {
+            ref readonly ComputedValues v = ref c.Values;
+            if (atStart && QuirkyStart(in v))
+            {
+                margin = 0;
+            }
+
             if (margin > p)
             {
                 p = margin;
@@ -1537,7 +1548,6 @@ public sealed partial class BlockLayoutEngine
                 n = margin;
             }
 
-            ref readonly ComputedValues v = ref c.Values;
             if (depth >= MaxMarginChain || c.ChildLayout != ChildLayout.Block || EstablishesBfc(c, in v, false) || v.BorderTopWidth != 0 || BlockPad(v.PaddingTop, basis) != 0)
             {
                 break;

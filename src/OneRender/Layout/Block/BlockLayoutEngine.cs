@@ -192,6 +192,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // For a float: the margin run of the flow it sits in, set aside while its own content is laid out.
         public double SavedPos;
+        public double SavedFirmPos;
+        public double SavedFirmNeg;
         public double SavedNeg;
 
         // For a box with clearance whose top is still pending: the bottom edge of the floats it clears, in block-formatting-context coordinates.
@@ -355,7 +357,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _depth = 0;
         _depthReported = false;
         _sp = 0;
-        _pos = _neg = 0;
+        StrutClear();
         _bsp = 0;
         _floatCount = 0;
         _shapeCount = 0;
@@ -466,8 +468,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         _depth++;
-        double savedPos = _pos, savedNeg = _neg;
-        _pos = _neg = 0;
+        double savedPos = _pos, savedNeg = _neg, savedFirmPos = _firmPos, savedFirmNeg = _firmNeg;
+        StrutClear();
         int baseSp = _sp;
         // A relatively positioned table row or row group is the containing block of the absolute boxes in its cells (CSS2 §10.1).
         int inheritedCb = _cbOverride >= 0 ? _cbOverride : _sp > 0 ? _frames[_sp - 1].CbFrag : -1;
@@ -544,6 +546,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _lineTop = savedLines;
         _pos = savedPos;
         _neg = savedNeg;
+        _firmPos = savedFirmPos;
+        _firmNeg = savedFirmNeg;
         _depth--;
         return result;
     }
@@ -562,18 +566,6 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _frames[_sp++] = frame;
     }
 
-    private void StrutAdd(double margin)
-    {
-        if (margin > _pos)
-        {
-            _pos = margin;
-        }
-        else if (margin < _neg)
-        {
-            _neg = margin;
-        }
-    }
-
     /// <summary>
     /// CSS2 §8.3.1: ends the run of adjoining margins and returns the offset it adds before the next border edge. When the
     /// current frame (and the frames above its first non-pending ancestor) were still waiting for their top margin to be settled,
@@ -582,7 +574,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private double ResolveStrut()
     {
         double s = _pos + _neg;
-        _pos = _neg = 0;
+        StrutClear();
         int i = _sp - 1;
         if ((_frames[i].Flags & FrameFlags.TopPending) == 0)
         {

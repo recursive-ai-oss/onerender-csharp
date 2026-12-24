@@ -464,6 +464,9 @@ public sealed partial class BlockLayoutEngine
         f.NextChild = -1;
         _pos = e.Pos;
         _neg = e.Neg;
+        // Nothing is reused in quirks mode, where the two runs differ.
+        _firmPos = e.Pos;
+        _firmNeg = e.Neg;
         _hits++;
         // The record still describes the copy.
         f.MemoRec = false;
