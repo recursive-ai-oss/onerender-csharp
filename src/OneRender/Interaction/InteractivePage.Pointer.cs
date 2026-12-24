@@ -723,27 +723,12 @@ public sealed partial class InteractivePage
         ReturnToWindow();
         target = Renode(target);
 
-        // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.
+        // A finger's press has no default action yet: the mousedown that carries it comes after the finger lifts, and only for a tap
+        // (Pointer Events §11.3), so a contact that scrolls or is canceled leaves focus and caret alone. A slider follows the finger
+        // from the press.
         if (button == 0 && !mouseCanceled && !target.IsNull)
         {
-            // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
-            bool mayDrag = BeginDragCandidate(target, in p, out _);
-            target = Renode(target);
-            Node focusable = FocusableAncestorOrSelf(target);
-            _navigationStart = target;
-            outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
-            target = Renode(target);
-            _navigationStart = Renode(_navigationStart);
-            focusable = Renode(focusable);
-            outcome |= TemporalPointerDown(focusable.IsNull ? target : focusable, in p, default);
-            outcome |= BeginRangeDrag(target, in p, default);
-            target = Renode(target);
-            if (!mayDrag)
-            {
-                outcome |= EditPointerDown(target, in p, default);
-                outcome |= HostPointerDown(target, in p);
-                outcome |= PagePointerDown(target, in p);
-            }
+            outcome |= touchDown ? BeginRangeDrag(target, in p, default) : PressDefault(ref target, in p);
         }
 
         // UI Events §3.5 (contextmenu): the secondary button's menu request follows its press, whatever the press listeners did.
@@ -754,6 +739,37 @@ public sealed partial class InteractivePage
             {
                 outcome |= InputOutcome.DefaultPrevented;
             }
+        }
+
+        return outcome;
+    }
+
+    // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor or take focus away, then place the caret.
+    private InputOutcome PressDefault(ref Node target, in PointerInput p)
+    {
+        InputOutcome outcome = InputOutcome.None;
+        bool touch = IsTouch(in p);
+        // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
+        bool mayDrag = BeginDragCandidate(target, in p, out _);
+        target = Renode(target);
+        Node focusable = FocusableAncestorOrSelf(target);
+        _navigationStart = target;
+        outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+        target = Renode(target);
+        _navigationStart = Renode(_navigationStart);
+        focusable = Renode(focusable);
+        outcome |= TemporalPointerDown(focusable.IsNull ? target : focusable, in p, default);
+        if (!touch)
+        {
+            outcome |= BeginRangeDrag(target, in p, default);
+            target = Renode(target);
+        }
+
+        if (!mayDrag)
+        {
+            outcome |= EditPointerDown(target, in p, default);
+            outcome |= HostPointerDown(target, in p);
+            outcome |= PagePointerDown(target, in p);
         }
 
         return outcome;
@@ -794,6 +810,7 @@ public sealed partial class InteractivePage
         target = Renode(target);
         down = Renode(down);
 
+        InputOutcome tap = InputOutcome.None;
         if (touch && _touchMouse)
         {
             // Pointer Events §11.3: a tap that was not canceled is followed by the legacy mouse events, entering the element first.
@@ -807,7 +824,32 @@ public sealed partial class InteractivePage
                     FireMouseOnly("mousemove", true, true, target, in p, 0, default);
                     // The tap's press is replayed: the primary button is down for mousedown and up again for mouseup.
                     PointerInput pressed = p with { Buttons = MouseButtons.Primary };
-                    FireMouseOnly("mousedown", true, true, target, in pressed, _clickCount, default);
+                    if (!FireMouseOnly("mousedown", true, true, target, in pressed, _clickCount, default))
+                    {
+                        tap |= InputOutcome.DefaultPrevented;
+                    }
+                    else if (button == 0)
+                    {
+                        // As after a mouse's mousedown: edits of its listeners are applied, and the window has the focus again.
+                        if (_mutable is not null && HasPendingChanges)
+                        {
+                            FlushPending();
+                        }
+
+                        tap |= LeaveFrameFocusForPress(default);
+                        ReturnToWindow();
+                        target = Renode(target);
+                        // A tap on a slider sets its value and leaves the focus where it was, as in Chrome.
+                        if (!target.IsNull && !IsRange(target))
+                        {
+                            PointerInput press = pressed with { Action = PointerAction.Down };
+                            tap |= PressDefault(ref target, in press);
+                            // The finger is already up: nothing is left to drag a selection with.
+                            _dragEdit = _hostDrag = _pageDrag = false;
+                        }
+                    }
+
+                    target = Renode(target);
                     FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
                 }
 
@@ -815,6 +857,8 @@ public sealed partial class InteractivePage
                 down = Renode(down);
             }
         }
+
+        outcome |= tap;
 
         // Click goes to the nearest common inclusive ancestor of the press and release targets (UI Events, click).
         if (!down.IsNull && !touchEndCanceled && !dragged && !(touch && slot is { TouchCanceled: true }))
