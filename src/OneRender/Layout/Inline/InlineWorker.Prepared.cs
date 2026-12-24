@@ -19,6 +19,45 @@ internal sealed partial class InlineWorker
 
     internal Dictionary<int, PreparedParagraph>? Prepared { get; set; }
 
+    // Where the fragments of kept paragraphs' lines are copied to; set with Prepared.
+    internal FragmentTree? Lines { get; set; }
+
+    // A paragraph laid out more than this often at other widths or places keeps no further copy of its lines.
+    private const int MaxCopies = 3;
+
+    // The lines of a kept paragraph follow from its width and the place of its content box when no float is beside it and no line limit
+    // or balancing applies. The same request again, as when flex or grid places what it measured, copies the fragments of the last time.
+    private InlineLayoutResult LayoutKept(in InlineLayoutRequest request)
+    {
+        if (Prepared is null || Lines is null || !request.NoFloats || request.HasLineLimit || request.NoBalance
+            || !Prepared.TryGetValue(_container.Index, out PreparedParagraph? p) || _out.FirstChildOf(_parent.Index) >= 0)
+        {
+            return LayoutLines(in request);
+        }
+
+        if (p.Copy >= 0 && p.Width == request.AvailableWidth && p.Left == request.ContentLeft && p.Top == request.ContentTop)
+        {
+            _out.CopyDescendantsAnew(Lines, p.Copy, _parent.Index);
+            return p.Result;
+        }
+
+        InlineLayoutResult result = LayoutLines(in request);
+        if (p.Copies < MaxCopies)
+        {
+            p.Copies++;
+            // A tree has one root: the copies hang off the first.
+            Fragment root = Lines.CountInternal == 0 ? Lines.AddBox(default, _container, default) : new Fragment(Lines, 0);
+            p.Copy = Lines.AddBox(root, _container, default).Index;
+            Lines.CopyDescendants(_out, _parent.Index, p.Copy);
+            p.Width = request.AvailableWidth;
+            p.Left = request.ContentLeft;
+            p.Top = request.ContentTop;
+            p.Result = result;
+        }
+
+        return result;
+    }
+
     private bool TryLoadPrepared()
     {
         if (Prepared is null || !Prepared.TryGetValue(_container.Index, out PreparedParagraph? p) || p.Edits != _boxes.StyleEdits)
@@ -136,6 +175,11 @@ internal sealed partial class InlineWorker
     internal sealed class PreparedParagraph
     {
         public int Edits, Chars, Raws, Elems, ParaLevel;
+
+        // The lines of one request and what it returned.
+        public int Copy = -1, Copies;
+        public double Width, Left, Top;
+        public InlineLayoutResult Result;
         public char[] T = [];
         public int[] Src = [], Boxes = [], Depths = [];
         public float[] Asp = [];

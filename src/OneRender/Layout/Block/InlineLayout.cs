@@ -83,6 +83,9 @@ public readonly struct InlineLayoutRequest
     // The record of this paragraph's last layout and the fragment tree that layout is in, or null when the paragraph must be laid out whole.
     internal HardLineMemo? HardLines { get; init; }
 
+    // No float is beside the paragraph or waiting for its place, so the lines take nothing from the exclusions.
+    internal bool NoFloats { get; init; }
+
     internal FragmentTree? PreviousTree { get; init; }
 
     /// <summary>While a line-clamp container's height is re-probed with balancing, the number of lines still to be kept: only those are balanced. 0 means all of the content.</summary>

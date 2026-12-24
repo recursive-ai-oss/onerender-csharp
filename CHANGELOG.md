@@ -21,6 +21,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
 
+### Changed
+
+- A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
+
 ## [1.12.0] - 2026-12-23
 
 - Moves to OneHtml 1.13.0.
