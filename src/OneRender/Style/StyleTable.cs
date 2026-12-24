@@ -100,6 +100,24 @@ public sealed class StyleTable
     /// <summary>Creates a table whose row 0 is the initial style.</summary>
     public StyleTable() => _rows[0] = ComputedValues.Initial;
 
+    // A page built again starts with room for the rows the page before held: growing a long table by doubling allocates it twice over.
+    internal StyleTable(int expectedRows)
+    {
+        int n = Math.Clamp(expectedRows + (expectedRows / 8) + 8, 64, MaxStyles);
+        if (n > _rows.Length)
+        {
+            Array.Resize(ref _rows, n);
+            Array.Resize(ref _sameHash, n);
+            Array.Resize(ref _gen, n);
+            Array.Resize(ref _hash, n);
+            Array.Resize(ref _private, n);
+            Array.Resize(ref _mark, n);
+            Array.Resize(ref _used, n);
+        }
+
+        _rows[0] = ComputedValues.Initial;
+    }
+
     /// <summary>True once any row has a <c>writing-mode</c> other than <c>horizontal-tb</c>; layout skips the frame views while it is false.</summary>
     internal bool HasVertical { get; private set; }
 

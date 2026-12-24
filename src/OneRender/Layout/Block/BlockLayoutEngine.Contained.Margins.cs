@@ -37,7 +37,7 @@ public sealed partial class BlockLayoutEngine
 
             Insets border = tree.BorderOf(f), padding = tree.PaddingOf(f);
             if ((top ? border.Top + padding.Top : border.Bottom + padding.Bottom) != 0
-                || (!top && (v.Height.Kind != LengthKind.Auto || !(v.MinHeight.Kind == LengthKind.Auto || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value == 0)))))
+                || (!top && v.Height.Kind != LengthKind.Auto))
             {
                 return true;
             }

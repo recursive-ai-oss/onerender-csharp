@@ -26,20 +26,46 @@ public sealed partial class HtmlFrontEnd
         int count = _tree.Count;
         for (int i = 0; i < count; i++)
         {
-            if (_tree.IsFreeSlot(i) || (StyledNodeKind)_tree.KindOf(i) != StyledNodeKind.Element || _tree.HasFirstLine(i))
-            {
-                continue;
-            }
-
-            Node node = NodeOfStyled(styles, i);
-            if (node.IsNull || !node.IsElement || styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is null)
-            {
-                continue;
-            }
-
-            _tree.HasSplitText = true;
-            AssignFirstLine(styles, i, default);
+            ApplyFirstLine(styles, i);
         }
+    }
+
+    // The same for one new subtree, outer elements before inner ones.
+    private void ApplyFirstLinesUnder(DocumentStyles styles, int root)
+    {
+        for (int i = root; i >= 0;)
+        {
+            ApplyFirstLine(styles, i);
+            int next = _tree.FirstChildOf(i);
+            while (next < 0 && i != root)
+            {
+                next = _tree.NextSiblingOf(i);
+                if (next < 0)
+                {
+                    i = _tree.ParentOf(i);
+                }
+            }
+
+            i = next;
+        }
+    }
+
+    private void ApplyFirstLine(DocumentStyles styles, int i)
+    {
+        if (_tree.IsFreeSlot(i) || (StyledNodeKind)_tree.KindOf(i) != StyledNodeKind.Element || _tree.HasFirstLine(i))
+        {
+            return;
+        }
+
+        Node node = NodeOfStyled(styles, i);
+        ComputedStyle? line = node.IsNull || !node.IsElement ? null : styles.GetPseudoStyle(node, PseudoElementKind.FirstLine);
+        if (line is null)
+        {
+            return;
+        }
+
+        _tree.AddLineOwner(i, styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter), line);
+        AssignFirstLine(styles, i, default);
     }
 
     // Walks down the chain of containers whose first line is the same line (a block whose first in-flow child is a block, and so on), giving

@@ -39,17 +39,6 @@ public sealed partial class DisplayList
     internal bool ReadsAroundRegion { get; private set; }
     private int _count;
 
-    // A list of a paged document's content records which page each item belongs to: the pages lie side by side, and what is wider than
-    // its page reaches into the regions of others, where it must not be drawn again.
-    private int[]? _itemPages;
-
-    // The page of the items added from now on, -1 for none.
-    internal int Page { get; set; } = -1;
-
-    internal void TrackPages() => _itemPages ??= new int[64];
-
-    internal int PageOf(int index) => _itemPages is null ? -1 : _itemPages[index];
-
     internal float[] _num = new float[512];
     internal int _numCount;
 
@@ -127,8 +116,6 @@ public sealed partial class DisplayList
     public void Clear()
     {
         _count = 0;
-        _itemPages = null;
-        Page = -1;
         _numCount = 0;
         _verbCount = 0;
         _coordCount = 0;
@@ -149,6 +136,7 @@ public sealed partial class DisplayList
         _requiredMinor = 0;
         ReadsAroundRegion = false;
         IdSalt = 0;
+        Clashes = 0;
         FrameSerial = 0;
     }
 
@@ -169,6 +157,31 @@ public sealed partial class DisplayList
     {
         index = Find(id.Value);
         return index >= 0;
+    }
+
+    /// <summary>
+    /// Set while the painter fills the list: two of its items asking for one id is then the engine's fault, and the later one takes a free id
+    /// instead of the paint failing.
+    /// </summary>
+    internal bool RemapClashes { get; set; }
+
+    /// <summary>
+    /// How many ids had to be replaced since the list was last cleared. A list with any is only ever painted in full again, never patched.
+    /// </summary>
+    internal int Clashes { get; private set; }
+
+    // A free id in place of a taken one. The counter only rises, so many items asking for one id do not search past each other again, and the
+    // same page gets the same ids at every full paint.
+    internal ItemId Unclashed(ItemId id)
+    {
+        ulong value = id.Value;
+        do
+        {
+            value = unchecked(value + ((ulong)(uint)++Clashes << 32));
+        }
+        while (value == 0 || Find(value) >= 0);
+
+        return new ItemId(value);
     }
 
     // Whether an id the painter is about to use (before the frame's salt is applied) is already taken.

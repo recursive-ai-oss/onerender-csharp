@@ -168,7 +168,6 @@ public static class HtmlPdf
             PageGeometry g = p.Geometry;
             // A page-orientation in the document's @page turns that page; otherwise the page option's turn applies (ISO 32000-2 7.7.3.3 /Rotate).
             var ps = new PdfPageSetup(g.Width, g.Height, g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft) { Rotation = g.Rotation != 0 ? g.Rotation : setup.Rotation };
-            writer.PageIndex = i;
             writer.AddPage(list, ps, p.ContentRegion, doc.GetPageLayer(i, cancellationToken), cancellationToken);
             for (; next < doc.Destinations.Count && doc.Destinations[next].PageIndex == i; next++)
             {

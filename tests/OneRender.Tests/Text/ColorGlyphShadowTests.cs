@@ -41,4 +41,15 @@ public class ColorGlyphShadowTests
         (int r, int g, int b, _) = Px(img, 50, 180);
         Assert.True(b > 150 && r < 100 && g < 100, $"centre {r},{g},{b}");
     }
+
+    // Each shadow of a colour glyph is several items of the display list, and no two shadows may share an id.
+    [Theory]
+    [InlineData("0 110px 0 rgb(0,0,255), 0 0 0 red")]
+    [InlineData("0 110px 2px rgb(0,0,255), 0 0 2px red, 1px 0 0 red, 2px 0 2px red, 3px 0 0 red, 4px 0 0 red")]
+    public void SeveralShadowsAreAllDrawn(string shadows)
+    {
+        RgbaImage img = Render("text-shadow:" + shadows);
+        (int r, int g, int b, _) = Px(img, 50, 180);
+        Assert.True(b > 150 && r < 100 && g < 100, $"centre {r},{g},{b}");
+    }
 }

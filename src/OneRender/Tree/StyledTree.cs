@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Css;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 
@@ -174,6 +175,7 @@ public sealed partial class StyledTree : IStyleHolder
         _foreignTail.Clear();
         _firstLine.Clear();
         _firstLineBackground.Clear();
+        _lineOwners.Clear();
         _lang.Clear();
         _partOwner.Clear();
         _partHosts.Clear();
@@ -800,6 +802,13 @@ public sealed partial class StyledTree : IStyleHolder
             _columnIndex.Remove(i);
         }
 
+        if (_lineOwners.Count > 0 || _firstLine.Count > 0)
+        {
+            _lineOwners.Remove(i);
+            _firstLine.Remove(i);
+            _firstLineBackground.Remove(i);
+        }
+
         _textStart[i] = 0;
         _textLength[i] = 0;
         _replaced[i] = 0;
@@ -898,7 +907,6 @@ public sealed partial class StyledTree : IStyleHolder
     // so the source text node still maps to the text that follows the letter.
     internal void SplitFirstLetter(int t, int start, int length, StyleId letterStyle, bool generated)
     {
-        HasSplitText = true;
         if (generated)
         {
             // ::before and ::after hold their string themselves; it moves into children so the letter can be a box of its own.
@@ -941,7 +949,6 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         SetText(t, whole.AsSpan(start + length));
-        HasSplitText = true;
     }
 
     private readonly Dictionary<int, int> _firstLine = [];
@@ -960,13 +967,37 @@ public sealed partial class StyledTree : IStyleHolder
     internal void SetFirstLine(int i, StyleId style)
     {
         _firstLine[i] = style.Index;
-        HasSplitText = true;
     }
 
     /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
     internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
-    /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
+    // The elements that asked for a ::first-line or ::first-letter rule when they were built, with what the rules said then. What is split or styled apart for one of
+    // them is inside its subtree, so a change anywhere else can be applied in place.
+    private readonly Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> _lineOwners = [];
+
+    internal bool HasLineSplit => _lineOwners.Count > 0;
+
+    internal void AddLineOwner(int i, ComputedStyle? letter, ComputedStyle? line) => _lineOwners[i] = (letter, line);
+
+    internal Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> LineOwners => _lineOwners;
+
+    /// <summary>The highest node at or above <paramref name="i"/> that has a first-line or first-letter rule, or -1.</summary>
+    internal int OutermostLineOwner(int i)
+    {
+        int found = -1;
+        for (; i >= 0 && _lineOwners.Count > 0; i = ParentOf(i))
+        {
+            if (_lineOwners.ContainsKey(i))
+            {
+                found = i;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>True when a text node was split into parts while building (pictures in generated content, scroll parts), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText
     {
         get => _hasSplitText;
@@ -986,7 +1017,7 @@ public sealed partial class StyledTree : IStyleHolder
     internal bool HasMarkerText { get; set; }
 
     /// <summary>True when something the in-place restyle and text paths do not track was made while building: split text or marker text.</summary>
-    internal bool HasUntrackedText => _hasSplitText || HasMarkerText;
+    internal bool HasUntrackedText => _hasSplitText || HasLineSplit || HasMarkerText;
 
     /// <summary>Records that scroll parts (buttons, groups, markers) are what keeps edits from being applied in place. Keeps that distinction only while nothing else split the text.</summary>
     internal void NoteScrollPartsSplit()

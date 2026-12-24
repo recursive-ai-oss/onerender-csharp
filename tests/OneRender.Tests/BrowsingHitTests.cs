@@ -46,4 +46,38 @@ public class BrowsingHitTests
         OneRender.Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, id));
         return Ix.At(p, r.X + 10, r.Y + 10);
     }
+
+    // CSS2 Appendix E: nothing of a stacking context is painted under its background, also when a clip above it sends a fixed box outside.
+    [Theory]
+    [InlineData("<style>body{position:fixed;inset:0;overflow:hidden}</style>", "")]
+    [InlineData("<style>body{position:relative;overflow:hidden;height:300px}</style>", "")]
+    [InlineData("", "overflow:hidden;height:300px")]
+    public void AFixedDialogStaysAboveTheBackdropItIsIn(string style, string outer)
+    {
+        InteractivePage p = Ix.Page(
+            style + "<div style='" + outer + "'><div id=back style='position:fixed;inset:0;z-index:999999;background:rgb(100,100,100)'>" +
+            "<div style='position:fixed;left:40px;top:100px;width:200px;height:100px;background:rgb(255,255,255)'><a id=agree style='display:flex;height:40px'>Agree</a></div></div></div>");
+        Assert.Equal("agree", Ix.At(p, 60, 120));
+        Assert.Equal("back", Ix.At(p, 10, 10));
+        AssertWhite(p, 200, 180);
+    }
+
+    // The box keeps the order of the stacking context it is in: a later context with a higher z-index stays on top.
+    [Fact]
+    public void AFixedBoxThatLeavesAClipKeepsTheOrderOfItsContext()
+    {
+        InteractivePage p = Ix.Page(
+            "<div style='overflow:hidden;height:20px'><div style='position:relative;z-index:5'><div id=low style='position:fixed;z-index:100;left:0;top:100px;width:100px;height:100px'></div></div></div>" +
+            "<div id=high style='position:fixed;z-index:10;left:50px;top:100px;width:100px;height:100px'></div>");
+        Assert.Equal("low", Ix.At(p, 20, 150));
+        Assert.Equal("high", Ix.At(p, 70, 150));
+    }
+
+    private static void AssertWhite(InteractivePage p, int x, int y)
+    {
+        var list = new OneRender.Painting.DisplayList();
+        new OneRender.Painting.Painter().Paint(p.Page.Fragments, list, new OneRender.Painting.PaintOptions(400, 300));
+        OneRender.Image.RgbaImage img = OneRender.Image.DisplayListRasterizer.Render(list, 400, 300);
+        Assert.Equal(255, img.Pixels[((y * img.Width) + x) * 4]);
+    }
 }

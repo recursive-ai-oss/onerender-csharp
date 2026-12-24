@@ -414,6 +414,11 @@ public sealed partial class HtmlFrontEnd
             RunFrames(styles, 0, cancellationToken);
         }
 
+        if (idx >= 0)
+        {
+            ApplyFirstLinesUnder(styles, idx);
+        }
+
         _pendingForeign = null;
         _popupParent = -1;
         ulong touched = _gc?.EndCounting(outer) ?? 0;

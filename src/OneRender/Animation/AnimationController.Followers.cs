@@ -236,8 +236,10 @@ internal sealed partial class AnimationController
     private bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
     {
         byte kind = tree.KindOf(d);
-        // A list marker inherits from its item like any child (CSS Lists 3 section 3.1), so an animated list-style-type reaches it.
-        if (kind != (byte)StyledNodeKind.Element && kind != (byte)StyledNodeKind.Text && kind != (byte)StyledNodeKind.Marker)
+        // Every styled child inherits from its parent: elements and text, but also ::before, ::after, ::marker (CSS Pseudo-Elements 4
+        // section 3, CSS Lists 3 section 3.1) and the parts the engine makes for a control.
+        // A custom property is resolved again only for elements (ApplyCustomFollowers), so an effect on one leaves generated boxes alone.
+        if (e.CustomDriven && kind != (byte)StyledNodeKind.Element && kind != (byte)StyledNodeKind.Text && kind != (byte)StyledNodeKind.Marker)
         {
             return false;
         }
@@ -245,12 +247,12 @@ internal sealed partial class AnimationController
         ref readonly ComputedValues v = ref table[tree.StyleOf(d)];
         // A descendant with animations, or with a running transition, writes its own row. One that only declares transitions still inherits,
         // except for a property a transition of its own would ease; visibility shows as soon as either end is visible, so it is taken at once.
-        if (kind == (byte)StyledNodeKind.Element && (v.HasAnimations || (_effects.TryGetValue(KeyOf(tree, d), out ElementEffects? own) && (!own.HasRow || e.CustomDriven || Touches(own, inherited)))))
+        if (IsAnimatable(kind) && (v.HasAnimations || (_effects.TryGetValue(KeyOf(tree, d), out ElementEffects? own) && (!own.HasRow || e.CustomDriven || Touches(own, inherited)))))
         {
             return false;
         }
 
-        if (kind == (byte)StyledNodeKind.Element && HasTransitionsConfigured(in v))
+        if (IsAnimatable(kind) && HasTransitionsConfigured(in v))
         {
             foreach (PropertyId id in inherited)
             {
