@@ -142,7 +142,9 @@ internal sealed class FormStateFeed
                 Add(box, m, FormStateKind.UserInteracted, held.GetUserInteracted(n));
                 Add(box, m, FormStateKind.PopoverOpen, held.GetPopoverOpen(n));
                 Add(box, m, FormStateKind.Modal, held.GetModal(n));
-                if (held.GetModal(n) == true || held.GetPopoverOpen(n) == true)
+                bool? fullscreen = doc.GetFormState(m, FormStateKind.Fullscreen);
+                Add(box, m, FormStateKind.Fullscreen, fullscreen);
+                if (fullscreen == true || held.GetModal(n) == true || held.GetPopoverOpen(n) == true)
                 {
                     _raised.Add(m);
                 }
@@ -216,7 +218,7 @@ internal sealed class FormStateFeed
                     continue;
                 }
 
-                if (c.Value == true && c.Kind is FormStateKind.Modal or FormStateKind.PopoverOpen)
+                if (c.Value == true && c.Kind is FormStateKind.Modal or FormStateKind.PopoverOpen or FormStateKind.Fullscreen)
                 {
                     _raised.Add(m);
                 }
