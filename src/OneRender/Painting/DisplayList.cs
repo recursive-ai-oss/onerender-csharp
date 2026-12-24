@@ -149,6 +149,7 @@ public sealed partial class DisplayList
         _requiredMinor = 0;
         ReadsAroundRegion = false;
         IdSalt = 0;
+        Clashes = 0;
         FrameSerial = 0;
     }
 
@@ -169,6 +170,31 @@ public sealed partial class DisplayList
     {
         index = Find(id.Value);
         return index >= 0;
+    }
+
+    /// <summary>
+    /// Set while the painter fills the list: two of its items asking for one id is then the engine's fault, and the later one takes a free id
+    /// instead of the paint failing.
+    /// </summary>
+    internal bool RemapClashes { get; set; }
+
+    /// <summary>
+    /// How many ids had to be replaced since the list was last cleared. A list with any is only ever painted in full again, never patched.
+    /// </summary>
+    internal int Clashes { get; private set; }
+
+    // A free id in place of a taken one. The counter only rises, so many items asking for one id do not search past each other again, and the
+    // same page gets the same ids at every full paint.
+    internal ItemId Unclashed(ItemId id)
+    {
+        ulong value = id.Value;
+        do
+        {
+            value = unchecked(value + ((ulong)(uint)++Clashes << 32));
+        }
+        while (value == 0 || Find(value) >= 0);
+
+        return new ItemId(value);
     }
 
     // Whether an id the painter is about to use (before the frame's salt is applied) is already taken.

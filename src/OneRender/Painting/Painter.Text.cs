@@ -639,6 +639,11 @@ public sealed partial class Painter
         }
     }
 
+    // What tells the items around one colour shadow apart from the run that names it. Only the top byte differs: the low bits are the shadow's
+    // place in text-shadow, so changing those would give one shadow the ids of another.
+    private const ulong ShadowBlurId = 0x5D00000000000000UL, ShadowMaskId = 0x5900000000000000UL,
+        ShadowLayerId = 0x5700000000000000UL, ShadowFillId = 0x5400000000000000UL;
+
     // CSS Text Decoration 4 section 4: a text shadow is the glyphs' shape in the shadow color, whatever colors the glyphs themselves have. A colour
     // glyph is drawn as the coverage of a mask, and the shadow color fills the mask, so overlapping layers do not add up and a bitmap glyph (whose
     // pixels the backend draws) gets the same silhouette as one built of paints. The blur (a standard deviation of half the radius) is a filter over it.
@@ -652,13 +657,13 @@ public sealed partial class Painter
         int before = _scopes;
         if (blur > 0f)
         {
-            _list.PushFilter(new ItemId(unchecked(id.Value ^ 0x5D00000000000001UL)), [new FilterOp(FilterOpKind.Blur, Math.Min(blur, 1e6f) / 2f)]);
+            _list.PushFilter(new ItemId(unchecked(id.Value ^ ShadowBlurId)), [new FilterOp(FilterOpKind.Blur, Math.Min(blur, 1e6f) / 2f)]);
             _scopes++;
         }
 
-        _list.PushMask(new ItemId(unchecked(id.Value ^ 0x5D00000000000002UL)));
+        _list.PushMask(new ItemId(unchecked(id.Value ^ ShadowMaskId)));
         _scopes++;
-        _list.PushMaskLayer(new ItemId(unchecked(id.Value ^ 0x5D00000000000003UL)), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+        _list.PushMaskLayer(new ItemId(unchecked(id.Value ^ ShadowLayerId)), MaskLayerMode.Alpha, MaskCompositeOp.Add);
         _scopes++;
         DrawRun(id, in run, ox, oy, new PaintColor(0, 0, 0, 1), count, text, 0f, firstGlyph);
         _list.PopMaskLayer();
@@ -672,7 +677,7 @@ public sealed partial class Painter
             x1 = Math.Max(x1, _gx[i]);
         }
 
-        _list.FillRect(new ItemId(unchecked(id.Value ^ 0x5D00000000000004UL)), new RectF(ox + x0 - em, oy - (1.6f * em), (x1 - x0) + (3f * em), 2.4f * em), OneRender.Painting.Paint.FromColor(color));
+        _list.FillRect(new ItemId(unchecked(id.Value ^ ShadowFillId)), new RectF(ox + x0 - em, oy - (1.6f * em), (x1 - x0) + (3f * em), 2.4f * em), OneRender.Painting.Paint.FromColor(color));
         _list.PopMask();
         _scopes--;
         if (_scopes > before)

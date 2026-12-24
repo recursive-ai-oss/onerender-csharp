@@ -75,7 +75,7 @@ A backend walks the items once in order, keeping its own stacks (see [Writing a 
 
 Every item except a pop has an `ItemId` (a `ulong`, zero reserved) chosen by **whoever paints the item**. The contract:
 
-- Ids are unique within one list; adding a duplicate or zero id throws `DisplayListException`.
+- Ids are unique within one list; adding a duplicate or zero id throws `DisplayListException`. A paint by the engine never fails for a duplicate: the later item takes a free id, and the next paint of that list is a full one.
 - Repainting an unchanged box emits the **same id**. That is what lets damage tell "unchanged" from "removed and added", and lets a backend keep a resource (a GPU texture, a PDF XObject) per id.
 - Ids carry no order and no meaning to the list. `ItemId.Of(owner, part, sub)` packs `owner << 32 | part << 16 | sub` as a convention: one owner number per box or text run, one part per thing it paints (background layers, border, shadow, text fragments), one sub-index per repeat.
 - A push item has an id of its own and so does a tag; patching addresses a transform or group by its id.

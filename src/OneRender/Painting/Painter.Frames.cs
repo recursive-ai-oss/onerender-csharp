@@ -95,6 +95,7 @@ public sealed partial class Painter
         _tree = fragments;
         _boxes = fragments.Boxes;
         _list = list;
+        _list.RemapClashes = true;
         _images = _journalOptions.Images;
         _fonts = _journalOptions.Fonts;
         _frames = _journalOptions.Frames;
@@ -120,6 +121,7 @@ public sealed partial class Painter
             _repaintingFrames = false;
             _tree = null!;
             _boxes = null!;
+            list.RemapClashes = false;
             _list = null!;
         }
     }
