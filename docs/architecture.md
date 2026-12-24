@@ -477,7 +477,10 @@ fragmentainer. Breaking never feeds back into inline layout, because every fragm
   one line sit side by side, so a break is offered only where no item spans it, and the strip cut then splits each item that crosses
   it. Reversed flex containers are walked in block order. Page names are ignored inside flex and grid containers. Table rows break
   between rows; the places inside a row (its cells' lines, and empty cells) are used only as a last resort, when the row is taller than
-  the fragmentainer, so a row that fits the next page moves whole. An empty box with a height has no break points but may be cut
+  the fragmentainer, so a row that fits the next page moves whole. Where every cell of a row holds only lines and blocks in normal
+  flow that grow with their content, the row is cut only in the room no cell has content in. A row with anything else in it (a float, a
+  positioned or clipped box, a replaced element, a box of a set height, a nested table, a cell spanning rows) may also be cut in the
+  empty room of any one cell, because such content can be taller than a page and hold no break point. An empty box with a height has no break points but may be cut
   anywhere when it is what does not fit (the "break anywhere" last resort of §4.4, applied to boxes that have nothing in them).
 - **Break values** (§3). `break-before` and `break-after` on the first and last in-flow child propagate to the parent chain (§3.1.1),
   and the values at a break point combine. A forced value (`column` in columns, the page values in pages) forces the break and
