@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
