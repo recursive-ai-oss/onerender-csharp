@@ -196,33 +196,40 @@ internal sealed partial class Rasterizer : IDisposable
     /// <summary>Copies the part of the canvas that starts at (<paramref name="left"/>, <paramref name="top"/>) over the whole of <paramref name="target"/>.</summary>
     public void CopyOut(RgbaImage target, int left, int top) => CopyRows(left, top, target.Width, target.Height, target.Pixels, 0, target.Width * 4);
 
+    private const int CopyPixels = 1 << 16;
+
     // A rectangle of the canvas into RGBA bytes, the first row at `offset` and the next ones `stride` apart.
     private void CopyRows(int left, int top, int width, int height, byte[] into, int offset, int stride)
     {
-        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(width);
+        // Every read of the canvas allocates a little, so rows are read in runs of up to CopyPixels, not one at a time.
+        int rows = Math.Max(1, CopyPixels / width);
+        Rgba32[] band = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(width * rows);
         try
         {
-            for (int y = 0; y < height; y++)
+            for (int y = 0; y < height; y += rows)
             {
-                _root.CopyTo<Rgba32>(row.AsSpan(0, width), new ImageRect(left, top + y, width, 1));
-                int o = offset + (y * stride);
-                for (int x = 0; x < width; x++)
+                int count = Math.Min(rows, height - y);
+                _root.CopyTo<Rgba32>(band.AsSpan(0, width * count), new ImageRect(left, top + y, width, count));
+                for (int row = 0; row < count; row++)
                 {
-                    Rgba32 p = row[x];
-                    into[o++] = p.R;
-                    into[o++] = p.G;
-                    into[o++] = p.B;
-                    into[o++] = p.A;
+                    int o = offset + ((y + row) * stride);
+                    foreach (Rgba32 p in band.AsSpan(row * width, width))
+                    {
+                        into[o++] = p.R;
+                        into[o++] = p.G;
+                        into[o++] = p.B;
+                        into[o++] = p.A;
+                    }
                 }
             }
         }
         finally
         {
-            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(band);
         }
     }
 
-    // The three copies below go a row at a time through a pooled buffer. A buffer of the whole surface for every drawn region lands on the large
+    // The copies below go a few rows at a time through a pooled buffer. A buffer of the whole surface for every drawn region lands on the large
     // object heap, and the full collections that empties it with stop a viewer for a long time.
     public void LoadPixels(RgbaImage surface)
     {
@@ -968,37 +975,121 @@ internal sealed partial class Rasterizer : IDisposable
             return;
         }
 
-        PathBuilder pb = new();
-        GlyphSink sink = new(pb);
+        // Where every glyph lands decides its outline: with the face and size it is the key the built paths are kept under.
+        PlacedGlyph[] placed = System.Buffers.ArrayPool<PlacedGlyph>.Shared.Rent(ids.Length);
+        try
+        {
+            ReadOnlySpan<float> xs = run.X, ys = run.Y;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                SnapGlyphOrigin(run.OriginX + xs[i], run.OriginY + ys[i], out float x, out float y);
+                placed[i] = new PlacedGlyph(ids[i], x, y);
+            }
+
+            ReadOnlySpan<PlacedGlyph> glyphs = placed.AsSpan(0, ids.Length);
+            Brush brush = SolidBrush(run.Color);
+            // A font with SVG glyphs draws some of them between the outlines, so its runs are built each time.
+            bool keep = !svgFont && ids.Length <= GlyphPathCache.MaxGlyphs;
+            GlyphRunKey key = default;
+            int hash = 0;
+            GlyphPaths? paths = null;
+            if (keep)
+            {
+                key = new GlyphRunKey(GlyphPathCache.FaceId(face), scale, run.SyntheticBold ? run.BoldExtra : 0f, run.SyntheticBold, run.Blur > 0f, false);
+                hash = GlyphPathCache.Hash(in key, glyphs);
+                paths = GlyphPathCache.Find(hash, in key, glyphs);
+            }
+
+            if (paths is null)
+            {
+                paths = BuildGlyphs(in run, face, scale, svgFont, glyphs, brush, out long pathBytes);
+                if (keep)
+                {
+                    GlyphPathCache.Store(hash, in key, glyphs, paths, pathBytes);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < paths.Batches.Length - 1; i++)
+                {
+                    DrawPath(brush, paths.Batches[i], IntersectionRule.NonZero);
+                }
+            }
+
+            if (paths.Batches.Length == 0)
+            {
+                return;
+            }
+
+            Path path = paths.Batches[^1];
+            if (run.Blur > 0f)
+            {
+                // A text shadow: the glyph shapes blurred into a coverage mask, as box shadows are (Text Decoration 4 / Backgrounds 3 §7.2).
+                float sigma = Math.Min(run.Blur * 0.5f * _dpr, MaxSigma);
+                int margin = (int)MathF.Ceiling(3f * sigma);
+                RectI region = LayerRegion(it.LocalBounds.Transform(_ctm), margin);
+                if (region.IsEmpty)
+                {
+                    return;
+                }
+
+                Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+                if (!PayForBlurredShape(region))
+                {
+                    return;
+                }
+
+                byte[] mask = BlurredMask(region, sigma, white: false, path, _ctm);
+                FillMask(run.Color, mask, region, clip);
+                return;
+            }
+
+            DrawPath(brush, path, IntersectionRule.NonZero);
+            if (paths.Bold is Path bold)
+            {
+                DrawPath(brush, bold, IntersectionRule.NonZero);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<PlacedGlyph>.Shared.Return(placed);
+        }
+    }
+
+    // Builds the outlines of a run, filling each batch but the last as it is closed; the caller fills the last one and the bold copy.
+    private GlyphPaths BuildGlyphs(in GlyphRunView run, FontFace face, float scale, bool svgFont, ReadOnlySpan<PlacedGlyph> glyphs, Brush brush, out long pathBytes)
+    {
+        GlyphSink sink = GlyphSink.Take();
+        PathBuilder pb = sink.Builder;
+        List<Path>? batches = null;
         OneFont.FontMetrics fm = face.Metrics;
         float ascentUnits = fm.Ascender, descentUnits = -fm.Descender;
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
-        Brush solid = Brush.Solid(ToRgba(run.Color));
         // Glyphs that overlap are composited one after the other, as a browser draws them, rather than as one union: where joined letters
         // of a cursive script overlap, the edge pixels then come out the same whether the letters share a run or sit in neighbouring runs.
         // Glyphs that merely touch (a monospaced test font's boxes) stay in one path.
         float bx0 = float.PositiveInfinity, bx1 = float.NegativeInfinity, by0 = float.PositiveInfinity, by1 = float.NegativeInfinity;
-        for (int i = 0; i < ids.Length; i++)
+        for (int i = 0; i < glyphs.Length; i++)
         {
-            if (ids[i] == 0)
+            PlacedGlyph g = glyphs[i];
+            if (g.Id == 0)
             {
                 continue; // .notdef is never drawn: a character no face has keeps its advance and shows nothing, as in the PDF output
             }
 
-            if (svgFont && DrawSvgGlyph(in run, face, ids[i], xs[i], ys[i]))
+            if (svgFont && DrawSvgGlyph(in run, face, g.Id, xs[i], ys[i]))
             {
                 continue;
             }
 
-            GlyphOutline outline = face.GetOutline(ids[i]);
+            GlyphOutline outline = face.GetOutline(g.Id);
             if (outline.IsEmpty)
             {
                 continue;
             }
 
             // Font units have y up; the screen has y down.
-            SnapGlyphOrigin(run.OriginX + xs[i], run.OriginY + ys[i], out float originX, out float baseline);
-            Matrix3x2 m = new(scale, 0, 0, -scale, originX, baseline);
+            Matrix3x2 m = new(scale, 0, 0, -scale, g.X, g.Y);
             sink.BeginMeasure();
             outline.Write(sink, m);
             sink.EndMeasure();
@@ -1007,14 +1098,11 @@ internal sealed partial class Rasterizer : IDisposable
                 Path batch = pb.Build();
                 if (!batch.IsEmpty)
                 {
-                    DrawPath(solid, batch, IntersectionRule.NonZero);
+                    DrawPath(brush, batch, IntersectionRule.NonZero);
+                    (batches ??= []).Add(batch);
                 }
 
-                pb = new PathBuilder();
-                sink = new GlyphSink(pb);
-                sink.BeginMeasure();
-                outline.Write(sink, m);
-                sink.EndMeasure();
+                pb.Clear();
                 bx0 = float.PositiveInfinity;
                 bx1 = float.NegativeInfinity;
                 by0 = float.PositiveInfinity;
@@ -1025,68 +1113,63 @@ internal sealed partial class Rasterizer : IDisposable
             bx1 = Math.Max(bx1, sink.MaxX);
             by0 = Math.Min(by0, sink.MinY);
             by1 = Math.Max(by1, sink.MaxY);
-            sink.SetZones(baseline, ascentUnits * scale, descentUnits * scale);
+            sink.SetZones(g.Y, ascentUnits * scale, descentUnits * scale);
             outline.Write(sink, m);
         }
 
         Path path = pb.Build();
-        if (path.IsEmpty)
-        {
-            return;
-        }
-
-        if (run.Blur > 0f)
-        {
-            // A text shadow: the glyph shapes blurred into a coverage mask, as box shadows are (Text Decoration 4 / Backgrounds 3 §7.2).
-            float sigma = Math.Min(run.Blur * 0.5f * _dpr, MaxSigma);
-            int margin = (int)MathF.Ceiling(3f * sigma);
-            RectI region = LayerRegion(it.LocalBounds.Transform(_ctm), margin);
-            if (region.IsEmpty)
-            {
-                return;
-            }
-
-            Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
-            if (!PayForBlurredShape(region))
-            {
-                return;
-            }
-
-            byte[] mask = BlurredMask(region, sigma, white: false, path, _ctm);
-            FillMask(run.Color, mask, region, clip);
-            return;
-        }
-
-        Brush brush = solid;
-        DrawPath(brush, path, IntersectionRule.NonZero);
-        if (run.SyntheticBold)
+        Path? bold = null;
+        if (run.SyntheticBold && run.Blur <= 0f && !path.IsEmpty)
         {
             // The outline grows by BoldExtra; a copy shifted by that much thickens every horizontal stroke by it.
-            PathBuilder pb2 = new();
-            GlyphSink sink2 = new(pb2);
+            pb.Clear();
+            sink.NoFit();
             float dx = run.BoldExtra;
-            for (int i = 0; i < ids.Length; i++)
+            foreach (PlacedGlyph g in glyphs)
             {
-                if (ids[i] == 0)
+                if (g.Id == 0)
                 {
                     continue;
                 }
 
-                GlyphOutline outline = face.GetOutline(ids[i]);
+                GlyphOutline outline = face.GetOutline(g.Id);
                 if (!outline.IsEmpty)
                 {
-                    SnapGlyphOrigin(run.OriginX + xs[i], run.OriginY + ys[i], out float originX, out float baseline2);
-                    outline.Write(sink2, new Matrix3x2(scale, 0, 0, -scale, originX + dx, baseline2));
+                    outline.Write(sink, new Matrix3x2(scale, 0, 0, -scale, g.X + dx, g.Y));
                 }
             }
 
-            Path bold = pb2.Build();
-            if (!bold.IsEmpty)
-            {
-                DrawPath(brush, bold, IntersectionRule.NonZero);
-            }
+            Path built = pb.Build();
+            bold = built.IsEmpty ? null : built;
         }
+
+        if (!path.IsEmpty)
+        {
+            (batches ??= []).Add(path);
+        }
+
+        pathBytes = sink.PathBytes;
+        sink.Return();
+        return new GlyphPaths(batches?.ToArray() ?? [], bold);
     }
+
+    // Brushes do not change, and a page sets most of its text in a few colours.
+    private static Brush SolidBrush(PaintColor color)
+    {
+        if (s_brush is null || s_brushColor != color)
+        {
+            s_brush = Brush.Solid(ToRgba(color));
+            s_brushColor = color;
+        }
+
+        return s_brush;
+    }
+
+    [ThreadStatic]
+    private static Brush? s_brush;
+
+    [ThreadStatic]
+    private static PaintColor s_brushColor;
 
     // Where a glyph's origin lands on the device grid when the text is upright. A browser positions glyphs on a quarter pixel across and a whole
     // pixel down, so an origin within an eighth of a pixel of a whole pixel (layout's 1/64 steps leave such residue: 45.3% of 106px is 48.018px)
@@ -1137,7 +1220,8 @@ internal sealed partial class Rasterizer : IDisposable
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
         OneFont.FontMetrics fm = face.Metrics;
         float ascentUnits = fm.Ascender, descentUnits = -fm.Descender;
-        Brush brush = Brush.Solid(ToRgba(run.Color));
+        Brush brush = SolidBrush(run.Color);
+        int faceId = GlyphPathCache.FaceId(face);
         Matrix3x2 saved = _ctm;
         Matrix3x2 local = new(scale, 0, 0, -scale, 0, 0);
         try
@@ -1149,28 +1233,35 @@ internal sealed partial class Rasterizer : IDisposable
                     continue; // .notdef is never drawn, as in DrawGlyphs
                 }
 
-                GlyphOutline outline = face.GetOutline(ids[i]);
-                if (outline.IsEmpty)
+                float ox = run.OriginX + xs[i], oy = run.OriginY + ys[i];
+                PlacedGlyph glyph = new(ids[i], 0, oy);
+                ReadOnlySpan<PlacedGlyph> one = new(in glyph);
+                GlyphRunKey key = new(faceId, scale, 0f, false, false, true);
+                int hash = GlyphPathCache.Hash(in key, one);
+                GlyphPaths? paths = GlyphPathCache.Find(hash, in key, one);
+                if (paths is null)
                 {
-                    continue;
+                    GlyphOutline outline = face.GetOutline(ids[i]);
+                    GlyphSink sink = GlyphSink.Take();
+                    sink.OffY = oy;
+                    sink.BeginMeasure();
+                    outline.Write(sink, local);
+                    sink.EndMeasure();
+                    sink.SetZones(oy, ascentUnits * scale, descentUnits * scale);
+                    outline.Write(sink, local);
+                    Path built = sink.Builder.Build();
+                    paths = new GlyphPaths(built.IsEmpty ? [] : [built], null);
+                    GlyphPathCache.Store(hash, in key, one, paths, sink.PathBytes);
+                    sink.Return();
                 }
 
-                float ox = run.OriginX + xs[i], oy = run.OriginY + ys[i];
-                PathBuilder pb = new();
-                GlyphSink sink = new(pb) { OffY = oy };
-                sink.BeginMeasure();
-                outline.Write(sink, local);
-                sink.EndMeasure();
-                sink.SetZones(oy, ascentUnits * scale, descentUnits * scale);
-                outline.Write(sink, local);
-                Path path = pb.Build();
-                if (path.IsEmpty)
+                if (paths.Batches.Length == 0)
                 {
                     continue;
                 }
 
                 _ctm = Matrix3x2.CreateTranslation(ox, oy) * saved;
-                DrawPath(brush, path, IntersectionRule.NonZero);
+                DrawPath(brush, paths.Batches[0], IntersectionRule.NonZero);
             }
         }
         finally
@@ -1186,8 +1277,45 @@ internal sealed partial class Rasterizer : IDisposable
     /// edges on pixel rows: it then covers its line box exactly instead of spilling a fraction of a pixel into the border below.
     /// Other glyphs are left alone.
     /// </summary>
-    private sealed class GlyphSink(PathBuilder b) : IOutlineSink
+    private sealed class GlyphSink : IOutlineSink
     {
+        // A builder grown past this by a huge outline is not kept for the next run.
+        private const long MaxKeptBytes = 256 << 10;
+
+        // The builder keeps its arrays from run to run, so building makes only the finished path. Taken while in use: a run drawn from
+        // inside another (an SVG glyph) makes its own.
+        [ThreadStatic]
+        private static GlyphSink? s_spare;
+
+        private readonly PathBuilder b = new();
+
+        public PathBuilder Builder => b;
+
+        /// <summary>What the verbs and coordinates written since <see cref="Take"/> take.</summary>
+        public long PathBytes { get; private set; }
+
+        public static GlyphSink Take()
+        {
+            GlyphSink sink = s_spare ?? new GlyphSink();
+            s_spare = null;
+            sink.b.Clear();
+            sink.PathBytes = 0;
+            sink.OffY = 0;
+            sink._measure = false;
+            sink._fit = false;
+            return sink;
+        }
+
+        public void Return()
+        {
+            if (PathBytes <= MaxKeptBytes)
+            {
+                s_spare = this;
+            }
+        }
+
+        public void NoFit() => _fit = false;
+
         private bool _fit;
         private float _top, _topTo, _bottom, _bottomTo;
 
@@ -1260,6 +1388,7 @@ internal sealed partial class Rasterizer : IDisposable
             if (!_measure)
             {
                 b.MoveTo(x, t);
+                PathBytes += 9;
             }
         }
 
@@ -1270,6 +1399,7 @@ internal sealed partial class Rasterizer : IDisposable
             if (!_measure)
             {
                 b.LineTo(x, t);
+                PathBytes += 9;
             }
         }
 
@@ -1281,6 +1411,7 @@ internal sealed partial class Rasterizer : IDisposable
             if (!_measure)
             {
                 b.QuadraticBezierTo(cx, c, x, t);
+                PathBytes += 17;
             }
         }
 
@@ -1293,6 +1424,7 @@ internal sealed partial class Rasterizer : IDisposable
             if (!_measure)
             {
                 b.CubicBezierTo(c1x, c1, c2x, c2, x, t);
+                PathBytes += 25;
             }
         }
 
@@ -1301,6 +1433,7 @@ internal sealed partial class Rasterizer : IDisposable
             if (!_measure)
             {
                 b.Close();
+                PathBytes += 1;
             }
         }
     }
