@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Css;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 
@@ -50,6 +51,11 @@ public sealed partial class StyledTree : IStyleHolder
     private int _deadCount;
     private int _count;
     private int _textCount;
+
+    // What each node's generated text counts towards Limits.MaxGeneratedTextLength, and the sum.
+    private int[] _generatedLength;
+    private int _generatedCount;
+    private bool _generatedLimitReported;
     private bool _limitReported;
     private bool _textLimitReported;
     private Document? _document;
@@ -77,6 +83,7 @@ public sealed partial class StyledTree : IStyleHolder
         _tag = new int[64];
         _textStart = new int[64];
         _textLength = new int[64];
+        _generatedLength = new int[64];
         _replaced = new byte[64];
         _naturalW = new double[64];
         _naturalH = new double[64];
@@ -168,6 +175,7 @@ public sealed partial class StyledTree : IStyleHolder
         _foreignTail.Clear();
         _firstLine.Clear();
         _firstLineBackground.Clear();
+        _lineOwners.Clear();
         _lang.Clear();
         _partOwner.Clear();
         _partHosts.Clear();
@@ -202,6 +210,9 @@ public sealed partial class StyledTree : IStyleHolder
         _textCount = 0;
         _limitReported = false;
         _textLimitReported = false;
+        Array.Clear(_generatedLength);
+        _generatedCount = 0;
+        _generatedLimitReported = false;
         _document = null;
         _cleared |= _tracking; // a live page must restyle and lay out the tree that is built next
         _tracking = false;
@@ -791,6 +802,13 @@ public sealed partial class StyledTree : IStyleHolder
             _columnIndex.Remove(i);
         }
 
+        if (_lineOwners.Count > 0 || _firstLine.Count > 0)
+        {
+            _lineOwners.Remove(i);
+            _firstLine.Remove(i);
+            _firstLineBackground.Remove(i);
+        }
+
         _textStart[i] = 0;
         _textLength[i] = 0;
         _replaced[i] = 0;
@@ -889,7 +907,6 @@ public sealed partial class StyledTree : IStyleHolder
     // so the source text node still maps to the text that follows the letter.
     internal void SplitFirstLetter(int t, int start, int length, StyleId letterStyle, bool generated)
     {
-        HasSplitText = true;
         if (generated)
         {
             // ::before and ::after hold their string themselves; it moves into children so the letter can be a box of its own.
@@ -932,7 +949,6 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         SetText(t, whole.AsSpan(start + length));
-        HasSplitText = true;
     }
 
     private readonly Dictionary<int, int> _firstLine = [];
@@ -951,13 +967,37 @@ public sealed partial class StyledTree : IStyleHolder
     internal void SetFirstLine(int i, StyleId style)
     {
         _firstLine[i] = style.Index;
-        HasSplitText = true;
     }
 
     /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
     internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
-    /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
+    // The elements that asked for a ::first-line or ::first-letter rule when they were built, with what the rules said then. What is split or styled apart for one of
+    // them is inside its subtree, so a change anywhere else can be applied in place.
+    private readonly Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> _lineOwners = [];
+
+    internal bool HasLineSplit => _lineOwners.Count > 0;
+
+    internal void AddLineOwner(int i, ComputedStyle? letter, ComputedStyle? line) => _lineOwners[i] = (letter, line);
+
+    internal Dictionary<int, (ComputedStyle? Letter, ComputedStyle? Line)> LineOwners => _lineOwners;
+
+    /// <summary>The highest node at or above <paramref name="i"/> that has a first-line or first-letter rule, or -1.</summary>
+    internal int OutermostLineOwner(int i)
+    {
+        int found = -1;
+        for (; i >= 0 && _lineOwners.Count > 0; i = ParentOf(i))
+        {
+            if (_lineOwners.ContainsKey(i))
+            {
+                found = i;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>True when a text node was split into parts while building (pictures in generated content, scroll parts), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText
     {
         get => _hasSplitText;
@@ -977,7 +1017,7 @@ public sealed partial class StyledTree : IStyleHolder
     internal bool HasMarkerText { get; set; }
 
     /// <summary>True when something the in-place restyle and text paths do not track was made while building: split text or marker text.</summary>
-    internal bool HasUntrackedText => _hasSplitText || HasMarkerText;
+    internal bool HasUntrackedText => _hasSplitText || HasLineSplit || HasMarkerText;
 
     /// <summary>Records that scroll parts (buttons, groups, markers) are what keeps edits from being applied in place. Keeps that distinction only while nothing else split the text.</summary>
     internal void NoteScrollPartsSplit()
@@ -1050,6 +1090,24 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void SetText(int idx, ReadOnlySpan<char> text)
     {
+        if (IsGeneratedText(idx))
+        {
+            int held = _generatedCount - _generatedLength[idx];
+            if (text.Length > Limits.MaxGeneratedTextLength - held)
+            {
+                if (!_generatedLimitReported)
+                {
+                    _generatedLimitReported = true;
+                    Styles.Diagnostics.Add(DiagnosticKind.LimitExceeded, "generated text limit of " + Limits.MaxGeneratedTextLength.ToString(System.Globalization.CultureInfo.InvariantCulture) + " characters reached; further generated text is left out");
+                }
+
+                text = default;
+            }
+
+            _generatedCount = held + text.Length;
+            _generatedLength[idx] = text.Length;
+        }
+
         if (_textCount + text.Length > _text.Length)
         {
             CompactText(text.Length);
@@ -1066,6 +1124,12 @@ public sealed partial class StyledTree : IStyleHolder
         _textCap[idx] = text.Length;
         _textCount += text.Length;
     }
+
+    private bool IsGeneratedText(int i) =>
+        IsPseudoKind(_kind[i]) || (_parent[i] >= 0 && IsPseudoKind(_kind[_parent[i]]));
+
+    private static bool IsPseudoKind(byte kind) =>
+        kind is (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After or (byte)StyledNodeKind.Marker;
 
     internal void SetElementInfo(int idx, string tag, ReplacedKind replaced)
     {
@@ -1194,6 +1258,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
         Array.Resize(ref _textLength, n);
+        Array.Resize(ref _generatedLength, n);
         Array.Resize(ref _replaced, n);
         Array.Resize(ref _naturalW, n);
         Array.Resize(ref _span, n);

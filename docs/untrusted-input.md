@@ -52,6 +52,8 @@ before queries. A token given to an update of a page already shown does not inte
 | One image | 2^28 pixels; 2^27 if it can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) | not drawn |
 | Decoding in one drawing to pixels | 8 times `MaxDecodedImageBytes`, counting images at full size | further images are not drawn, with a `LimitExceeded` diagnostic |
 | Effect work | `MaxEffectWork`, 2,147,483,648 by default, for one picture or one PDF document (more for large pictures and long documents) | the effect is not applied or its content left out, with a `LimitExceeded` diagnostic |
+| Keyframe blocks on animated elements | 200,000, counted for each element that runs them (a missing `from` or `to` counts as a block) | further CSS animations do not run, with a `LimitExceeded` diagnostic |
+| Generated text (`::before`, `::after`, `::marker`) | 4,194,304 characters (`TreeLimits.MaxGeneratedTextLength`) | further generated text is left out, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
 | Font size | 10,000 px | larger sizes are used as 10,000 px |
 | Copies of fixed boxes on later pages | 200,000 layout fragments a document (a header of 200 on 1,000 pages) | later pages lack some fixed boxes, with a `LimitExceeded` diagnostic |
@@ -87,6 +89,24 @@ shadows, backdrop filters and 3D-projected content are left out. One `LimitExcee
 
 Drawing a region of a picture again counts only the work of that region, so past the limit a partial redraw can apply an
 effect that the full drawing left out.
+
+## Nesting and the thread's stack
+
+.NET ends the process when a thread runs out of stack, and nothing can catch it. Layout of nested formatting contexts
+(inline-blocks, grids, tables, orthogonal flows) is recursive, and how much stack is left when it starts depends on the caller.
+When less than the runtime's safety margin (about 128 KB) is left at a nesting level, the engine carries the layout on on a
+further thread with a 16 MB stack, while the calling thread waits. The result is the same, exceptions and cancellation reach
+the caller as they are, and one thread serves the whole layout. A thread with room starts none. Where threads cannot be
+started (single-threaded WebAssembly), what does not fit is left out with a `LimitExceeded` diagnostic. Walks that follow the
+depth of the document are loops.
+
+Host code that layout calls (`IFontProvider`, the image, frame and resource interfaces, font resolvers, hyphenators, a host's
+own `IInlineLayout`) can therefore run on that thread. It has the caller's culture and async locals but not its thread statics
+or `SynchronizationContext`. It must not depend on which thread it is on, and must not wait for the calling thread: in
+particular, do not hold a lock across a call into the engine that such code takes too, or the two threads wait for each other
+for ever.
+
+The margin covers the engine. A host's callbacks that need a lot of stack need their own check.
 
 `TreeLimits` applies to trees built with `StyledTree`; `HtmlRender` and `HtmlPdf` use its defaults.
 

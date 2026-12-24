@@ -59,12 +59,23 @@ public sealed class TreeLimits
 
     /// <summary>The most UTF-16 units of text in one tree. Default 33,554,432.</summary>
     public int MaxTextLength { get; init; } = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// The most UTF-16 units of generated text (the text of <c>::before</c>, <c>::after</c> and <c>::marker</c>) a tree built from a
+    /// document holds; a piece that does not fit is left empty, with a diagnostic. One rule on many elements repeats its text for each,
+    /// so this is far below <see cref="MaxTextLength"/>. Text a host sets itself does not count. Default 4,194,304.
+    /// </summary>
+    public int MaxGeneratedTextLength { get; init; } = 4 * 1024 * 1024;
 }
 
 /// <summary>
 /// Lets the host tell the engine what it cannot know itself: the natural size of replaced content such as images.
 /// The engine never loads, decodes or fetches anything.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IResourceResolver
 {
     /// <summary>Looks up the natural size of replaced content.</summary>

@@ -25,8 +25,8 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        // Text is split and styled apart from its element, so edits to this page rebuild it instead of patching.
-        _tree.HasSplitText = true;
+        // Text is split and styled apart from its element, so a change inside it builds this element again.
+        _tree.AddLineOwner(ownerIdx, fl, styles.GetPseudoStyle(owner, PseudoElementKind.FirstLine));
 
         // Only block containers have a first formatted line (CSS Pseudo-Elements 4 section 2.2).
         ref readonly ComputedValues ov = ref _tree.Styles[_tree.StyleOf(ownerIdx)];

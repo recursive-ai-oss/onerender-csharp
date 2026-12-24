@@ -349,6 +349,8 @@ public sealed partial class Painter
         _list = list;
         _boxes = fragments.Boxes;
         _lastTree = fragments;
+        bool remapped = list.RemapClashes;
+        list.RemapClashes = true;
         try
         {
             // The whole pixels of the x origin shift the list; what is left of it, and all of the y origin, move the boxes before their
@@ -380,6 +382,7 @@ public sealed partial class Painter
         }
         finally
         {
+            list.RemapClashes = remapped;
             _tree = null!;
             _list = null!;
             _boxes = null!;
@@ -500,6 +503,7 @@ public sealed partial class Painter
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        ForgetAsked();
         _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;
@@ -591,7 +595,7 @@ public sealed partial class Painter
         _vbCount = _list.Count - _vbStart;
         _vbEntries = _patchCount - _vbEntry;
 
-        _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        _journalPending = !_noPatch && _list.Clashes == 0 && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
     }
 
     private void EnsureCapacity(int n)
@@ -2589,7 +2593,7 @@ public sealed partial class Painter
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
             {
                 // The containing block scrolls, and so does this box with it, although it is painted outside that block's own scope.
-                ItemId sid = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]);
+                ItemId sid = Free(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]));
                 PushScrollTransform(a, sid, in av);
                 mask |= 1UL << slot;
             }
@@ -2986,6 +2990,9 @@ public sealed partial class Painter
     private ItemId Id(int fragment, int kind)
     {
         int ordinal = _ordinal[fragment];
-        return ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal);
+        return Free(ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal));
     }
+
+    // Ids the patch path records must be the ones the list really uses, so a clash is settled before the item is added.
+    private ItemId Free(ItemId id) => _list.IsTaken(id) ? _list.Unclashed(id) : id;
 }

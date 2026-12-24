@@ -58,9 +58,10 @@ public sealed partial class Painter
         _tree = fragments;
         _boxes = boxes;
         _list = list;
+        _list.RemapClashes = true;
         try
         {
-            bool ok = RepaintUnit(retained, in options, delta, layoutRan, reshaped);
+            bool ok = RepaintUnit(retained, in options, delta, layoutRan, reshaped) && list.Clashes == 0;
             _journalRecoverable = false;
             if (!ok)
             {
@@ -77,6 +78,7 @@ public sealed partial class Painter
         {
             _tree = null!;
             _boxes = null!;
+            list.RemapClashes = false;
             _list = null!;
         }
     }

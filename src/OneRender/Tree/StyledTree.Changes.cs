@@ -380,6 +380,8 @@ public sealed partial class StyledTree
 
         _textCap[n] = 0;
         _textLength[n] = 0;
+        _generatedCount -= _generatedLength[n];
+        _generatedLength[n] = 0;
         _chg[n] = 0;
         if (_freeCount == _free.Length)
         {
