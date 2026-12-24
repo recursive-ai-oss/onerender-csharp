@@ -87,7 +87,7 @@ Identity: a tag item's element is `Id >> 16` (the box, the part, the occurrence 
 
 ## Limits
 
-`PdfPageSetup` edges are 1 to 14,400 px and the margins must leave content (`ArgumentOutOfRangeException`); `MaxPages` fails with `PdfRenderException`; island pixel caps as above; tag nesting as above; clip and transform nesting 21 `q` levels per page and 6 transparency-group forms deep, beyond which the inner ones are flattened with a diagnostic. Only `PdfRenderException`, `ArgumentException` (and its subclasses), `DisplayListException` and `OperationCanceledException` leave the public methods. The `pdf` fuzz target (`fuzz/`) feeds hostile display lists, page sizes and profiles through the writer and checks the file reopens.
+`PdfPageSetup` edges are 1 to 14,400 px and the margins must leave content (`ArgumentOutOfRangeException`); `MaxPages` fails with `PdfRenderException`; island pixel caps as above; tag nesting as above; clip and transform nesting 21 `q` levels per page and 6 transparency-group forms deep, beyond which the inner ones are flattened with a diagnostic; a document draws at most 262,144 image tiles one by one (later ones are left out), and an image that repeats more than 4,096 times in one place with tiles under a pixel is stretched once over the area, both with a diagnostic. Only `PdfRenderException`, `ArgumentException` (and its subclasses), `DisplayListException` and `OperationCanceledException` leave the public methods. The `pdf` fuzz target (`fuzz/`) feeds hostile display lists, page sizes and profiles through the writer and checks the file reopens.
 
 ## Known limitation: complex-script text and PDF/UA-1
 

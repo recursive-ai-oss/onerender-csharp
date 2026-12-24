@@ -56,6 +56,9 @@ internal sealed class PdfShared
 
     public int Pages { get; set; }
 
+    // Image tiles drawn one by one, over all pages.
+    public int ImageTileDraws { get; set; }
+
     /// <summary>Total number of embedded raster-island pixels, to bound a hostile document that is all filters.</summary>
     public long IslandPixels { get; set; }
 

@@ -218,6 +218,10 @@ public sealed partial class Painter
     private const byte FlagSticky = 64;
     private ScrollState? _scroll;
     private double _vw;
+
+    // Tiles drawn one by one since the last full paint began (DisplayListLimits.MaxTileFills). A partial repaint adds to it; going over
+    // there adds a diagnostic, which makes the partial repaint give way to a full one.
+    private int _tileFills;
     private double _vh;
     private int _vpSource = -1;
     private ScrollRange _vpRange;
@@ -498,6 +502,7 @@ public sealed partial class Painter
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;
+        _tileFills = 0;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;

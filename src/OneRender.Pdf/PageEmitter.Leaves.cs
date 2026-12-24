@@ -444,7 +444,21 @@ internal sealed partial class PageEmitter
 
         int i0 = (int)Math.Floor((area.X - dest.X) / stepX), i1 = (int)Math.Ceiling((area.Right - dest.X) / stepX);
         int j0 = (int)Math.Floor((area.Y - dest.Y) / stepY), j1 = (int)Math.Ceiling((area.Bottom - dest.Y) / stepY);
-        long tiles = (long)(i1 - i0 + 1) * (j1 - j0 + 1);
+        double tiles = ((double)i1 - i0 + 1) * ((double)j1 - j0 + 1);
+        _b.Save();
+        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
+        _b.Clip();
+        if (tiles > 4096 && (dest.Width < 1 || dest.Height < 1))
+        {
+            // Tiles under a pixel read as one flat colour: the image stretched once over the area stands for them.
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles under a pixel; the image is stretched over the area");
+            double wx = area.Width / sw, wy = area.Height / sh;
+            _b.DrawImage(img, area.X - (sx * wx), area.Y - (sy * wy) + (img.Height * wy), img.Width * wx, -(img.Height * wy));
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
         if (tiles > 4096)
         {
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "a tiled image repeats more than 4,096 times; the rest are not drawn");
@@ -452,9 +466,17 @@ internal sealed partial class PageEmitter
             j1 = j0 + 63;
         }
 
-        _b.Save();
-        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
-        _b.Clip();
+        // A box over many pages repeats on each of them, so the whole document shares one budget.
+        int draws = (i1 - i0 + 1) * (j1 - j0 + 1);
+        if (_s.ImageTileDraws > MaxImageTileDraws - draws)
+        {
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles in the document; the later ones are not drawn");
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
+        _s.ImageTileDraws += draws;
         for (int j = j0; j <= j1; j++)
         {
             for (int i = i0; i <= i1; i++)
