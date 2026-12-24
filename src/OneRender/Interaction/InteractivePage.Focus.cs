@@ -441,8 +441,10 @@ public sealed partial class InteractivePage
         // any event of this move runs.
         doc.FocusSource = _focusVisible || reason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
         doc.FocusVisible = _focusVisible;
-        // HTML §6.6.4 focus update steps: OneHtml records the new focus before blur and focusout run, so a listener that asks
-        // document.activeElement or :focus sees the new state.
+        // HTML §6.6.4 focus update steps: the old element has lost the focus when blur and focusout run, and the new one is designated
+        // after them, so their listeners see no focused element.
+        bool pending = _focusPending;
+        _focusPending = !newM.IsNull;
         try
         {
             H.Focus.UpdateInOrder(doc, oldM, newM, _focusInOutAfter ? H.FocusEventOrder.FocusInOutAfter : H.FocusEventOrder.Standard, null, _lastTime, _bridge);
@@ -450,6 +452,7 @@ public sealed partial class InteractivePage
         finally
         {
             _focusLeaving = false;
+            _focusPending = pending;
         }
 
         _bridge.ThrowPendingCancel();

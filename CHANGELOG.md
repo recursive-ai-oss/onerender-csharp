@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A PDF no longer draws what is wider than its page again on later pages.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
 - The engine no longer reads the machine's clock.
+- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
 - Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
 - PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
 - Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
