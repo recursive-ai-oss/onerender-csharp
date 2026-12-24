@@ -20,6 +20,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `scrollWidth` and `scrollHeight` of a box leave out the absolutely positioned descendants that are placed against something further out.
+- White space or an empty inline box after an absolutely positioned box no longer keeps the margins around their block from collapsing.
 - When a click listener changes a label's `for`, the control it then names is focused before it is clicked.
 - In print, the box of a row group of a table broken over pages goes from its first row on the page to its last; it ran to the foot of the page and over the room of repeated headers.
 - In print, a fixed box inside an element with paint or layout containment or a filter stays in that element, as on screen, instead of being placed at the top of every page.

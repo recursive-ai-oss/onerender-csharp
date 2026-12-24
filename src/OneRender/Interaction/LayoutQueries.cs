@@ -780,7 +780,11 @@ public sealed partial class LayoutQueries
         // A scroll container's overflow area starts from its padding box and never counts its own border (CSS Overflow 3 §2.2), so it is read
         // as it stands; for other boxes the stored area includes the border box, and only what lies past it counts.
         double reach = f.ScrollableOverflow.Right;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: true, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
         {
             reach = ChildReach(f, 0, 0, horizontal: true, 0);
         }
@@ -831,7 +835,11 @@ public sealed partial class LayoutQueries
         }
 
         double reach = f.ScrollableOverflow.Bottom;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: false, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
         {
             reach = ChildReach(f, 0, 0, horizontal: false, 0);
         }
@@ -862,6 +870,80 @@ public sealed partial class LayoutQueries
         }
 
         return reach;
+    }
+
+    // CSS Overflow 3 §2.2: the scrollable overflow of a box holds the boxes it is in the containing block chain of. The stored area also
+    // takes in the absolutely positioned descendants that are placed against a box further out, so where there are such boxes the reach is
+    // measured without them. False when there are none.
+    private static bool TryReachWithoutEscaping(Fragment f, bool horizontal, out double reach)
+    {
+        bool escaped = false;
+        int seen = 0;
+        reach = ContainedReach(f, f.Box, 0, 0, horizontal, 0, ref seen, ref escaped);
+        return escaped;
+    }
+
+    private static double ContainedReach(Fragment f, Box element, double ox, double oy, bool horizontal, int depth, ref int seen, ref bool escaped)
+    {
+        double reach = 0;
+        for (Fragment c = f.FirstChild; !c.IsNull && seen++ < 100_000; c = c.NextSibling)
+        {
+            bool box = c.Kind == FragmentKind.Box;
+            if (!box && c.Kind != FragmentKind.Line)
+            {
+                continue;
+            }
+
+            if (box && Escapes(c.Box, element))
+            {
+                escaped = true;
+                continue;
+            }
+
+            Rect r = c.BorderBox;
+            if (box)
+            {
+                reach = Math.Max(reach, horizontal ? ox + r.Right : oy + r.Bottom);
+                if ((horizontal ? c.Box.Values.OverflowX : c.Box.Values.OverflowY) != OverflowKind.Visible)
+                {
+                    continue;
+                }
+            }
+
+            bool inner = false;
+            double within = depth < 64 ? ContainedReach(c, element, ox + r.X, oy + r.Y, horizontal, depth + 1, ref seen, ref inner) : 0;
+            escaped |= inner;
+            Rect own = c.ScrollableOverflow;
+            reach = Math.Max(reach, inner ? within : horizontal ? ox + r.X + own.Right : oy + r.Y + own.Bottom);
+        }
+
+        return reach;
+    }
+
+    // Whether a box is positioned against a box outside the element (CSS Position 3 §2.1).
+    private static bool Escapes(Box box, Box element)
+    {
+        PositionKind position = box.Values.Position;
+        if (position is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            return false;
+        }
+
+        for (Box p = box.Parent; !p.IsNull; p = p.Parent)
+        {
+            ref readonly ComputedValues v = ref p.Values;
+            if ((position == PositionKind.Absolute && (v.Position != PositionKind.Static || v.WillChangePosition)) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            if (p.Index == element.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary><c>scrollLeft</c>: the horizontal scroll offset of a scroll container, or of the viewport for the root element; 0 otherwise.</summary>
