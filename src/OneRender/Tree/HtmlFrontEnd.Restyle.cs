@@ -133,7 +133,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             }
         }
 
-        if (element.Namespace == ElementNamespace.Html && tag is "div")
+        if (element.Namespace == ElementNamespace.Html && (tag is "div" || (Quirky && HasDefaultMargins(tag))))
         {
             StyleId old = tree.StyleOf(node);
             tree.ReplaceStyle(node, resolved);
