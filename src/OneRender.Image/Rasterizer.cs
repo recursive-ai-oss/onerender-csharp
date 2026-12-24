@@ -289,8 +289,10 @@ internal sealed partial class Rasterizer : IDisposable
                 if (Visible(it) && PayForPaint(it))
                 {
                     RectF r = it.Rect;
-                    Brush b = MakeBrush(it);
-                    DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                    if (!TryFillWholePixels(r, it.Paint))
+                    {
+                        DrawPath(MakeBrush(it), Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                    }
                 }
 
                 break;
@@ -526,6 +528,62 @@ internal sealed partial class Rasterizer : IDisposable
 
     private static Rgba32 ToRgba(in PaintColor c) =>
         new(PaintColor.ToByte(c.R), PaintColor.ToByte(c.G), PaintColor.ToByte(c.B), PaintColor.ToByte(c.A));
+
+    // An opaque colour over a rectangle that ends on pixel edges, under no clip but such rectangles, replaces its pixels: they are written
+    // row by row, many times as fast as filling a path (page and box backgrounds are most of what a scrolled strip paints). False when the
+    // fill needs anti-aliasing or blending, and the path is filled instead, with the same pixels wherever both can draw.
+    private bool TryFillWholePixels(in RectF rect, in Paint paint)
+    {
+        if (paint.Kind != PaintKind.Solid || _ctm.M12 != 0f || _ctm.M21 != 0f || (_clip.Path is not null && !_clip.IsRect))
+        {
+            return false;
+        }
+
+        Rgba32 color = ToRgba(paint.Color);
+        if (color.A != 255)
+        {
+            return false;
+        }
+
+        if (_clip.IsEmpty)
+        {
+            return true;
+        }
+
+        RectF device = RectF.Intersect(rect.Transform(_ctm), new RectF(0, 0, _width, _height));
+        if (_clip.Path is not null)
+        {
+            device = RectF.Intersect(device, _clip.Rect);
+        }
+
+        if (device.IsEmpty)
+        {
+            return true;
+        }
+
+        float left = device.X, top = device.Y, right = device.Right, bottom = device.Bottom;
+        if (left != MathF.Floor(left) || top != MathF.Floor(top) || right != MathF.Floor(right) || bottom != MathF.Floor(bottom))
+        {
+            return false;
+        }
+
+        int x = (int)left, width = (int)right - x;
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(width);
+        try
+        {
+            row.AsSpan(0, width).Fill(color);
+            for (int y = (int)top; y < (int)bottom; y++)
+            {
+                _target.CopyFrom<Rgba32>(row.AsSpan(0, width), new ImageRect(x, y, width, 1));
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
+
+        return true;
+    }
 
     private Brush MakeBrush(in DisplayItem it)
     {
