@@ -471,6 +471,11 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private static readonly CascadeProperty TransitionDuration = new("transition-duration");
+    private static readonly CascadeProperty TransitionDelay = new("transition-delay");
+    private static readonly CascadeProperty AnimationName = new("animation-name");
+    private static readonly CascadeProperty ComputedDisplay = new("display");
+
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
     {
         if (old is null || now is null)
@@ -478,14 +483,14 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if ((HasTime(now.GetComputedValue("transition-duration")) || HasTime(now.GetComputedValue("transition-delay"))) && !old.ValueEquals(now))
+        if ((HasTime(TransitionDuration.ComputedIn(now)) || HasTime(TransitionDelay.ComputedIn(now))) && !old.ValueEquals(now))
         {
             return true;
         }
 
-        string names = now.GetComputedValue("animation-name");
-        return names != "none" && (old.GetComputedValue("animation-name") != names
-            || (old.GetComputedValue("display") == "none") != (now.GetComputedValue("display") == "none"));
+        string names = AnimationName.ComputedIn(now);
+        return names != "none" && (AnimationName.ComputedIn(old) != names
+            || (ComputedDisplay.ComputedIn(old) == "none") != (ComputedDisplay.ComputedIn(now) == "none"));
     }
 
     // A computed list of times: anything but zeros.
