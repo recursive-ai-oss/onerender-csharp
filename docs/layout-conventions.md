@@ -298,3 +298,20 @@ CSS Text 3 section 5: a word is tested against the line together with the end ma
 CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts whose parent is an inline box (or a run-in) get an anonymous inline-table around them, so they do not split the inline box. A fieldset given a table-internal display value is a regular block-level box, not a table part.
 
 **`-webkit-line-clamp` keeps what it clamps.** CSS Overflow 4 section 5 suppresses the content after the clamp point. For `line-clamp` and `continue: collapse` that content is not laid out. For the legacy `-webkit-line-clamp` on a `-webkit-box`, Chrome 156 lays all of it out: every element keeps its client rectangles and offsets, and the box's scroll height reaches the last line. What the clamp changes is the height. A block that holds the clamp point ends there, without the margins of what it cuts off; each later block of the same formatting context ends after its own first line; lines go on past those heights. What comes after the clamp point is visually suppressed, as the specification says: it is neither painted nor hit, whatever `overflow` says. Chrome paints it where `overflow` does not clip it (with `overflow: visible`, and as a sliver inside bottom padding); the WPT tests expect it unseen. Where the ellipsis displaces words from the last shown line, the next line still begins where ordinary breaking puts it. Chrome instead cuts the last shown line between characters, so an element in that cut part can have a rectangle there and none here, and Chrome counts the ellipsis in the rectangle of the inline box that holds it, which is not done here.
+
+## Margin collapsing quirks
+
+The HTML rendering section states the quirks-mode margin rules in terms of the children of `body`, `td` and `th`. Chrome applies them to
+margins instead of children, and so do we (quirks mode only, not limited quirks):
+
+- A *default margin* is a block margin the user agent style sheet gave a `blockquote`, `dir`, `dl`, `h1` to `h6`, `listing`, `menu`,
+  `ol`, `p`, `plaintext`, `pre`, `ul` or `xmp`. A margin an author or user declared is never one, whatever its value. The zero start
+  margin of a `form` counts as one.
+- A default start margin counts for nothing where it meets the start of the `body` or of a table cell, through any number of boxes that
+  its margins collapse through. Other margins in the same run still count.
+- At the end of a cell, and of a `body` that keeps its children's margins inside (a border or padding), the default end margin of a `p`,
+  `pre`, `listing`, `xmp` or `plaintext` counts for nothing. Those of headings, lists and `blockquote` stay.
+- A box its margins collapse through, with a default start margin, loses both margins at such a start or end, an authored end margin
+  included.
+
+Computed values are unchanged: only layout leaves the margins out.

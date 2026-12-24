@@ -2024,6 +2024,8 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
+        ApplyQuirkyMargins(element, idx, tag);
+
         // align on a div places its block children too. The cascade's hint for it only carries the plain keyword, above any user sheet,
         // so it is completed here; descendants inherit from this style.
         if (tag.Equals("div", StringComparison.Ordinal) && element.GetAttribute("align") is { } divAlign)
