@@ -3,6 +3,8 @@ using OneRender.Interaction;
 using OneRender.Style;
 using ComponentValueList = RecursiveAI.OneHtml.Css.ComponentValueList;
 
+using ComputedStyle = RecursiveAI.OneHtml.Css.ComputedStyle;
+
 namespace OneRender.Tree;
 
 /// <summary>What happened to a node since the last flush; see <see cref="StyledTree.GetPendingChange"/>.</summary>
@@ -70,13 +72,13 @@ public sealed partial class StyledTree
 
     // The computed custom properties of each element as the cascade last gave them (the cascade's own table, shared, never copied), and as they
     // were before the node's first change in the current change set. Motion reads them to start transitions of custom properties.
-    private Dictionary<string, string>?[] _custom = new Dictionary<string, string>?[64];
-    private Dictionary<string, string>?[] _oldCustom = new Dictionary<string, string>?[64];
+    private ComputedStyle?[] _custom = new ComputedStyle?[64];
+    private ComputedStyle?[] _oldCustom = new ComputedStyle?[64];
     private bool _customDirty;
 
     /// <summary>The motion controller whose running transitions and animations of custom properties override the cascaded values; null when the page has none.</summary>
     internal Animation.AnimationController? CustomMotion { get; set; }
-    private Dictionary<string, string>? _customPrevious;
+    private ComputedStyle? _customPrevious;
     private byte[] _chg = new byte[64];
     private int[] _chgList = new int[64];
     private int _chgCount;
@@ -162,41 +164,45 @@ public sealed partial class StyledTree
     internal StyleId OldStyleOf(int node) => new(_oldStyle[node]);
 
     /// <summary>The custom properties of an element as the cascade computed them (name to computed value text); null for a node without any.</summary>
-    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _custom[node];
+    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _custom[node]?.CustomProperties;
+
+    /// <summary>One custom property of an element, without building the set of all of them.</summary>
+    internal bool TryGetCustom(int node, string name, out string value)
+    {
+        value = string.Empty;
+        return _custom[node] is { } style && style.TryGetCustomProperty(name, out value);
+    }
 
     /// <summary>The custom properties a node had before its first change in the current change set (valid for a node with a pending style change).</summary>
-    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _oldCustom[node];
+    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _oldCustom[node]?.CustomProperties;
 
     /// <summary>Records the custom properties the cascade computed when the node was built.</summary>
-    internal void SetCustom(int node, Dictionary<string, string>? values) => _custom[node] = values;
+    internal void SetCustom(int node, ComputedStyle? style) => _custom[node] = style;
 
     /// <summary>
-    /// Records the custom properties the cascade computes for a node being restyled. A change of content counts as a style change of the
-    /// node (a transition of a custom property starts from it), even when no property the engine computes moved.
+    /// Records the style whose custom properties the cascade computes for a node being restyled. A change of their content counts as a style
+    /// change of the node (a transition of a custom property starts from it), even when no property the engine computes moved.
     /// </summary>
-    internal void RestyleCustom(int node, Dictionary<string, string>? values)
+    internal void RestyleCustom(int node, ComputedStyle? style)
     {
-        Dictionary<string, string>? current = _custom[node];
-        if (ReferenceEquals(current, values))
+        ComputedStyle? current = _custom[node];
+        if (ReferenceEquals(current, style))
         {
             return;
         }
 
-        // Elements that declare no custom property share their parent's map, so a restyle asks about the same pair thousands of times
-        // and a map can hold thousands of entries. The maps are not changed once the cascade has made them.
-        if (!ReferenceEquals(current, _comparedWas) || !ReferenceEquals(values, _comparedNow))
+        // Where nothing reads the old values the sets are not compared: a new style object is taken for a change, which at worst computes
+        // the children once more. Building and comparing the sets costs far more, as they can hold thousands of entries.
+        _customQuiet = CustomOnlyIsQuiet || (CustomReaders is { } motion && !motion.MayReadCustom(this, node));
+        if (!_customQuiet && SameCustom(current, style))
         {
-            (_comparedWas, _comparedNow, _comparedSame) = (current, values, SameCustom(current, values));
-        }
-
-        if (_comparedSame)
-        {
+            _custom[node] = style;
             return;
         }
 
         _customPrevious = current;
         _customDirty = true;
-        _custom[node] = values;
+        _custom[node] = style;
     }
 
     private Dictionary<string, string>? _comparedWas, _comparedNow;
@@ -208,13 +214,40 @@ public sealed partial class StyledTree
     /// </summary>
     internal bool CustomOnlyIsQuiet { get; set; }
 
-    private static bool SameCustom(Dictionary<string, string>? a, Dictionary<string, string>? b)
+    /// <summary>
+    /// Set by a restyle on a page with transitions or animations: a node none of them reads custom properties from is quiet all the same.
+    /// </summary>
+    internal Animation.AnimationController? CustomReaders { get; set; }
+
+    // Whether the node RestyleCustom last marked changed is one whose old custom properties nothing reads.
+    private bool _customQuiet;
+
+    private bool SameCustom(ComputedStyle? before, ComputedStyle? after)
     {
+        IReadOnlyDictionary<string, string>? a = before?.CustomProperties, b = after?.CustomProperties;
+        if (ReferenceEquals(a, b))
+        {
+            return true;
+        }
+
         if (a is null || b is null)
         {
             return (a?.Count ?? 0) == (b?.Count ?? 0);
         }
 
+        // Elements that declare no custom property share their parent's set, so a restyle asks about the same pair thousands of times.
+        var was = (Dictionary<string, string>)a;
+        var now = (Dictionary<string, string>)b;
+        if (!ReferenceEquals(was, _comparedWas) || !ReferenceEquals(now, _comparedNow))
+        {
+            (_comparedWas, _comparedNow, _comparedSame) = (was, now, SameEntries(was, now));
+        }
+
+        return _comparedSame;
+    }
+
+    private static bool SameEntries(Dictionary<string, string> a, Dictionary<string, string> b)
+    {
         if (a.Count != b.Count)
         {
             return false;
@@ -1137,7 +1170,7 @@ public sealed partial class StyledTree
                 return false;
             }
 
-            if (CustomOnlyIsQuiet)
+            if (_customQuiet)
             {
                 return true;
             }

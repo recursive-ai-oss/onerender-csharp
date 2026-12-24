@@ -1,0 +1,130 @@
+using System.Text;
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.TestSupport;
+using OneRender.Tree;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// Edits that change custom properties leave a page that follows a mutable document exactly as a page built from the same document is,
+/// the styles behind computed values included.
+/// </summary>
+[Collection("ContainedLayoutSwitch")]
+public class CustomPropertyEditEqualityTests
+{
+    private const string Sheet =
+        "body{margin:0;font:14px Liberation Sans}" +
+        ":root{--c:#111;--w:120px;--gap:2px;--t:'x'}" +
+        ".dark{--c:#eee;--unused:1}.wide{--w:220px}.spaced{--gap:9px}.other{--unused:2}" +
+        ".red{color:#a00}.big{font-size:20px}" +
+        ".ink{color:var(--c)}.box{width:var(--w);border:1px solid var(--c);padding:var(--gap)}" +
+        ".tag::before{content:var(--t);color:var(--c)}.tag::after{content:'.';margin-left:var(--gap)}" +
+        "li::marker{color:var(--c)}input::placeholder{color:var(--c)}a:visited{color:var(--c)}" +
+        "#sc::-webkit-scrollbar{width:var(--gap)}" +
+        "#q{container-name:q}@container q style(--mode: on){.cq{text-indent:30px}}" +
+        "table{border-spacing:var(--gap)}td{color:var(--c)}";
+
+    private const string Motion = ".fade{transition:color 1s}";
+
+    private const string Body =
+        "<div id=a class=ink>alpha <span class=plain>beta <em>gamma</em></span></div><div id=b class=box>delta</div>" +
+        "<p id=t class=tag>tag</p><ul><li>one</li><li class=ink>two</li></ul><input id=i placeholder=hint><a href=''>link</a>" +
+        "<div id=sc style='height:30px;overflow:auto'>x<br>y<br>z<br>w</div>" +
+        "<div id=q><div class=cq>query <span>inside</span></div></div><table><tbody><tr><td>a</td><td><b>b</b></td></tr></tbody></table>" +
+        "<div id=f class='plain fade'>fade</div><div hidden><span>none</span></div>";
+
+    private static readonly string[] Ids = ["a", "b", "t", "i", "sc", "q", "f"];
+    private static readonly string[] Classes = ["dark", "wide", "spaced", "other", "red", "big", "ink", "box", "tag", "cq"];
+    private static readonly string[] Declarations =
+        ["", "--c:#070", "--c:#700", "--w:90px", "--gap:7px", "--t:'y'", "--t:none", "--mode:on", "--unused:3", "--c:#070;--w:200px", "color:#00f"];
+
+    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 700 };
+
+    private static void SameSources(InteractivePage p, MutableDocument md, string where)
+    {
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), Options());
+        StyledTree a = p.Page.Styled, b = fresh.Page.Styled;
+        var stack = new Stack<(int, int)>();
+        stack.Push((0, 0));
+        while (stack.Count > 0)
+        {
+            (int x, int y) = stack.Pop();
+            Assert.True(a.KindOf(x) == b.KindOf(y), where + ": node kinds");
+            ComputedStyle? s = a.ComputedSourceOf(x), f = b.ComputedSourceOf(y);
+            string node = where + ": " + a.TagNameOf(x) + " " + (StyledNodeKind)a.KindOf(x);
+            Assert.True(s is null ? f is null : f is not null && s.ValueEquals(f), node + " computed style");
+            foreach (string name in (string[])["--c", "--w", "--gap", "--t", "--mode", "--unused"])
+            {
+                Assert.True(a.TryGetCustom(x, name, out string v) == b.TryGetCustom(y, name, out string w) && v == w, node + " " + name + ": " + v);
+            }
+
+            int c = a.FirstChildOf(x), d = b.FirstChildOf(y);
+            for (; c >= 0 && d >= 0; c = a.NextSiblingOf(c), d = b.NextSiblingOf(d))
+            {
+                stack.Push((c, d));
+            }
+
+            Assert.True(c < 0 && d < 0, node + " children");
+        }
+    }
+
+    private static void Edit(MutableDocument md, Random rng)
+    {
+        MutableNode target = rng.Next(3) == 0 ? md.DocumentElement : md.GetElementById(Ids[rng.Next(Ids.Length)]);
+        if (rng.Next(2) == 0)
+        {
+            string keep = target == md.GetElementById("sc") ? "height:30px;overflow:auto;" : string.Empty;
+            target.SetAttribute("style", keep + Declarations[rng.Next(Declarations.Length)]);
+            return;
+        }
+
+        string name = Classes[rng.Next(Classes.Length)];
+        var names = new List<string>((target.GetAttribute("class") ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (!names.Remove(name))
+        {
+            names.Add(name);
+        }
+
+        target.SetAttribute("class", string.Join(' ', names));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RandomCustomPropertyEditsEqualAFreshPage(bool motion)
+    {
+        for (int seed = 0; seed < 12; seed++)
+        {
+            var rng = new Random(seed);
+            string html = "<!DOCTYPE html><html><head><style>" + Sheet + (motion ? Motion : string.Empty) + "</style></head><body>" + Body;
+            MutableDocument md = MutableDocument.Parse(html);
+            InteractivePage p = InteractivePage.Create(md, Options());
+            for (int step = 0; step < 14; step++)
+            {
+                var where = new StringBuilder($"seed {seed} step {step}");
+                for (int n = rng.Next(1, 3); n > 0; n--)
+                {
+                    Edit(md, rng);
+                }
+
+                if (rng.Next(4) == 0)
+                {
+                    _ = p.FlushStyles();
+                    Edit(md, rng);
+                }
+
+                where.Append(' ').Append(md.Snapshot().Document.DocumentElement.GetAttribute("style"));
+                p.Flush();
+
+                // A transition a change starts runs on the followed page only, so both are taken past its end.
+                double later = 100_000 * ((seed * 100) + step + 1);
+                StructuralEditEqualityTests.AssertSameAsFresh(p, md, where.ToString(), Options(), motion ? x => x.Advance(later) : null);
+                SameSources(p, md, where.ToString());
+            }
+        }
+    }
+}

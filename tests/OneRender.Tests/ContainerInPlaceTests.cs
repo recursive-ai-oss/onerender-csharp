@@ -175,6 +175,61 @@ public class ContainerInPlaceTests
         }
     }
 
+    // Removals and insertions beside nested, named containers that answer size queries, style queries and container units.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RandomRemovalsAndInsertionsEqualAPageBuiltAgain(int seed)
+    {
+        const string Sheet =
+            "html,body{margin:0}body{font:10px/12px Liberation Sans}.box{container:box/inline-size;width:220px}.in{container:in/inline-size;width:60%}" +
+            "#grow{container-type:inline-size;width:fit-content;min-width:40px}.all{container-type:size;width:150px;height:60px}" +
+            ".u{width:30cqw;font-size:4cqw}@container box (min-width:150px){.q{color:red}}@container in (max-width:140px){.q{text-indent:6px}}" +
+            "@container style(--mode: on){.q{letter-spacing:1px}}.m{--mode:on}@container (min-height:40px){.q{text-decoration:underline}}";
+        const string Start =
+            "<div id=a class=box><div id=b class=in><p class=q>one two <span class=u>three</span></p></div><div id=c class=m><p class=q>four</p></div></div>" +
+            "<div id=d class=all><p class=q>five six</p></div><div id=grow><p class=q>seven</p></div>";
+        string[] parents = ["a", "b", "c", "d", "grow"];
+        string[] fragments = ["<p class=q>x <b class=u>y</b></p>", "<div class=in><p class=q>nested words here</p></div>", "<div class=m><i class=q>m</i></div>", "<span class=q>a much longer run of words</span>", "<i></i>"];
+        var rng = new Random(seed);
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Sheet + "</style></head><body>" + Start + "</body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        var log = new List<string>();
+        for (int step = 0; step < 40; step++)
+        {
+            string id = parents[rng.Next(parents.Length)];
+            MutableNode parent = md.GetElementById(id);
+            if (parent.IsNull)
+            {
+                continue;
+            }
+
+            int what = rng.Next(4);
+            if (what == 0 && !parent.LastChild.IsNull)
+            {
+                parent.RemoveChild(parent.LastChild);
+            }
+            else if (what == 1 && !parent.FirstChild.IsNull)
+            {
+                parent.RemoveChild(parent.FirstChild);
+            }
+            else if (what == 2)
+            {
+                Toggle(parent, rng.Next(2) == 0 ? "m" : "box");
+            }
+            else
+            {
+                MutableNode holder = md.CreateElement("div");
+                holder.SetInnerHtml(fragments[rng.Next(fragments.Length)]);
+                parent.AppendChild(holder);
+            }
+
+            log.Add(id + " " + what);
+            AssertSameAsBuiltAgain(p, md, string.Join(", ", log));
+        }
+    }
+
     private static void Toggle(MutableNode n, string name)
     {
         List<string> classes = [.. (n.GetAttribute("class") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)];
