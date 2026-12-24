@@ -761,13 +761,13 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
             if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
             {
-                if (cv.OverflowX != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowX != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovL = 0;
                     ovR = w;
                 }
 
-                if (cv.OverflowY != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowY != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovT = 0;
                     ovB = h;

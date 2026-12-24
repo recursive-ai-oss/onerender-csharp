@@ -80,7 +80,8 @@ public sealed partial class BlockLayoutEngine
             ObserveScrollbarsAfterAbsolutes(cx.Frag);
             ref GCtx p = ref L.Ctx[cx.Parent];
             Box cbx = _boxes.Make(cx.Box);
-            bool clipX = cbx.Values.OverflowX != OverflowKind.Visible, clipY = cbx.Values.OverflowY != OverflowKind.Visible;
+            bool contains = cbx.Values.ContainsOverflow;
+            bool clipX = contains || cbx.Values.OverflowX != OverflowKind.Visible, clipY = contains || cbx.Values.OverflowY != OverflowKind.Visible;
             p.OvL = Math.Min(p.OvL, bb.X + (clipX ? 0 : l));
             p.OvT = Math.Min(p.OvT, bb.Y + (clipY ? 0 : t));
             p.OvR = Math.Max(p.OvR, bb.X + (clipX ? bb.Width : r));
@@ -475,7 +476,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             _out.SetBorderBox(frag, new Rect(localX + relDx, localY + relDy, it.W, h));
-            Rect ov = _out.OverflowOf(frag.Index);
+            Rect ov = v.ContainsOverflow ? new Rect(0, 0, it.W, h) : _out.OverflowOf(frag.Index);
             double gL = Math.Min(0, ov.X), gT = Math.Min(0, ov.Y), gR = Math.Max(it.W, ov.X + ov.Width), gB = Math.Max(h, ov.Y + ov.Height);
             TransformOverflow(in v, it.W, h, ref gL, ref gT, ref gR, ref gB);
             cx.OvL = Math.Min(cx.OvL, localX + relDx + gL);

@@ -897,6 +897,11 @@ internal sealed partial class Fragmenter
             if (!box.IsNull)
             {
                 ref readonly ComputedValues v = ref box.Values;
+                if (v.ContainsOverflow && box.Index != _viewportSource)
+                {
+                    ov = new Rect(0, 0, r.Width, r.Height);
+                }
+
                 if (v.OverflowX != OverflowKind.Visible && box.Index != _viewportSource)
                 {
                     ov = new Rect(0, ov.Y, r.Width, ov.Height);

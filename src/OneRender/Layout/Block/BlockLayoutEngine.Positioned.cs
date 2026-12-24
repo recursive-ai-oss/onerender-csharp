@@ -1393,6 +1393,11 @@ public sealed partial class BlockLayoutEngine
 
             if (box.Index != _vpSource)
             {
+                if (v.ContainsOverflow)
+                {
+                    ov = new Rect(0, 0, bb.Width, bb.Height);
+                }
+
                 if (v.OverflowX != OverflowKind.Visible)
                 {
                     ov = new Rect(0, ov.Y, bb.Width, ov.Height);

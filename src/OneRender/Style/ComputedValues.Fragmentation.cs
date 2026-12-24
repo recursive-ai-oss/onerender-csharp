@@ -46,6 +46,13 @@ public partial struct ComputedValues
     /// <summary>True when paint containment applies: <c>contain</c> includes <c>paint</c> or <c>content-visibility</c> is <c>hidden</c> or <c>auto</c> (Containment 2 §3.3, both imply it), and the box can be contained. Such a box clips its contents to the padding box.</summary>
     public readonly bool HasPaintContainment => ((Contain & ContainParts.Paint) != 0 || ContentVisibility != ContentVisibilityKind.Visible) && ContainmentApplies;
 
+    // CSS Containment 2 §3.2 and §3.3: what overflows a box with paint containment is clipped, and what overflows one with layout containment
+    // is ink overflow. Neither adds to the scrollable overflow of the boxes around it, whether or not the box scrolls.
+    internal readonly bool ContainsOverflow => HasPaintContainment || ((Contain & ContainParts.Layout) != 0 && HasLayoutOrPaintContainment);
+
+    // CSS Containment 2 §3.2 and §4: a box with layout containment, which a box that skips its contents has, gives no baseline to what is around it.
+    internal readonly bool HidesBaseline => ((Contain & ContainParts.Layout) != 0 && HasLayoutOrPaintContainment) || SkipsContents;
+
     /// <summary>True when <c>content-visibility: hidden</c> applies, so the box's contents are skipped.</summary>
     public readonly bool SkipsContents => ContentVisibility == ContentVisibilityKind.Hidden && ContainmentApplies;
 
