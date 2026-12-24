@@ -27,6 +27,13 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
     private readonly CancellationToken _ct;
+    private readonly SvgWork _svgWork;
+    private readonly EffectBudget _budget;
+
+    // Plain painting is free up to this many times the pixels drawn into; large fills beyond that are work like an effect's.
+    private const int FreePaintLayers = 64;
+    private readonly long _largePaint;
+    private long _freePaint;
     private readonly int _surfaceW;
     private readonly int _surfaceH;
     private int _width;
@@ -47,6 +54,8 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
     private long _svgTileBytes;
+    private Dictionary<int, WeakReference<RgbaImage>>? _seen; // store pictures that came through another resolver
+    private long _heldBytes;
     private long _decodedBytes; // pixels decoded or drawn from vectors for this drawing
     private bool _saidReduced;
     private bool _saidRefused;
@@ -120,6 +129,8 @@ internal sealed partial class Rasterizer : IDisposable
         _options = options;
         _diagnostics = options.Diagnostics;
         _ct = ct;
+        _svgWork = options.SvgWork ?? new SvgWork(options.MaxSvgPathWork);
+        _budget = options.Budget ?? EffectBudget.ForPicture(options.MaxEffectWork, (long)width * height);
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
@@ -141,6 +152,8 @@ internal sealed partial class Rasterizer : IDisposable
 
         _target = _root;
         _clip = default;
+        _freePaint = FreePaintLayers * (long)_width * _height;
+        _largePaint = (long)_width * _height / 64;
     }
 
     public void Dispose()
@@ -289,7 +302,7 @@ internal sealed partial class Rasterizer : IDisposable
             switch (it.Kind)
             {
                 case ItemKind.FillRect:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         RectF r = it.Rect;
                         Brush b = MakeBrush(it);
@@ -298,7 +311,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.FillRoundedRect:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         Brush b = MakeBrush(it);
                         DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
@@ -306,7 +319,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.FillPath:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         Brush b = MakeBrush(it);
                         DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
@@ -328,7 +341,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.Image:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         DrawImage(it);
                     }
@@ -438,7 +451,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.SvgImage:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         DrawSvg(it);
                     }
@@ -504,6 +517,33 @@ internal sealed partial class Rasterizer : IDisposable
         RectF b = replaced ? moved : _plane || _in3D ? it.LayerBounds : it.RootBounds;
         b = _plane ? b.Transform(_planeInv) : b;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
+    }
+
+    // Thousands of large fills stacked on one another cost as much as any effect. Small ones are never counted, and a page
+    // would need more than FreePaintLayers full layers before a large one is.
+    private bool PayForPaint(in DisplayItem it)
+    {
+        RectF b = it.RootBounds;
+        if (!_plane && !_in3D)
+        {
+            b = RectF.Intersect(b, _visible);
+        }
+
+        long area = b.IsEmpty ? 0 : (long)Math.Min((double)b.Width * b.Height * _dpr * _dpr, (double)_width * _height);
+        if (area <= _largePaint)
+        {
+            return true;
+        }
+
+        if (area <= _freePaint)
+        {
+            _freePaint -= area;
+            return true;
+        }
+
+        long over = area - _freePaint;
+        _freePaint = 0;
+        return _budget.TryCharge(over, 1, _diagnostics);
     }
 
     private static Rgba32 ToRgba(in PaintColor c) =>
@@ -658,13 +698,13 @@ internal sealed partial class Rasterizer : IDisposable
                 }
 
                 _ct.ThrowIfCancellationRequested();
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _ct);
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store);
                 int bytes = tile?.Pixels.Length ?? 0;
                 _decodedBytes += bytes;
                 if (_svgTileBytes + bytes > MaxSvgTileBytes)
                 {
+                    store.GiveBack(_svgTiles.Values);
                     _svgTiles.Clear();
-                    store.NoteReleased(_svgTileBytes);
                     _svgTileBytes = 0;
                 }
 
@@ -695,7 +735,6 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         RgbaImage? img;
-        float scaleX = 1f, scaleY = 1f;
         if (_options.Images is ImageStore held)
         {
             // The store is asked every time: it decides what stays in memory, so nothing is held on to here.
@@ -706,28 +745,40 @@ internal sealed partial class Rasterizer : IDisposable
 
             img = held.Resolve(h, _ct, out DrawnImage drawn);
             _decodedBytes += drawn.DecodedBytes;
-            (scaleX, scaleY) = (drawn.ScaleX, drawn.ScaleY);
             if (drawn.Refused && !_saidRefused)
             {
                 _saidRefused = true;
                 _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
             }
 
-            if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
-            {
-                _saidReduced = true;
-                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is drawn at a lower resolution");
-            }
         }
         else if (!_images.TryGetValue(h.Value, out img))
         {
+            if (_saidTooMuch)
+            {
+                return;
+            }
+
             img = _options.Images?.Resolve(h);
+            if (img is { StoreLimit: > 0 })
+            {
+                HoldFromStore(h.Value, img);
+            }
+
             _images[h.Value] = img;
         }
 
         if (img is null || dst.IsEmpty)
         {
             return;
+        }
+
+        // A resolver may hand out fewer pixels than the image has.
+        float scaleX = (float)img.Width / img.NaturalWidth, scaleY = (float)img.Height / img.NaturalHeight;
+        if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
+        {
+            _saidReduced = true;
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is drawn at a lower resolution");
         }
 
         RectF src = it.ImageSource;
@@ -769,13 +820,48 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
+        SayTooMuch();
+        return true;
+    }
+
+    private void SayTooMuch()
+    {
         if (!_saidTooMuch)
         {
             _saidTooMuch = true;
             _diagnostics?.Add(DiagnosticKind.LimitExceeded, "the images of the page need more decoding than the limit allows; some are not drawn");
         }
+    }
 
-        return true;
+    // A store's picture that came through another resolver: the store cannot be asked about this drawing, so the drawing keeps to the
+    // store's limit itself. It holds on to a third of the limit at most, and counts every picture it had not seen before as decoded.
+    private void HoldFromStore(int handle, RgbaImage img)
+    {
+        _seen ??= [];
+        if (!(_seen.TryGetValue(handle, out WeakReference<RgbaImage>? last) && last.TryGetTarget(out RgbaImage? before) && before == img))
+        {
+            _seen[handle] = new WeakReference<RgbaImage>(img);
+            _decodedBytes += 4L * img.NaturalWidth * img.NaturalHeight;
+            if (_decodedBytes > img.StoreLimit * DecodeWorkPerLimit)
+            {
+                SayTooMuch();
+            }
+        }
+
+        if (_heldBytes + img.Pixels.Length > img.StoreLimit / 3)
+        {
+            foreach ((int key, RgbaImage? kept) in _images)
+            {
+                if (kept is { StoreLimit: > 0 })
+                {
+                    _images.Remove(key);
+                }
+            }
+
+            _heldBytes = 0;
+        }
+
+        _heldBytes += img.Pixels.Length;
     }
 
     // A single vector image is rasterized at the size it is shown at, so its edges sit on the pixel grid: a tile of 80 x 53.33 px drawn from
@@ -902,7 +988,12 @@ internal sealed partial class Rasterizer : IDisposable
             }
 
             Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
-            byte[] mask = BlurredMask(region, sigma, white: false, path, null, _ctm);
+            if (!PayForBlurredShape(region))
+            {
+                return;
+            }
+
+            byte[] mask = BlurredMask(region, sigma, white: false, path, _ctm);
             FillMask(run.Color, mask, region, clip);
             return;
         }

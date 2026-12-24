@@ -120,7 +120,7 @@ public static class HtmlPdf
         setup.Validate();
         options.Outline?.Validate();
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.Output.MaxDecodedImageBytes }; // a data: address needs no host
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.Output.MaxDecodedImageBytes, Private = true }; // a data: address needs no host
         var pagedOptions = new PagedOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             DefaultPage = new PageGeometry(setup.Width, setup.Height, setup.MarginTop, setup.MarginRight, setup.MarginBottom, setup.MarginLeft),
@@ -151,6 +151,7 @@ public static class HtmlPdf
         }
 
         writer.DeclareDestinations(names);
+        writer.UnchangingList = list;
         int next = 0;
         for (int i = 0; i < doc.PageCount; i++)
         {
@@ -274,12 +275,13 @@ public static class HtmlPdf
     }
 
     // A long document builds hundreds of megabytes of trees and then lists in turn; collecting between the phases keeps the working
-    // set near what is live instead of letting the generations grow to several times that.
+    // set near what is live instead of letting the generations grow to several times that. In the background: the process is the
+    // host's, and stopping all of it can take seconds.
     private static void CompactHeap(int pages)
     {
         if (pages >= LargeDocumentPages)
         {
-            GC.Collect();
+            ImageStore.CollectInBackground();
         }
     }
 

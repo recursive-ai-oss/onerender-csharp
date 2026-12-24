@@ -15,6 +15,9 @@ internal sealed partial class PageEmitter
     // per-leaf state and clip/gradient/shadow helpers inside a leaf need a few, so scopes stop short of the limit.
     private const int MaxScopeDepth = 21;
     private const int MaxFormDepth = 6;
+    private const double MaxShift = 9_999_999;
+    private const int MaxImageTileDraws = 1 << 18;
+    private const int MaxImageTileDrawsPerPage = 1024; // so that a patterned header stays on every page of a long document
 
     private enum Closer : byte
     {

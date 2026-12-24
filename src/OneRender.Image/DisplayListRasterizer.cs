@@ -41,6 +41,42 @@ public sealed class RasterOptions
 
     /// <summary>Receives a diagnostic for content the rasterizer could not draw (an inline SVG that failed to render or is too large). Null drops them.</summary>
     public DiagnosticBag? Diagnostics { get; set; }
+
+    /// <summary>
+    /// The work one rendering may spend on the paths of its SVG documents, estimated from their markup: one for each pixel row a segment
+    /// of a path crosses, eight in a document that strokes, and sixteen for each dash. It counts in CSS px, whatever the resolution. A
+    /// document that does not fit in what is left is drawn without dashes, else without strokes, else left out, with a <see cref="DiagnosticKind.LimitExceeded"/> diagnostic. Default 16,000,000, some seconds of drawing.
+    /// </summary>
+    public long MaxSvgPathWork { get; set; } = SvgWork.Default;
+
+    // A budget shared by several rasterizations of one document, such as the pictures of a PDF.
+    internal SvgWork? SvgWork { get; set; }
+
+    /// <summary>The default of <see cref="MaxEffectWork"/>: 2,147,483,648.</summary>
+    public const long DefaultMaxEffectWork = 1L << 31;
+
+    /// <summary>
+    /// The most work one drawing call may spend on effects: filters, backdrop filters, blurred box and text shadows, masks, opacity and
+    /// blend layers, projected transforms, SVG filters, and large fills stacked more than 64 deep. The unit is about one pixel through
+    /// one simple pass: an effect costs the pixels it processes times a weight (a blur 12, a shadow 12, an opacity layer 4). A picture
+    /// of more than 33,554,432 pixels is allowed proportionally more. When an effect does not fit in what is left, it is not applied:
+    /// filtered, masked and faded content is drawn without the effect (content that is nearly invisible, opacity below 0.5, is left
+    /// out), shadows, backdrop filters and projected content are left out, and one diagnostic says so. The call does not fail.
+    /// Default <see cref="DefaultMaxEffectWork"/>; 0 applies no effects; <see cref="long.MaxValue"/> removes the limit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public long MaxEffectWork
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = DefaultMaxEffectWork;
+
+    // The PDF writer draws many pictures for one document; they share one budget.
+    internal EffectBudget? Budget { get; init; }
 }
 
 /// <summary>Rasterizing a display list failed for a reason in the list or the surface size, not in the caller's arguments.</summary>

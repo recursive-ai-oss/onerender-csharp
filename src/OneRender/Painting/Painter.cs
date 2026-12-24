@@ -218,6 +218,10 @@ public sealed partial class Painter
     private const byte FlagSticky = 64;
     private ScrollState? _scroll;
     private double _vw;
+
+    // Tiles drawn one by one since the last full paint began (DisplayListLimits.MaxTileFills). A partial repaint adds to it; going over
+    // there adds a diagnostic, which makes the partial repaint give way to a full one.
+    private int _tileFills;
     private double _vh;
     private int _vpSource = -1;
     private ScrollRange _vpRange;
@@ -507,6 +511,7 @@ public sealed partial class Painter
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;
+        _tileFills = 0;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -1175,6 +1180,18 @@ public sealed partial class Painter
     private void LinkSorted()
     {
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+
+        // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
+        // mostly made in tree order, so ordering each run by index first leaves the insertion sort below almost nothing to move.
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                Array.Sort(_sortFrags, start, end - start);
+                start = end;
+            }
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
