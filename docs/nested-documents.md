@@ -11,6 +11,17 @@ The engine never fetches. The host answers `IResourceResolver.TryGetDocument(add
 - `data:` addresses show a document only for the media types `text/html` and `application/xhtml+xml`; other `data:` resources are images.
 - `about:` addresses and empty sources show nothing.
 
+## What a host may refuse
+
+`IImageSource.AllowsEmbeddedResource(element, address)` is asked about the address an `iframe` (`src`), `object` (`data`) or `embed` (`src`) names, so that a host can apply its own rules, such as a content security policy or a sandbox. The same member of `IResourceResolver` lets a host without an image source answer; an object that is both is asked once, and with two objects either can refuse.
+
+- It is asked when the element's box is made with a non-empty address, and again when the address changes or the box is made again. It is not asked at paint time, and `srcdoc` is not asked about. It is asked during building and restyling, so the answer must not depend on running script.
+- Nested documents are asked too, with their own elements and absolute addresses.
+- A refused address is not looked up at all for that element, as a picture, an SVG image or a document. Nothing of it is shown, and an `object` shows its fallback content. `IFrameHost.TryGetFrame` is still asked for the element.
+- A class that wraps another image source or resolver has to forward this member: the default allows everything.
+
+When `HtmlPageOptions.FrameHost` is set, the address of an `iframe` is never looked up as a picture, in the page and in the documents inside it, also when the frame host declines the element. `TryGetDocument` still applies to a declined frame. Without a frame host an `iframe` whose resource is an image shows it.
+
 ## Pages the host supplies
 
 A host that loads and runs frame documents itself sets `HtmlPageOptions.FrameHost`. `IFrameHost.TryGetFrame(element, width, height, out page)` is asked first, for every `iframe`, `object` and `embed` (with or without `src`); when it returns false, `srcdoc` and `TryGetDocument` apply as above. The returned `InteractivePage` is painted, hit tested and given input like a frame of the engine's own.
@@ -21,6 +32,14 @@ A host that loads and runs frame documents itself sets `HtmlPageOptions.FrameHos
 - The frame is painted into the embedder's display list, so both pages must use image handles and fonts that one renderer resolves.
 - Layout does not ask the host, so `responsive-embedded-sizing` does not apply to these frames.
 - Host pages nest 10 deep, with no limit on their number. Documents the engine makes itself keep the limits below and do not ask the host.
+
+## Fonts
+
+`@font-face` faces belong to the document that declares them (CSS Fonts 4 section 4). A document the engine makes for a nested element has a collection of its own: it sees the fonts the host had registered when it was made and its own faces, not the embedder's, and its faces are not the embedder's. `InteractivePage.FontArrived` on the outer page reaches the nested documents. The nested document is shaped by a `TextFontProvider` with the hyphenator of the embedder's, also when the host's `IFontProvider` is another implementation.
+
+Pages the host makes itself, those of `IFrameHost` included, use the provider the host gives them. Pages that share a provider share its `@font-face` faces, and the page built last decides them, so give each page its own.
+
+Known gap: the image backend draws `<text>` of an inline SVG with the outer document's web fonts, so inside a nested document a web font in SVG text falls back.
 
 ## Layout and paint
 
