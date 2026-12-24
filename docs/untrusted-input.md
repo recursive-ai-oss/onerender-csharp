@@ -55,6 +55,7 @@ before queries. A token given to an update of a page already shown does not inte
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
 | SVG paths in one picture or PDF | `MaxSvgPathWork`: an estimate from the markup, one for each pixel row a path segment crosses, eight in a document that strokes, sixteen a dash, in CSS px; documents of at most 20,000 are not counted; in a PDF every page has the whole allowance and an SVG that repeats is drawn once | the SVG that does not fit is drawn without dashes, else without strokes, else not at all, with a `LimitExceeded` diagnostic |
 | Background and `border-image` tiles | 196,608 gradient fills a paint; 262,144 image tiles and 1,024 a page in a PDF | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
+| Layers open at once when drawing to pixels | 32 groups, filters and masks; 2^27 pixels | the further effects are not applied (nearly invisible content is left out), with a `LimitExceeded` diagnostic |
 | One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` |
 
 ## Effect work
@@ -82,6 +83,24 @@ shadows, backdrop filters and 3D-projected content are left out. One `LimitExcee
 
 Drawing a region of a picture again counts only the work of that region, so past the limit a partial redraw can apply an
 effect that the full drawing left out.
+
+## Nesting and the thread's stack
+
+.NET ends the process when a thread runs out of stack, and nothing can catch it. Layout of nested formatting contexts
+(inline-blocks, grids, tables, orthogonal flows) is recursive, and how much stack is left when it starts depends on the caller.
+When less than the runtime's safety margin (about 128 KB) is left at a nesting level, the engine carries the layout on on a
+further thread with a 16 MB stack, while the calling thread waits. The result is the same, exceptions and cancellation reach
+the caller as they are, and one thread serves the whole layout. A thread with room starts none. Where threads cannot be
+started (single-threaded WebAssembly), what does not fit is left out with a `LimitExceeded` diagnostic. Walks that follow the
+depth of the document are loops.
+
+Host code that layout calls (`IFontProvider`, the image, frame and resource interfaces, font resolvers, hyphenators, a host's
+own `IInlineLayout`) can therefore run on that thread. It has the caller's culture and async locals but not its thread statics
+or `SynchronizationContext`. It must not depend on which thread it is on, and must not wait for the calling thread: in
+particular, do not hold a lock across a call into the engine that such code takes too, or the two threads wait for each other
+for ever.
+
+The margin covers the engine. A host's callbacks that need a lot of stack need their own check.
 
 `TreeLimits` applies to trees built with `StyledTree`; `HtmlRender` and `HtmlPdf` use its defaults.
 

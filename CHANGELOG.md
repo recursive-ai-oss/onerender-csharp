@@ -28,6 +28,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
 - A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
 - A documentation page on rendering pages from strangers (docs/untrusted-input.md).
+- Deeply nested content no longer ends the process with a stack overflow on a thread with little stack left: layout carries on on a further thread (host callbacks may then run there; see docs/untrusted-input.md), and walks that followed the depth of the document, in layout checks, editing, box queries, focus in canvas fallback and SVG strokes, are loops.
+- Rasterizing more than 32 nested groups, filters or masks, or more layer pixels than the limit, no longer throws `RasterizationException`: the further effects are left out, with a `LimitExceeded` diagnostic.
 
 ## [1.13.0] - 2026-12-24
 
