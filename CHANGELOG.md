@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
+- The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
 - Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
 - Drawing text again, as a scrolled strip or a repaint does, builds no glyph outlines (they are kept, at most 24 MiB in all) and reads the canvas back with far fewer allocations: a strip of a text page allocates about a tenth of what it did, with the same pixels.
 - Asking `ImageStore` again about an image it knows no longer copies the address: with a `data:` picture that was a copy of the whole picture at every layout.
@@ -18,6 +19,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Touch: a finger that scrolls a page no longer focuses the link, button or field it started on. Focus, `blur`, caret placement and `:focus` change with a tap, when the tap's `mousedown` fires, as in browsers, and not when the page cancels it. A tap on a slider sets its value without focusing it.
+- A hidden inline `<svg>` with nothing visible inside it no longer puts an item into the display list, so a host no longer finds something lying over what is behind it.
+- A character whose default presentation is text (Unicode UTS #51), such as `U+2714`, is drawn as a text glyph in the text colour, as in Chrome, where a fallback font has one, and no longer as a colour emoji. `U+FE0F`, `font-variant-emoji: emoji` and a colour font named in `font-family` still give the emoji.
 - An animation or transition no longer changes a property that a descendant or generated box declares itself, also when the declared value equals the animated element's: a hidden `::after` overlay became visible and took every click.
 - A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
 - After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.

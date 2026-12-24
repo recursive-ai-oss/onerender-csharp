@@ -67,6 +67,23 @@ public class EmojiSequenceTests
         Assert.DoesNotContain("Noto Color Emoji", Families(Shape("\u2764\uFE0E")));
     }
 
+    // Emoji_Presentation=No (UTS #51): text by default, even though the emoji face has the character too; Yes: the emoji face.
+    [Theory]
+    [InlineData("\u2714", false)]
+    [InlineData("\u2702", false)]
+    [InlineData("\u2764", false)]
+    [InlineData("\u00A9", false)]
+    [InlineData("1", false)]
+    [InlineData("\u2714\uFE0E", false)]
+    [InlineData("\u2714\uFE0F", true)]
+    [InlineData("\u2705", true)]
+    public void TheDefaultPresentationChoosesBetweenATextFaceAndTheEmojiFace(string text, bool emoji) =>
+        Assert.Equal(emoji, Families(Shape(text)).Contains("Noto Color Emoji"));
+
+    [Fact]
+    public void AnEmojiFaceTheAuthorNamesKeepsATextDefaultCharacter() =>
+        Assert.Equal(["Noto Color Emoji"], Families(Shape("\u2714", "'Noto Color Emoji', sans-serif")));
+
     private static int Colored(string text, string style)
     {
         RgbaImage img = HtmlRender.ToImage(

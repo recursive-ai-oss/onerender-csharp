@@ -346,7 +346,7 @@ public sealed class TextShaper
             }
         }
 
-        // A character that is an emoji only by default (Emoji_Presentation, no selector or sequence) keeps a font the author named that has it.
+        // A presentation that is only the character's default (no selector, sequence or property) keeps a font the author named that has it.
         if (byDefault && wholeNamed)
         {
             preferred = null;
@@ -375,6 +375,17 @@ public sealed class TextShaper
             {
                 AddUnit(offset, cluster.Length, sys);
                 return sys;
+            }
+        }
+
+        // Text presentation, and the listed fonts that have the cluster are all colour fonts the author did not name: a text font of the
+        // host's comes first.
+        if (presentation == 1 && preferred is null && whole is not null && !wholeNamed && !IsPrivateUse(baseCp))
+        {
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list.Request.Language);
+            if (sys is not null && !IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
+            {
+                preferred = sys;
             }
         }
 
@@ -454,9 +465,11 @@ public sealed class TextShaper
 
         if (_emojiRequest == 0)
         {
-            // UTS #51 section 4: a character with Emoji_Presentation=Yes is an emoji where nothing says otherwise.
-            byDefault = EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp);
-            return byDefault ? 2 : 0;
+            // UTS #51 section 4: where nothing says otherwise a character is drawn in its default presentation, an emoji with
+            // Emoji_Presentation=Yes and text without it (U+2714 is a check mark in the text colour, not a picture). The default yields
+            // to a font the author named. The ASCII ones (digits, # and *) follow the font list: every text font has them.
+            byDefault = baseCp >= 0x80;
+            return !byDefault ? 0 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
         }
 
         return _emojiRequest == FontFeatureSettings.EmojiText ? 1 : _emojiRequest == FontFeatureSettings.EmojiEmoji ? 2 : EmojiTables.Contains(EmojiTables.EmojiPresentation, baseCp) ? 2 : 1;
