@@ -33,6 +33,14 @@ A host that loads and runs frame documents itself sets `HtmlPageOptions.FrameHos
 - Layout does not ask the host, so `responsive-embedded-sizing` does not apply to these frames.
 - Host pages nest 10 deep, with no limit on their number. Documents the engine makes itself keep the limits below and do not ask the host.
 
+## Fonts
+
+`@font-face` faces belong to the document that declares them (CSS Fonts 4 section 4). A document the engine makes for a nested element has a collection of its own: it sees the fonts the host had registered when it was made and its own faces, not the embedder's, and its faces are not the embedder's. `InteractivePage.FontArrived` on the outer page reaches the nested documents. The nested document is shaped by a `TextFontProvider` with the hyphenator of the embedder's, also when the host's `IFontProvider` is another implementation.
+
+Pages the host makes itself, those of `IFrameHost` included, use the provider the host gives them. Pages that share a provider share its `@font-face` faces, and the page built last decides them, so give each page its own.
+
+Known gap: the image backend draws `<text>` of an inline SVG with the outer document's web fonts, so inside a nested document a web font in SVG text falls back.
+
 ## Layout and paint
 
 - The nested page is a page of its own: viewport and media-query size are the element's content box (clamped to 1 to 100,000 px per axis), it has its own initial containing block, root scroll state and viewport scroll bars (`ScrollbarMode` of the embedder; none when the iframe has `scrolling="no"`).

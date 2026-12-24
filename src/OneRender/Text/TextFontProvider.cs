@@ -31,6 +31,10 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontCatalog Catalog { get; }
 
+    // Fonts for a document nested in one that uses this provider (see FontCatalog.ForNestedDocument).
+    internal static TextFontProvider ForNestedDocument(Layout.IFontProvider outer) =>
+        new(outer.Catalog.ForNestedDocument()) { Hyphenator = (outer as TextFontProvider)?.Hyphenator };
+
     /// <summary>
     /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.BuiltIn"/>, which
     /// serves the languages listed in <c>docs/text.md</c>; text in another language, or with none, is not hyphenated automatically. Set it before layout.

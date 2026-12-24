@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page with a frame, `object` or `embed` that shows a document no longer loses its own `@font-face` fonts to it. Each such document has its own faces, and `FontArrived` and `HtmlPageOptions.FontPending` work inside it.
 - With a frame host (`HtmlPageOptions.FrameHost`) the address of an `iframe` is no longer also asked for as a picture.
 - A document with a `base` element keeps the `FrameHost`, `ScriptingEnabled`, `HostRunsScripts` and `ResizeHandles` settings of its options instead of falling back to the defaults.
 - An `@font-face` rule that comes, changes or goes for a family in use no longer builds the page again: only the text set in that family is laid out and painted again, and faces whose rules did not change keep their loaded files. An inline SVG without text of its own no longer forces a build.

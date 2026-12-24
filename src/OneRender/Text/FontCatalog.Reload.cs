@@ -8,6 +8,30 @@ public sealed partial class FontCatalog
     // The entries of the rules being read again, by rule text: a rule that did not change keeps its face, loaded file and all.
     private Dictionary<string, FaceEntry>? _retired;
 
+    // The collection of a document nested in the one that uses this one. The fonts the host registered are in both; @font-face faces belong
+    // to the document that declares them (CSS Fonts 4 section 4), so the new collection starts with none and its own never show here.
+    internal FontCatalog ForNestedDocument()
+    {
+        var nested = new FontCatalog(Resolver, Aliases, SystemFonts, Limits) { Diagnostics = Diagnostics, _roundLineMetricsUp = _roundLineMetricsUp };
+        int registered = 0;
+        foreach ((string family, List<FaceEntry> faces) in _registered)
+        {
+            nested._registered[family] = [.. faces];
+            registered += faces.Count;
+        }
+
+        nested._registeredOrder.AddRange(_registeredOrder);
+        foreach ((GenericFamily generic, string family) in _generic)
+        {
+            nested._generic[generic] = family;
+        }
+
+        // Ids go on from here, so they stay different from those of the shared faces.
+        nested._nextId = _nextId;
+        nested._released = _nextId - registered;
+        return nested;
+    }
+
     // Reads the @font-face rules again and returns the families whose faces are not the ones they were.
     internal HashSet<string> ReplaceFontFaces(Action<FontCatalog> add)
     {

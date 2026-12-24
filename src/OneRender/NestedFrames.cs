@@ -333,6 +333,21 @@ internal sealed class NestedFrames
         return address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? address : ResourceAddress.Resolve(baseUrl, address);
     }
 
+    /// <summary>Lets every nested document ask again for the font files it waits for; true when one of them changed.</summary>
+    internal bool FontArrived(CancellationToken cancellationToken)
+    {
+        bool changed = false;
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            if (kv.Value.Live is { } live)
+            {
+                changed |= live.FontArrived(cancellationToken) != Interaction.InputOutcome.None;
+            }
+        }
+
+        return changed;
+    }
+
     /// <summary>True while a nested document still changes over time.</summary>
     internal bool IsAnimating
     {
@@ -424,12 +439,13 @@ internal sealed class NestedFrames
         }
 
         var resources = new DocumentHostLookups(baseUrl, parent.Images, parent.Replaced, nested: true);
-        var options = new HtmlPageOptions(parent.Fonts)
+        var options = new HtmlPageOptions(Text.TextFontProvider.ForNestedDocument(parent.Fonts))
         {
             ViewportWidth = Math.Max(1, width),
             ViewportHeight = Math.Max(1, height),
             BaseUrl = baseUrl,
             StylesheetBytes = parent.StylesheetBytes,
+            FontPending = parent.FontPending,
             StylesheetEncodingLabel = parent.StylesheetEncodingLabel,
             Replaced = parent.Replaced is null ? null : resources,
             Images = parent.Images is null ? null : resources,
