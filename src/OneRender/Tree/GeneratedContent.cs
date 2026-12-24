@@ -400,6 +400,9 @@ internal sealed class GeneratedContent
         return false;
     }
 
+    // An element built again in a kept page is read from the cascade it is built from.
+    public void UseStyles(DocumentStyles styles) => _styles = styles;
+
     /// <summary>Readies the evaluator for one build, switching on the features the document uses, and forgets the previous build.</summary>
     /// <param name="styles">The cascade.</param>
     /// <param name="refs">The table shared between passes.</param>

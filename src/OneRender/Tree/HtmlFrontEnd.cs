@@ -377,6 +377,7 @@ public sealed partial class HtmlFrontEnd
     {
         _styles = styles;
         _current = styles;
+        _gc?.UseStyles(styles);
         _columnStyles.Clear();
         _svgCopies.Clear();
         // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
@@ -1325,8 +1326,48 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // What a list item's marker is: a symbol, number or image drawn by the box tree, no box at all, an image box, or a box with text.
+    private enum MarkerKind : byte { Plain, None, Image, Text }
+
     private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
     {
+        switch (MarkerContent(marker, listItemIdx, element, depth, out StyleId sid, out ComputedValues mv, out string text))
+        {
+            case MarkerKind.Plain:
+                return false;
+            case MarkerKind.None:
+                return true;
+            case MarkerKind.Image:
+                int mi = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, _tree.Styles.Derive(sid, in mv), -1);
+                if (mi >= 0)
+                {
+                    AddContentImage(mi, mv.ContentImage);
+                    _tree.HasSplitText = true;
+                }
+
+                return true;
+        }
+
+        ApplyMarkerTextDefaults(ref mv, marker);
+
+        StyleId finalStyle = _tree.Styles.Derive(sid, in mv);
+        int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
+        if (idx >= 0)
+        {
+            _tree.SetText(idx, text);
+            _tree.SetComputedSource(idx, marker); // what a later comparison of ::marker styles starts from
+            _tree.HasMarkerText = true; // numbers and strings depend on the item's place in its list, which the in-place paths do not track
+        }
+
+        return true;
+    }
+
+    // The marker's kind and text, after the counter changes its ::marker style makes.
+    private MarkerKind MarkerContent(ComputedStyle? marker, int listItemIdx, Node element, int depth, out StyleId sid, out ComputedValues mv, out string text)
+    {
+        sid = default;
+        mv = default;
+        text = string.Empty;
         bool rich = false;
         // Symbol markers are painted independently of the bidi properties (CSS Lists 3 section 3.1.1 wording tested by list-marker-symbol-bidi).
         string t0 = _tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleType;
@@ -1364,19 +1405,19 @@ public sealed partial class HtmlFrontEnd
         bool contentGiven = marker is not null && marker.IsDeclared("content");
         if (!rich || (!contentGiven && (imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)))
         {
-            return false; // the plain marker draws a symbol, a number or an image
+            return MarkerKind.Plain; // the plain marker draws a symbol, a number or an image
         }
 
-        StyleId sid = marker is null ? table.GetAnonymous(_tree.StyleOf(listItemIdx), DisplayType.Inline) : Resolve(marker, _tree.StyleOf(listItemIdx), true, false);
-        ComputedValues mv = table[sid];
+        sid = marker is null ? table.GetAnonymous(_tree.StyleOf(listItemIdx), DisplayType.Inline) : Resolve(marker, _tree.StyleOf(listItemIdx), true, false);
+        mv = table[sid];
         if (mv.Content == ContentKind.None)
         {
-            return true; // content: none: the list item has no marker
+            return MarkerKind.None; // content: none: the list item has no marker
         }
 
         if (mv.Display.IsNone)
         {
-            return true;
+            return MarkerKind.None;
         }
 
         if (_gcConfigured && marker is not null)
@@ -1388,17 +1429,9 @@ public sealed partial class HtmlFrontEnd
         {
             // content: <image> on ::marker: the marker is a box holding the image.
             mv.Display = marker is not null && marker.IsDeclared("display") && !mv.Display.IsNone && !mv.Display.IsContents ? mv.Display : DisplayType.Inline;
-            int mi = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, table.Derive(sid, in mv), -1);
-            if (mi >= 0)
-            {
-                AddContentImage(mi, mv.ContentImage);
-                _tree.HasSplitText = true;
-            }
-
-            return true;
+            return MarkerKind.Image;
         }
 
-        string text;
         if (mv.Content == ContentKind.Text)
         {
             text = mv.ContentText;
@@ -1416,7 +1449,7 @@ public sealed partial class HtmlFrontEnd
             string type = li.ListStyleType;
             if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
             {
-                return true;
+                return MarkerKind.None;
             }
 
             if (_gcConfigured && _gc!.User is { } modes)
@@ -1436,23 +1469,7 @@ public sealed partial class HtmlFrontEnd
             };
         }
 
-        if (text.Length == 0)
-        {
-            return true;
-        }
-
-        ApplyMarkerTextDefaults(ref mv, marker);
-
-        StyleId finalStyle = table.Derive(sid, in mv);
-        int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
-        if (idx >= 0)
-        {
-            _tree.SetText(idx, text);
-            _tree.SetComputedSource(idx, marker); // what a later comparison of ::marker styles starts from
-            _tree.HasMarkerText = true; // numbers and strings depend on the item's place in its list, which the in-place paths do not track
-        }
-
-        return true;
+        return text.Length == 0 ? MarkerKind.None : MarkerKind.Text;
     }
 
     private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)

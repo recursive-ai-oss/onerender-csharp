@@ -620,10 +620,14 @@ public sealed partial class StyledTree
     // The text of a list marker (its number) changes as the item's place in its list does.
     internal void SetMarkerText(StyledNode node, ReadOnlySpan<char> text) => SetText(node, text, allowMarker: true);
 
-    private void SetText(StyledNode node, ReadOnlySpan<char> text, bool allowMarker)
+    // The same for a marker or a ::before or ::after box that shows a counter or a quotation mark.
+    internal void SetCountedText(StyledNode node, ReadOnlySpan<char> text) => SetText(node, text, allowMarker: true, allowPseudo: true);
+
+    private void SetText(StyledNode node, ReadOnlySpan<char> text, bool allowMarker, bool allowPseudo = false)
     {
         CheckNode(node, nameof(node));
-        if (_kind[node.Index] != (byte)StyledNodeKind.Text && !(allowMarker && _kind[node.Index] == (byte)StyledNodeKind.Marker))
+        if (_kind[node.Index] != (byte)StyledNodeKind.Text && !(allowMarker && _kind[node.Index] == (byte)StyledNodeKind.Marker)
+            && !(allowPseudo && (StyledNodeKind)_kind[node.Index] is StyledNodeKind.Before or StyledNodeKind.After))
         {
             throw new ArgumentException("Only text nodes have text.", nameof(node));
         }

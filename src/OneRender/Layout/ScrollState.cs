@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -244,6 +245,56 @@ public sealed class ScrollState
         _x[node] = double.IsNaN(x) ? 0 : x;
         _y[node] = double.IsNaN(y) ? 0 : y;
         _gen[node] = box.Tree.Styled.GenerationOf(node) + 1;
+    }
+
+    // Takes the positions set on an element and its descendants before they are built again, so that <see cref="Restore"/> can
+    // give them to the new nodes of the same elements. Costs nothing on a page that has scrolled no element.
+    internal void Hold(StyledTree tree, int root, List<(int Source, double X, double Y)> held)
+    {
+        for (int i = 0; i < _gen.Length; i++)
+        {
+            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || i >= tree.Capacity || tree.IsFreeSlot(i) || tree.GenerationOf(i) + 1 != _gen[i])
+            {
+                continue;
+            }
+
+            int up = i;
+            while (up >= 0 && up != root)
+            {
+                up = tree.ParentOf(up);
+            }
+
+            int source = tree.SourceIndexOf(i);
+            if (up == root && source >= 0)
+            {
+                held.Add((source, _x[i], _y[i]));
+            }
+        }
+    }
+
+    internal void Restore(StyledTree tree, List<(int Source, double X, double Y)> held)
+    {
+        foreach ((int source, double x, double y) in held)
+        {
+            StyledNode node = tree.FindBySource(source);
+            if (node.IsNull)
+            {
+                continue;
+            }
+
+            if (node.Index >= _x.Length)
+            {
+                int size = Math.Max(node.Index + 1, _x.Length * 2);
+                Array.Resize(ref _x, size);
+                Array.Resize(ref _y, size);
+                Array.Resize(ref _gen, size);
+            }
+
+            Version++;
+            _x[node.Index] = x;
+            _y[node.Index] = y;
+            _gen[node.Index] = tree.GenerationOf(node.Index) + 1;
+        }
     }
 
     // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
