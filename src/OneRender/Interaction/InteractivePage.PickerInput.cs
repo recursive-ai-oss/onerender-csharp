@@ -635,7 +635,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        string text = GetValue(input);
+        string text = TextOf(input);
         string? stepAttr = DocumentSnapshots.Attr(input, "step");
         decimal step = 1;
         if (stepAttr is not null && !stepAttr.Trim().Equals("any", StringComparison.OrdinalIgnoreCase) && TryPickerDecimal(stepAttr, out decimal sa) && sa > 0)

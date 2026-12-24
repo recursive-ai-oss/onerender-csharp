@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.
 - A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
 - The bubble of an invalid field and `GetValidationMessage` say what is wrong, as Chrome words it (the fault in an e-mail address, date and time limits, the nearest valid values of a step), and a host can give its own text with `IFormHost.ValidationMessage`. `validationMessage` no longer appends the `title` to a pattern mismatch; the bubble shows it on a second line.
 - A date, month, week or date-and-time popup of an empty field opens on today (the host's `IFormHost.Now`) instead of January 1970, stays inside `min` and `max`, greys what they exclude, and Enter takes the highlighted entry; time popups mark the current time.
