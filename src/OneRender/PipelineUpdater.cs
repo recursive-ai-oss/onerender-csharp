@@ -147,10 +147,7 @@ internal sealed class PipelineUpdater
             }
             else
             {
-                long phase = System.Diagnostics.Stopwatch.GetTimestamp();
                 BoxUpdate update = Boxes.ApplyChanges(cancellationToken);
-                LastBoxesMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-                phase = System.Diagnostics.Stopwatch.GetTimestamp();
                 switch (update)
                 {
                     case BoxUpdate.Rebuilt:
@@ -165,8 +162,6 @@ internal sealed class PipelineUpdater
                         work |= FlushWork.BoxesPatched;
                         break;
                 }
-
-                LastLayoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
             }
         }
         catch (OperationCanceledException)
@@ -183,9 +178,6 @@ internal sealed class PipelineUpdater
         Styled.Styles.ReclaimIfNeeded();
         return work;
     }
-
-    // Milliseconds of the latest update spent patching boxes and laying out.
-    internal double LastBoxesMs, LastLayoutMs;
 
     public void LayoutAll(CancellationToken cancellationToken)
     {

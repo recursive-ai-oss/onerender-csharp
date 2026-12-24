@@ -113,7 +113,14 @@ public sealed partial class BoxTree : IStyleHolder
     internal StyleId StyleOf(int i) => new(_style[i]);
 
     // Layout swaps a box's style for the length of a trial (an anchor fallback option) and puts it back.
-    internal void SetStyleRow(int i, StyleId row) => _style[i] = row.Index;
+    internal void SetStyleRow(int i, StyleId row)
+    {
+        _style[i] = row.Index;
+        StyleEdits++;
+    }
+
+    // Counts those swaps, so that what was derived from a box's styles during a layout is not used across one.
+    internal int StyleEdits { get; private set; }
 
     /// <summary>Where a foreignObject's box sits in its svg's user space (SVG 2 §13.5), in the box's own zoomed pixels.</summary>
     /// <param name="OriginX">The offset of the user-space origin from the box's left edge: minus the object's x.</param>

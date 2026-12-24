@@ -77,13 +77,54 @@ public sealed partial class BlockLayoutEngine
         }
 
         ViewportOverflow.Resolve(boxes, out _, out OverflowKind overflowY, out _);
-        if (overflowY != OverflowKind.Auto || ScrollbarBits.ViewportSize(boxes).Width <= 0)
+        if (overflowY != OverflowKind.Auto || ScrollbarBits.ViewportSize(boxes).Width <= 0 || ScrollsInside(boxes.Root, input.AvailableHeight))
         {
             return false;
         }
 
         boxes.ViewportBars = ScrollbarBits.Vertical;
         return true;
+    }
+
+    // How far below the root, and through how many boxes, the guess looks for a page that scrolls inside itself.
+    private const int ShellDepth = 4, ShellBoxes = 64;
+
+    // A page laid out as an application scrolls a box of its own instead of the viewport: one near the root that has overflow to scroll
+    // and takes its height, or a box around it does, from a specified height of at least half the viewport. Such a page rarely has a
+    // viewport scrollbar, however many boxes it holds.
+    internal static bool ScrollsInside(Box root, double viewportHeight)
+    {
+        int budget = ShellBoxes;
+        return Look(root, 0, false, !root.Values.Height.IsAuto, viewportHeight, ref budget);
+
+        // tall: a box from here up has such a height; chain: every box from here up has a height, so a percentage means something.
+        static bool Look(Box box, int depth, bool tall, bool chain, double viewportHeight, ref int budget)
+        {
+            for (Box child = box.FirstChild; !child.IsNull && budget > 0; child = child.NextSibling)
+            {
+                budget--;
+                if (child.Kind != BoxKind.Container)
+                {
+                    continue;
+                }
+
+                ref readonly ComputedValues v = ref child.Values;
+                Length h = v.Height;
+                // The first level is the body, whose height and overflow are those of the page.
+                bool own = depth > 0 && (h.IsPx && h.Value >= viewportHeight / 2 || h.Kind == LengthKind.Percent && chain && h.Value >= 50);
+                if (depth > 0 && (tall || own) && v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll)
+                {
+                    return true;
+                }
+
+                if (depth + 1 < ShellDepth && Look(child, depth + 1, tall || own, chain && !h.IsAuto, viewportHeight, ref budget))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private bool GuessHeld(BoxTree boxes, in LayoutInput input, FragmentTree output)

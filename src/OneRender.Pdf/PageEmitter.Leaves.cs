@@ -397,7 +397,7 @@ internal sealed partial class PageEmitter
             return;
         }
 
-        PdfCreatedImage? img = _s.ImageFor(it.Image);
+        (PdfCreatedImage? img, float scaleX, float scaleY) = _s.ImageFor(it.Image, _token);
         if (img is null)
         {
             return;
@@ -407,7 +407,7 @@ internal sealed partial class PageEmitter
         double sx = 0, sy = 0, sw = img.Width, sh = img.Height;
         if (!src.IsEmpty)
         {
-            (sx, sy, sw, sh) = (src.X, src.Y, src.Width, src.Height);
+            (sx, sy, sw, sh) = (src.X * scaleX, src.Y * scaleY, src.Width * scaleX, src.Height * scaleY);
         }
 
         double kx = dest.Width / sw, ky = dest.Height / sh;
@@ -444,7 +444,21 @@ internal sealed partial class PageEmitter
 
         int i0 = (int)Math.Floor((area.X - dest.X) / stepX), i1 = (int)Math.Ceiling((area.Right - dest.X) / stepX);
         int j0 = (int)Math.Floor((area.Y - dest.Y) / stepY), j1 = (int)Math.Ceiling((area.Bottom - dest.Y) / stepY);
-        long tiles = (long)(i1 - i0 + 1) * (j1 - j0 + 1);
+        double tiles = ((double)i1 - i0 + 1) * ((double)j1 - j0 + 1);
+        _b.Save();
+        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
+        _b.Clip();
+        if (tiles > 4096 && (dest.Width < 1 || dest.Height < 1))
+        {
+            // Tiles under a pixel read as one flat colour: the image stretched once over the area stands for them.
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles under a pixel; the image is stretched over the area");
+            double wx = area.Width / sw, wy = area.Height / sh;
+            _b.DrawImage(img, area.X - (sx * wx), area.Y - (sy * wy) + (img.Height * wy), img.Width * wx, -(img.Height * wy));
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
         if (tiles > 4096)
         {
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "a tiled image repeats more than 4,096 times; the rest are not drawn");
@@ -452,9 +466,17 @@ internal sealed partial class PageEmitter
             j1 = j0 + 63;
         }
 
-        _b.Save();
-        _b.Rectangle(area.X, area.Y, area.Width, area.Height);
-        _b.Clip();
+        // A box over many pages repeats on each of them, so the whole document shares one budget.
+        int draws = (i1 - i0 + 1) * (j1 - j0 + 1);
+        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages) - draws)
+        {
+            _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles in the document; the later ones are not drawn");
+            _b.Restore();
+            EndAlpha(saved);
+            return;
+        }
+
+        _s.ImageTileDraws += draws;
         for (int j = j0; j <= j1; j++)
         {
             for (int i = i0; i <= i1; i++)
@@ -537,7 +559,8 @@ internal sealed partial class PageEmitter
             }
 
             int cl = Math.Clamp(clusters[i], 0, source.Length);
-            glyphs[i] = new PdfShapedGlyph(gid, cl, advance, 0, -(ys[i] - baseY) * perEm);
+            // Spacing of millions of px is off the page whatever its exact value; the writer takes less than 1e7.
+            glyphs[i] = new PdfShapedGlyph(gid, cl, Math.Clamp(advance, -MaxShift, MaxShift), 0, Math.Clamp(-(ys[i] - baseY) * perEm, -MaxShift, MaxShift));
         }
 
         if (notdefSeen && spaceGlyph == 0)
@@ -567,29 +590,7 @@ internal sealed partial class PageEmitter
         }
 
         _b.SetTextRenderMode(bitmaps ? PdfTextRenderMode.Invisible : bold ? PdfTextRenderMode.FillStroke : PdfTextRenderMode.Fill);
-        // A right-to-left run arrives in visual order, so a reader that takes each glyph's own text gets the word backwards. One
-        // span with the run's source text in logical order makes extraction read it as written (ISO 32000-2 14.9.4, ActualText).
-        bool visualOrder = false;
-        for (int i = 1; i < glyphs.Length; i++)
-        {
-            if (glyphs[i].Cluster < glyphs[i - 1].Cluster)
-            {
-                visualOrder = true;
-                break;
-            }
-        }
-
-        if (visualOrder)
-        {
-            _b.BeginSpan(actualText: source);
-        }
-
         _b.DrawGlyphRun(0, 0, glyphs, source);
-        if (visualOrder)
-        {
-            _b.EndMarkedContent();
-        }
-
         _b.Restore();
         if (bitmaps)
         {

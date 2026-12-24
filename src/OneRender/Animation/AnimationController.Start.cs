@@ -11,7 +11,7 @@ internal sealed partial class AnimationController
     // ------------------------------------------------------------------------------------------------------------ animations
 
     /// <summary>Matches <c>animation-name</c> and its companions against the running animations (CSS Animations 1 §3.2).</summary>
-    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now)
+    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now, bool keyframesMayDiffer = false)
     {
         foreach (AnimationInstance a in e.Animations)
         {
@@ -50,6 +50,12 @@ internal sealed partial class AnimationController
 
             if (inst is null)
             {
+                if (_keyframeBlocks >= KeyframeBlockLimit)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
                 ComputedStyle? cascade = e.Animations.Count >= MaxAnimationsPerElement ? null : CascadeStyleOf(tree, node);
                 IReadOnlyList<ResolvedKeyframes?>? lists = cascade is null ? null : _styles.GetAnimationKeyframes(cascade);
                 if (lists is null || i >= lists.Count || lists[i] is not { Keyframes.Count: > 0 } resolved)
@@ -57,8 +63,16 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
-                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
+                int blocks = Math.Min(resolved.Keyframes.Count, MaxKeyframes);
+                if (blocks > KeyframeBlockLimit - _keyframeBlocks)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
+                _keyframeBlocks += blocks;
+                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
+                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
                 ResolveCustomKeyframes(inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
@@ -66,6 +80,18 @@ internal sealed partial class AnimationController
                 }
 
                 e.Animations.Add(inst);
+            }
+            else if (keyframesMayDiffer && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
+                && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
+            {
+                // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
+                // The same rule with other values: the count may differ only when the style now names another set of keyframes.
+                int changed = Math.Min(substituted.Keyframes.Count, MaxKeyframes) - inst.KeyframeBlocks;
+                _keyframeBlocks += changed;
+                inst.KeyframeBlocks += changed;
+                inst.CssKeyframes = substituted;
+                ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
+                ResolveCustomKeyframes(inst, substituted);
             }
 
             inst.Seen = true;
@@ -134,6 +160,16 @@ internal sealed partial class AnimationController
         e.Animations.Sort(CompositeOrder);
     }
 
+    private void ReportKeyframeBlocks(StyledTree tree)
+    {
+        // Once for each tree: the elements past the limit are as many as the page likes.
+        if (_keyframeBlocksReported != tree.Diagnostics)
+        {
+            _keyframeBlocksReported = tree.Diagnostics;
+            tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "more than 200,000 keyframe blocks on animated elements; further animations do not run");
+        }
+    }
+
     /// <summary>The ListIndex of every script animation: after any CSS animation, which the list order of animation-name sorts below it.</summary>
     internal const int ScriptListIndex = 1 << 24;
 
@@ -183,7 +219,7 @@ internal sealed partial class AnimationController
         : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
         : AnimationComposite.Replace;
 
-    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after)
+    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after, CancellationToken cancellationToken)
     {
         StyleTable table = tree.Styles;
         int parentNode = tree.ParentOf(node);
@@ -193,8 +229,8 @@ internal sealed partial class AnimationController
         // the keyframes are computed under the same zoom and the font and line height they resolve against are the unzoomed ones.
         double zoom = after.Zoom;
         string ownZoom = CssText.Number(after.Ext.OwnZoom > 0 ? after.Ext.OwnZoom : 1);
-        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom)).Values;
-        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss()).Values;
+        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom), cancellationToken: cancellationToken).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss(), cancellationToken: cancellationToken).Values;
         var source = new KeyframeSource();
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
@@ -205,6 +241,11 @@ internal sealed partial class AnimationController
         var frameComposite = new AnimationComposite[count];
         for (int b = 0; b < count; b++)
         {
+            if ((b & 63) == 63)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             ResolvedKeyframe frame = frames[b];
             // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
             frameComposite[b] = ParseComposite(frame.Composition ?? resolved.Composition);

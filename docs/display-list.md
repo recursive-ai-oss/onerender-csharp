@@ -206,7 +206,7 @@ Every effect scope is a push and a pop on the shared stack; the 256-level nestin
 - **Projection** (`PushTransform3D`) is described under [Clips, transforms, groups, tags](#clips-transforms-groups-tags). `PatchTransform3D(id, matrix)` replaces the matrix in place (0 B) like `PatchTransform`.
 - **Scope order** the painter uses for one element: transform, then the opacity/blend group, then the mask, then the clip-path, then the filter, then the element (Filter Effects 1 §3, Masking 1 §5: filter, clip, mask, opacity).
 - **PDF.** `DisplayItem.PdfNative` says whether a PDF writer can express an item: opacity and blend groups, masks (soft masks) and an opacity-only filter chain are native; other filters, backdrop filters, projections and SVG images are drawn as rasterized islands with a diagnostic.
-- **Limits.** 32 filter operations, blur 4096 px, 16 mask layers, 1,048,576 SVG characters, 256 scopes; each is checked before the item is added. The painter stops opening scopes before the nesting limit and records `LimitExceeded`.
+- **Limits.** 32 filter operations, blur 4096 px, 16 mask layers, 8,388,608 SVG characters, 256 scopes; each is checked before the item is added. The painter stops opening scopes before the nesting limit and records `LimitExceeded`.
 
 ### Host scopes (1.3)
 
@@ -266,6 +266,17 @@ Both update the list **in place**: the item's payload, the context and the `Root
 
 A scroll container's scrollbar thumb is a `PushTransform` of its own, so scrolling patches it with `PatchTransform` like any other transform; the bars add no item kind and no format change. Their items carry stable ids (the box id with parts 33 and 34).
 
+### What a scroll moves
+
+A scroll of a painted list is a set of `PushTransform` translations. `Painter.GetScrollTransforms(state, entries)` lists all of them (the viewport, scroll containers, fixed, sticky and anchored boxes, scrollbar thumbs) with the translation each would have for the positions in `state`, without changing the list or the painter; it does not allocate. A host that draws ahead of the scroll asks with a scratch `ScrollState` (`CopyFrom` the live one, then set what differs) and hands the matrices to the backend for that drawing only. `Painter.ScrollCovers(state)` is false when the positions lie past what the paint kept in a long scroll container, and then only a patch or repaint shows everything. Hosts should not build the ids of these items themselves.
+
+```csharp
+at.CopyFrom(page.Scroll);
+at.SetViewportOffset(0, nextY);
+int n = painter.GetScrollTransforms(at, entries);               // entries.Length >= painter.ScrollTransformCount
+for (int i = 0; i < n; i++) overrides[i] = entries[i].Override;
+```
+
 ## Retained lists and allocation
 
 A `DisplayList` pools all of its storage: items, numbers, paths, gradient stops, glyph arrays, source text, strings, the id table and the push stack. `Clear()` resets the counts and keeps the arrays. Refilling a list of the same shape, committing it into a `RetainedDisplayList` (diff included) and patching all allocate **0 B** once the lists have grown to the frame's size; the tests assert this on a 1,000-item list. What allocates: growth to a larger size than ever before, and anything the painter itself allocates (paths in `PathBuffer`s should be reused; strings passed to `BeginTag` should be existing strings).
@@ -284,6 +295,9 @@ A `DisplayList` pools all of its storage: items, numbers, paths, gradient stops,
 | distinct faces per list | 4,096 | `DisplayListLimitException` |
 | strings per list | 1,048,576 | `DisplayListLimitException` |
 | damage rectangles | 16 | merged into one |
+| gradient tiles and repeated `border-image` edge pieces a painter draws one by one | 196,608 per paint, the whole document in PDF (a gradient piece of an edge with more than 128 counts as 32) | the gradient layer is filled with its average colour, the edge is stretched; diagnostic |
+
+A gradient layer that repeats more than 4,096 times with tiles under a device pixel is filled with the average of its stop colours.
 | coordinates | finite, within ±1e9 | `ArgumentOutOfRangeException` |
 
 All checks run **before** the add changes any state, so a refused add leaves the list as it was. Unbalanced pops, a pop of the wrong family, duplicate or zero ids and unclosed scopes throw `DisplayListException`. Nothing in the list recurses on nesting depth; every traversal uses the item indices and the explicit stacks.
@@ -329,10 +343,18 @@ DisplayListRasterizer.RenderRegion(list, surface, damage.ToDevicePixels(2f), opt
 
 - The result is RGBA, straight alpha, rows top to bottom, on a surface cleared to `RasterOptions.Background` (default opaque white). Width and height are in device pixels, 1 to 16,384 each and at most 64 Mpixel.
 - `RenderRegion` clears the region to the background and redraws every item that touches it, clipped to the region; its result equals the same region of a full render (tested).
+- `RenderWindow(list, target, sourceX, sourceY, transforms, options)` draws the part of the list that starts at a device-pixel position into an image of that part's size, with other matrices for some transforms (`TransformOverride`) for this drawing only:
+
+  ```csharp
+  DisplayListRasterizer.RenderWindow(list, strip, 0, stripTop, overrides.AsSpan(0, n), options);
+  ```
+
+  Its pixels equal those of the same area of a full render of the list patched with those matrices. The part may lie outside the viewport. With a backdrop filter or 3D transform in the part, the drawing also covers that item's box (there is no right or bottom surface edge, so a box cut by the edge of a full render can differ there).
+- **Threads.** `RenderWindow` only reads the list, so several threads may draw one list at once, each into its own image. Until the calls return the list must not be painted into, patched, cleared or swapped out as a back list. Font faces and glyph outlines are shared and thread-safe. `ImageStore` is shared too (it decodes each image once, under a lock) and may go on loading; any other `IImageResolver` has to allow concurrent calls. SVG tiles are made per call. `RasterOptions.Diagnostics` and `SvgFontCatalog` are not thread-safe: one per thread, or none.
 - **Blending** is on encoded sRGB values. **Determinism:** the same list, options and resolver give the same bytes on every run (tested); the golden images tolerate 2 levels per channel for floating point differences between CPUs.
 - **Groups** are layers of the full surface size: at most 16 open at once and 128 Mpixel of live layers, else `RasterizationException`. **Blur** deviations are limited to 256 device pixels.
 - Items that need path booleans (non-rectangular or rotated clips, borders other than four equal solid sides, shadows) accept device coordinates within ±33,554,432 pixels (a oneimage limit); beyond that `Render` throws `RasterizationException`. Fills, glyph runs and images are not limited that way.
-- `Render` and `RenderRegion` throw only `ArgumentNullException`, `ArgumentOutOfRangeException`, `DisplayListException` (unclosed list), `RasterizationException` and `OperationCanceledException`.
+- `Render`, `RenderRegion` and `RenderWindow` (which also throws `ArgumentException` for an override that names no transform) throw only `ArgumentNullException`, `ArgumentOutOfRangeException`, `DisplayListException` (unclosed list), `RasterizationException` and `OperationCanceledException`.
 
 What the backend builds around oneimage, because oneimage has no direct equivalent:
 

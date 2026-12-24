@@ -8,6 +8,8 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Body margin.** `body { margin: 8px }`, applied as a user-origin rule so author rules and presentational hints override it. HTML §15.3.2 (The page): when no `marginwidth`/`leftmargin`/`marginheight`/`topmargin` attribute gives the body's margins "a default value of 8px is expected to be used". Pages that do not reset it shift every box by 8 px.
 
+**List items keep the inherited `text-align`.** HTML §15.3.7 asks for `li { text-align: match-parent }`; the reference browser does not apply it. An item's computed value is its parent's (`start` stays `start`), so under `start` a left-to-right item in a right-to-left list, or a `unicode-bidi: plaintext` item with Latin text there, starts on the left. The supplement gives `li { text-align: inherit }`. One WPT test, `css-lists/list-marker-symbol-bidi`, fails in both engines for this reason.
+
 **`sub` and `sup` keep the inherited line height.** The shared sheet gives them `line-height: normal` (HTML §15.3.4 sample sheet); the user-origin supplement overrides it with `line-height: inherit`. The reference browser sizes the line around raised and lowered text with the paragraph's own line height (a 20px paragraph with `t<sub>s</sub>t<sup>u</sup>` is 30.52 px tall, the `sup` content area starts 2 px below the line top). Evidence: reference pages `inline/vertical-align`, `inline/line-height-mixed-fonts`, `hit/nested-inline`.
 
 ## Inline boxes, static positions and hit testing
@@ -294,3 +296,37 @@ CSS Text 3 section 5: a word is tested against the line together with the end ma
 ## Table parts in inline boxes
 
 CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts whose parent is an inline box (or a run-in) get an anonymous inline-table around them, so they do not split the inline box. A fieldset given a table-internal display value is a regular block-level box, not a table part.
+
+**`-webkit-line-clamp` keeps what it clamps.** CSS Overflow 4 section 5 suppresses the content after the clamp point. For `line-clamp` and `continue: collapse` that content is not laid out. For the legacy `-webkit-line-clamp` on a `-webkit-box`, Chrome 156 lays all of it out: every element keeps its client rectangles and offsets, and the box's scroll height reaches the last line. What the clamp changes is the height. A block that holds the clamp point ends there, without the margins of what it cuts off; each later block of the same formatting context ends after its own first line; lines go on past those heights. What comes after the clamp point is visually suppressed, as the specification says: it is neither painted nor hit, whatever `overflow` says. Chrome paints it where `overflow` does not clip it (with `overflow: visible`, and as a sliver inside bottom padding); the WPT tests expect it unseen. Where the ellipsis displaces words from the last shown line, the next line still begins where ordinary breaking puts it. Chrome instead cuts the last shown line between characters, so an element in that cut part can have a rectangle there and none here, and Chrome counts the ellipsis in the rectangle of the inline box that holds it, which is not done here.
+
+## Quirks mode sizes
+
+What the Quirks Mode Standard and the HTML rendering section leave open, or Chrome 156 does differently (quirks mode only):
+
+- **The root and body fill the viewport** (Quirks Mode Standard 3.6, 3.7). `min-height` and `max-height` still apply. The margins taken off a block body are the ones it ends up with, collapsed ones included. A root that floats or is positioned absolutely does not fill; a body fills only as the child of a block root, and not when it is inline, floated, absolutely positioned or a table. A column flex body takes the height without justifying its items in it.
+- **Percentage heights** resolve against what the root and body leave; a body `min-height` in pixels that is greater counts instead.
+- **Table cells** size their border boxes by `height` (3.13). In every mode `min-height` and `max-height` on a cell count for nothing.
+- **A table with no row group and no caption** has a height of 0 but keeps its border (3.10 also removes the border).
+- **Line height** (3.3): an inline box with no text of its own and no left or right border or padding adds nothing to the line.
+- **Unitless lengths** (CSS Values 4, appendix C) are read for `width`, `height`, their minima and maxima, margins and border widths. The properties the cascade parses itself (insets, `font-size`, the `margin` and `padding` shorthands, hashless colors) still need a unit.
+
+## Margin collapsing quirks
+
+The HTML rendering section states the quirks-mode margin rules in terms of the children of `body`, `td` and `th`. Chrome applies them to
+margins instead of children, and so do we (quirks mode only, not limited quirks):
+
+- A *default margin* is a block margin the user agent style sheet gave a `blockquote`, `dir`, `dl`, `h1` to `h6`, `listing`, `menu`,
+  `ol`, `p`, `plaintext`, `pre`, `ul` or `xmp`. A margin an author or user declared is never one, whatever its value. The zero start
+  margin of a `form` counts as one.
+- A default start margin counts for nothing where it meets the start of the `body` or of a table cell, through any number of boxes that
+  its margins collapse through. Other margins in the same run still count.
+- At the end of a cell, and of a `body` that keeps its children's margins inside (a border or padding), the default end margin of a `p`,
+  `pre`, `listing`, `xmp` or `plaintext` counts for nothing. Those of headings, lists and `blockquote` stay.
+- A box its margins collapse through, with a default start margin, loses both margins at such a start or end, an authored end margin
+  included.
+
+Computed values are unchanged: only layout leaves the margins out.
+
+## Table cells that skip their contents (CSS Containment 2 section 4)
+
+Size containment does not apply to table cells, but a cell with `content-visibility: hidden` (or `hidden="until-found"`) is sized as empty, as the reference browser sizes it: a cell holding a 900 by 3000 pixel block is 2 by 2 pixels, its padding, in a table with no border spacing around it.

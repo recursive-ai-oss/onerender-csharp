@@ -26,6 +26,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [scroll-controls.md](scroll-controls.md) | Scroll buttons and markers: boxes, `:disabled` and `:target-current`, activation, focus. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
+| [fullscreen.md](fullscreen.md) | How a host does full screen, and what the page does with the elements. |
 | [spelling.md](spelling.md) | Spellchecking of editable text: the host seam, the `spellcheck` attribute, what is asked and when, the squiggle and `::spelling-error`, suggestions and replacement. |
 | [selection.md](selection.md) | The page's selection: what a host does to show it, `::selection`, defaults, `user-select`, images, line ends, known differences from Chrome. |
 | [user-select.md](user-select.md) | `user-select`: computed and used values, what a host that selects and copies text reads per element. |
@@ -36,6 +37,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
 | [pdf.md](pdf.md) | PDF output: pages, vector or raster islands, tags, limits, known limitations, how it is validated. |
 | [razor.md](razor.md) | Rendering a Razor component to a PDF or an image. |
+| [untrusted-input.md](untrusted-input.md) | Rendering pages from strangers: process limits, options to set, the limits that always apply. |
 | [accessibility-facts.md](accessibility-facts.md) | The rendered page facts produced for accessibility checks. |
 | [geometry-differential.md](geometry-differential.md) | How layout is compared with Chrome, element by element: formats, tolerance, corpus sets. |
 | [pixel-similarity.md](pixel-similarity.md) | Pixel comparison with Chrome screenshots (information only). |

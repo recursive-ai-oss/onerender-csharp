@@ -92,12 +92,12 @@ public sealed partial class InteractivePage
         if (!md.HasPendingChanges)
         {
             StyleStep? step = PendingStep();
-            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, step.To))
+            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To))
             {
                 return step.Styles;
             }
 
-            if (step is null && _snap!.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, _snap))
+            if (step is null && _snap!.Version == md.Version && !Feed.HasPending(_bridge.Doc, _snap))
             {
                 return CurrentView();
             }
@@ -193,7 +193,7 @@ public sealed partial class InteractivePage
         {
             md.Commit();
             WorkingSnapshot to = md.Snapshot(ct);
-            if (Feed.HasPending(this, _bridge.Doc, to))
+            if (Feed.HasPending(_bridge.Doc, to))
             {
                 return null;
             }
@@ -249,7 +249,6 @@ public sealed partial class InteractivePage
     // The cascade of `to`, from the latest style-only flush or else from the styles the page shows. Changes nothing the page shows.
     private StyleStep NextStep(StyleStep? prior, WorkingSnapshot to, DocumentChanges changes, CancellationToken ct)
     {
-        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles pageView = CurrentView();
         WorkingSnapshot from = prior?.To ?? _snap!;
         DocumentStyles view = prior?.Styles ?? pageView;
@@ -257,7 +256,6 @@ public sealed partial class InteractivePage
         // The restyle moves the interaction and form state of the styles it starts from to the new nodes. Live styles, which hold a few
         // arrays the size of the document, are made only when the page is brought up to date.
         RestyleResult rs = view.Restyle(prior is null ? changes : _mutable!.ChangesSince(from), from, to, ct);
-        LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         bool full = rs.FullRecompute || (prior?.Full ?? false);
         IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;

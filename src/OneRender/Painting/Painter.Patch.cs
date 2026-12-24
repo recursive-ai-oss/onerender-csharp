@@ -357,36 +357,33 @@ public sealed partial class Painter
             return false;
         }
 
-        if (_scroll is not null)
+        if (_scroll is null && _boxes.ViewportBars == 0)
         {
-            // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
-            // whether the document scrolls at all decides which items exist, so that cannot change.
-            ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
-            if (!range.Equals(_vpRange))
+            return true;
+        }
+
+        // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
+        // whether the document scrolls at all decides which items exist, so that cannot change.
+        ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        if (_scroll is not null && !range.Equals(_vpRange))
+        {
+            if (range.CanScroll != _vpRange.CanScroll)
             {
-                if (range.CanScroll != _vpRange.CanScroll)
-                {
-                    return false;
-                }
+                return false;
+            }
 
-                _vpRange = range;
-                for (int k = 0; k < _patchCount; k++)
+            _vpRange = range;
+            for (int k = 0; k < _patchCount; k++)
+            {
+                if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
                 {
-                    if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
-                    {
-                        _patch[k].Range = range;
-                    }
-                }
-
-                // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
-                if (_boxes.ViewportBars != 0 && !RewriteViewportBars(retained.Damage))
-                {
-                    return false;
+                    _patch[k].Range = range;
                 }
             }
         }
 
-        return true;
+        // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
+        return _boxes.ViewportBars == 0 || range.Equals(_vbRange) || RewriteViewportBars(retained.Damage);
     }
 
     private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options, bool mapped)
@@ -406,13 +403,11 @@ public sealed partial class Painter
         }
 
         _ordBoxCount = 0;
-        long tMap = System.Diagnostics.Stopwatch.GetTimestamp();
         if (mapped && !MapFragments(delta!, in options))
         {
             return false;
         }
 
-        LastMapFragmentsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
         if (layoutRan && delta!.ShiftCount > 0 && !ShiftItems(delta, retained.Damage))
         {
             _shiftBroken = true;
@@ -420,13 +415,10 @@ public sealed partial class Painter
             return Fail();
         }
 
-        tMap = System.Diagnostics.Stopwatch.GetTimestamp();
         if (mapped && !MapItems(delta!, retained))
         {
             return false;
         }
-
-        LastMapItemsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
 
         // The fragments that can paint differently.
         if (++_rStamp == int.MaxValue)
@@ -995,16 +987,6 @@ public sealed partial class Painter
     // The painter's record of where each fragment's items stand, after the range of one fragment was replaced by another number of items. Fragments that
     // painted nothing at the point where the range begins stand before it or after it in paint order, and a fragment of the same list tells which.
     private void AfterSplice(int x, int start, int newCount)
-    {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        AfterSpliceCore(x, start, newCount);
-        LastSpliceMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-    }
-
-    /// <summary>How long the last update of the records after a range of items changed length took, in ms (a diagnostic for timings).</summary>
-    internal double LastSpliceMs;
-
-    private void AfterSpliceCore(int x, int start, int newCount)
     {
         int s = _list.SpliceStart, d = _list.SpliceDelta;
         bool insertion = _list.SpliceOldEnd == s;

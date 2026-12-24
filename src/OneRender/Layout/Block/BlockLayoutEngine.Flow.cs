@@ -53,6 +53,8 @@ public sealed partial class BlockLayoutEngine
         // CSS Rhythm 1 section 2.1: a block-level box with a block-step-size other than none is an independent formatting context.
         || (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && c.Kind == BoxKind.Container)
         // CSS Overflow 4 section 5.3: continue: collapse makes the box an independent formatting context that is a line-clamp container.
+        // HTML rendering section, the fieldset element: it is an independent formatting context.
+        || v.Control == OneRender.Forms.ControlKind.Fieldset
         || IsLineClamp(c, in v);
 
     /// <summary>CSS Box 4 section 3.3: margin-trim applies to block containers (and multi-column containers) laid out as block flow.</summary>
@@ -291,7 +293,7 @@ public sealed partial class BlockLayoutEngine
     /// Adds a finished in-flow child to its parent's running state: the cursor moves to the child's border-box bottom, its
     /// bottom margin joins the margin run, its overflow joins the parent's and its baseline may become the parent's first baseline.
     /// </summary>
-    private void Attach(int pi, double x, double y, double w, double h, double mb, double baseline, double ovL, double ovT, double ovR, double ovB, bool clipX, bool clipY, double dx, double dy)
+    private void Attach(int pi, double x, double y, double w, double h, double mb, bool quirkyEnd, double baseline, double ovL, double ovT, double ovR, double ovB, bool clipX, bool clipY, double dx, double dy)
     {
         ref Frame p = ref _frames[pi];
         if ((p.Flags & FrameFlags.Flex) != 0)
@@ -302,7 +304,7 @@ public sealed partial class BlockLayoutEngine
 
         p.Cursor = (y - p.ContentTop) + h;
         p.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
-        StrutAdd(mb);
+        StrutAdd(mb, quirkyEnd);
         if (double.IsNaN(p.FirstBaseline) && !double.IsNaN(baseline))
         {
             p.FirstBaseline = y + baseline;
@@ -466,7 +468,8 @@ public sealed partial class BlockLayoutEngine
             // Not when the box has a `clear` that names floats of its formatting context: see the empty-clearing-box rule after Attach below.
             bool eligible = (double.IsNaN(t.SpecH) || (t.SpecH == 0 && (fl & FrameFlags.AnyChild) == 0))
                 && (fl & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) == 0 && t.BottomEdge == 0 && t.MinH == 0 && double.IsNaN(t.RatioH)
-                && !(_boxes.Make(t.Box).Values.Ext.BlockStepSize > 0 && _boxes.Make(t.Box).Values.Display.IsBlockLevel);
+                && !(_boxes.Make(t.Box).Values.Ext.BlockStepSize > 0 && _boxes.Make(t.Box).Values.Display.IsBlockLevel)
+                && !(t.QuirkFill > 0);
             if (eligible)
             {
                 ref Frame pp = ref _frames[pi];
@@ -478,7 +481,7 @@ public sealed partial class BlockLayoutEngine
                 _out.SetScrollableOverflow(fragment, new Rect(0, 0, t.W, 0));
                 if (!t.TrimmedStart && !t.TrimAll)
                 {
-                    StrutAdd(t.MarginBottom);
+                    StrutAdd(t.MarginBottom, QuirkyEnd(in _boxes.Make(t.Box).Values, true));
                 }
 
                 RecordTop(pi, fragment, t.MarginTop, t.MarginRight, t.MarginBottom, t.MarginLeft);
@@ -499,9 +502,20 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §10.6.3: an auto height reaches the bottom margin edge of the last in-flow child, or its border edge when that
         // margin collapses with this box's own bottom margin (§8.3.1: no bottom padding or border, auto height, not a BFC root).
         double contentH;
+        bool cut = t.Cut;
+        // CSS Overflow 4 section 5.1: a box that holds the clamp point ends there, without the margins of what it cuts off. Its
+        // scrollable overflow still reaches the end of all it holds.
+        double fullEnd = t.Cursor + _pos + _neg;
+        if (cut)
+        {
+            t.Cursor = t.CutCursor;
+            StrutClear();
+            SuppressAfter(t.Frag, t.CutLast);
+        }
+
         double cursor = t.Cursor;
         ApplyTextBoxTrim(ref t, ref cursor);
-        double endMargin = _pos + _neg;
+        double endMargin = StrutAtEnd(in t);
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
         // CSS Containment 2 §3.2: a layout-contained box takes its descendants' overflow in as a scroll container does, so its scrollable overflow
@@ -516,12 +530,12 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
+            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell && !_boxes.Make(t.Box).Values.HasSizeContainment)
             {
                 // CSS2 section 17.5.3: the height of a cell is the least its content needs; a specified height can only make it taller.
                 // CSS Tables 3 (cyclic percentages): a percentage height resolved against the cell's own height is not content
                 // that can grow the cell, so such a cell keeps its specified height.
-                contentH = Math.Max(contentH, cursor + _pos + _neg);
+                contentH = Math.Max(contentH, cursor + StrutAtEnd(in t));
             }
 
             // A grid container's content height is its tracks' total and a flex container's is where its items end, not the height it was
@@ -529,9 +543,9 @@ public sealed partial class BlockLayoutEngine
             // already its content's.
             FormattingContext context = _boxes.Make(t.Box).Context;
             bool fromItems = !double.IsNaN(t.InflowEnd) && context is FormattingContext.Grid or FormattingContext.Flex;
-            double autoH = fromItems ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg;
+            double autoH = fromItems ? t.InflowEnd - t.ContentTop : cursor + StrutAtEnd(in t);
             ContentKeywordClamp(in t, ref contentH, context == FormattingContext.Flex && !(autoH > 0) ? contentH : autoH);
-            _pos = _neg = 0;
+            StrutClear();
         }
         else
         {
@@ -543,8 +557,8 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                double h = cursor + _pos + _neg;
-                _pos = _neg = 0;
+                double h = cursor + StrutAtEnd(in t);
+                StrutClear();
                 if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
                 {
                     // CSS2 §10.6.7: the auto height of a block formatting context root reaches the bottom margin edge of its lowest float.
@@ -578,6 +592,8 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
             }
 
+            ShiftStaticTops(t.Frag, dy);
+
             if (!double.IsNaN(t.FirstBaseline))
             {
                 t.FirstBaseline += dy;
@@ -594,6 +610,11 @@ public sealed partial class BlockLayoutEngine
             alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
         }
 
+        if (!double.IsNaN(t.QuirkFill))
+        {
+            contentH = QuirkFilledHeight(in t, pi, contentH + t.ContentTop + t.BottomEdge) - t.ContentTop - t.BottomEdge;
+        }
+
         ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
@@ -606,8 +627,9 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
-            floatEnd = IsLineClampFrame(in t) ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
-            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !IsLineClampFrame(in t))
+            bool clipsFloats = IsLineClampFrame(in t) && !t.ClampKeeps;
+            floatEnd = clipsFloats ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
+            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !clipsFloats)
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
                 t.OvT = Math.Min(t.OvT, s.OvT + t.ContentTop);
@@ -668,7 +690,7 @@ public sealed partial class BlockLayoutEngine
             {
                 ovR = Math.Max(ovR, t.W);
             }
-            double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
+            double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + (cut ? fullEnd : cursor + endMargin) : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
             ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
@@ -700,9 +722,18 @@ public sealed partial class BlockLayoutEngine
             ovB = Math.Max(t.OvB, bh);
         }
 
+        if (t.Box >= 0 && _boxes.Make(t.Box).Values.SkipsContents)
+        {
+            // CSS Containment 2 §4: skipped contents are not there to be scrolled to; the box's scrollable overflow is its own box.
+            t.OvL = 0;
+            t.OvT = 0;
+            ovR = t.W;
+            ovB = bh;
+        }
+
         _out.SetScrollableOverflow(frag, new Rect(t.OvL, t.OvT, ovR - t.OvL, ovB - t.OvT));
         double x = t.X, y2 = t.Y, wd = t.W, mb = t.MarginBottom, baseline = t.FirstBaseline;
-        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        if (t.Box >= 0 && _boxes.Make(t.Box).Values.HidesBaseline)
         {
             // CSS Containment 2 §3.2: a box with layout containment has no baseline, so a parent that wants it synthesizes one from the border box.
             baseline = double.NaN;
@@ -723,6 +754,8 @@ public sealed partial class BlockLayoutEngine
             // A float takes no part in the flow: the margin run of the flow it sat in resumes, and it is positioned by CSS2 §9.5.1.
             _pos = t.SavedPos;
             _neg = t.SavedNeg;
+            _firmPos = t.SavedFirmPos;
+            _firmNeg = t.SavedFirmNeg;
             double fmt = t.MarginTop, fmr = t.MarginRight, fmb = t.MarginBottom, fml = t.MarginLeft;
             int fragIndex = t.Frag;
             Box floatBox = _boxes.Make(t.Box);
@@ -770,7 +803,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         // HTML §15.3.13: the rendered legend sits in the fieldset's border, so the fieldset's baseline is the first line of its content, not the legend's.
-        Attach(pi, x, y2, wd, bh, mb, tv.Control == ControlKind.Legend ? double.NaN : baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
+        Attach(pi, x, y2, wd, bh, mb, QuirkyEnd(in tv, false), tv.Control == ControlKind.Legend ? double.NaN : baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
         if (tv.LegendGap > 0)
         {
             // HTML §15.3.13: the fieldset's padding follows its rendered legend; margins after the legend do not merge into it.
@@ -787,7 +820,15 @@ public sealed partial class BlockLayoutEngine
             // after it). With margin-top 0 this is the usual "margin before + margin after". As the last child of its parent it keeps the
             // plain rule (the parent reaches its border edge; WPT margin-collapse-018 and -027).
             _frames[pi].Cursor -= Math.Max(0, marginTop);
-            StrutAdd(marginTop);
+            StrutAdd(marginTop, QuirkyStart(in tv));
+        }
+
+        // The box around one that ends at the clamp point ends there too, whatever follows inside it.
+        if (cut && !t.Clamp && pi >= 0 && !_frames[pi].Cut)
+        {
+            _frames[pi].Cut = true;
+            _frames[pi].CutCursor = _frames[pi].Cursor;
+            _frames[pi].CutLast = t.Frag;
         }
 
         _sp--;
@@ -964,10 +1005,11 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
-    private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH)
+    private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH, bool cell = false, bool quirks = false)
     {
         bool definite = !double.IsNaN(basis);
-        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        // Quirks section 3.13: the heights of a table cell are those of its border box, whatever box-sizing says.
+        bool borderBox = (cell && quirks) || v.BoxSizing == BoxSizingKind.BorderBox;
         double val = double.NaN;
         Length hl = v.Height;
         switch (hl.Kind)
@@ -1022,6 +1064,13 @@ public sealed partial class BlockLayoutEngine
         else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             maxH = Math.Max(0, mxl.Resolve(basis) - (borderBox ? pv : 0));
+        }
+
+        if (cell)
+        {
+            // CSS2 §10.7 leaves min-height and max-height on a table cell undefined; browsers ignore them, the row's height decides.
+            minH = 0;
+            maxH = double.PositiveInfinity;
         }
 
         specH = double.IsNaN(val) ? double.NaN : Math.Max(minH, Math.Min(maxH, val));
@@ -1606,14 +1655,7 @@ public sealed partial class BlockLayoutEngine
             _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
         }
 
-        for (int i = _absCount - 1; i >= 0; i--)
-        {
-            // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
-            if (_abs[i].Parent == t.Frag)
-            {
-                _abs[i].StaticTop += dy;
-            }
-        }
+        ShiftStaticTops(t.Frag, dy);
 
         if (!double.IsNaN(t.FirstBaseline))
         {
@@ -1621,6 +1663,18 @@ public sealed partial class BlockLayoutEngine
         }
 
         t.OvB += dy;
+    }
+
+    // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
+    private void ShiftStaticTops(int frag, double dy)
+    {
+        for (int i = _absCount - 1; i >= 0; i--)
+        {
+            if (_abs[i].Parent == frag)
+            {
+                _abs[i].StaticTop += dy;
+            }
+        }
     }
 
     private static bool CentersItsContent(ControlKind k, bool roomToSpare) =>

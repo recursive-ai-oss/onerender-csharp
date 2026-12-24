@@ -305,34 +305,55 @@ public sealed partial class BlockLayoutEngine
     }
 
     // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).
+    // Where BlockMarginsZero goes on after each block it has stepped into.
+    private int[] _marginWalk = new int[16];
+
     private bool BlockMarginsZero(BoxTree boxes, int box, ref int budget)
     {
-        for (int ch = boxes.FirstChildOf(box); ch >= 0; ch = boxes.NextSiblingOf(ch))
+        // A stack of its own: the chain of blocks can be as deep as the document.
+        int depth = 0, ch = boxes.FirstChildOf(box);
+        while (true)
         {
+            if (ch < 0)
+            {
+                if (depth == 0)
+                {
+                    return true;
+                }
+
+                ch = _marginWalk[--depth];
+                continue;
+            }
+
             if (--budget < 0)
             {
                 return false;
             }
 
             Box cb = boxes.Make(ch);
-            if ((cb.Flags & BoxTraits.OutOfFlow) != 0 || cb.Level != BoxLevel.Block || cb.Kind is not (BoxKind.Container or BoxKind.Replaced))
+            if ((cb.Flags & BoxTraits.OutOfFlow) == 0 && cb.Level == BoxLevel.Block && cb.Kind is BoxKind.Container or BoxKind.Replaced)
             {
-                continue;
+                ref readonly ComputedValues cv = ref cb.Values;
+                if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+                {
+                    return false;
+                }
+
+                if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false))
+                {
+                    if (depth == _marginWalk.Length)
+                    {
+                        Array.Resize(ref _marginWalk, depth * 2);
+                    }
+
+                    _marginWalk[depth++] = boxes.NextSiblingOf(ch);
+                    ch = boxes.FirstChildOf(ch);
+                    continue;
+                }
             }
 
-            ref readonly ComputedValues cv = ref cb.Values;
-            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
-            {
-                return false;
-            }
-
-            if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false) && !BlockMarginsZero(boxes, ch, ref budget))
-            {
-                return false;
-            }
+            ch = boxes.NextSiblingOf(ch);
         }
-
-        return true;
     }
 
     // An ancestor whose height, overflow and baseline follow its children in a way this layout can reproduce.
@@ -362,8 +383,9 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // A minimum height is allowed: the figures of a box above refuse it where it would decide the height (see ShiftedFigures).
         if (v.Height.Kind == LengthKind.Auto
-            && (!(v.MinHeight.Kind == LengthKind.Auto || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value == 0)) || v.MaxHeight.Kind is not (LengthKind.None or LengthKind.Auto)))
+            && (v.MinHeight.Kind is not (LengthKind.Auto or LengthKind.Px or LengthKind.Percent) || v.MaxHeight.Kind is not (LengthKind.None or LengthKind.Auto)))
         {
             why = 4;
             return false;
@@ -760,13 +782,13 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
             if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
             {
-                if (cv.OverflowX != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowX != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovL = 0;
                     ovR = w;
                 }
 
-                if (cv.OverflowY != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowY != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovT = 0;
                     ovB = h;
@@ -797,8 +819,37 @@ public sealed partial class BlockLayoutEngine
         Rect ovOld = t.OverflowOf(p);
         newOv = ovOld;
         newBase = t.BaselineOf(p);
+        if (pv.SkipsContents)
+        {
+            // Its overflow is its own box whatever it holds; a change of height is left to full layout, as the box is not sized by its children.
+            why = dy == 0 && pNewH == pOldH ? null : "outer size: a box that skips its contents is not sized by them";
+            return why is null;
+        }
+
         bool scroll = pv.IsScrollContainer || bars != 0;
         // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
+        // CSS2 section 10.7: the height stays content plus the change only where the content, not the minimum height, gives it before and after.
+        // Quirks sections 3.6 and 3.7: the root and body boxes may be taller than their content, so their heights do not follow from it.
+        if (_quirks && pNewH != pOldH && (t.BoxOf(p) == 0 || boxes.ParentOf(t.BoxOf(p)) == 0))
+        {
+            newOv = default;
+            newBase = 0;
+            why = "outer size: the root or body of a quirks page may fill the viewport";
+            return false;
+        }
+
+        if (pNewH != pOldH && HasMinHeight(in pv))
+        {
+            double least = LeastHeight(boxes, t, p, in pv);
+            if (!(pOldH > least && pNewH > least))
+            {
+                newOv = default;
+                newBase = 0;
+                why = "outer size: the minimum height of a box above may decide its height";
+                return false;
+            }
+        }
+
         double ol = 0, ot = 0, orr = pw, ob = pOldH, nl = 0, nt = 0, nr = pw, nb = pNewH;
         // The child's old and new contributions first: when the box has nothing but the box itself and the new one stays inside what it had, nothing else is read.
         double cl = double.PositiveInfinity, ct = double.PositiveInfinity, cr = double.NegativeInfinity, cb = double.NegativeInfinity;
@@ -886,6 +937,48 @@ public sealed partial class BlockLayoutEngine
     }
 
     private double _viewportHeightForShift;
+
+    private static bool HasMinHeight(in ComputedValues v) => v.MinHeight.Kind == LengthKind.Percent || (v.MinHeight.Kind == LengthKind.Px && v.MinHeight.Value != 0);
+
+    // The border-box height the minimum height of an auto-height block in plain block flow comes to, or infinity when it is not known here.
+    private double LeastHeight(BoxTree boxes, FragmentTree t, int f, in ComputedValues v)
+    {
+        Insets border = t.BorderOf(f), padding = t.PaddingOf(f);
+        double edges = border.Top + border.Bottom + padding.Top + padding.Bottom;
+        double value = v.MinHeight.Value;
+        if (v.MinHeight.Kind == LengthKind.Percent)
+        {
+            int parent = t.ParentOf(f);
+            if (_quirks)
+            {
+                return double.PositiveInfinity;
+            }
+
+            if (parent < 0)
+            {
+                value *= _viewportHeightForShift / 100;
+            }
+            else
+            {
+                Box pb = boxes.Make(t.BoxOf(parent));
+                if (pb.IsAnonymous)
+                {
+                    return double.PositiveInfinity;
+                }
+
+                // Against a block as tall as its content a percentage minimum is none.
+                if (pb.Values.Height.Kind == LengthKind.Auto)
+                {
+                    return 0;
+                }
+
+                Insets pBorder = t.BorderOf(parent), pPadding = t.PaddingOf(parent);
+                value *= Math.Max(0, t.HeightOf(parent) - pBorder.Top - pBorder.Bottom - pPadding.Top - pPadding.Bottom) / 100;
+            }
+        }
+
+        return v.BoxSizing == BoxSizingKind.BorderBox ? Math.Max(value, edges) : value + edges;
+    }
 
     private static bool SameSide(double a, double b, double threshold)
     {

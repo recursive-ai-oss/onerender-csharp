@@ -32,7 +32,50 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     }
 
     // Frees the workers' per-box tables; the next inline layout makes them again. Between layouts only.
-    internal void ReleaseWorkers() => Array.Clear(_workers);
+    internal void ReleaseWorkers()
+    {
+        Array.Clear(_workers);
+        _prepared = null;
+        _lines = null;
+    }
+
+    private Dictionary<int, InlineWorker.PreparedParagraph>? _prepared;
+    private FragmentTree? _lines;
+    private bool _keepPrepared;
+
+    // Off only for the test that compares the two.
+    internal static bool ReusePreparedParagraphs { get; set; } = true;
+
+    // Between these two the box tree is one layout's: paragraphs prepared once are placed from what was kept.
+    internal void BeginLayout()
+    {
+        _keepPrepared = ReusePreparedParagraphs;
+        _prepared = null;
+        _lines = null;
+    }
+
+    internal void EndLayout()
+    {
+        _keepPrepared = false;
+        _prepared = null;
+        _lines = null;
+        foreach (InlineWorker? worker in _workers)
+        {
+            if (worker is not null)
+            {
+                worker.Prepared = null;
+                worker.Lines = null;
+            }
+        }
+    }
+
+    private InlineWorker Worker(BoxTree? boxes)
+    {
+        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        worker.Prepared = _keepPrepared ? _prepared ??= [] : null;
+        worker.Lines = _keepPrepared && boxes is not null ? (_lines?.Boxes == boxes ? _lines : _lines = new FragmentTree(boxes)) : null;
+        return worker;
+    }
 
     /// <inheritdoc />
     public void SetHost(IAtomicInlineHost host)
@@ -50,7 +93,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker(request.Container.Tree);
         _depth++;
         try
         {
@@ -73,7 +116,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return;
         }
 
-        InlineWorker worker = _workers[_depth] ??= new InlineWorker();
+        InlineWorker worker = Worker(container.Tree);
         _depth++;
         try
         {

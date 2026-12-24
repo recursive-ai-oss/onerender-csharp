@@ -167,7 +167,12 @@ public sealed partial class InteractivePage
     private InputOutcome LeaveFrameByTab(bool forward, CancellationToken cancellationToken)
     {
         Node holder = Renode(_focusHolder);
-        return LeaveFrameFocus(cancellationToken) | MoveFocusFrom(holder, forward, cancellationToken);
+        // The next stop may be another frame, so whether this window gets focus again is decided there.
+        bool away = _windowLeftForFrame;
+        _windowLeftForFrame = false;
+        InputOutcome left = LeaveFrameFocus(cancellationToken);
+        _windowLeftForFrame = away;
+        return left | MoveFocusFrom(holder, forward, cancellationToken);
     }
 
     private InputOutcome MoveFocusFrom(Node exited, bool forward, CancellationToken cancellationToken)
@@ -193,7 +198,12 @@ public sealed partial class InteractivePage
             Node leaving = current;
             _navigationStart = default;
             o = SetFocus(default, FocusReason.Keyboard, scroll: false);
-            FireWindowFocus("blur", _lastTime);
+            if (!_windowLeftForFrame)
+            {
+                FireWindowFocus("blur", _lastTime);
+            }
+
+            _windowLeftForFrame = false;
             _pageBlurred = true;
 
             // The only stop of the page is the control just left: going back around would land on it again, so the focus stays out of the page.
@@ -220,6 +230,11 @@ public sealed partial class InteractivePage
         }
 
         _pageBlurred = false;
+        if (!IsFrameStop(next))
+        {
+            ReturnToWindow();
+        }
+
         if (TryTabIntoFrame(next, forward, cancellationToken, out InputOutcome into))
         {
             return into;
@@ -236,6 +251,12 @@ public sealed partial class InteractivePage
     }
 
     private bool _pageBlurred;
+
+    private bool IsFrameStop(Node stop)
+    {
+        StyledNode node = stop.IsNull ? default : _page.Styled.FindBySource(stop.Index);
+        return !node.IsNull && TryLiveFrameOf(node, out _);
+    }
 
     // True when some listener of the type sits on the event's path (a node up to the root, the document or the window), so nothing is built for
     // an event nobody hears.
@@ -420,8 +441,10 @@ public sealed partial class InteractivePage
         // any event of this move runs.
         doc.FocusSource = _focusVisible || reason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
         doc.FocusVisible = _focusVisible;
-        // HTML §6.6.4 focus update steps: OneHtml records the new focus before blur and focusout run, so a listener that asks
-        // document.activeElement or :focus sees the new state.
+        // HTML §6.6.4 focus update steps: the old element has lost the focus when blur and focusout run, and the new one is designated
+        // after them, so their listeners see no focused element.
+        bool pending = _focusPending;
+        _focusPending = !newM.IsNull;
         try
         {
             H.Focus.UpdateInOrder(doc, oldM, newM, _focusInOutAfter ? H.FocusEventOrder.FocusInOutAfter : H.FocusEventOrder.Standard, null, _lastTime, _bridge);
@@ -429,6 +452,7 @@ public sealed partial class InteractivePage
         finally
         {
             _focusLeaving = false;
+            _focusPending = pending;
         }
 
         _bridge.ThrowPendingCancel();

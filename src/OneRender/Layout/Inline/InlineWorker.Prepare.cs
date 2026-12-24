@@ -1522,14 +1522,14 @@ internal sealed partial class InlineWorker
             return;
         }
 
-        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && (bv.Contain & ContainParts.Layout) == 0)
+        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && !bv.HidesBaseline)
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its
             // overflow. Reading it from the container keeps it right when the container was only measured, with no line boxes of its
             // items to look at (evidence: docs/layout-conventions.md, inline flex baseline).
             e.Base = m.Top + f.Baseline;
         }
-        else if (b.Kind == BoxKind.Container && (!b.Values.IsScrollContainer || bv.Control == OneRender.Forms.ControlKind.Button) && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
+        else if (b.Kind == BoxKind.Container && (!b.Values.IsScrollContainer || bv.Control == OneRender.Forms.ControlKind.Button) && (!bv.HidesBaseline || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
         {
             // CSS Containment 2 §3.2: a layout containment box has no baseline of its own, so it sits on its bottom margin edge (the default above); a button, a menu and the
             // other widgets keep the baseline they have (an empty button and a contained one align alike), but a text field and a fieldset do not.
@@ -2126,23 +2126,25 @@ internal sealed partial class InlineWorker
                     inColumnsDone = true;
                 }
 
-                // Box Alignment 3 §9.1: a flex or grid container has a baseline with no line in it, from an item's border box. Lines found
-                // inside it replace this one.
+                // Box Alignment 3 §9.1: a flex or grid container has the baseline it computed from its items, with or without a line in them.
+                // Browsers give an enclosing inline-block its first baseline, not that of the lines inside, so the walk goes no deeper.
                 if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
-                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.IsScrollContainer && (v.Contain & ContainParts.Layout) == 0 && !double.IsNaN(cur.Baseline))
+                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.IsScrollContainer && !v.HidesBaseline && !double.IsNaN(cur.Baseline))
                 {
                     best = off + r.Y + cur.Baseline;
                     if (first)
                     {
                         return best;
                     }
+
+                    inColumnsDone = true;
                 }
 
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
                 descend = !inColumnsDone && !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
-                    && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
+                    && !v.HidesBaseline
                     && cur.Box.Kind == BoxKind.Container && cur.Box.Context != FormattingContext.Table && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)
                     && !(_boxes.IsFlowRootBox(cur.Box.Index) && cur.Box.Context is not (FormattingContext.TableCell));

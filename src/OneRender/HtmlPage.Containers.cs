@@ -144,6 +144,20 @@ public sealed partial class HtmlPage
             double zoom = v.Zoom;
             w = Math.Max(0, w) / zoom;
             h = Math.Max(0, h) / zoom;
+
+            // CSS Conditional 5 section 5: an inline-size container answers no query about its block size and no unit resolves against it, so
+            // a change of that size alone (its contents wrapping anew) is no reason to style anything again.
+            if (v.Ext.ContainerType != 2)
+            {
+                if (v.WritingMode == Style.WritingModeKind.HorizontalTb)
+                {
+                    h = 0;
+                }
+                else
+                {
+                    w = 0;
+                }
+            }
             if (n == _cqNode.Length)
             {
                 int size = Math.Max(8, n * 2);

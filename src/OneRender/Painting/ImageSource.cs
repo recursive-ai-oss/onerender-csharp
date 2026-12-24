@@ -13,6 +13,10 @@ public readonly record struct ImageInfo(ImageHandle Handle, double Width, double
 /// loads, decodes or fetches anything: the host answers from what it has. Lookups happen on every paint, so an implementation should
 /// answer from a table without allocating.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IImageSource
 {
     /// <summary>Looks up an image.</summary>

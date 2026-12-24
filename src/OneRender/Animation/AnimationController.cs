@@ -68,6 +68,9 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>Allocates a private row, first making sure the table's sweeps see the rows this controller holds.</summary>
     private int _followStamp;
 
+    // The token of the page build in progress; none outside one, so an update of a shown page is not stopped half way.
+    internal CancellationToken Cancellation { get; set; }
+
     private bool AllocateRow(StyleTable table, in ComputedValues values, out StyleId row)
     {
         if (!ReferenceEquals(_registeredWith, table))
@@ -113,6 +116,18 @@ internal sealed partial class AnimationController : IStyleHolder
     // Keyframes one animation keeps; OneHtml merges blocks of the same offset, so only a hostile rule gets near this.
     private const int MaxKeyframes = 1024;
 
+    /// <summary>
+    /// The keyframe blocks the page's CSS animations hold at once, counted for each element that runs them: every element computes its
+    /// own values for every block, so one long rule on many elements would take gigabytes.
+    /// </summary>
+    public const int MaxKeyframeBlocksHeld = 200_000;
+
+    private int _keyframeBlocks;
+
+    internal int KeyframeBlockLimit { get; init; } = MaxKeyframeBlocksHeld;
+
+    private DiagnosticBag? _keyframeBlocksReported;
+
     /// <summary>Elements that currently have a transition or animation (including finished ones holding a fill).</summary>
     public int ElementCount => _effects.Count;
 
@@ -156,6 +171,11 @@ internal sealed partial class AnimationController : IStyleHolder
                 int n = AnimationKeys.Remap(e.Key, oldToNew);
                 if (n == -1 && e.Key != -1)
                 {
+                    foreach (AnimationInstance a in e.Animations)
+                    {
+                        _keyframeBlocks -= a.KeyframeBlocks;
+                    }
+
                     _active.Remove(e);
                     _pendingRemoval.Remove(e);
                     continue;
@@ -191,6 +211,36 @@ internal sealed partial class AnimationController : IStyleHolder
     // ------------------------------------------------------------------------------------------------------------ identity
 
     // An element is identified across rebuilds by the index of its source node, or, for a builder tree, by its position.
+    // Whether a change of an element's custom properties alone can matter to transitions and animations: keyframes read them through
+    // var(), and a transition of one starts from its old value. A transition of standard properties only reads neither.
+    internal bool MayReadCustom(StyledTree tree, int node)
+    {
+        ref readonly ComputedValues v = ref tree.Styles[tree.StyleOf(node)];
+        if (v.HasAnimations)
+        {
+            return true;
+        }
+
+        if (HasTransitionsConfigured(in v))
+        {
+            foreach (TransitionTarget t in v.TransitionProperty)
+            {
+                // `all` takes in a custom property only when it is registered (CSS Properties and Values 1 section 2).
+                if ((t.Kind == TransitionTargetKind.All && (_styles.IsNull || Registry().Count > 0))
+                    || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // An animated custom property is followed by the descendants that share it, which a change here can add to.
+        return _customDriven && _effects.Count > 0;
+    }
+
+    // Set once any effect has followers through a custom property.
+    private bool _customDriven;
+
     private static int KeyOf(StyledTree tree, int i)
     {
         byte kind = tree.KindOf(i);
@@ -319,6 +369,8 @@ internal sealed partial class AnimationController : IStyleHolder
         _changedCount = 0;
         for (int i = 0; i < tree.Count; i++)
         {
+            // Every node: one element with long keyframes takes milliseconds.
+            Cancellation.ThrowIfCancellationRequested();
             RecalcNode(tree, i, previous, false, default, now);
         }
 
@@ -575,7 +627,9 @@ internal sealed partial class AnimationController : IStyleHolder
             FinishRecalc(tree, e, i, hadRow, now);
             return;
         }
-        UpdateAnimations(tree, e, i, in baseValues, now);
+        // CSS Variables 1 section 3: var() in a keyframe is resolved against the element's computed values, so a running animation follows them.
+        bool keyframesMayDiffer = hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i)));
+        UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);
     }

@@ -131,12 +131,12 @@ public class DisplayListLimitTests
         RgbaImage img = DisplayListRasterizer.Render(l, 32, 32);
         Assert.Equal(32, img.Width);
 
-        // Items that need path booleans accept device coordinates within +-2^25; beyond that the render fails with the typed exception.
+        // Items that need path booleans accept device coordinates within +-2^25; beyond that the item is left out.
         DisplayList far = new();
         far.PushTransform(Id(1), new Matrix3x2(1e6f, 0, 0, 1e6f, 0, 0));
         far.DrawBorder(Id(2), new RectF(0, 0, 100, 100), CornerRadii.Uniform(30), new BorderSide(3, BorderStyle.Dashed, Red), new BorderSide(3, BorderStyle.Dashed, Red), new BorderSide(3, BorderStyle.Dashed, Red), new BorderSide(3, BorderStyle.Dashed, Red));
         far.PopTransform();
-        Assert.Throws<RasterizationException>(() => DisplayListRasterizer.Render(far, 32, 32));
+        Assert.All(DisplayListRasterizer.Render(far, 32, 32).Pixels, b => Assert.Equal(255, b));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class DisplayListLimitTests
     }
 
     [Fact]
-    public void GroupsDeeperThanTheRasterizerAllowsFailCleanly()
+    public void GroupsDeeperThanTheRasterizerAllowsAreStillDrawn()
     {
         DisplayList l = new();
         for (uint i = 1; i <= 40; i++)
@@ -170,7 +170,8 @@ public class DisplayListLimitTests
             l.PopGroup();
         }
 
-        Assert.Throws<RasterizationException>(() => DisplayListRasterizer.Render(l, 16, 16));
+        // The groups that have a layer still blend: the red is faint, but it is there.
+        Assert.True(DisplayListRasterizer.Render(l, 16, 16).Pixels[1] < 255);
     }
 
     [Fact]

@@ -77,7 +77,12 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        byte[] mask = BlurredMask(region, sigma, white: false, shape, null, _ctm);
+        if (!PayForBlurredShape(region))
+        {
+            return;
+        }
+
+        byte[] mask = BlurredMask(region, sigma, white: false, shape, _ctm);
         FillMask(color, mask, region, clip);
     }
 
@@ -118,7 +123,12 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        byte[] mask = BlurredMask(region, sigma, white: true, holePath, null, _ctm);
+        if (!PayForBlurredShape(region))
+        {
+            return;
+        }
+
+        byte[] mask = BlurredMask(region, sigma, white: true, holePath, _ctm);
         FillMask(color, mask, region, clip);
     }
 
@@ -186,7 +196,8 @@ internal sealed partial class Rasterizer
 
         if ((x1 - x0) * (y1 - y0) > MaxPixels)
         {
-            throw new RasterizationException("A shadow layer would be larger than " + MaxPixels + " pixels.");
+            // Too large a layer: the shadow is left out.
+            return default;
         }
 
         return new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
@@ -196,9 +207,12 @@ internal sealed partial class Rasterizer
 
     // Renders the shape as 255 on black (or, when white is true, the complement: 255 everywhere except inside the shape), blurs it
     // and returns the 8-bit coverage.
-    private static byte[] BlurredMask(in RectI region, float sigma, bool white, Path? shape, Path? unused, in Matrix3x2 ctm)
+    // A blurred shadow that the effect budget cannot pay for is left out.
+    private bool PayForBlurredShape(in RectI region) => _budget.TryCharge((long)region.Width * region.Height, EffectBudget.Shadow, _diagnostics);
+
+    private byte[] BlurredMask(in RectI region, float sigma, bool white, Path? shape, in Matrix3x2 ctm)
     {
-        _ = unused;
+        _ct.ThrowIfCancellationRequested();
         using Canvas layer = new(region.Width, region.Height, PixelFormat.Rgba8);
         Rgba32 hi = new(255, 255, 255, 255), lo = new(0, 0, 0, 255);
         layer.Fill(white ? hi : lo, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.Src);
@@ -209,7 +223,7 @@ internal sealed partial class Rasterizer
         }
 
         OneImage.Image blurredImage = layer.Snapshot().GaussianBlur(sigma, sigma, false);
-        Rgba32[] px = blurredImage.ToArray<Rgba32>();
+        Rgba32[] px = blurredImage.ToArray<Rgba32>(0, _ct);
         byte[] mask = new byte[px.Length];
         for (int i = 0; i < px.Length; i++)
         {

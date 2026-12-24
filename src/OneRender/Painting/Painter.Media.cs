@@ -90,7 +90,7 @@ public sealed partial class Painter
                     _audioRing = false;
                 }
 
-                PaintMediaControls(f, in v, cr, true, m);
+                PaintMediaControls(f, in v, cr, true, m, n.Tree?.MediaFlagsOf(n.Index) ?? 0);
             }
 
             return;
@@ -107,12 +107,14 @@ public sealed partial class Painter
         PaintReplacedCore(f, box, in v, in g, frame, fw, fh);
         if (controls && !cr.IsEmpty)
         {
-            PaintMediaControls(f, in v, cr, false, m);
+            PaintMediaControls(f, in v, cr, false, m, n.Tree?.MediaFlagsOf(n.Index) ?? 0);
         }
     }
 
-    private void PaintMediaControls(int f, in ComputedValues v, RectF cr, bool audio, Interaction.HtmlMediaElement? m)
+    private void PaintMediaControls(int f, in ComputedValues v, RectF cr, bool audio, Interaction.HtmlMediaElement? m, int flags)
     {
+        MediaOffer offer = m?.Offer() ?? MediaOffer.Of(null, default, !audio, flags & MediaOffer.ListMask);
+        bool noFullscreen = !offer.Fullscreen && m is not { Fullscreen: true };
         double w = cr.Width, h = cr.Height;
         bool enabled = m is not null && m.ControlsEnabled;
         double duration = m?.Duration ?? double.NaN;
@@ -128,7 +130,7 @@ public sealed partial class Painter
         bool noSource = m is null || string.IsNullOrEmpty(m.CurrentSrc) || m.NetworkState == Interaction.MediaNetworkState.NoSource;
         bool labelKnown = known || (audio && noSource && w >= 215);
         string cur = Interaction.HtmlMediaElement.FormatTime(position), dur = known ? Interaction.HtmlMediaElement.FormatTime(duration) : labelKnown ? "0:00" : string.Empty;
-        MediaLayout l = MediaLayout.Compute(audio, w, h, labelKnown, cur, dur, volumeShown);
+        MediaLayout l = MediaLayout.Compute(audio, w, h, labelKnown, cur, dur, volumeShown, offer.OverflowButton);
         // The audio pill is light with dark ink, or dark with light ink under a dark scheme; a video's bar is always dark under white ink.
         bool dark = v.DarkScheme;
         bool inkDark = audio && !dark;
@@ -199,7 +201,7 @@ public sealed partial class Painter
             }
 
             // An audio element's overflow button is never dimmed, whatever its state (Chrome 156 draws it at full strength with no resource); a video's is.
-            FillMediaIcon(f, ref id, which, ox + cx, oy + l.Cy, audio && part == (int)MediaPart.Overflow ? new PaintColor(ink.R, ink.G, ink.B, 1f) : icon);
+            FillMediaIcon(f, ref id, which, ox + cx, oy + l.Cy, audio && part == (int)MediaPart.Overflow ? new PaintColor(ink.R, ink.G, ink.B, 1f) : noFullscreen && part == (int)MediaPart.Fullscreen ? new PaintColor(ink.R, ink.G, ink.B, .3f) : icon);
             if (focus == part)
             {
                 // Chrome's audio controls ring a 28 by 30 box around a button that is not the play button (captures of each part).
@@ -222,7 +224,7 @@ public sealed partial class Painter
             }
         }
 
-        bool enabledOrAlways(int part) => enabled || part is (int)MediaPart.Overflow;
+        bool enabledOrAlways(int part) => enabled && !(noFullscreen && part is (int)MediaPart.Fullscreen) || part is (int)MediaPart.Overflow;
 
         if (l.HasPlay)
         {

@@ -17,13 +17,13 @@ internal sealed partial class PageEmitter
         int i = from;
         while (i < to && n < limit)
         {
-            DisplayItem it = _list[i];
             if (!_mark[i])
             {
-                i = IsPush(it.Kind) ? it.MatchIndex + 1 : i + 1;
+                i = NextMarked(i, to);
                 continue;
             }
 
+            DisplayItem it = _list[i];
             if (IsLeaf(it.Kind))
             {
                 n++;
@@ -115,12 +115,14 @@ internal sealed partial class PageEmitter
     /// an alpha channel. The items from <paramref name="from"/> to <paramref name="to"/> are copied to a list of their own, drawn by the
     /// reference rasterizer at <see cref="PdfOutputOptions.RasterDpi"/>, and the picture is placed where the items were.
     /// </summary>
-    private void Island(int from, int to, string what, bool report = true)
+    // False when the picture is of a filtered or masked scope and the effect budget cannot pay for it: the caller then writes the
+    // content without the effect. Everything else is dealt with here, drawn or left out.
+    private bool Island(int from, int to, string what, bool report = true)
     {
         RectF b = LocalBoundsOf(from, to);
         if (b.IsEmpty)
         {
-            return;
+            return true;
         }
 
         double scale = _s.Options.RasterDpi / 96.0;
@@ -144,8 +146,14 @@ internal sealed partial class PageEmitter
                 // A shadow's picture is already sampled as coarsely as its blur allows; one that would still need more than the cap is
                 // geometry no page holds, and is left out like any island the rasterizer refuses.
                 _s.Diagnostics.Add(DiagnosticKind.Unsupported, what + " (item " + _list[from].Id.Value + ") is not drawn: it could not be rasterized (the picture would need more than " + (long)MaxPixelsPerImage + " pixels)");
-                return;
+                return true;
             }
+        }
+
+        if (!shadow && scale < MinPictureScale)
+        {
+            _s.Diagnostics.Add(DiagnosticKind.Unsupported, what + " (item " + _list[from].Id.Value + ") is not drawn: it is too large to be rasterized");
+            return _list[from].Kind is not (ItemKind.PushFilter or ItemKind.PushMask);
         }
 
         int pw = (int)Math.Clamp(Math.Ceiling(b.Width * scale), 1, DisplayListRasterizer.MaxDimension);
@@ -161,12 +169,25 @@ internal sealed partial class PageEmitter
             _s.ShadowImages.TryGetValue(key, out image);
         }
 
+        (string Markup, PaintColor Color, RectF Rect, int Width, int Height) svg = default;
+        if (from == to && _list[from].Kind == ItemKind.SvgImage)
+        {
+            DisplayItem item = _list[from];
+            svg = (item.SvgMarkup ?? string.Empty, item.SvgColor, new RectF(item.Rect.X - b.X, item.Rect.Y - b.Y, item.Rect.Width, item.Rect.Height), pw, ph);
+            _s.SvgImages.TryGetValue(svg, out image);
+        }
+
         if (image is null)
         {
+            if (!PayForPicture(from, what, (long)pw * ph, out bool scoped))
+            {
+                return !scoped;
+            }
+
             if (_s.IslandPixels + ((long)pw * ph) > PdfShared.MaxIslandPixels)
             {
                 _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, what + " (item " + _list[from].Id.Value + ") is not drawn: the document already holds " + PdfShared.MaxIslandPixels + " pixels of rasterized content");
-                return;
+                return true;
             }
 
             _s.IslandPixels += (long)pw * ph;
@@ -188,16 +209,20 @@ internal sealed partial class PageEmitter
                         sub,
                         pw,
                         ph,
-                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics },
+                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics, SvgWork = _s.SvgWork, Budget = _s.Effects },
                         _token);
                     image = _s.Embed(pixels);
+                    if (svg.Markup is not null)
+                    {
+                        _s.SvgImages[svg] = image;
+                    }
                 }
             }
             catch (RasterizationException e)
             {
                 // Hostile geometry (coordinates beyond what the rasterizer or the shadow picture accepts) leaves a hole and a diagnostic, never an exception from the writer.
                 _s.Diagnostics.Add(DiagnosticKind.Unsupported, what + " (item " + _list[from].Id.Value + ") is not drawn: it could not be rasterized (" + e.Message + ")");
-                return;
+                return true;
             }
         }
 
@@ -224,6 +249,31 @@ internal sealed partial class PageEmitter
         }
 
         EndAlpha(saved);
+        return true;
+    }
+
+    // The work of making a picture: its pixels, and for a filtered or masked scope the effect itself, which the rasterizer pays for as
+    // it draws. A scope is only worth a picture when both fit. Inline SVG is content rather than an effect.
+    private bool PayForPicture(int from, string what, long pixels, out bool scoped)
+    {
+        DisplayItem head = _list[from];
+        scoped = head.Kind is ItemKind.PushFilter or ItemKind.PushMask;
+        if (head.Kind == ItemKind.SvgImage)
+        {
+            return true;
+        }
+
+        if (scoped)
+        {
+            long effect = head.Kind == ItemKind.PushFilter ? EffectBudget.FilterWeight(head) : 2 * EffectBudget.MaskLayer;
+            if (!_s.Effects.CanAfford(pixels, EffectBudget.Island + effect))
+            {
+                _s.Effects.Report(_s.Diagnostics);
+                return false;
+            }
+        }
+
+        return _s.Effects.TryCharge(pixels, what is "blurred shadow" ? EffectBudget.Shadow : EffectBudget.Island, _s.Diagnostics);
     }
 
     // What a blurred box shadow's picture depends on, with positions relative to the picture's corner in 1/64 px so that the same shadow
@@ -252,6 +302,9 @@ internal sealed partial class PageEmitter
                 pw, ph, BitConverter.DoubleToInt64Bits(scale), it.ShadowInset);
         }
     }
+
+    // The smallest device-pixel ratio the rasterizer takes.
+    private const double MinPictureScale = 0.01;
 
     // Samples per standard deviation of a blurred shadow's picture: enough for a smooth ramp when the viewer enlarges it.
     private const double ShadowSamplesPerDeviation = 3;
@@ -359,8 +412,28 @@ internal sealed partial class PageEmitter
             return PushGroup(in it, index, (float)opacity, BlendMode.Normal);
         }
 
-        Island(index, match, "filter");
+        if (!Island(index, match, "filter") && !Hidden(in it))
+        {
+            Open(Closer.None);
+            return index + 1;
+        }
+
         return match + 1;
+    }
+
+    // filter: opacity(0) hides what it is on; that stays so when the chain is left out.
+    private static bool Hidden(in DisplayItem it)
+    {
+        for (int k = 0; k < it.FilterOpCount; k++)
+        {
+            FilterOp op = it.GetFilterOp(k);
+            if (op.Kind == FilterOpKind.Opacity && op.A < 0.5f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int PushMask(in DisplayItem it, int index)
@@ -391,7 +464,12 @@ internal sealed partial class PageEmitter
 
         if (!native || _formDepth >= MaxFormDepth || !CanOpen())
         {
-            Island(index, match, "mask");
+            if (!Island(index, match, "mask"))
+            {
+                Open(Closer.None);
+                return j;
+            }
+
             return match + 1;
         }
 

@@ -15,6 +15,9 @@ internal sealed partial class PageEmitter
     // per-leaf state and clip/gradient/shadow helpers inside a leaf need a few, so scopes stop short of the limit.
     private const int MaxScopeDepth = 21;
     private const int MaxFormDepth = 6;
+    private const double MaxShift = 9_999_999;
+    private const int MaxImageTileDraws = 1 << 18;
+    private const int MaxImageTileDrawsPerPage = 1024; // so that a patterned header stays on every page of a long document
 
     private enum Closer : byte
     {
@@ -100,6 +103,14 @@ internal sealed partial class PageEmitter
         }
     }
 
+    // The next item to draw. A marked item's scopes are marked too, so nothing between is missed, and a page of a long document
+    // does not look at the items of all the others one by one.
+    private int NextMarked(int from, int to)
+    {
+        int k = _mark.AsSpan(from, to - from).IndexOf(true);
+        return k < 0 ? to : from + k;
+    }
+
     public void EmitRange(int from, int to)
     {
         int i = from;
@@ -112,8 +123,7 @@ internal sealed partial class PageEmitter
 
             if (!_mark[i])
             {
-                DisplayItem skip = _list[i];
-                i = IsPush(skip.Kind) ? skip.MatchIndex + 1 : i + 1;
+                i = NextMarked(i, to);
                 continue;
             }
 

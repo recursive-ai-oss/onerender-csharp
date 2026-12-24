@@ -265,6 +265,8 @@ public sealed class DisplayListPdfWriter : IDisposable
             throw new PdfRenderException("The document would have more than " + _options.MaxPages + " pages.");
         }
 
+        _shared.Effects.NextPage();
+
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
@@ -286,6 +288,7 @@ public sealed class DisplayListPdfWriter : IDisposable
         _shared.Tags.Start();
         PdfStreamPageBuilder page = _writer.BeginPage(setup.Width * K, setup.Height * K, setup.Rotation is 90 or 180 or 270 ? setup.Rotation : 0);
         _shared.Pages++;
+        _shared.SvgWork.NextPage();
         if (layer is not null)
         {
             // The page layer is in page coordinates: its origin is the page's top-left corner, with no margins.
@@ -340,8 +343,16 @@ public sealed class DisplayListPdfWriter : IDisposable
     {
         int count = list.Count;
         RectF r = region;
+        // A list that stays as it is over many pages is indexed once, or a long document would look at every item on every page.
+        RectF[]? blocks = ReferenceEquals(list, UnchangingList) ? _blocks ??= BlockBounds(list) : null;
         for (int i = 0; i < count; i++)
         {
+            if (blocks is not null && (i & (BlockSize - 1)) == 0 && !Meets(blocks[i / BlockSize], r))
+            {
+                i += BlockSize - 1;
+                continue;
+            }
+
             DisplayItem it = list[i];
             if (!PageEmitter.IsLeaf(it.Kind))
             {
@@ -349,7 +360,12 @@ public sealed class DisplayListPdfWriter : IDisposable
             }
 
             RectF b = it.RootBounds;
-            if (b.IsEmpty || b.X >= r.Right || b.Right <= r.X || b.Y >= r.Bottom || b.Bottom <= r.Y)
+            if (!Meets(b, r))
+            {
+                continue;
+            }
+
+            if (it.Kind == ItemKind.Border && LiesInsideBorders(list, it, r))
             {
                 continue;
             }
@@ -364,6 +380,61 @@ public sealed class DisplayListPdfWriter : IDisposable
                 p = push.ParentIndex;
             }
         }
+    }
+
+    private const int BlockSize = 64;
+    private RectF[]? _blocks;
+
+    // Set by a caller that adds every page from one list it does not touch in between.
+    internal DisplayList? UnchangingList { get; set; }
+
+    private static bool Meets(in RectF b, in RectF r) => !b.IsEmpty && b.X < r.Right && b.Right > r.X && b.Y < r.Bottom && b.Bottom > r.Y;
+
+    // The bounds of the drawn items in each run of BlockSize items.
+    private static RectF[] BlockBounds(DisplayList list)
+    {
+        var blocks = new RectF[(list.Count + BlockSize - 1) / BlockSize];
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (PageEmitter.IsLeaf(it.Kind))
+            {
+                blocks[i / BlockSize] = RectF.Union(blocks[i / BlockSize], it.RootBounds);
+            }
+        }
+
+        return blocks;
+    }
+
+    // A border paints only its ring. A region wholly inside the ring, as most pages are inside a box far wider than the page, gets
+    // nothing from it, and writing its four sides on each of those pages makes a file grow with the square of the box's size.
+    private static bool LiesInsideBorders(DisplayList list, in DisplayItem it, in RectF region)
+    {
+        RectF b = it.RootBounds;
+        CornerRadii c = it.Radii;
+        float round = Math.Max(Math.Max(Math.Max(c.TopLeftX, c.TopLeftY), Math.Max(c.TopRightX, c.TopRightY)),
+            Math.Max(Math.Max(c.BottomRightX, c.BottomRightY), Math.Max(c.BottomLeftX, c.BottomLeftY)));
+        const float Slack = 0.01f;
+        if (region.X < b.X + Ink(it.BorderLeft) + round - Slack || region.Right > b.Right - Ink(it.BorderRight) - round + Slack
+            || region.Y < b.Y + Ink(it.BorderTop) + round - Slack || region.Bottom > b.Bottom - Ink(it.BorderBottom) - round + Slack)
+        {
+            return false;
+        }
+
+        // Under more than a move the sides are not where their names say.
+        for (int p = it.ParentIndex; p >= 0; p = list[p].ParentIndex)
+        {
+            DisplayItem push = list[p];
+            Matrix3x2 m = push.Matrix;
+            if (push.Kind == ItemKind.PushTransform3D || m.M11 != 1 || m.M22 != 1 || m.M12 != 0 || m.M21 != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        static float Ink(in BorderSide side) => side.Style is BorderStyle.None or BorderStyle.Hidden ? 0 : side.Width;
     }
 
     /// <summary>

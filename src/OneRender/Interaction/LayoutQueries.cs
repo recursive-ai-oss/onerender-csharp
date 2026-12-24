@@ -197,7 +197,9 @@ public sealed partial class LayoutQueries
 
     private bool LeafRects(Fragment f, Span<Rect> rects, ref int n)
     {
-        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        // By the fragments' own links, not by recursion: culled inline boxes can nest as deep as the document.
+        Fragment c = f.FirstChild;
+        while (!c.IsNull)
         {
             if (c.Kind == FragmentKind.Text)
             {
@@ -205,34 +207,45 @@ public sealed partial class LayoutQueries
                 {
                     rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
                 }
-
-                continue;
             }
-
-            if (c.Kind != FragmentKind.Box)
+            else if (c.Kind != FragmentKind.Box)
             {
                 return false;
             }
-
-            BoxKind kind = c.Box.Kind;
-            if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+            else
             {
-                if (!LeafRects(c, rects, ref n))
+                BoxKind kind = c.Box.Kind;
+                if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+                {
+                    if (!c.FirstChild.IsNull)
+                    {
+                        c = c.FirstChild;
+                        continue;
+                    }
+                }
+                else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+                {
+                    if (n < rects.Length)
+                    {
+                        rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                    }
+                }
+                else
                 {
                     return false;
                 }
             }
-            else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+
+            while (c.NextSibling.IsNull)
             {
-                if (n < rects.Length)
+                c = c.Parent;
+                if (c.Index == f.Index)
                 {
-                    rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                    return true;
                 }
             }
-            else
-            {
-                return false;
-            }
+
+            c = c.NextSibling;
         }
 
         return true;
@@ -389,7 +402,6 @@ public sealed partial class LayoutQueries
         Rect nonEmpty = default;
         FragmentTree tree = _fragments;
         Box principal = BoxOf(s);
-        bool split = !principal.IsNull && !principal.NextPiece.IsNull;
         for (Box box = principal; !box.IsNull; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
@@ -405,8 +417,8 @@ public sealed partial class LayoutQueries
             }
         }
 
-        // An empty piece beside the block that split the inline box does not stretch it, as in getBoundingClientRect.
-        if (split && anyNonEmpty)
+        // Every line piece counts, and an empty one does not stretch the box, as in getBoundingClientRect.
+        if (anyNonEmpty)
         {
             union = nonEmpty;
         }
@@ -747,12 +759,19 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        // CSSOM View: an inline box has no scrolling area, whatever it holds.
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
 
         int client = ClientWidth(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            // CSS Containment 2 §4: there is nothing in the box to scroll to, though its contents are laid out so that they can be measured.
+            return client;
+        }
+
         if (IsRoot(s))
         {
             ScrollRange vr = _hits.ViewportRange;
@@ -780,7 +799,11 @@ public sealed partial class LayoutQueries
         // A scroll container's overflow area starts from its padding box and never counts its own border (CSS Overflow 3 §2.2), so it is read
         // as it stands; for other boxes the stored area includes the border box, and only what lies past it counts.
         double reach = f.ScrollableOverflow.Right;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: true, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Width)
         {
             reach = ChildReach(f, 0, 0, horizontal: true, 0);
         }
@@ -810,12 +833,17 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
 
         int client = ClientHeight(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            return client;
+        }
+
         if (IsRoot(s))
         {
             return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom + _fragments.BorderBoxOf(0).Y));
@@ -831,7 +859,11 @@ public sealed partial class LayoutQueries
         }
 
         double reach = f.ScrollableOverflow.Bottom;
-        if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
+        if (!_hits.IsScrollContainer(f.Index) && !IsViewportElement(element, s) && TryReachWithoutEscaping(f, horizontal: false, out double contained))
+        {
+            reach = contained;
+        }
+        else if (!_hits.IsScrollContainer(f.Index) && reach <= f.BorderBox.Height)
         {
             reach = ChildReach(f, 0, 0, horizontal: false, 0);
         }
@@ -859,6 +891,54 @@ public sealed partial class LayoutQueries
             {
                 reach = Math.Max(reach, horizontal ? ox + r.Right : oy + r.Bottom);
             }
+        }
+
+        return reach;
+    }
+
+    // CSS Overflow 3 §2.2: the scrollable overflow of a box holds the boxes it is in the containing block chain of. The stored area also
+    // takes in the absolutely positioned descendants that are placed against a box further out, so where there are such boxes the reach is
+    // measured without them. False when there are none.
+    private static bool TryReachWithoutEscaping(Fragment f, bool horizontal, out double reach)
+    {
+        bool escaped = false;
+        int seen = 0;
+        reach = ContainedReach(f, f.Box, 0, 0, horizontal, 0, ref seen, ref escaped);
+        return escaped;
+    }
+
+    private static double ContainedReach(Fragment f, Box element, double ox, double oy, bool horizontal, int depth, ref int seen, ref bool escaped)
+    {
+        double reach = 0;
+        for (Fragment c = f.FirstChild; !c.IsNull && seen++ < 100_000; c = c.NextSibling)
+        {
+            bool box = c.Kind == FragmentKind.Box;
+            if (!box && c.Kind != FragmentKind.Line)
+            {
+                continue;
+            }
+
+            if (box && c.Box.IsPositionedOutside(element))
+            {
+                escaped = true;
+                continue;
+            }
+
+            Rect r = c.BorderBox;
+            if (box)
+            {
+                reach = Math.Max(reach, horizontal ? ox + r.Right : oy + r.Bottom);
+                if ((horizontal ? c.Box.Values.OverflowX : c.Box.Values.OverflowY) != OverflowKind.Visible)
+                {
+                    continue;
+                }
+            }
+
+            bool inner = false;
+            double within = depth < 64 ? ContainedReach(c, element, ox + r.X, oy + r.Y, horizontal, depth + 1, ref seen, ref inner) : 0;
+            escaped |= inner;
+            Rect own = c.ScrollableOverflow;
+            reach = Math.Max(reach, inner ? within : horizontal ? ox + r.X + own.Right : oy + r.Y + own.Bottom);
         }
 
         return reach;

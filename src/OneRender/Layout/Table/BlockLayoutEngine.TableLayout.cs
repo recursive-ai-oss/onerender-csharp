@@ -79,6 +79,13 @@ public sealed partial class BlockLayoutEngine
         double originY = _frames[ni].ContentTop;
         double specH = _frames[ni].SpecH;
         double minH = _frames[ni].MinH;
+        if (_quirks && L.GroupCount == 0 && L.CaptionCount == 0)
+        {
+            // Quirks section 3.10: a table with no row group and no caption has a used height of 0 (Chrome 156 keeps its border).
+            _frames[ni].SpecH = specH = 0;
+            _frames[ni].MinH = minH = 0;
+        }
+
         int tableFrag = _frames[ni].Frag;
         var tableFragment = new Fragment(_out, tableFrag);
         bool fixedLayout = IsFixedLayout(in tv);
@@ -1014,6 +1021,14 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
+        if (_boxes.Make(_out.BoxOf(cell.Frag)).Values.ContainsOverflow)
+        {
+            // The cell keeps its own overflow; the table takes the cell's box.
+            ov = new Rect(0, 0, cell.Width, h);
+            top = 0;
+            bottom = h;
+        }
+
         double ax = cx, ay = rowAbsY;
         ovL = Math.Min(ovL, ax + Math.Min(0, ov.X));
         ovT = Math.Min(ovT, ay + top);

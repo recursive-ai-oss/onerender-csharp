@@ -21,10 +21,19 @@ internal sealed partial class Rasterizer : IDisposable
 {
     private const int MaxOpenGroups = 32;
     private const long MaxLayerPixels = 1L << 27;
+    private const long MaxSvgTileBytes = 128L << 20;
+    private const int DecodeWorkPerLimit = 8;
 
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
     private readonly CancellationToken _ct;
+    private readonly SvgWork _svgWork;
+    private readonly EffectBudget _budget;
+
+    // Plain painting is free up to this many times the pixels drawn into; large fills beyond that are work like an effect's.
+    private const int FreePaintLayers = 64;
+    private readonly long _largePaint;
+    private long _freePaint;
     private readonly int _surfaceW;
     private readonly int _surfaceH;
     private int _width;
@@ -44,6 +53,14 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
+    private HashSet<int>? _failedSvg;
+    private long _svgTileBytes;
+    private Dictionary<int, WeakReference<RgbaImage>>? _seen; // store pictures that came through another resolver
+    private long _heldBytes;
+    private long _decodedBytes; // pixels decoded or drawn from vectors for this drawing
+    private bool _saidReduced;
+    private bool _saidRefused;
+    private bool _saidTooMuch;
 
     private Canvas _target;
     private Canvas _root;
@@ -54,6 +71,7 @@ internal sealed partial class Rasterizer : IDisposable
     private int _groups;
     private long _layerPixels;
     private RectF _visible;
+    private readonly TransformOverrides? _overrides;
 
     private struct Frame
     {
@@ -105,12 +123,15 @@ internal sealed partial class Rasterizer : IDisposable
     /// Creates a rasterizer for a surface. With <paramref name="window"/> the canvas is only that device-pixel rectangle of the surface,
     /// drawn the way a layer is (an origin offset and a translated matrix), so a small redraw costs the size of the region.
     /// </summary>
-    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct, RectI? window = null)
+    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct, RectI? window = null, TransformOverrides? overrides = null)
     {
+        _overrides = overrides;
         _list = list;
         _options = options;
         _diagnostics = options.Diagnostics;
         _ct = ct;
+        _svgWork = options.SvgWork ?? new SvgWork(options.MaxSvgPathWork);
+        _budget = options.Budget ?? EffectBudget.ForPicture(options.MaxEffectWork, (long)width * height);
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
@@ -132,6 +153,8 @@ internal sealed partial class Rasterizer : IDisposable
 
         _target = _root;
         _clip = default;
+        _freePaint = FreePaintLayers * (long)_width * _height;
+        _largePaint = (long)_width * _height / 64;
     }
 
     public void Dispose()
@@ -161,6 +184,34 @@ internal sealed partial class Rasterizer : IDisposable
             {
                 _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(0, y, w, 1));
                 int o = ((_off.Y + y) * surface.Width + _off.X) * 4;
+                for (int x = 0; x < w; x++)
+                {
+                    Rgba32 p = row[x];
+                    b[o++] = p.R;
+                    b[o++] = p.G;
+                    b[o++] = p.B;
+                    b[o++] = p.A;
+                }
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
+    }
+
+    /// <summary>Copies the part of the canvas that starts at (<paramref name="left"/>, <paramref name="top"/>) over the whole of <paramref name="target"/>.</summary>
+    public void CopyOut(RgbaImage target, int left, int top)
+    {
+        int w = target.Width;
+        byte[] b = target.Pixels;
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(w);
+        try
+        {
+            int o = 0;
+            for (int y = 0; y < target.Height; y++)
+            {
+                _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(left, top + y, w, 1));
                 for (int x = 0; x < w; x++)
                 {
                     Rgba32 p = row[x];
@@ -245,183 +296,194 @@ internal sealed partial class Rasterizer : IDisposable
         int n = _list.Count;
         for (int i = 0; i < n; i++)
         {
-            if ((i & 127) == 0)
-            {
-                _ct.ThrowIfCancellationRequested();
-            }
-
+            // Every item: one large picture or path can take tens of milliseconds.
+            _ct.ThrowIfCancellationRequested();
             DisplayItem it = _list[i];
             _next = -1;
-            switch (it.Kind)
+            try
             {
-                case ItemKind.FillRect:
-                    if (Visible(it))
-                    {
-                        RectF r = it.Rect;
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.FillRoundedRect:
-                    if (Visible(it))
-                    {
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.FillPath:
-                    if (Visible(it))
-                    {
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.Border:
-                    if (Visible(it))
-                    {
-                        DrawBorder(it);
-                    }
-
-                    break;
-                case ItemKind.BoxShadow:
-                    if (Visible(it))
-                    {
-                        DrawShadow(it);
-                    }
-
-                    break;
-                case ItemKind.Image:
-                    if (Visible(it))
-                    {
-                        DrawImage(it);
-                    }
-
-                    break;
-                case ItemKind.GlyphRun:
-                    if (Visible(it))
-                    {
-                        DrawGlyphs(it);
-                    }
-
-                    break;
-                case ItemKind.PushClipRect:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
-                    }
-
-                    break;
-                case ItemKind.PushClipRoundedRect:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
-                    }
-
-                    break;
-                case ItemKind.PushClipPath:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
-                    }
-
-                    break;
-                case ItemKind.PopClip:
-                    Restore();
-                    break;
-                case ItemKind.PopTransform:
-                    if (_sp > 0 && _stack[_sp - 1].Kind == ItemKind.PushTransform3D)
-                    {
-                        PopProjection();
-                    }
-                    else
-                    {
-                        Restore();
-                    }
-
-                    break;
-                case ItemKind.PushTransform:
-                    {
-                        if (NeedsLocalPlane(i, it))
-                        {
-                            PushLocalPlane(i, it);
-                            break;
-                        }
-
-                        Save(ItemKind.PushTransform);
-                        _ctm = it.Matrix * _ctm;
-                        if (it.Matrix.M11 == 0f && it.Matrix.M22 == 0f)
-                        {
-                            _turns++;
-                        }
-
-                        // A transform that cannot be inverted flattens its content to nothing, so nothing inside it is drawn. The same holds
-                        // for one that is singular up to rounding: its shapes are lines, and the geometry code spends all its time on slivers
-                        // thousands of pixels long and a fraction of a nanometre wide.
-                        if (!Matrix3x2.Invert(_ctm, out _) || IsFlattening(_ctm))
-                        {
-                            _clip = EmptyClip;
-                        }
-
-                        break;
-                    }
-
-                case ItemKind.PushGroup:
-                    PushGroup(i, it);
-                    break;
-                case ItemKind.PopGroup:
-                    PopGroup();
-                    break;
-                case ItemKind.PushFilter:
-                    PushFilter(i, it);
-                    break;
-                case ItemKind.PopFilter:
-                    PopFilter();
-                    break;
-                case ItemKind.PushMask:
-                    PushMask(i, it);
-                    break;
-                case ItemKind.PopMask:
-                    PopMask();
-                    break;
-                case ItemKind.PushMaskLayer:
-                    PushMaskLayer(i, it);
-                    break;
-                case ItemKind.PopMaskLayer:
-                    PopMaskLayer();
-                    break;
-                case ItemKind.PushTransform3D:
-                    PushProjection(i, it);
-                    break;
-                case ItemKind.BackdropFilter:
-                    if (Visible(it))
-                    {
-                        BackdropFilter(it);
-                    }
-
-                    break;
-                case ItemKind.SvgImage:
-                    if (Visible(it))
-                    {
-                        DrawSvg(it);
-                    }
-
-                    break;
-                case ItemKind.PushHostScope:
-                case ItemKind.PopHostScope:
-                    // A host scope names a pass for a host that draws the list itself; the reference rasterizer draws the content as it is.
-                    break;
-                default:
-                    // Tags carry structure for other backends; they have no pixels.
-                    break;
+                DrawItem(i, in it);
+            }
+            catch (OneImage.ImageException) when (it.Kind is ItemKind.FillRect or ItemKind.FillRoundedRect or ItemKind.FillPath or ItemKind.Border or ItemKind.BoxShadow or ItemKind.Image or ItemKind.GlyphRun or ItemKind.SvgImage)
+            {
+                // Geometry beyond what the imaging library can draw: this one item is left out and the rest of the picture is drawn.
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "a shape is too large or too detailed to draw and is left out");
             }
 
             if (_next >= 0)
             {
                 i = _next;
             }
+        }
+    }
+
+    private void DrawItem(int i, in DisplayItem it)
+    {
+        switch (it.Kind)
+        {
+            case ItemKind.FillRect:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    RectF r = it.Rect;
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.FillRoundedRect:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.FillPath:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.Border:
+                if (Visible(it))
+                {
+                    DrawBorder(it);
+                }
+
+                break;
+            case ItemKind.BoxShadow:
+                if (Visible(it))
+                {
+                    DrawShadow(it);
+                }
+
+                break;
+            case ItemKind.Image:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    DrawImage(it);
+                }
+
+                break;
+            case ItemKind.GlyphRun:
+                if (Visible(it))
+                {
+                    DrawGlyphs(it);
+                }
+
+                break;
+            case ItemKind.PushClipRect:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
+                }
+
+                break;
+            case ItemKind.PushClipRoundedRect:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
+                }
+
+                break;
+            case ItemKind.PushClipPath:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
+                }
+
+                break;
+            case ItemKind.PopClip:
+                Restore();
+                break;
+            case ItemKind.PopTransform:
+                if (_sp > 0 && _stack[_sp - 1].Kind == ItemKind.PushTransform3D)
+                {
+                    PopProjection();
+                }
+                else
+                {
+                    Restore();
+                }
+
+                break;
+            case ItemKind.PushTransform:
+                {
+                    if (NeedsLocalPlane(i, it))
+                    {
+                        PushLocalPlane(i, it);
+                        break;
+                    }
+
+                    Save(ItemKind.PushTransform);
+                    Matrix3x2 matrix = MatrixOf(it);
+                    _ctm = matrix * _ctm;
+                    if (matrix.M11 == 0f && matrix.M22 == 0f)
+                    {
+                        _turns++;
+                    }
+
+                    // A transform that cannot be inverted flattens its content to nothing, so nothing inside it is drawn. The same holds
+                    // for one that is singular up to rounding: its shapes are lines, and the geometry code spends all its time on slivers
+                    // thousands of pixels long and a fraction of a nanometre wide.
+                    if (!Matrix3x2.Invert(_ctm, out _) || IsFlattening(_ctm))
+                    {
+                        _clip = EmptyClip;
+                    }
+
+                    break;
+                }
+
+            case ItemKind.PushGroup:
+                PushGroup(i, it);
+                break;
+            case ItemKind.PopGroup:
+                PopGroup();
+                break;
+            case ItemKind.PushFilter:
+                PushFilter(i, it);
+                break;
+            case ItemKind.PopFilter:
+                PopFilter();
+                break;
+            case ItemKind.PushMask:
+                PushMask(i, it);
+                break;
+            case ItemKind.PopMask:
+                PopMask();
+                break;
+            case ItemKind.PushMaskLayer:
+                PushMaskLayer(i, it);
+                break;
+            case ItemKind.PopMaskLayer:
+                PopMaskLayer();
+                break;
+            case ItemKind.PushTransform3D:
+                PushProjection(i, it);
+                break;
+            case ItemKind.BackdropFilter:
+                if (Visible(it))
+                {
+                    BackdropFilter(it);
+                }
+
+                break;
+            case ItemKind.SvgImage:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    DrawSvg(it);
+                }
+
+                break;
+            case ItemKind.PushHostScope:
+            case ItemKind.PopHostScope:
+                // A host scope names a pass for a host that draws the list itself; the reference rasterizer draws the content as it is.
+                break;
+            default:
+                // Tags carry structure for other backends; they have no pixels.
+                break;
         }
     }
 
@@ -443,8 +505,11 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF reach = _list.ClipReachOf(it.Index);
-        if (!reach.IsEmpty && !RectF.Intersect(reach, _visible).IsEmpty)
+        // Under a replaced transform the recorded reach is elsewhere; the clip's own shape, where this drawing puts it, says as much.
+        bool moved = _overrides is not null && _overrides.TryMove(it.Index, default, out _);
+        RectF reach = moved ? it.LocalBounds.Transform(_ctm) : _list.ClipReachOf(it.Index);
+        RectF seen = moved ? new RectF(0, 0, _width, _height) : _visible;
+        if (!reach.IsEmpty && !RectF.Intersect(reach, seen).IsEmpty)
         {
             return false;
         }
@@ -460,8 +525,39 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF b = _plane ? it.LayerBounds.Transform(_planeInv) : _in3D ? it.LayerBounds : it.RootBounds;
+        // Under a replaced transform the unclipped bounds are moved: the recorded clipped ones are cut where the item was. The clips still apply.
+        RectF moved = default;
+        bool replaced = _overrides is not null && _overrides.TryMove(it.Index, it.LayerBounds, out moved);
+        RectF b = replaced ? moved : _plane || _in3D ? it.LayerBounds : it.RootBounds;
+        b = _plane ? b.Transform(_planeInv) : b;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
+    }
+
+    // Thousands of large fills stacked on one another cost as much as any effect. Small ones are never counted, and a page
+    // would need more than FreePaintLayers full layers before a large one is.
+    private bool PayForPaint(in DisplayItem it)
+    {
+        RectF b = it.RootBounds;
+        if (!_plane && !_in3D)
+        {
+            b = RectF.Intersect(b, _visible);
+        }
+
+        long area = b.IsEmpty ? 0 : (long)Math.Min((double)b.Width * b.Height * _dpr * _dpr, (double)_width * _height);
+        if (area <= _largePaint)
+        {
+            return true;
+        }
+
+        if (area <= _freePaint)
+        {
+            _freePaint -= area;
+            return true;
+        }
+
+        long over = area - _freePaint;
+        _freePaint = 0;
+        return _budget.TryCharge(over, 1, _diagnostics);
     }
 
     private static Rgba32 ToRgba(in PaintColor c) =>
@@ -610,12 +706,33 @@ internal sealed partial class Rasterizer : IDisposable
             long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * ScaleOf(_ctm)) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * ScaleOf(_ctm)) - 1e-3);
             if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
             {
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm));
+                if (OverDecodeWork(store, 0))
+                {
+                    return;
+                }
+
+                _ct.ThrowIfCancellationRequested();
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store);
+                int bytes = tile?.Pixels.Length ?? 0;
+                _decodedBytes += bytes;
+                if (_svgTileBytes + bytes > MaxSvgTileBytes)
+                {
+                    store.GiveBack(_svgTiles.Values);
+                    _svgTiles.Clear();
+                    _svgTileBytes = 0;
+                }
+
                 _svgTiles[key] = tile;
+                _svgTileBytes += bytes;
             }
 
             if (tile is null)
             {
+                if ((_failedSvg ??= []).Add(h.Value))
+                {
+                    _diagnostics?.Add(DiagnosticKind.Unsupported, "an SVG image could not be drawn");
+                }
+
                 return;
             }
 
@@ -636,9 +753,37 @@ internal sealed partial class Rasterizer : IDisposable
             return;
         }
 
-        if (!_images.TryGetValue(h.Value, out RgbaImage? img))
+        RgbaImage? img;
+        if (_options.Images is ImageStore held)
         {
+            // The store is asked every time: it decides what stays in memory, so nothing is held on to here.
+            if (OverDecodeWork(held, held.PendingBytes(h)))
+            {
+                return;
+            }
+
+            img = held.Resolve(h, _ct, out DrawnImage drawn);
+            _decodedBytes += drawn.DecodedBytes;
+            if (drawn.Refused && !_saidRefused)
+            {
+                _saidRefused = true;
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
+            }
+
+        }
+        else if (!_images.TryGetValue(h.Value, out img))
+        {
+            if (_saidTooMuch)
+            {
+                return;
+            }
+
             img = _options.Images?.Resolve(h);
+            if (img is { StoreLimit: > 0 })
+            {
+                HoldFromStore(h.Value, img);
+            }
+
             _images[h.Value] = img;
         }
 
@@ -647,7 +792,21 @@ internal sealed partial class Rasterizer : IDisposable
             return;
         }
 
+        // A resolver may hand out fewer pixels than the image has.
+        float scaleX = (float)img.Width / img.NaturalWidth, scaleY = (float)img.Height / img.NaturalHeight;
+        if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
+        {
+            _saidReduced = true;
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is drawn at a lower resolution");
+        }
+
         RectF src = it.ImageSource;
+        if (!src.IsEmpty)
+        {
+            // The list counts source rectangles in the image's own pixels.
+            src = new RectF(src.X * scaleX, src.Y * scaleY, src.Width * scaleX, src.Height * scaleY);
+        }
+
         if (it.IsTiledImage)
         {
             RectF area = it.ImageTileArea;
@@ -669,6 +828,59 @@ internal sealed partial class Rasterizer : IDisposable
         Matrix3x2 srcToLocal = new(kx, 0, 0, ky, dst.X - (kx * sx), dst.Y - (ky * sy));
         Brush brush = new ImageSamplerBrush(img, src, srcToLocal * _ctm, it.Sampling == ImageSampling.Smooth);
         DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+    }
+
+    // Images that do not fit in memory together are decoded again each time they are drawn, so what one drawing may decode is bounded
+    // too; the count is of bytes, never of time, so the same page draws the same way everywhere.
+    private bool OverDecodeWork(ImageStore store, long next)
+    {
+        if (_decodedBytes + next <= store.MaxDecodedBytes * DecodeWorkPerLimit)
+        {
+            return false;
+        }
+
+        SayTooMuch();
+        return true;
+    }
+
+    private void SayTooMuch()
+    {
+        if (!_saidTooMuch)
+        {
+            _saidTooMuch = true;
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "the images of the page need more decoding than the limit allows; some are not drawn");
+        }
+    }
+
+    // A store's picture that came through another resolver: the store cannot be asked about this drawing, so the drawing keeps to the
+    // store's limit itself. It holds on to a third of the limit at most, and counts every picture it had not seen before as decoded.
+    private void HoldFromStore(int handle, RgbaImage img)
+    {
+        _seen ??= [];
+        if (!(_seen.TryGetValue(handle, out WeakReference<RgbaImage>? last) && last.TryGetTarget(out RgbaImage? before) && before == img))
+        {
+            _seen[handle] = new WeakReference<RgbaImage>(img);
+            _decodedBytes += 4L * img.NaturalWidth * img.NaturalHeight;
+            if (_decodedBytes > img.StoreLimit * DecodeWorkPerLimit)
+            {
+                SayTooMuch();
+            }
+        }
+
+        if (_heldBytes + img.Pixels.Length > img.StoreLimit / 3)
+        {
+            foreach ((int key, RgbaImage? kept) in _images)
+            {
+                if (kept is { StoreLimit: > 0 })
+                {
+                    _images.Remove(key);
+                }
+            }
+
+            _heldBytes = 0;
+        }
+
+        _heldBytes += img.Pixels.Length;
     }
 
     // A single vector image is rasterized at the size it is shown at, so its edges sit on the pixel grid: a tile of 80 x 53.33 px drawn from
@@ -795,7 +1007,12 @@ internal sealed partial class Rasterizer : IDisposable
             }
 
             Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
-            byte[] mask = BlurredMask(region, sigma, white: false, path, null, _ctm);
+            if (!PayForBlurredShape(region))
+            {
+                return;
+            }
+
+            byte[] mask = BlurredMask(region, sigma, white: false, path, _ctm);
             FillMask(run.Color, mask, region, clip);
             return;
         }

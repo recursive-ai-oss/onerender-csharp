@@ -4,6 +4,101 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-25
+
+### Added
+
+- Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
+- `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
+- `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
+- `ImageStore` can be used by several drawing threads while the page loads images.
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
+- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. `ImageStore.PixelsDropped` tells a host how many bytes its store left for the garbage collector; the store never collects for a host. `RgbaImage.NaturalWidth` and `NaturalHeight` say what size a smaller picture stands for, so a resolver of a host's own that hands on a store's pictures draws them rightly and keeps to the limit. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
+- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is drawn solid, without strokes, or left out, with a diagnostic, instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
+- `MaxEffectWork` (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) limits the work one render spends on filters, shadows, masks, opacity and blend layers and deeply stacked fills, so a small hostile page ends quickly. Effects beyond it are not applied and a diagnostic says so.
+
+### Fixed
+
+- Deeply nested content no longer ends the process with a stack overflow on a thread with little stack left: layout carries on on a further thread (host callbacks may then run there; see docs/untrusted-input.md), and walks that followed the depth of the document, in layout checks, editing, box queries, focus in canvas fallback and SVG strokes, are loops.
+- A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
+- Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
+- When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
+- With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
+- A repeated table header or footer leaves out the boxes positioned against something outside its table.
+- A table header or footer repeats on the following pages and columns also when the content between them is in no row.
+- In print, a table row cut by the end of a page no longer extends into the room kept for the repeated header or footer.
+- The window of a page gets `blur` when focus moves into one of its frames and `focus` when it comes back.
+- `scrollWidth` and `scrollHeight` of a box leave out the absolutely positioned descendants that are placed against something further out.
+- White space or an empty inline box after an absolutely positioned box no longer keeps the margins around their block from collapsing.
+- When a click listener changes a label's `for`, the control it then names is focused before it is clicked.
+- Hebrew and Arabic text in PDFs copies in the right order, with every letter and mark, in viewers built on Poppler, PDFium and MuPDF. 1.7.0 to 1.12.1 gave a right-to-left run one replacement text, which those readers reversed, losing letters.
+- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
+- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
+- In print, the box of a row group of a table broken over pages goes from its first row on the page to its last; it ran to the foot of the page and over the room of repeated headers.
+- In print, a fixed box inside an element with paint or layout containment or a filter stays in that element, as on screen, instead of being placed at the top of every page.
+- A full screen video, canvas, image, frame or other replaced element has its `::backdrop`, so the page no longer shows around its content.
+- The `select` event of a text field that Tab moves into runs from `DispatchQueuedEvents` after the key down, when a host calls it there, instead of waiting for the key up.
+- Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.
+- A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
+- An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
+- Enter in a form without a submit button submits it, with no submitter, when at most one field blocks implicit submission; it did nothing. The default button is now also found outside the form (`form=`). Enter on a checkbox, radio button, range, listbox or date field presses the default button, a read-only field fires no `beforeinput`, and a dialog form keeps its return value when the submit button has no `value`.
+- A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
+- A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
+- `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
+- A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
+- An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
+- A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
+- The caret of an empty field is drawn over its placeholder, not under it.
+- In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
+- In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
+- A repaint after a change in the width or height of the document resizes the thumbs of the viewport scrollbars, also for a host that paints without a scroll state.
+- Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
+- Paged output and columns: where the cells of a table row hold only text and blocks that grow with their content and no cell spans into or out of it, the row can be cut in the room that vertical alignment leaves in them, so a tall row starts under its header instead of leaving nearly empty pages, and it is no longer cut through the lines of a cell beside a shorter one.
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
+- A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
+- `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
+- An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
+- An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
+- A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+- A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
+- Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
+- A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
+- Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters. In PDF, a box millions of px wide with a rounded outline, a huge spread shadow or a filtered image still takes a minute or more, as before.
+- `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
+- The engine no longer reads the machine's clock.
+- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
+- Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
+- PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
+- Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
+- Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
+- `RevealHiddenUntilFound` and fragment navigation no longer throw when a `beforematch` or `toggle` listener changes the document. As HTML's ancestor revealing algorithm says, what hides an element is now revealed from the target outward (before, from the outermost in), revealing stops at one that a listener removed or showed itself, and a `details` element that is itself the target stays closed.
+- `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
+- What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
+- Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
+- Blur filters are faster, and a cancelled token is noticed inside a single large blur.
+- Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
+- Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
+- A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
+- Painting a long table with collapsed borders takes time in proportion to its rows: a 20,000-row table paints about seven times faster.
+- Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
+- A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
+- A documentation page on rendering pages from strangers (docs/untrusted-input.md).
+
+### Changed
+
+- A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
+- Uses OnePdf 1.29.0. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
+- Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
+- Uses OneHtml 1.14.1, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
+- Uses OneFont 1.10.1: small hostile fonts no longer take minutes or gigabytes, and keycap sequences with a variation selector form their glyph.
+- A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
+
 ## [1.12.1] - 2026-12-24
 
 ### Fixed

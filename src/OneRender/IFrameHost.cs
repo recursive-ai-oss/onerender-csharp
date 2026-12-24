@@ -8,6 +8,10 @@ namespace OneRender;
 /// (<see cref="HtmlPageOptions.FrameHost"/>). The page paints such a frame, hit tests it and sends input into it like a frame of its own,
 /// but the host owns it: the engine never disposes it, reloads it or advances its clock.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IFrameHost
 {
     /// <summary>

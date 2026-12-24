@@ -93,8 +93,8 @@ public class DisplayListEffectsTests
         DisplayList ok = Groups(30);
         RgbaImage img = DisplayListRasterizer.Render(ok, 32, 32);
         Assert.True(img.Pixels[((10 * 32) + 10) * 4] > 200);
-        // More open layers than the rasterizer allows is a typed failure, not a crash or an unbounded allocation.
-        Assert.Throws<RasterizationException>(() => DisplayListRasterizer.Render(Groups(100), 32, 32));
+        // Past the layers the rasterizer allows, the inner groups are drawn without one.
+        Assert.True(DisplayListRasterizer.Render(Groups(100), 32, 32).Pixels[((10 * 32) + 10) * 4] > 200);
     }
 
     [Fact]

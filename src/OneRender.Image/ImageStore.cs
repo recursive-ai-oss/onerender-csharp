@@ -11,8 +11,12 @@ namespace OneRender.Image;
 /// engine and the rasterizer ask: how big is it (layout), what is its handle (painting), and what are its pixels (rasterizing).
 /// Nothing is fetched here: <c>resources</c> is the host's lookup.
 /// </summary>
-/// <remarks>Each address is looked up and decoded once; a failure is remembered too. Not thread-safe.</remarks>
-public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
+/// <remarks>
+/// Each address is looked up once; a failure is remembered too. Pixels are decoded when first asked for and kept while they fit
+/// <see cref="MaxDecodedBytes"/>; the least recently used are dropped first and decoded again when needed. Not thread-safe, except that
+/// several threads may resolve handles at once.
+/// </remarks>
+public sealed partial class ImageStore : IImageSource, IImageResolver, IResourceResolver
 {
     private readonly Func<string, byte[]?> _resources;
     private readonly string? _baseUrl;
@@ -24,13 +28,15 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     // and a host that keeps textures by handle needs nothing more. _owner maps any frame's handle to its animation; frames after the
     // first are decoded when first drawn.
     private readonly List<Animation?> _owner = [];
-    private readonly List<OneImage.ImageFrame?> _lazy = [];
     private readonly List<Animation> _animations = [];
 
-    // Still images whose pixels have not been asked for: layout and painting need only the size, which the headers give, and most
-    // images of a long page are never drawn.
-    private readonly Dictionary<int, OneImage.Image> _undecoded = [];
+    // Everything that can be decoded, by handle. Layout and painting need only the size, which the headers give, and most images of a
+    // long page are never drawn. The encoded source is kept so that pixels dropped for the memory limit can be decoded again.
+    private readonly Dictionary<int, Source> _sources = [];
     private double _clock = double.NaN;
+
+    // Threads drawing one list at once resolve its handles here, which decodes on first use, while the page may still be loading images.
+    private readonly Lock _gate = new();
 
     /// <summary>Creates a store.</summary>
     /// <param name="resources">Returns the encoded bytes of an image by absolute address, or null when the host does not have it.</param>
@@ -50,11 +56,13 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(image);
-        _byAddress[address] = _images.Count;
-        _images.Add(image);
-        _svg.Add(null);
-        _owner.Add(null);
-        _lazy.Add(null);
+        lock (_gate)
+        {
+            _byAddress[address] = _images.Count;
+            _images.Add(image);
+            _svg.Add(null);
+            _owner.Add(null);
+        }
     }
 
     /// <summary>
@@ -97,15 +105,24 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
                 Release(index);
             }
         }
+
+        Report();
     }
 
     private void Release(int handle)
     {
-        _images[handle] = null;
-        _svg[handle] = null;
-        _owner[handle] = null;
-        _lazy[handle] = null;
-        _undecoded.Remove(handle);
+        lock (_gate)
+        {
+            _images[handle] = null;
+            _svg[handle] = null;
+            _owner[handle] = null;
+            _alpha.Remove(handle, out byte[]? plane);
+            _alphaBytes -= plane?.Length ?? 0;
+            if (_sources.Remove(handle, out Source? source))
+            {
+                Uncache(source);
+            }
+        }
     }
 
     /// <inheritdoc/>
@@ -116,6 +133,15 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         image = default;
         int index = Lookup(address, storedOrientation);
+        lock (_gate)
+        {
+            return TryDescribe(index, out image);
+        }
+    }
+
+    private bool TryDescribe(int index, out ImageInfo image)
+    {
+        image = default;
         if (_owner[index] is { } animation)
         {
             image = new ImageInfo(new ImageHandle(animation.Handles[animation.Current]), animation.Width, animation.Height);
@@ -128,9 +154,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             return true;
         }
 
-        if (_undecoded.TryGetValue(index, out OneImage.Image? pending))
+        if (_sources.TryGetValue(index, out Source? source))
         {
-            image = new ImageInfo(new ImageHandle(index), pending.Width, pending.Height);
+            if (source.Failed)
+            {
+                return false;
+            }
+
+            image = new ImageInfo(new ImageHandle(index), source.Width, source.Height);
             return true;
         }
 
@@ -219,36 +250,24 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Decodes on first use, and again after the pixels were dropped for <see cref="MaxDecodedBytes"/>. An image larger than one image may
+    /// be is returned smaller than the size layout uses (see <see cref="MaxDecodedBytes"/>). Pixels registered with <see cref="Add"/> are
+    /// returned as they are.
+    /// </remarks>
     public RgbaImage? Resolve(ImageHandle handle)
     {
-        if ((uint)handle.Value >= (uint)_images.Count)
-        {
-            return null;
-        }
-
-        if (_images[handle.Value] is null && _lazy[handle.Value] is { } frame && _owner[handle.Value] is { } owner)
-        {
-            _images[handle.Value] = DecodeFrame(frame, owner);
-            _lazy[handle.Value] = null;
-        }
-
-        if (_images[handle.Value] is null && _undecoded.Remove(handle.Value, out OneImage.Image? still))
-        {
-            _images[handle.Value] = Decode(still);
-        }
-
-        // A vector image has pixels only for consumers that cannot draw vectors: its natural size, or 300 by 150 without one.
-        if (_images[handle.Value] is null && _svg[handle.Value] is { } vector)
-        {
-            double w = vector.Width > 0 ? vector.Width : 300, h = vector.Height > 0 ? vector.Height : 150;
-            _images[handle.Value] = SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f);
-        }
-
-        return _images[handle.Value];
+        return Resolve(handle, default, out _);
     }
 
     /// <summary>The vector source of an SVG image, or null for a bitmap, so the rasterizer can draw it at the size it is shown at.</summary>
-    internal SvgImage? GetSvg(ImageHandle handle) => (uint)handle.Value < (uint)_svg.Count ? _svg[handle.Value] : null;
+    internal SvgImage? GetSvg(ImageHandle handle)
+    {
+        lock (_gate)
+        {
+            return (uint)handle.Value < (uint)_svg.Count ? _svg[handle.Value] : null;
+        }
+    }
 
     /// <inheritdoc/>
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
@@ -302,6 +321,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     }
 
     private readonly Dictionary<int, byte[]> _alpha = [];
+    private long _alphaBytes;
 
     /// <inheritdoc/>
     public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
@@ -313,14 +333,26 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             return false;
         }
 
+        // The size is known before any decoding.
+        if ((long)info.Width * info.Height > 16_000_000)
+        {
+            return false;
+        }
+
         RgbaImage? image = Resolve(info.Handle);
-        if (image is null || (long)image.Width * image.Height > 16_000_000)
+        if (image is null)
         {
             return false;
         }
 
         if (!_alpha.TryGetValue(info.Handle.Value, out byte[]? plane))
         {
+            // The planes stay as long as the images do, so together they are held to a quarter of the pixel limit.
+            if (_alphaBytes + ((long)image.Width * image.Height) > _maxDecodedBytes / 4)
+            {
+                return false;
+            }
+
             plane = new byte[image.Width * image.Height];
             byte[] px = image.Pixels;
             for (int i = 0; i < plane.Length; i++)
@@ -329,6 +361,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             }
 
             _alpha[info.Handle.Value] = plane;
+            _alphaBytes += plane.Length;
         }
 
         width = image.Width;
@@ -397,7 +430,6 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             return index;
         }
 
-        RgbaImage? decoded = null;
         SvgImage? vector = null;
         Animation? animation = null;
         OneImage.Image? still = null;
@@ -423,7 +455,6 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
                 OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
                 if (img.FrameCount > 1)
                 {
-                    decoded = ToRgba(img.ToArray<Rgba32>(), img.Width, img.Height);
                     animation = new Animation(img);
                 }
                 else
@@ -433,80 +464,49 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             }
             catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
             {
-                decoded = null; // an undecodable image, or one whose size the decoder refuses, is a missing one
+                still = null; // an undecodable image, or one whose size the decoder refuses, is a missing one
+                animation = null;
             }
         }
 
-        index = _images.Count;
-        _images.Add(decoded);
-        _svg.Add(vector);
-        _owner.Add(null);
-        _lazy.Add(null);
-        _byAddress[key] = index;
-        if (still is not null)
+        lock (_gate)
         {
-            _undecoded[index] = still;
-        }
-
-        if (animation is not null && decoded is not null)
-        {
-            // The first frame is already decoded and keeps the handle the lookup made; the others are decoded when first drawn.
-            animation.Handles[0] = index;
-            _owner[index] = animation;
-            for (int i = 1; i < animation.Handles.Length; i++)
+            index = _images.Count;
+            _images.Add(null);
+            _svg.Add(vector);
+            _owner.Add(null);
+            _byAddress[key] = index;
+            if (vector is not null)
             {
-                animation.Handles[i] = _images.Count;
-                _images.Add(null);
-                _svg.Add(null);
-                _owner.Add(animation);
-                _lazy.Add(animation.Frames[i]);
+                _sources[index] = new Source(index, (int)Math.Ceiling(Math.Max(1, vector.Width)), (int)Math.Ceiling(Math.Max(1, vector.Height))) { Vector = vector };
             }
 
-            _animations.Add(animation);
+            if (still is not null)
+            {
+                _sources[index] = StillSource(index, still, bytes!, storedOrientation);
+            }
+
+            if (animation is not null)
+            {
+                // The first frame keeps the handle the lookup made; every frame is decoded when first drawn.
+                animation.Handles[0] = index;
+                _owner[index] = animation;
+                bool refused = (long)animation.Width * animation.Height > MaxWholePixels;
+                _sources[index] = new Source(index, animation.Width, animation.Height) { Frame = animation.Frames[0], Owner = animation, Refused = refused };
+                for (int i = 1; i < animation.Handles.Length; i++)
+                {
+                    animation.Handles[i] = _images.Count;
+                    _images.Add(null);
+                    _svg.Add(null);
+                    _owner.Add(animation);
+                    _sources[animation.Handles[i]] = new Source(animation.Handles[i], animation.Width, animation.Height) { Frame = animation.Frames[i], Owner = animation, Refused = refused };
+                }
+
+                _animations.Add(animation);
+            }
         }
 
         return index;
-    }
-
-    // Null for data whose headers read and whose pixels do not.
-    private static RgbaImage? Decode(OneImage.Image image)
-    {
-        try
-        {
-            return ToRgba(image.ToArray<Rgba32>(), image.Width, image.Height);
-        }
-        catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
-
-    private static RgbaImage ToRgba(Rgba32[] px, int width, int height)
-    {
-        byte[] raw = new byte[px.Length * 4];
-        for (int i = 0; i < px.Length; i++)
-        {
-            raw[i * 4] = px[i].R;
-            raw[(i * 4) + 1] = px[i].G;
-            raw[(i * 4) + 2] = px[i].B;
-            raw[(i * 4) + 3] = px[i].A;
-        }
-
-        return new RgbaImage(width, height, raw);
-    }
-
-    // A frame that cannot be decoded shows the first one, so a damaged file in the middle never blanks the picture.
-    private RgbaImage? DecodeFrame(OneImage.ImageFrame frame, Animation owner)
-    {
-        try
-        {
-            OneImage.Image single = frame.ToImage();
-            return ToRgba(single.ToArray<Rgba32>(), single.Width, single.Height);
-        }
-        catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
-        {
-            return _images[owner.Handles[0]];
-        }
     }
 
     /// <inheritdoc/>
@@ -544,6 +544,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     /// <inheritdoc/>
     public void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView)
     {
+        DropUndrawn(drawn);
         foreach (Animation a in _animations)
         {
             bool isDrawn = false, visible = false;

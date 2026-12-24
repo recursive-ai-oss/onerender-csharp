@@ -278,12 +278,23 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        // A filtered SVG costs its pixels once for each filter primitive; one the effect budget cannot pay for is not drawn.
+        if (markup.Contains("<filter", StringComparison.Ordinal) && !_budget.TryCharge(pw * ph, EffectBudget.SvgPrimitive * (long)EffectBudget.Primitives(markup), _diagnostics))
+        {
+            return;
+        }
+
         try
         {
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
+            if (_svgWork.Fit(markup, dst.Width, dst.Height, _diagnostics) is not { } fitted)
+            {
+                return;
+            }
+
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
+            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
             {
@@ -298,6 +309,10 @@ internal sealed partial class Rasterizer
             var toLocal = new Matrix3x2(kx, 0, 0, ky, dst.X, dst.Y);
             OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, toLocal * _ctm, true);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+        }
+        catch (OneImage.ImageLimitException)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "inline svg: drawing it takes more than a limit of the SVG renderer allows, so it is not drawn");
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
@@ -314,7 +329,14 @@ internal static class SvgRaster
     /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
-    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale) =>
+        Render(markup, width, height, color, scale, default(CancellationToken));
+
+    // The renderer works when its pixels are asked for, and notices the token then.
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null) =>
+        Render(markup, width, height, color, scale, new SvgWork(SvgWork.Default), null, cancellationToken, store);
+
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -322,13 +344,21 @@ internal static class SvgRaster
             return null;
         }
 
+        if (work.Fit(markup, width, height, diagnostics) is not { } fitted)
+        {
+            return null;
+        }
+
         try
         {
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
-            byte[] raw = new byte[px.Length * 4];
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            int count = (int)(pw * ph);
+            Span<Rgba32> px = store is null ? new Rgba32[count] : store.Rows(count);
+            byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
+            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
+            image.ReleaseDecodedPixels();
             for (int i = 0; i < px.Length; i++)
             {
                 raw[i * 4] = px[i].R;
@@ -376,7 +406,7 @@ internal static class SvgMarkup
     public static bool RootBackground(string markup, out float r, out float g, out float b, out float a)
     {
         r = g = b = a = 0;
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         int close = open < 0 ? -1 : markup.IndexOf('>', open);
         if (close < 0)
         {
@@ -439,19 +469,123 @@ internal static class SvgMarkup
         return found;
     }
 
-    /// <summary>True when the bytes start (after a BOM, white space, an XML declaration, comments or a doctype) with an <c>svg</c> element.</summary>
-    public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes)
+    /// <summary>
+    /// True when the bytes are an SVG document: after a UTF-8 byte order mark, white space, an XML declaration, comments and a doctype
+    /// comes an <c>svg</c> root element. The text <c>&lt;svg</c> anywhere else (the metadata of a photograph, an HTML page) does not count.
+    /// </summary>
+    public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes) => RootStart(bytes.StartsWith("\uFEFF"u8) ? bytes.Slice(3) : bytes) >= 0;
+
+    // Where the root element's tag starts, when the root is svg; otherwise -1. One pass over the XML prolog (XML 1.0 section 2.8).
+    private static int RootStart<T>(ReadOnlySpan<T> s)
+        where T : unmanaged, IBinaryInteger<T>
     {
-        ReadOnlySpan<byte> head = bytes.Length > 2048 ? bytes.Slice(0, 2048) : bytes;
-        ReadOnlySpan<byte> needle = "<svg"u8;
-        int at = head.IndexOf(needle);
-        if (at < 0 || at + 4 >= head.Length)
+        int i = 0;
+        while (i < s.Length)
+        {
+            int c = int.CreateTruncating(s[i]);
+            if (c is ' ' or '\t' or '\r' or '\n' or 0xFEFF)
+            {
+                i++;
+            }
+            else if (Matches(s, i, "<?"))
+            {
+                i = After(s, i + 2, "?>");
+            }
+            else if (Matches(s, i, "<!--"))
+            {
+                i = After(s, i + 4, "-->");
+            }
+            else if (Matches(s, i, "<!DOCTYPE"))
+            {
+                i = AfterDoctype(s, i + 9);
+            }
+            else
+            {
+                if (!Matches(s, i, "<svg") || i + 4 >= s.Length)
+                {
+                    return -1;
+                }
+
+                return int.CreateTruncating(s[i + 4]) is ' ' or '\t' or '\r' or '\n' or '>' or '/' ? i : -1;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool Matches<T>(ReadOnlySpan<T> s, int at, string text)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        if (s.Length - at < text.Length)
         {
             return false;
         }
 
-        byte next = head[at + 4];
-        return next is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/';
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (int.CreateTruncating(s[at + i]) != text[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The position after the next occurrence of end, or the length when there is none.
+    private static int After<T>(ReadOnlySpan<T> s, int from, string end)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        for (int i = from; i < s.Length; i++)
+        {
+            if (Matches(s, i, end))
+            {
+                return i + end.Length;
+            }
+        }
+
+        return s.Length;
+    }
+
+    // The end of a doctype: the first > outside quotes, comments and the internal subset in brackets.
+    private static int AfterDoctype<T>(ReadOnlySpan<T> s, int from)
+        where T : unmanaged, IBinaryInteger<T>
+    {
+        bool subset = false;
+        int quote = 0;
+        for (int i = from; i < s.Length; i++)
+        {
+            int c = int.CreateTruncating(s[i]);
+            if (quote != 0)
+            {
+                quote = c == quote ? 0 : quote;
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (subset && Matches(s, i, "<!--"))
+            {
+                i = After(s, i + 4, "-->") - 1;
+            }
+            else if (c is '[' or ']')
+            {
+                subset = c == '[';
+            }
+            else if (c == '>' && !subset)
+            {
+                return i + 1;
+            }
+        }
+
+        return s.Length;
+    }
+
+    // The root tag of a document, past any mention of svg in the comments before it.
+    private static int SvgTag(string markup)
+    {
+        int root = RootStart(markup.AsSpan());
+        return root >= 0 ? root : markup.IndexOf("<svg", StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -466,7 +600,7 @@ internal static class SvgMarkup
     {
         width = height = 0;
         ratioOnly = false;
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         if (open < 0)
         {
             return false;
@@ -623,7 +757,7 @@ internal static class SvgMarkup
     /// </summary>
     public static string WithSize(string markup, float width, float height, PaintColor color, float exactWidth = 0, float exactHeight = 0, float pixel = 0)
     {
-        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int open = SvgTag(markup);
         if (open < 0)
         {
             return markup;

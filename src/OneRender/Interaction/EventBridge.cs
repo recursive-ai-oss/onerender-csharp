@@ -214,6 +214,8 @@ internal sealed class EventBridge : H.EventHostHooks
 
     public override bool BeforeSubmit(MutableNode form, MutableNode submitter) => Page?.ValidateBeforeSubmit(form, submitter) ?? true;
 
+    public override void FocusLabeledControl(MutableNode label, MutableNode control) => Page?.FocusLabeledControl(label, control);
+
     public override void ResetForm(MutableNode form) => Page?.ResetFormFromDom(form);
 
     public override void FocusChanged(MutableNode oldFocus, MutableNode newFocus)
@@ -221,6 +223,7 @@ internal sealed class EventBridge : H.EventHostHooks
         if (Page is { } p)
         {
             p._focusLeaving = newFocus.IsNull && !oldFocus.IsNull;
+            p._focusPending &= newFocus.IsNull;
         }
     }
 

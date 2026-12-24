@@ -218,6 +218,10 @@ public sealed partial class Painter
     private const byte FlagSticky = 64;
     private ScrollState? _scroll;
     private double _vw;
+
+    // Tiles drawn one by one since the last full paint began (DisplayListLimits.MaxTileFills). A partial repaint adds to it; going over
+    // there adds a diagnostic, which makes the partial repaint give way to a full one.
+    private int _tileFills;
     private double _vh;
     private int _vpSource = -1;
     private ScrollRange _vpRange;
@@ -269,6 +273,8 @@ public sealed partial class Painter
         public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
+        public double KeptX;
+        public double KeptY;
 
         // A scrollbar thumb: the axis it moves along (0 vertical, 1 horizontal), whether it belongs to the viewport, and its travel.
         public byte Axis;
@@ -354,7 +360,16 @@ public sealed partial class Painter
                 list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)wholeX, 0));
             }
 
-            Run(options, cancellationToken);
+            _token = cancellationToken;
+            try
+            {
+                Run(options, cancellationToken);
+            }
+            finally
+            {
+                // Patches made later between paints must not see a token that belonged to this one.
+                _token = default;
+            }
             if (shifted)
             {
                 list.PopTransform();
@@ -420,9 +435,6 @@ public sealed partial class Painter
         }
     }
 
-    // Where the last full paint spent its time, for measurements.
-    internal double LastPrepassMs, LastExecuteMs, LastRunMs;
-
     // The classification a paint of the same tree can start from (see Run). Set only by the paint that follows a scroll past the cull margin.
     private bool _reuseNext, _prepassNoPatch, _prepassElAny, _prepassClean, _prepassTags;
     private int _prepassVersion, _prepassCount, _prepassElLine;
@@ -433,7 +445,6 @@ public sealed partial class Painter
 
     private void Run(in PaintOptions options, CancellationToken ct)
     {
-        long tRun = System.Diagnostics.Stopwatch.GetTimestamp();
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
@@ -496,6 +507,7 @@ public sealed partial class Painter
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;
+        _tileFills = 0;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -511,13 +523,11 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
-        long tPre = System.Diagnostics.Stopwatch.GetTimestamp();
         if (!reuse)
         {
             Prepass(n, ct);
         }
 
-        LastPrepassMs = System.Diagnostics.Stopwatch.GetElapsedTime(tPre).TotalMilliseconds;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -544,7 +554,6 @@ public sealed partial class Painter
         _prepassElLine = _elLine;
         _prepassTags = options.Tags;
         _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
-        long tEx = System.Diagnostics.Stopwatch.GetTimestamp();
         _running = true;
         try
         {
@@ -555,7 +564,6 @@ public sealed partial class Painter
             _running = false;
         }
 
-        LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(tEx).TotalMilliseconds;
         while (_list.TopIsTag)
         {
             _list.EndTag();
@@ -568,7 +576,6 @@ public sealed partial class Painter
         _vbEntries = _patchCount - _vbEntry;
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
-        LastRunMs = System.Diagnostics.Stopwatch.GetElapsedTime(tRun).TotalMilliseconds;
     }
 
     private void EnsureCapacity(int n)
@@ -1164,6 +1171,18 @@ public sealed partial class Painter
     private void LinkSorted()
     {
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+
+        // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
+        // mostly made in tree order, so ordering each run by index first leaves the insertion sort below almost nothing to move.
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                Array.Sort(_sortFrags, start, end - start);
+                start = end;
+            }
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
