@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
 - The time popup has seconds and milliseconds columns when the step or value needs them, and calendar arrows that lead only outside `min` and `max` are greyed.
 - A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.
 - A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.

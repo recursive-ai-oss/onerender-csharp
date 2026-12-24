@@ -391,7 +391,56 @@ public sealed partial class InteractivePage
     private InputOutcome ShowPicker(PickerState pk, CancellationToken ct)
     {
         _page.Form.OpenPicker(pk);
-        return Rebuild(ct);
+        InputOutcome shown = Rebuild(ct);
+        if (PlacePicker(pk))
+        {
+            _page.Form.TouchPicker();
+            shown |= Rebuild(ct);
+        }
+
+        return shown;
+    }
+
+    // A popup that runs out of the viewport opens above its input when it fits there, and is else moved back inside, over the input if need be.
+    private bool PlacePicker(PickerState pk)
+    {
+        StyledNode owner = _page.Styled.FindBySource(pk.Index);
+        StyledNode popup = owner.IsNull ? default : owner.FirstChild;
+        while (!popup.IsNull && popup.Values.Control != ControlKind.SelectPopup)
+        {
+            popup = popup.NextSibling;
+        }
+
+        if (popup.IsNull)
+        {
+            return false;
+        }
+
+        Layout.Rect list = _queries.GetBoundingClientRect(popup), input = _queries.GetBoundingClientRect(owner);
+        if (list.Width <= 0 || list.Height <= 0)
+        {
+            return false;
+        }
+
+        double right = ViewportWidth - (list.X + list.Width), bottom = ViewportHeight - (list.Y + list.Height);
+        if (pk.Kind != PickerKind.DataList && (right < 0 || list.X < 0))
+        {
+            pk.ShiftX = Math.Max(Math.Min(0, right), -list.X);
+        }
+
+        if (bottom < 0)
+        {
+            if (input.Y - 1 >= list.Height)
+            {
+                pk.Above = true;
+            }
+            else if (pk.Kind != PickerKind.DataList)
+            {
+                pk.ShiftY = Math.Max(bottom, -Math.Max(0, list.Y));
+            }
+        }
+
+        return pk.Above || pk.ShiftX != 0 || pk.ShiftY != 0;
     }
 
     private InputOutcome OpenDatePicker(Node input, TemporalType t, CancellationToken ct)

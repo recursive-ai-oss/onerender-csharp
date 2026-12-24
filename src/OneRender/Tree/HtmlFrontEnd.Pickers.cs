@@ -557,16 +557,22 @@ public sealed partial class HtmlFrontEnd
             v.Width = Length.FromPx(width);
         }
 
+        double shiftY = Form?.Picker?.ShiftY ?? 0;
         if (Form?.Picker is { Above: true })
         {
             v.Top = Length.Auto;
             v.Bottom = Length.FromPercent(100);
-            v.MarginBottom = Length.FromPx(1);
+            v.MarginBottom = Length.FromPx(1 - shiftY);
         }
         else
         {
             v.Top = Length.FromPercent(100);
-            v.MarginTop = Length.FromPx(1);
+            v.MarginTop = Length.FromPx(1 + shiftY);
+        }
+
+        if (!full)
+        {
+            v.MarginLeft = Length.FromPx(Form?.Picker?.ShiftX ?? 0);
         }
 
         v.BoxSizing = BoxSizingKind.BorderBox;
