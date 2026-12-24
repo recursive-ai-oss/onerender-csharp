@@ -1021,6 +1021,14 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
+        if (_boxes.Make(_out.BoxOf(cell.Frag)).Values.ContainsOverflow)
+        {
+            // The cell keeps its own overflow; the table takes the cell's box.
+            ov = new Rect(0, 0, cell.Width, h);
+            top = 0;
+            bottom = h;
+        }
+
         double ax = cx, ay = rowAbsY;
         ovL = Math.Min(ovL, ax + Math.Min(0, ov.X));
         ovT = Math.Min(ovT, ay + top);

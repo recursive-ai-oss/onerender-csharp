@@ -397,7 +397,7 @@ internal sealed partial class PageEmitter
             return;
         }
 
-        PdfCreatedImage? img = _s.ImageFor(it.Image);
+        (PdfCreatedImage? img, float scaleX, float scaleY) = _s.ImageFor(it.Image, _token);
         if (img is null)
         {
             return;
@@ -407,7 +407,7 @@ internal sealed partial class PageEmitter
         double sx = 0, sy = 0, sw = img.Width, sh = img.Height;
         if (!src.IsEmpty)
         {
-            (sx, sy, sw, sh) = (src.X, src.Y, src.Width, src.Height);
+            (sx, sy, sw, sh) = (src.X * scaleX, src.Y * scaleY, src.Width * scaleX, src.Height * scaleY);
         }
 
         double kx = dest.Width / sw, ky = dest.Height / sh;

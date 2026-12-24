@@ -665,10 +665,14 @@ public sealed partial class InteractivePage : IDisposable
         if (!rebuild && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(styles, changed, all, ct, _motionNow, edit, textElement, text, stateRoots: stateRoots))
         {
             // The page object stays; its trees were updated in place, so the hit tester reads the new fragments. A restyle that changed only what
-            // paint reads (a background on :hover) left every fragment where it was, and the index with it.
+            // paint reads (a background on :hover) left every fragment where it was, and the index with it, unless the stacking order moved.
             if (_page.LastRestyleRelaid)
             {
                 _hits.Rebuild();
+            }
+            else
+            {
+                _hits.StylesMoved();
             }
         }
         else

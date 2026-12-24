@@ -92,6 +92,11 @@ public static class PageFragmentation
                 bool settled = true;
                 for (int i = 0; i < pages; i++)
                 {
+                    if ((i & 63) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
                     blank[i] = fragmenter.IsBlankPage(i);
                     names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
                 }

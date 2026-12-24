@@ -318,12 +318,14 @@ public sealed partial class InteractivePage
             element = SnapNode(key);
         }
 
-        if (!element.IsNull && RevealHiddenUntilFound(element))
+        if (!element.IsNull)
         {
-            FlushPending();
-            if (!key.IsNull)
+            Reveal(element, default, out bool fired);
+            if (fired)
             {
-                element = SnapNode(key);
+                // Also when nothing was revealed: a listener may have changed the document.
+                FlushPending();
+                element = key.IsNull ? element : SnapNode(key);
             }
         }
 

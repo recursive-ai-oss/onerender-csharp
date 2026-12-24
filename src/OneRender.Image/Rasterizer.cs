@@ -21,6 +21,8 @@ internal sealed partial class Rasterizer : IDisposable
 {
     private const int MaxOpenGroups = 32;
     private const long MaxLayerPixels = 1L << 27;
+    private const long MaxSvgTileBytes = 128L << 20;
+    private const int DecodeWorkPerLimit = 8;
 
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
@@ -44,6 +46,11 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
+    private long _svgTileBytes;
+    private long _decodedBytes; // pixels decoded or drawn from vectors for this drawing
+    private bool _saidReduced;
+    private bool _saidRefused;
+    private bool _saidTooMuch;
 
     private Canvas _target;
     private Canvas _root;
@@ -275,11 +282,8 @@ internal sealed partial class Rasterizer : IDisposable
         int n = _list.Count;
         for (int i = 0; i < n; i++)
         {
-            if ((i & 127) == 0)
-            {
-                _ct.ThrowIfCancellationRequested();
-            }
-
+            // Every item: one large picture or path can take tens of milliseconds.
+            _ct.ThrowIfCancellationRequested();
             DisplayItem it = _list[i];
             _next = -1;
             switch (it.Kind)
@@ -648,8 +652,24 @@ internal sealed partial class Rasterizer : IDisposable
             long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * ScaleOf(_ctm)) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * ScaleOf(_ctm)) - 1e-3);
             if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
             {
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm));
+                if (OverDecodeWork(store, 0))
+                {
+                    return;
+                }
+
+                _ct.ThrowIfCancellationRequested();
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _ct);
+                int bytes = tile?.Pixels.Length ?? 0;
+                _decodedBytes += bytes;
+                if (_svgTileBytes + bytes > MaxSvgTileBytes)
+                {
+                    _svgTiles.Clear();
+                    store.NoteReleased(_svgTileBytes);
+                    _svgTileBytes = 0;
+                }
+
                 _svgTiles[key] = tile;
+                _svgTileBytes += bytes;
             }
 
             if (tile is null)
@@ -674,7 +694,32 @@ internal sealed partial class Rasterizer : IDisposable
             return;
         }
 
-        if (!_images.TryGetValue(h.Value, out RgbaImage? img))
+        RgbaImage? img;
+        float scaleX = 1f, scaleY = 1f;
+        if (_options.Images is ImageStore held)
+        {
+            // The store is asked every time: it decides what stays in memory, so nothing is held on to here.
+            if (OverDecodeWork(held, held.PendingBytes(h)))
+            {
+                return;
+            }
+
+            img = held.Resolve(h, _ct, out DrawnImage drawn);
+            _decodedBytes += drawn.DecodedBytes;
+            (scaleX, scaleY) = (drawn.ScaleX, drawn.ScaleY);
+            if (drawn.Refused && !_saidRefused)
+            {
+                _saidRefused = true;
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
+            }
+
+            if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
+            {
+                _saidReduced = true;
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is drawn at a lower resolution");
+            }
+        }
+        else if (!_images.TryGetValue(h.Value, out img))
         {
             img = _options.Images?.Resolve(h);
             _images[h.Value] = img;
@@ -686,6 +731,12 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         RectF src = it.ImageSource;
+        if (!src.IsEmpty)
+        {
+            // The list counts source rectangles in the image's own pixels.
+            src = new RectF(src.X * scaleX, src.Y * scaleY, src.Width * scaleX, src.Height * scaleY);
+        }
+
         if (it.IsTiledImage)
         {
             RectF area = it.ImageTileArea;
@@ -707,6 +758,24 @@ internal sealed partial class Rasterizer : IDisposable
         Matrix3x2 srcToLocal = new(kx, 0, 0, ky, dst.X - (kx * sx), dst.Y - (ky * sy));
         Brush brush = new ImageSamplerBrush(img, src, srcToLocal * _ctm, it.Sampling == ImageSampling.Smooth);
         DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
+    }
+
+    // Images that do not fit in memory together are decoded again each time they are drawn, so what one drawing may decode is bounded
+    // too; the count is of bytes, never of time, so the same page draws the same way everywhere.
+    private bool OverDecodeWork(ImageStore store, long next)
+    {
+        if (_decodedBytes + next <= store.MaxDecodedBytes * DecodeWorkPerLimit)
+        {
+            return false;
+        }
+
+        if (!_saidTooMuch)
+        {
+            _saidTooMuch = true;
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "the images of the page need more decoding than the limit allows; some are not drawn");
+        }
+
+        return true;
     }
 
     // A single vector image is rasterized at the size it is shown at, so its edges sit on the pixel grid: a tile of 80 x 53.33 px drawn from
