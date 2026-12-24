@@ -239,6 +239,8 @@ internal sealed partial class InlineWorker
         m.Shift = 0;
         m.Abs = 0;
         m.Parent = -1;
+        m.Texty = false;
+        m.Bare = _quirks && !isRoot && _boxes.Make(b).Kind == BoxKind.Inline && v.BorderLeftWidth == 0 && v.BorderRightWidth == 0 && v.PaddingLeft.Resolve(0) == 0 && v.PaddingRight.Resolve(0) == 0;
         if (_tn == _touched.Length)
         {
             Array.Resize(ref _touched, _tn * 2);
@@ -367,6 +369,7 @@ internal sealed partial class InlineWorker
         m = root;
         m.Stamp = _stamp;
         m.Parent = _container.Index;
+        m.Bare = false;
         AlignShift(in fv, l, root.A, root.D, root.HL, root.HB, ref root, out m.Mode, out m.Shift);
         m.Excl = m.Mode != 0 || root.Excl;
         m.ExclHard = m.Mode != 0 || root.ExclHard;
@@ -791,10 +794,21 @@ internal sealed partial class InlineWorker
             noStrut = false;
         }
 
+        // Quirks §3.3: in the same modes an inline box without text of its own, and without a border or padding at its sides, does not
+        // count towards the line's height either (measured from Chrome 156).
+        for (int i = 0; _quirks && i < _pn; i++)
+        {
+            ref Piece q = ref _pc[i];
+            if (q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader or PK.Ellipsis or PK.Br)
+            {
+                _bm[BmOf(q.Owner)].Texty = true;
+            }
+        }
+
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
-            if (noStrut && _touched[i] == root)
+            if ((noStrut && _touched[i] == root) || (m.Bare && !m.Texty))
             {
                 continue;
             }
@@ -1246,7 +1260,7 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0);
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0, lineW);
                     break;
                 }
 

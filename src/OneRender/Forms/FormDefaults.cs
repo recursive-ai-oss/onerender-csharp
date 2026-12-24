@@ -35,7 +35,7 @@ internal static class FormDefaults
         "textarea{padding:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;overflow:auto;white-space:pre-wrap;}" +
         "textarea[wrap=off i]{white-space:pre;}" +
         "select{padding:0;border:1px solid;border-color:light-dark(#767676,#858585);background-color:ButtonFace;white-space:pre;text-align:start;overflow:clip;}" +
-        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow:hidden;}" +
+        "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow-x:hidden;overflow-y:scroll;}" +
         // The HTML standard's customizable-select rules in the family sheet (rounded corners, 24 px minimums, hover tints, flex options)
         // are not what a default select looks like in Chrome: put the classic box model back.
         "select{border-radius:0;min-height:auto;min-block-size:auto;min-inline-size:auto;gap:0;block-size:auto;}" +

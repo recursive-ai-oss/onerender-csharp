@@ -191,6 +191,36 @@ internal sealed partial class AnimationController : IStyleHolder
     // ------------------------------------------------------------------------------------------------------------ identity
 
     // An element is identified across rebuilds by the index of its source node, or, for a builder tree, by its position.
+    // Whether a change of an element's custom properties alone can matter to transitions and animations: keyframes read them through
+    // var(), and a transition of one starts from its old value. A transition of standard properties only reads neither.
+    internal bool MayReadCustom(StyledTree tree, int node)
+    {
+        ref readonly ComputedValues v = ref tree.Styles[tree.StyleOf(node)];
+        if (v.HasAnimations)
+        {
+            return true;
+        }
+
+        if (HasTransitionsConfigured(in v))
+        {
+            foreach (TransitionTarget t in v.TransitionProperty)
+            {
+                // `all` takes in a custom property only when it is registered (CSS Properties and Values 1 section 2).
+                if ((t.Kind == TransitionTargetKind.All && (_styles.IsNull || Registry().Count > 0))
+                    || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        // An animated custom property is followed by the descendants that share it, which a change here can add to.
+        return _customDriven && _effects.Count > 0;
+    }
+
+    // Set once any effect has followers through a custom property.
+    private bool _customDriven;
+
     private static int KeyOf(StyledTree tree, int i)
     {
         byte kind = tree.KindOf(i);
@@ -575,7 +605,9 @@ internal sealed partial class AnimationController : IStyleHolder
             FinishRecalc(tree, e, i, hadRow, now);
             return;
         }
-        UpdateAnimations(tree, e, i, in baseValues, now);
+        // CSS Variables 1 section 3: var() in a keyframe is resolved against the element's computed values, so a running animation follows them.
+        bool keyframesMayDiffer = hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i)));
+        UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);
     }

@@ -386,7 +386,7 @@ internal sealed class HostDom
         return p;
     }
 
-    /// <summary>A word step (Ctrl+arrow): whitespace, then a run of letters and digits or of other characters, inside one text node; at a node's edge a plain step.</summary>
+    /// <summary>A word step (Ctrl+arrow) inside one text node (<see cref="Forms.WordStops"/>); at a node's edge a plain step.</summary>
     public DomPoint StepWord(DomPoint p, bool forward)
     {
         if (!IsText(p.Node))
@@ -398,48 +398,10 @@ internal sealed class HostDom
         int i = p.Offset;
         if (forward)
         {
-            if (i >= d.Length)
-            {
-                return Step(p, true);
-            }
-
-            while (i < d.Length && char.IsWhiteSpace(d[i]))
-            {
-                i++;
-            }
-
-            if (i < d.Length)
-            {
-                bool word = IsWordChar(d[i]);
-                while (i < d.Length && !char.IsWhiteSpace(d[i]) && IsWordChar(d[i]) == word)
-                {
-                    i++;
-                }
-            }
-
-            return new DomPoint(p.Node, i);
+            return i >= d.Length ? Step(p, true) : new DomPoint(p.Node, Forms.WordStops.Next(d, i));
         }
 
-        if (i <= 0)
-        {
-            return Step(p, false);
-        }
-
-        while (i > 0 && char.IsWhiteSpace(d[i - 1]))
-        {
-            i--;
-        }
-
-        if (i > 0)
-        {
-            bool word = IsWordChar(d[i - 1]);
-            while (i > 0 && !char.IsWhiteSpace(d[i - 1]) && IsWordChar(d[i - 1]) == word)
-            {
-                i--;
-            }
-        }
-
-        return new DomPoint(p.Node, i);
+        return i <= 0 ? Step(p, false) : new DomPoint(p.Node, Forms.WordStops.Previous(d, i));
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';

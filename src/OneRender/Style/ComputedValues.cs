@@ -113,6 +113,14 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
     public override string ToString() => ToCss();
 }
 
+[System.Flags]
+internal enum QuirkyMargin : byte
+{
+    None = 0,
+    Start = 1,
+    End = 2,
+}
+
 /// <summary>
 /// The computed values of every property the engine reads, for one distinct style (CSS Cascade 5 §4.4 "computed value").
 /// Lengths are CSS px; percentages, <c>auto</c> and calculations with percentages stay unresolved. Instances live in a
@@ -592,6 +600,12 @@ public partial struct ComputedValues
 
     /// <summary>A textarea whose <c>resize</c> is <c>none</c> draws no resize handle (CSS UI 4 §6.1).</summary>
     internal bool ResizeNone { get; set; }
+
+    /// <summary>
+    /// In quirks mode, which of a box's block margins are the default ones the margin collapsing quirk may drop (HTML rendering section).
+    /// Set by the front end.
+    /// </summary>
+    internal QuirkyMargin QuirkyMargins { get; set; }
 
     /// <summary>For a range, progress or meter: how far along the track the value is, 0 to 1 (NaN for a progress bar without a value). Set by the front end.</summary>
     internal double ControlFraction { get; set; }

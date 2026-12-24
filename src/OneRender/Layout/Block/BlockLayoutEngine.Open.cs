@@ -428,7 +428,7 @@ public sealed partial class BlockLayoutEngine
                 f.Cursor += before;
             }
 
-            StrutAdd(mt);
+            StrutAdd(mt, QuirkyStart(in v));
             pending = !bfc && bt == 0 && pt == 0;
             clearedPending = clearing && pending;
             clearedEdge = clearEdge;
@@ -456,7 +456,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
+        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN, quirkFill = double.NaN;
         bool ratioHeightDefinite = false;
         if (replaced)
         {
@@ -487,19 +487,13 @@ public sealed partial class BlockLayoutEngine
                 f.PercentChild = true;
             }
 
-            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH, cell: tableCell, quirks: _quirks);
             if (c.Index == _contentBlockRoot)
             {
                 // Sizing the root by its lines alone: the specified block size is not part of the content size.
                 specH = double.NaN;
                 ratioH = double.NaN;
             }
-            if (tableCell)
-            {
-                // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
-                minH = 0;
-            }
-
             if (forced && _absLimits)
             {
                 minH = _absMinH;
@@ -519,6 +513,28 @@ public sealed partial class BlockLayoutEngine
                 // A horizontal scrollbar still takes its height on top of that empty content (CSS Overflow 3 §3); it is taken back off below.
                 specH = Math.Max(minH, Math.Min(maxH, (double.IsNaN(ch) ? 0 : ch) + gutB));
                 ratioH = double.NaN;
+            }
+
+            if (_quirks && QuirkFillsViewport(in f, c, in v))
+            {
+                // Quirks sections 3.6 and 3.7: the root and body boxes fill what holds them, less their margins. A formatting context
+                // root takes that as a minimum height now; a block body does when it closes, where its collapsed margins are known.
+                double fill = QuirkFillHeight(in f);
+                // A column flex body is filled when it closes too: Chrome 156 does not justify its items in the height it is given.
+                bool atClose = c.Index != 0 && (c.Context == FormattingContext.Block && !v.IsMulticol && v.AlignContent == AlignKind.Normal
+                    || c.Context == FormattingContext.Flex && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
+                if (!atClose)
+                {
+                    double least = fill - mt - mb - pv;
+                    if (least > minH)
+                    {
+                        minH = Math.Max(minH, Math.Min(least, maxH));
+                    }
+                }
+                else
+                {
+                    quirkFill = fill;
+                }
             }
 
             ownSpecH = specH;
@@ -678,7 +694,7 @@ public sealed partial class BlockLayoutEngine
 
             double lOvL = ovL0, lOvT = ovT0, lOvR = ovR0, lOvB = ovB0;
             TransformOverflow(in v, borderW, bh, ref lOvL, ref lOvT, ref lOvR, ref lOvB);
-            Attach(pi, x, y, borderW, bh, mb, double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
+            Attach(pi, x, y, borderW, bh, mb, QuirkyEnd(in v, false), double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
             RecordTop(pi, rf, mt, mr, mb, ml);
             return;
         }
@@ -768,12 +784,14 @@ public sealed partial class BlockLayoutEngine
         int settled = pending ? SettledOf(pi) : 0;
 
         // A float lays out its content in a block formatting context of its own, away from the margin run of the flow it sits in.
-        double savedPos = 0, savedNeg = 0;
+        double savedPos = 0, savedNeg = 0, savedFirmPos = 0, savedFirmNeg = 0;
         if (isFloat)
         {
             savedPos = _pos;
             savedNeg = _neg;
-            _pos = _neg = 0;
+            savedFirmPos = _firmPos;
+            savedFirmNeg = _firmNeg;
+            StrutClear();
         }
 
         if (_probeBox == c.Index)
@@ -786,6 +804,7 @@ public sealed partial class BlockLayoutEngine
         var nf = new Frame
         {
             Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
+            ClampKeeps = clampBox && v.Ext.Continue == 3 && !clampFromFit,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             ClampNotImmediate = clampNotImmediate,
@@ -816,6 +835,7 @@ public sealed partial class BlockLayoutEngine
             RatioH = ratioH,
             QuirkPass = _quirks && v.Height.Kind == LengthKind.Auto && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot) && v.Position is not (PositionKind.Absolute or PositionKind.Fixed) && !KeepsPercentagesInside(in v),
             QuirkH = _quirks ? QuirkBasisBelow(in f, c, mt + mb + bt + bb + pt + pb) : double.NaN,
+            QuirkFill = quirkFill,
             Cursor = 0,
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
@@ -837,6 +857,8 @@ public sealed partial class BlockLayoutEngine
             Settled = settled,
             SavedPos = savedPos,
             SavedNeg = savedNeg,
+            SavedFirmPos = savedFirmPos,
+            SavedFirmNeg = savedFirmNeg,
             ClearBfc = clearedEdge,
             TrimTop = MarginTrimApplies(c, in v) && ((v.Ext.MarginTrim & 1) != 0 || (trimmedStart && pending)),
             TrimmedStart = trimmedStart,
@@ -889,7 +911,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind is BoxKind.Inline or BoxKind.Text && HasOnlyPhantomLines(c))
+        if (c.ChildLayout == ChildLayout.Inline && StartsWithInlineContent(c) && HasOnlyPhantomLines(c))
         {
             // CSS Inline 3 §2.2 (phantom line boxes): a line with no text, no atomic inline and no inline box whose margins, borders or
             // padding take up inline-axis room is treated as if it were not there, so the container is empty and its margins collapse through.
@@ -948,12 +970,21 @@ public sealed partial class BlockLayoutEngine
             int floatsBefore = _floatCount + _defCount;
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             int clampFrame = ClampFrameOf(ni);
-            if (clampFrame >= 0)
+            if (clampFrame >= 0 && _frames[clampFrame].ClampKeeps && _frames[clampFrame].ClampDone)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
+                req = req with { PastClampPoint = true };
+            }
+            else if (clampFrame >= 0 && !(_frames[clampFrame].ClampKeeps && _frames[clampFrame].ClampLeft <= 0))
+            {
+                req = req with { KeepsClampedLines = _frames[clampFrame].ClampKeeps, HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
             }
 
             HardLineMemo? hardLines = HardLinesFor(ni, c, clampFrame, ref req);
+            if (_bsp > 0 && _floatCount == _bfcs[_bsp - 1].FloatBase && _defCount == _bfcs[_bsp - 1].DefBase)
+            {
+                req = req with { NoFloats = true };
+            }
+
             bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
             if (inProbe)
             {
@@ -1006,17 +1037,22 @@ public sealed partial class BlockLayoutEngine
                 _probeKeep = Math.Max(0, _probeKeep - r.LineCount);
             }
 
+            t.Cursor = r.Height;
             if (clampFrame >= 0)
             {
                 _frames[clampFrame].ClampLeft -= r.LineCount;
                 _frames[clampFrame].BalanceLeft = Math.Max(0, _frames[clampFrame].BalanceLeft - r.LineCount);
-                if (r.ClampReached)
+                if (r.ClampReached && _frames[clampFrame].ClampKeeps)
+                {
+                    _frames[clampFrame].ClampDone = true;
+                    (t.Cut, t.CutCursor, t.Cursor, t.CutLast) = (true, r.Height, r.FullHeight, r.ClampLastFragment);
+                }
+                else if (r.ClampReached)
                 {
                     ClampReached(clampFrame, ni);
                 }
             }
 
-            t.Cursor = r.Height;
             if (r.LineCount > 0)
             {
                 t.Flags |= FrameFlags.HasContent;
@@ -1039,6 +1075,18 @@ public sealed partial class BlockLayoutEngine
                 t.OvB = Math.Max(t.OvB, r.OverflowBottom);
             }
         }
+    }
+
+    // Whether the first thing in the container, absolutely positioned boxes aside, is an inline box or text.
+    private static bool StartsWithInlineContent(Box c)
+    {
+        Box first = c.FirstChild;
+        for (int i = 0; i < 256 && !first.IsNull && first.Values.Position is PositionKind.Absolute or PositionKind.Fixed; i++)
+        {
+            first = first.NextSibling;
+        }
+
+        return !first.IsNull && first.Kind is BoxKind.Inline or BoxKind.Text;
     }
 
     // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding, beside
@@ -1511,8 +1559,15 @@ public sealed partial class BlockLayoutEngine
     private double CollapsedTopMargin(Box c, double basis, double margin)
     {
         double p = _pos, n = _neg;
+        bool atStart = _quirks && AtQuirkyStart();
         for (int depth = 0; ; depth++)
         {
+            ref readonly ComputedValues v = ref c.Values;
+            if (atStart && QuirkyStart(in v))
+            {
+                margin = 0;
+            }
+
             if (margin > p)
             {
                 p = margin;
@@ -1522,7 +1577,6 @@ public sealed partial class BlockLayoutEngine
                 n = margin;
             }
 
-            ref readonly ComputedValues v = ref c.Values;
             if (depth >= MaxMarginChain || c.ChildLayout != ChildLayout.Block || EstablishesBfc(c, in v, false) || v.BorderTopWidth != 0 || BlockPad(v.PaddingTop, basis) != 0)
             {
                 break;
@@ -1586,7 +1640,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool rootOrBody = c.Index == 0 || (c.Parent.Index == 0 && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase));
-        return rootOrBody ? Math.Max(0, basis - verticalEdges) : basis;
+        if (!rootOrBody)
+        {
+            return basis;
+        }
+
+        // The body's own minimum height counts where it is the greater (measured from Chrome 156).
+        Length least = c.Values.MinHeight;
+        return Math.Max(c.Index != 0 && least.Kind == LengthKind.Px ? least.Value : 0, Math.Max(0, basis - verticalEdges));
     }
 
     /// <summary>

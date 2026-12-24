@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender;
+
+// New container sizes move styles only, so the page takes them in place where the boxes it has can be patched into what a build would make.
+// What a restyle does not compute again is checked here first: generated text that depends on document order (counters, list numbers) and
+// pseudo-element boxes a query can bring, change or take away.
+public sealed partial class HtmlPage
+{
+    // The computed values list numbers and counters are made from (CSS Lists 3 sections 3 and 4).
+    private static readonly string[] s_numbering =
+    [
+        "counter-reset", "counter-increment", "counter-set", "list-style-type", "list-style-position", "list-style-image", "content",
+        "direction", "writing-mode", "contain", "content-visibility", "quotes",
+    ];
+
+    private static readonly string[] s_motion = ["animation-name"];
+
+    // The changes a page of any size takes in place.
+    private const int MaxInPlaceChanges = 64;
+
+    private IReadOnlyList<StyleSheetInfo>? _containerRuleScan;
+    private bool _containerRulesReachPseudos, _sheetsCount;
+
+    // Whether the first build may take the container sizes in place. A page not yet shown has no earlier style for a transition to start
+    // from, so declared transitions do not matter; declared animations do, since what a query shows or hides starts and stops them.
+    private bool CanSettleContainersInPlace(Animation.AnimationController? motion, StyledTree? previous) =>
+        CanRestyleInPlace && (motion is null || (previous is null && motion.ElementCount == 0 && !AnyAnimationNamed(Styled)));
+
+    private static bool AnyAnimationNamed(StyledTree st)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && st.Styles[st.StyleOf(i)].HasAnimations)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Shows <paramref name="styles"/>, which differ from the ones on the page by their container sizes only. False when the page has to be
+    /// built again; it may then be partly restyled and must not be shown.
+    /// </summary>
+    /// <param name="styles">The cascade under the new sizes, made from the one the page shows.</param>
+    /// <param name="firstLoad">The page was never shown: no transition starts from the styles it has, and an animation a query names builds it again.</param>
+    /// <param name="now">The animation clock in ms.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    internal bool TryRestyleForContainers(DocumentStyles styles, bool firstLoad, double now, CancellationToken cancellationToken)
+    {
+        ReadContainerRules(styles);
+        if (_containerRulesReachPseudos)
+        {
+            return false;
+        }
+
+        // The elements the new cascade changed, plus the containers that were resized: a container's own style is the cascade's, but what
+        // its descendants read from it (the size cq units resolve against) is not.
+        int[] changed = [.. styles.ChangedElements, .. ChangedContainers];
+        StyledTree st = Styled;
+
+        // Where much of the page changes, patching its boxes and laying them out again costs more than building them: in place pays for the
+        // later passes, which move little. A page whose sizes could be taken in place before keeps doing so whatever their number.
+        if ((firstLoad || st.HasMarkerText) && changed.Length > Math.Max(MaxInPlaceChanges, st.Count / 32))
+        {
+            return false;
+        }
+
+        bool numbered = st.HasMarkerText || _sheetsCount;
+        if (numbered || firstLoad)
+        {
+            foreach (int source in styles.ChangedElements)
+            {
+                StyledNode n = st.FindBySource(source);
+                if (n.IsNull || st.ComputedSourceOf(n.Index) is not { } then)
+                {
+                    continue;
+                }
+
+                ComputedStyle next = styles.GetStyle(styles.Document.GetNode(source));
+                if ((numbered && Differ(then, next, s_numbering)) || (firstLoad && Differ(then, next, s_motion)))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (!TryRestyle(new StyleSource(styles), changed, false, cancellationToken, now, containerPass: true, unshown: firstLoad))
+        {
+            return false;
+        }
+
+        ContainerPassesInPlace++;
+        return true;
+    }
+
+    /// <summary>How many times new container sizes were taken without building the page again.</summary>
+    internal int ContainerPassesInPlace { get; private set; }
+
+    private static bool Differ(ComputedStyle then, ComputedStyle next, string[] names)
+    {
+        if (ReferenceEquals(then, next))
+        {
+            return false;
+        }
+
+        foreach (string name in names)
+        {
+            if (!string.Equals(then.GetPropertyValue(name), next.GetPropertyValue(name), StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether an element built again (it came, went or holds other boxes) takes no part in any numbering: no element inside it that could be
+    // a list item or count, and no counter of its own or of its ::before and ::after.
+    private static bool CountsNothing(StyledTree st, DocumentStyles styles, int node)
+    {
+        int source = st.SourceIndexOf(node);
+        if (source < 0)
+        {
+            return false;
+        }
+
+        Node element = styles.Document.GetNode(source);
+        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.IsElement)
+            {
+                return false;
+            }
+        }
+
+        return !element.IsShadowHost && Counts(styles.GetStyle(element)) is false
+            && Counts(styles.GetPseudoStyle(element, PseudoElementKind.Before)) is false
+            && Counts(styles.GetPseudoStyle(element, PseudoElementKind.After)) is false;
+
+        static bool Counts(ComputedStyle? s) => s is not null
+            && (s.GetPropertyValue("counter-reset") is not ("none" or "") || s.GetPropertyValue("counter-increment") is not ("none" or "")
+                || s.GetPropertyValue("counter-set") is not ("none" or "") || s.GetPropertyValue("content").Contains("quote", StringComparison.Ordinal)
+                || s.GetPropertyValue("content").Contains("counter", StringComparison.Ordinal));
+    }
+
+    // Whether a rule under @container selects a pseudo-element, and whether the sheets count at all. Read once per set of sheets.
+    private void ReadContainerRules(DocumentStyles styles)
+    {
+        if (ReferenceEquals(_containerRuleScan, styles.Sheets))
+        {
+            return;
+        }
+
+        _containerRuleScan = styles.Sheets;
+        _containerRulesReachPseudos = _sheetsCount = false;
+        var stack = new Stack<(CssNode Rule, bool Queried, bool Pseudo)>();
+        foreach (StyleSheetInfo info in styles.Sheets)
+        {
+            if (info.Origin == StyleOrigin.UserAgent)
+            {
+                continue;
+            }
+
+            _sheetsCount |= info.Sheet.Mentions("counter");
+            if (!info.Sheet.Mentions("@container"))
+            {
+                continue;
+            }
+
+            foreach (CssNode rule in info.Sheet.Rules)
+            {
+                stack.Push((rule, false, false));
+            }
+
+            while (stack.Count > 0)
+            {
+                (CssNode rule, bool queried, bool pseudo) = stack.Pop();
+                if (rule.Kind == CssNodeKind.AtRule)
+                {
+                    queried |= rule.AtRuleKind == AtRuleKind.Container;
+                }
+                else
+                {
+                    string selector = rule.PreludeText.ToString();
+                    pseudo |= selector.Contains("::", StringComparison.Ordinal) || selector.Contains(":before", StringComparison.OrdinalIgnoreCase)
+                        || selector.Contains(":after", StringComparison.OrdinalIgnoreCase) || selector.Contains(":first-l", StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (queried && pseudo)
+                {
+                    _containerRulesReachPseudos = true;
+                    return;
+                }
+
+                if (rule.HasBlock)
+                {
+                    foreach (CssNode child in rule.Rules)
+                    {
+                        stack.Push((child, queried, pseudo));
+                    }
+                }
+            }
+        }
+    }
+}

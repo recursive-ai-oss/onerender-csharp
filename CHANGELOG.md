@@ -4,6 +4,72 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-24
+
+### Added
+
+- Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
+- `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
+- `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
+- `ImageStore` can be used by several drawing threads while the page loads images.
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
+
+### Fixed
+
+- A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
+- Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
+- When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
+- With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
+- A repeated table header or footer leaves out the boxes positioned against something outside its table.
+- A table header or footer repeats on the following pages and columns also when the content between them is in no row.
+- In print, a table row cut by the end of a page no longer extends into the room kept for the repeated header or footer.
+- The window of a page gets `blur` when focus moves into one of its frames and `focus` when it comes back.
+- `scrollWidth` and `scrollHeight` of a box leave out the absolutely positioned descendants that are placed against something further out.
+- White space or an empty inline box after an absolutely positioned box no longer keeps the margins around their block from collapsing.
+- When a click listener changes a label's `for`, the control it then names is focused before it is clicked.
+- Hebrew and Arabic text in PDFs copies in the right order, with every letter and mark, in viewers built on Poppler, PDFium and MuPDF. 1.7.0 to 1.12.1 gave a right-to-left run one replacement text, which those readers reversed, losing letters.
+- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
+- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
+- In print, the box of a row group of a table broken over pages goes from its first row on the page to its last; it ran to the foot of the page and over the room of repeated headers.
+- In print, a fixed box inside an element with paint or layout containment or a filter stays in that element, as on screen, instead of being placed at the top of every page.
+- A full screen video, canvas, image, frame or other replaced element has its `::backdrop`, so the page no longer shows around its content.
+- The `select` event of a text field that Tab moves into runs from `DispatchQueuedEvents` after the key down, when a host calls it there, instead of waiting for the key up.
+- Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.
+- A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
+- An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
+- Enter in a form without a submit button submits it, with no submitter, when at most one field blocks implicit submission; it did nothing. The default button is now also found outside the form (`form=`). Enter on a checkbox, radio button, range, listbox or date field presses the default button, a read-only field fires no `beforeinput`, and a dialog form keeps its return value when the submit button has no `value`.
+- A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
+- A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
+- `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
+- A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
+- An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
+- A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
+- The caret of an empty field is drawn over its placeholder, not under it.
+- In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
+- In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
+- A repaint after a change in the width or height of the document resizes the thumbs of the viewport scrollbars, also for a host that paints without a scroll state.
+- Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
+- Paged output and columns: a table row can be cut in the room that vertical alignment leaves in its cells, so a tall row starts under its header instead of leaving nearly empty pages; a row is no longer cut through the lines of a cell beside a shorter one.
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
+- A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
+- Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
+- `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
+- An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
+- An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
+- A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+
+### Changed
+
+- A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
+- Uses OnePdf 1.28.3. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
+- Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
+- Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
+- A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
+
 ## [1.12.1] - 2026-12-24
 
 ### Fixed

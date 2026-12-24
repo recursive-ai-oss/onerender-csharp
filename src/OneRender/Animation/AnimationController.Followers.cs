@@ -176,7 +176,7 @@ internal sealed partial class AnimationController
     }
 
     // The custom properties a running effect of the element drives (CSS Properties and Values 1 section 5, CSS Animations 1 section 3), by name.
-    private static void CollectCustomNames(ElementEffects e)
+    private void CollectCustomNames(ElementEffects e)
     {
         var names = new List<string>();
         foreach (TransitionInstance t in e.Transitions)
@@ -200,6 +200,7 @@ internal sealed partial class AnimationController
 
         e.CustomNames = names.ToArray();
         e.CustomDriven = names.Count > 0;
+        _customDriven |= e.CustomDriven;
     }
 
     // CSS Variables 1 section 2.2: a custom property inherits (unless it is registered with inherits: false), so a descendant sees the animated

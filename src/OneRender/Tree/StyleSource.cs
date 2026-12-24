@@ -45,6 +45,10 @@ internal readonly struct StyleSource
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind) =>
         _live is not null ? _live.GetPseudoStyle(element, kind) : _snapshot!.GetPseudoStyle(element, kind);
 
+    /// <summary>Whether a ::before or ::after of the element declares content, without computing its style.</summary>
+    public bool HasGeneratedContent(Node element, PseudoElementKind kind) =>
+        _live is not null ? _live.HasGeneratedContent(element, kind) : _snapshot!.HasGeneratedContent(element, kind);
+
     /// <summary>The style of one box of an element's custom scrollbar, or null when no rule styles it.</summary>
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind, ScrollbarState state) =>
         _live is not null ? _live.GetPseudoStyle(element, kind, state) : _snapshot!.GetPseudoStyle(element, kind, state);

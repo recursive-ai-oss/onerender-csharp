@@ -222,17 +222,18 @@ internal sealed partial class Fragmenter
 
         // §4.1: rows of a table row group are block-level siblings for breaking, so a table and its row groups fragment between
         // rows. A row stays whole (its cells are not split), so a row taller than a fragmentainer overflows it.
-        // A header or footer group stays whole: a break inside it would leave a table page with half a header, and the group is
-        // the thing a break repeats (CSS 2 §17.5.2.2).
-        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+        // A header or footer group that avoids breaks inside, as thead and tfoot do in print, stays whole: a break inside it would
+        // leave a table page with half a header, and the group is the thing a break repeats (CSS 2 §17.5.2.2). One that does not
+        // avoid them breaks between its rows like a row group.
+        if (b.Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup && AvoidInside(b.Values.BreakInside))
         {
             return true;
         }
 
         // CSS Tables 3 §17: a row taller than the fragmentainer breaks inside its cells, which fragment side by side. The walk offers
         // the places inside a row only as a last resort (see Walk.RowUp), so rows still move whole when they fit on the next page.
-        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
-            or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup
+            or FormattingContext.TableRow or FormattingContext.TableCell or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
             return ScrollContainer(b) || b.Values.IsMulticol;
         }

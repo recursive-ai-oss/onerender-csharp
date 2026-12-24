@@ -77,6 +77,7 @@ public sealed partial class FragmentTree
     {
         delta.Reset(true);
         AnyScrollShift |= src.AnyScrollShift;
+        AnyHidden |= src.AnyHidden;
         int sp = 0;
         PushPair(ref sp, dst, 0);
         while (sp > 0)

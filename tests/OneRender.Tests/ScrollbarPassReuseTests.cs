@@ -19,7 +19,7 @@ public class ScrollbarPassReuseTests
         + ".grid{display:grid;grid-template-columns:auto 1fr max-content}.two{display:grid;grid-template-columns:1fr 1fr}"
         + ".auto{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}.tall{height:200px}.pc{width:50%}.ph{height:100%}"
         + ".scroll{overflow:auto;max-height:60px}.side{overflow:auto;width:120px}.wide{white-space:pre;overflow:auto}.pad{padding:3px;border:1px solid}"
-        + ".ib{display:inline-block}.fl{float:left}.ratio{aspect-ratio:2;background:#ccc}img{height:100%}</style></head><body>";
+        + ".ib{display:inline-block}.fl{float:left}.ratio{aspect-ratio:2;background:#ccc}img{height:100%}.first::first-line{font-size:20px}</style></head><body>";
 
     private static readonly string[] Containers = ["row", "wrap", "col", "grid", "two", "auto", "row tall", "two tall", "col tall", "scroll", "side", "pad", "pc", "ph", ""];
 
@@ -28,6 +28,12 @@ public class ScrollbarPassReuseTests
         "<p>a short line</p>", "<div>a much longer run of words that has to wrap onto several lines in any narrow column of the page</div>",
         "<pre class=wide>a preformatted line that is far too long for the column that holds it and so scrolls sideways</pre>",
         "<span class=ib>inline block</span> and text", "<div class=fl>float</div>text beside it", "<div class=ratio>r</div>",
+        "<p><span class=pad>boxed <b>bold</b></span> text with<br>a break, <code dir=ltr>code\u0009tab</code> and\u00adhyphen</p>",
+        "<p class=first>a first line in its own style, long enough to run on to a second line and a third one</p>",
+        "<ul><li>an item with <span style='padding:0 5%'>a part that depends on the width</span></li></ul>",
+        "<p><span style='position:relative;top:3px;left:2px'>moved <a href=#>link</a></span> beside <span style='text-shadow:1px 1px red'>shadowed</span> words that wrap</p>",
+        "<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-box:trim-both cap alphabetic'>one line that is cut off with an ellipsis where the column ends</div>",
+        "<p dir=rtl>\u05d0\u05d1\u05d2 abc \u05d3\u05d4 and more words to wrap around the line</p>",
         "<div class=scroll>one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen</div>",
     ];
 
@@ -51,9 +57,10 @@ public class ScrollbarPassReuseTests
 
     private static InteractivePage Build(string html, bool keep)
     {
-        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses, guess = BlockLayoutEngine.GuessViewportBars;
+        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses, guess = BlockLayoutEngine.GuessViewportBars, paragraphs = InlineLayoutEngine.ReusePreparedParagraphs;
         BlockLayoutEngine.KeepMeasuresAcrossPasses = keep;
         BlockLayoutEngine.GuessViewportBars = keep;
+        InlineLayoutEngine.ReusePreparedParagraphs = keep;
         try
         {
             return InteractivePage.Create(MutableDocument.Parse(html), new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 640, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic });
@@ -62,6 +69,7 @@ public class ScrollbarPassReuseTests
         {
             BlockLayoutEngine.KeepMeasuresAcrossPasses = before;
             BlockLayoutEngine.GuessViewportBars = guess;
+            InlineLayoutEngine.ReusePreparedParagraphs = paragraphs;
         }
     }
 
@@ -105,5 +113,16 @@ public class ScrollbarPassReuseTests
 
         InteractivePage kept = Build(html.ToString(), true), again = Build(html.ToString(), false);
         Assert.Equal(StructuralEditEqualityTests.Describe(again), StructuralEditEqualityTests.Describe(kept));
+    }
+
+    [Theory]
+    [InlineData("<style>html,body{height:100%}.app{display:flex;flex-direction:column;height:100vh}.main{flex:1;display:flex;min-height:0}.list{flex:1;overflow:auto}</style><div class=app><header>h</header><div class=main><nav>n</nav><div class=list>rows</div></div></div>", true)]
+    [InlineData("<style>html,body,.app{height:100%}.list{height:100%;overflow-y:scroll}</style><div class=app><div class=list>rows</div></div>", true)]
+    [InlineData("<style>html,body{height:100%}pre{overflow:auto}.box{height:80px;overflow:auto}</style><main><pre>code</pre><div class=box>small</div></main>", false)]
+    [InlineData("<style>nav{max-height:100vh;overflow:auto}</style><div><nav>contents</nav><article>a long text</article></div>", false)]
+    public void APageThatScrollsInsideItselfIsNotGivenAViewportScrollbarInAdvance(string html, bool inside)
+    {
+        InteractivePage page = Build(html, keep: true);
+        Assert.Equal(inside, BlockLayoutEngine.ScrollsInside(page.Page.Boxes.Root, 300));
     }
 }

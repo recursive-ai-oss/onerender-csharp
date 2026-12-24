@@ -36,11 +36,11 @@ public class TextOverflowFixTests
     }
 
     [Fact]
-    public void AListItemWithoutDirAlignsByItsParentsDirection()
+    public void AListItemAlignsByItsOwnDirection()
     {
-        // HTML rendering section 15.3.7: li { text-align: match-parent }.
+        // Observed in Chrome: a list item keeps the inherited `start`, so a left-to-right paragraph in a right-to-left list starts on the left.
         const string Page = "<ul dir=rtl style='width:200px'><li style='unicode-bidi:plaintext;list-style:none'>TEXT</li></ul>";
-        Assert.Equal(Render(Page.Replace("TEXT", "<span style='float:right'>text</span>")), Render(Page.Replace("TEXT", "text")));
+        Assert.Equal(Render(Page.Replace("TEXT", "<span style='float:left'>text</span>")), Render(Page.Replace("TEXT", "text")));
     }
 
     [Fact]

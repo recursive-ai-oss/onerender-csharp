@@ -227,7 +227,7 @@ public static class ComputedStyleSerializer
             return animated;
         }
 
-        return tree.CustomOf(index) is { } own && own.TryGetValue(name, out string? value) ? value : null;
+        return tree.TryGetCustom(index, name, out string value) ? value : null;
     }
 
     // CSS Generated Content 3 section 2: attr() in content is replaced by the attribute's value (the fallback, or nothing, when the

@@ -79,6 +79,13 @@ public sealed partial class BlockLayoutEngine
         double originY = _frames[ni].ContentTop;
         double specH = _frames[ni].SpecH;
         double minH = _frames[ni].MinH;
+        if (_quirks && L.GroupCount == 0 && L.CaptionCount == 0)
+        {
+            // Quirks section 3.10: a table with no row group and no caption has a used height of 0 (Chrome 156 keeps its border).
+            _frames[ni].SpecH = specH = 0;
+            _frames[ni].MinH = minH = 0;
+        }
+
         int tableFrag = _frames[ni].Frag;
         var tableFragment = new Fragment(_out, tableFrag);
         bool fixedLayout = IsFixedLayout(in tv);

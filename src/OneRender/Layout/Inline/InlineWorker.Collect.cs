@@ -28,7 +28,7 @@ internal sealed partial class InlineWorker
     private const int MaxChars = 1 << 22;     // processed characters of one paragraph; more are dropped
     private const int MaxChunk = 1024;        // longest text shaped as one run, so the shaped-run cache can hold every run
 
-    private enum EK : byte
+    internal enum EK : byte
     {
         Text,
         Open,
@@ -40,7 +40,7 @@ internal sealed partial class InlineWorker
     }
 
     [Flags]
-    private enum EF : ushort
+    internal enum EF : ushort
     {
         None = 0,
         Wrap = 1,
@@ -53,7 +53,7 @@ internal sealed partial class InlineWorker
 
     }
 
-    private struct Elem
+    internal struct Elem
     {
         public EK Kind;
         public EF Flags;
@@ -137,6 +137,7 @@ internal sealed partial class InlineWorker
 
     private void ResetState(Box container, IFontProvider fonts, IAtomicInlineHost? host, bool layout, CancellationToken ct)
     {
+        ReturnBorrowed();
         _besideFloat = false;
         _boxes = container.Tree!;
         _container = container;
@@ -155,6 +156,7 @@ internal sealed partial class InlineWorker
         _cFrom = 0;
         _cTo = -1;
         _tick = 0;
+        _widthBound = false;
         if (_bdepth.Length < _boxes.Count)
         {
             _bdepth = new int[Math.Max(_boxes.Count, _bdepth.Length * 2)];
@@ -440,6 +442,7 @@ internal sealed partial class InlineWorker
                         break;
                     }
 
+                    _widthBound = true;
                     if ((flags & BoxTraits.OutOfFlow) != 0)
                     {
                         if (ch.Values.Floating == FloatKind.None)
@@ -485,6 +488,7 @@ internal sealed partial class InlineWorker
                         _bdepth[ch.Index] = _sp;
                         int mp = Put('\uFFFC', -1, CfMarkerEnd);
                         _hasMarkerEnd = true;
+                        _widthBound = true;
                         AddRaw(EK.Atomic, ch.Index, ch.Index, mp, 1);
                         EmitClose(ch);
                         _prevSpace = false;
@@ -587,6 +591,7 @@ internal sealed partial class InlineWorker
         e.Outer = margin;
         e.W = margin + inner;
         e.OutMarker = (b.Flags & BoxTraits.OutsideRichMarker) != 0;
+        _widthBound |= e.OutMarker || DependsOnRoom(in v);
         if ((b.Flags & BoxTraits.Continuation) != 0)
         {
             // A later piece of an inline box split around a block continues the box: no start edge (CSS2 §9.2.1.1, slice).
@@ -596,6 +601,9 @@ internal sealed partial class InlineWorker
         }
         PutBidiOpen(in v);
     }
+
+    private static bool DependsOnRoom(in ComputedValues v) =>
+        !(v.MarginLeft.IsPx && v.MarginRight.IsPx && v.PaddingLeft.IsPx && v.PaddingRight.IsPx);
 
     private void EmitClose(Box b)
     {

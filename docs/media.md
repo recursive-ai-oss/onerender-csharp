@@ -13,7 +13,9 @@ HtmlMediaElement? m = page.GetMedia(node);
 - `IMediaHost.Open(MediaPlayerRequest)` receives the chosen resource (`src`, or the first `<source>` that passes `type` and `media`), already resolved against the document address. Return an `IMediaPlayer`, or `null` to decline: the element then fails with `error` (`SrcNotSupported`), network state `NoSource`. Do not call the sink from inside `Open`.
 - `IMediaPlayer` receives `Play`, `Pause`, `Seek` (already clamped), `SetVolume` (0..1, not multiplied by mute), `SetMuted`, `SetPlaybackRate`; `Dispose` means the element dropped the resource (new `src`, removed from the document, page disposed).
 - `MediaSink` carries the host's reports: `Metadata(duration, width, height)`, `Ready(state)`, `Time(seconds)`, `Seeked()`, `Buffered(ranges)`, `Frame(ImageHandle)`, `Ended()`, `Failed(code, message)`, `FullscreenChanged(bool)`. The same `ImageHandle` with new pixels is a new frame; only the video's box is damaged.
-- `IMediaHost.SetFullscreen(element, enter)` handles the fullscreen button and `requestFullscreen`.
+- `IMediaHost.SetFullscreen(element, enter)` handles the fullscreen button and `requestFullscreen`. Showing the element full screen on the page is [fullscreen.md](fullscreen.md).
+- `IMediaHost.FeaturesFor(element)` states what the host can do for one element (default: `Features` plus `Fullscreen`). Without `Fullscreen` the button is disabled. Call `HtmlMediaElement.FeaturesChanged()` when an answer changes.
+- `IMediaHost.OwnsMediaElements` is for a host with its own media element behind the player, which fires the media events itself: the page then fires none of them, and neither autoplays nor loops on its own. The host keeps the state current through the sink and the `HtmlMediaElement` members; these call the player back, so the player must accept being told what it already does.
 
 Without a host, elements stay in network state `Empty`: the poster or the empty box, controls disabled, nothing fails. Setting a host loads them. Removing an element disposes its player; state is not parked.
 
@@ -51,7 +53,7 @@ The overflow button opens Chrome's menu: a 200 px panel above the bar (4 px in f
 - `MediaHostFeatures.PlaybackRate` (the default): *Playback speed* opens a list of 0.25 to 2 with *Normal* for 1 and a check beside the current rate; a pick sets `HtmlMediaElement.PlaybackRate`.
 - `MediaHostFeatures.PictureInPicture`: *Picture in picture* (video only) calls `IMediaHost.SetPictureInPicture`.
 
-An entry the host cannot do is not shown, and with none the button does nothing. Keys: Enter or Space on the button opens it, arrows move the row, Enter picks, Left leaves the speed list, Escape closes. A press outside closes it and is not a click on the picture.
+An entry the host cannot do is not shown. The `controlslist` attribute narrows each element further: `noplaybackrate` removes the speed entry and `nofullscreen` disables the full-screen button (`nodownload` counts as an entry taken away; there is no download entry here). When the attribute, or a `FeaturesFor` answer that differs from `Features`, leaves no entry, the overflow button is not shown and the buttons beside it close up (positions not measured against a browser); a host that offers nothing page-wide keeps a button that does nothing. Keys: Enter or Space on the button opens it, arrows move the row, Enter picks, Left leaves the speed list, Escape closes. A press outside closes it and is not a click on the picture.
 
 ## Style state
 
@@ -59,7 +61,7 @@ The element's state reaches style rules through OneHtml's host form state: `:pla
 
 ## Accessibility
 
-`page.GetMediaControls(node)` lists each control with role (`button` or `slider`), name (`play`, `pause`, `mute`, `unmute`, `enter full screen`, `show more media controls`, `video time scrubber`, `volume`), value text, bounds, focus and disabled state. `page.PerformMediaControl(node, kind, value)` performs an action. The overflow button opens the overflow menu (below); it is never disabled, and does nothing when the host offers no entry.
+`page.GetMediaControls(node)` lists each control with role (`button` or `slider`), name (`play`, `pause`, `mute`, `unmute`, `enter full screen`, `show more media controls`, `video time scrubber`, `volume`), value text, bounds, focus and disabled state. `page.PerformMediaControl(node, kind, value)` performs an action. The overflow button opens the overflow menu (below) and needs no data. While the menu is open its rows are listed after the bar's controls, with role `menuitem`: `PlaybackSpeed` and `PictureInPicture`, or one `PlaybackRate` per speed with the rate as `Value` and `Checked` on the current one. Their bounds are the part of the row inside the panel, empty for a row scrolled out. `PerformMediaControl` takes these kinds whether or not the menu is open.
 
 ## Limits
 

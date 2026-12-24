@@ -154,9 +154,8 @@ its bitmap, scaled by `font-size / ppem`, placed by the bearings, ignoring `colo
 draws the bitmaps as images over it. COLR (v0 or v1), sbix and SVG-in-OpenType glyphs are not drawn.
 
 **PDF/UA and complex scripts.** OnePdf writes the text of a cluster that shaping split into several glyphs (Arabic letters with dots,
-Indic conjuncts, Thai marks) as `/ActualText`, so extraction returns the source text exactly, but veraPDF's PDF/UA-1 rule 7.21.7 wants
-a `/ToUnicode` entry for each such glyph and reports them. Pages in those scripts are checked for extraction; pages in the other
-scripts, and in words that shape one glyph per cluster, pass veraPDF (`tools/pdf/run-verapdf-fonts.sh`).
+Indic conjuncts, Thai marks) as `/ActualText` and gives each of its character codes a `/ToUnicode` entry (ISO 14289-1 7.21.7), so
+extraction returns the source text and such pages pass veraPDF's PDF/UA-1 check (`tools/pdf/run-verapdf-fonts.sh`).
 
 ## `ShapedText`
 

@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Painting;
 using RecursiveAI.OneHtml;
 
@@ -7,9 +8,9 @@ namespace OneRender.Interaction;
 // when the host says it can do it (IMediaHost.Features), so a host without picture in picture simply has no such row.
 public sealed partial class InteractivePage
 {
-    private MediaMenuItem[] MediaMenuEntries(HtmlMediaElement m)
+    private static MediaMenuItem[] MediaMenuEntries(HtmlMediaElement m)
     {
-        MediaHostFeatures features = _mediaHost?.Features ?? MediaHostFeatures.None;
+        MediaHostFeatures features = m.Offer().Menu;
         var items = new List<MediaMenuItem>(2);
         if ((features & MediaHostFeatures.PlaybackRate) != 0)
         {
@@ -25,7 +26,7 @@ public sealed partial class InteractivePage
     }
 
     // The overflow button: opens the menu, or closes it. Nothing happens when the host offers no entry.
-    private void ToggleMediaMenu(HtmlMediaElement m, bool keyboard)
+    private static void ToggleMediaMenu(HtmlMediaElement m, bool keyboard)
     {
         if (m.Menu != MediaMenuKind.None)
         {
@@ -54,6 +55,96 @@ public sealed partial class InteractivePage
             m.MenuHover = -1;
             m.Touch();
         }
+    }
+
+    // The attribute or the document changed under an open menu: it closes when what it offered is no longer what the element offers.
+    private static void CloseStaleMediaMenu(HtmlMediaElement m)
+    {
+        if (m.Menu != MediaMenuKind.None && !m.MenuItems.AsSpan().SequenceEqual(MediaMenuEntries(m)))
+        {
+            CloseMediaMenu(m);
+        }
+    }
+
+    private void AddMediaMenuControls(HtmlMediaElement m, in MediaLayout l, double left, double top, List<MediaControlInfo> list)
+    {
+        if (m.Menu == MediaMenuKind.None)
+        {
+            return;
+        }
+
+        MediaRect panel = MenuPanelOf(m, l.W, l.H);
+        double rowH = MenuRowHeight(m), scroll = m.Menu == MediaMenuKind.Speed ? m.MenuScroll : 0;
+        int rows = MenuRowCount(m);
+        for (int i = 0; i < rows; i++)
+        {
+            double y = panel.Y + (i * rowH) - scroll;
+            double y0 = Math.Clamp(y, panel.Y, panel.Y + panel.H), y1 = Math.Clamp(y + rowH, panel.Y, panel.Y + panel.H);
+            var bounds = new Rect(left + panel.X, top + y0, panel.W, y1 - y0);
+            bool focused = m.MenuHover == i;
+            if (m.Menu == MediaMenuKind.Speed)
+            {
+                double rate = MediaMenuLayout.Rates[i];
+                list.Add(new MediaControlInfo(MediaControlKind.PlaybackRate, "menuitem", MediaMenuLayout.RateLabel(rate), string.Empty, 0, 0, rate, bounds, focused, false) { Checked = rate == m.PlaybackRate });
+            }
+            else
+            {
+                bool speed = m.MenuItems[i] == MediaMenuItem.PlaybackSpeed;
+                list.Add(new MediaControlInfo(speed ? MediaControlKind.PlaybackSpeed : MediaControlKind.PictureInPicture, "menuitem", speed ? "Playback speed" : "Picture in picture", string.Empty, 0, 0, 0, bounds, focused, false));
+            }
+        }
+    }
+
+    // PerformMediaControl for the overflow button and the menu's entries: the same steps a press takes, when the element offers them.
+    private bool PerformMediaMenu(HtmlMediaElement m, MediaControlKind kind, double value)
+    {
+        if (!TryMediaBox(m, out MediaLayout l, out _, out _) || !l.HasOverflow)
+        {
+            return false;
+        }
+
+        MediaMenuItem[] items = MediaMenuEntries(m);
+        if (kind == MediaControlKind.MoreOptions)
+        {
+            if (items.Length == 0)
+            {
+                return false;
+            }
+
+            ToggleMediaMenu(m, keyboard: false);
+            return true;
+        }
+
+        MediaMenuItem wanted = kind == MediaControlKind.PictureInPicture ? MediaMenuItem.PictureInPicture : MediaMenuItem.PlaybackSpeed;
+        int row = Array.IndexOf(items, wanted);
+        if (row < 0)
+        {
+            return false;
+        }
+
+        if (kind == MediaControlKind.PlaybackRate)
+        {
+            if (Array.IndexOf(MediaMenuLayout.Rates, value) < 0)
+            {
+                return false;
+            }
+
+            CloseMediaMenu(m);
+            m.PlaybackRate = value;
+            return true;
+        }
+
+        if (kind == MediaControlKind.PictureInPicture)
+        {
+            Node n = MediaNode(m);
+            CloseMediaMenu(m);
+            return !n.IsNull && _mediaHost is { } host && host.SetPictureInPicture(n, true);
+        }
+
+        m.MenuItems = items;
+        m.Menu = MediaMenuKind.Main;
+        ActivateMediaMenuRow(m, row, l.W, l.H);
+        return true;
     }
 
     private static int MenuRowCount(HtmlMediaElement m) => m.Menu == MediaMenuKind.Speed ? MediaMenuLayout.Rates.Length : m.MenuItems.Length;

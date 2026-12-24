@@ -10,6 +10,8 @@ namespace OneRender.Interaction;
 /// (<see cref="MutableDocument.TakeFormStateChanges"/> empties its pending list), so with two pages the one that flushed first would leave
 /// the other without the checkedness, disabled, validity, popover or value change that styles it. The feed takes the changes once and puts
 /// a copy, named by mutable node, in every page's inbox; each page reads its inbox against its own snapshot.
+/// A host asks for form state on every style and layout query, so a page holds its <see cref="Subscription"/> and the asks that find
+/// nothing do no table lookup.
 /// </summary>
 internal sealed class FormStateFeed
 {
@@ -17,16 +19,43 @@ internal sealed class FormStateFeed
 
     internal readonly record struct Entry(MutableNode Element, FormStateKind Kind, bool? Value, string? Text);
 
-    private readonly List<WeakReference<InteractivePage>> _pages = [];
-    private readonly ConditionalWeakTable<InteractivePage, List<Entry>> _inboxes = new();
+    private readonly Lock _gate = new();
+
+    // Weak, so the document does not keep alive a page that was dropped without leaving: the page is what holds its subscription.
+    private readonly List<WeakReference<Subscription>> _pages = [];
     private readonly List<FormStateChange> _taken = [];
 
     // The elements the pages were told are modal or showing popovers. Something else may clear that state in its own removing steps before
     // ours run (a script runtime does), and the state of a detached element is never handed out, so the state alone does not say who left.
     private readonly HashSet<MutableNode> _raised = [];
 
-    // What a removal took out of the top layer since each page last looked.
-    private readonly ConditionalWeakTable<InteractivePage, List<MutableNode>> _left = new();
+    /// <summary>One page's share of a feed: what is waiting for it.</summary>
+    internal sealed class Subscription(FormStateFeed feed)
+    {
+        internal readonly List<Entry> Inbox = [];
+
+        // What a removal took out of the top layer since the page last looked, and whether that is anything, read without the lock.
+        internal readonly List<MutableNode> Left = [];
+        internal volatile bool AnyLeft;
+
+        /// <summary>Whether the page has form state changes waiting, without taking them.</summary>
+        internal bool HasPending(MutableDocument doc, WorkingSnapshot snapshot) => feed.HasPending(this, doc, snapshot);
+
+        /// <summary>Takes the waiting changes as changes of <paramref name="snapshot"/>; see <see cref="FormStateFeed.Drain"/>.</summary>
+        internal int Drain(MutableDocument doc, WorkingSnapshot snapshot, List<FormStateChange> into) => feed.Drain(this, doc, snapshot, into);
+
+        /// <summary>Moves the elements removals took out of the top layer since the last call into <paramref name="into"/>.</summary>
+        internal void TakeLeft(List<MutableNode> into)
+        {
+            if (AnyLeft)
+            {
+                feed.TakeLeft(this, into);
+            }
+        }
+
+        /// <summary>Stops delivering to the page.</summary>
+        internal void Leave() => feed.Leave(this);
+    }
 
     private static FormStateFeed Make(MutableDocument doc)
     {
@@ -70,7 +99,7 @@ internal sealed class FormStateFeed
 
     private bool Forget(MutableNode element)
     {
-        lock (this)
+        lock (_gate)
         {
             return _raised.Count > 0 && _raised.Remove(element);
         }
@@ -78,28 +107,26 @@ internal sealed class FormStateFeed
 
     private void NoteLeft(MutableNode element)
     {
-        lock (this)
+        lock (_gate)
         {
-            foreach (WeakReference<InteractivePage> w in _pages)
+            foreach (WeakReference<Subscription> w in _pages)
             {
-                if (w.TryGetTarget(out InteractivePage? p) && _left.TryGetValue(p, out List<MutableNode>? left))
+                if (w.TryGetTarget(out Subscription? s))
                 {
-                    left.Add(element);
+                    s.Left.Add(element);
+                    s.AnyLeft = true;
                 }
             }
         }
     }
 
-    /// <summary>Moves the elements removals took out of the top layer since the page's last call into <paramref name="into"/>.</summary>
-    internal void TakeLeft(InteractivePage page, List<MutableNode> into)
+    private void TakeLeft(Subscription page, List<MutableNode> into)
     {
-        lock (this)
+        lock (_gate)
         {
-            if (_left.TryGetValue(page, out List<MutableNode>? left) && left.Count > 0)
-            {
-                into.AddRange(left);
-                left.Clear();
-            }
+            into.AddRange(page.Left);
+            page.Left.Clear();
+            page.AnyLeft = false;
         }
     }
 
@@ -110,19 +137,18 @@ internal sealed class FormStateFeed
     /// Starts delivering the document's changes to a page. The page first receives the state the document already holds (the changes other
     /// pages took earlier), so a page made later shows what an earlier one does.
     /// </summary>
-    internal void Join(InteractivePage page, MutableDocument doc, WorkingSnapshot snapshot)
+    internal Subscription Join(MutableDocument doc, WorkingSnapshot snapshot)
     {
-        lock (this)
+        lock (_gate)
         {
             Prune();
-            _pages.Add(new WeakReference<InteractivePage>(page));
-            var box = new List<Entry>();
-            _inboxes.AddOrUpdate(page, box);
-            _left.AddOrUpdate(page, []);
+            var page = new Subscription(this);
+            _pages.Add(new WeakReference<Subscription>(page));
+            List<Entry> box = page.Inbox;
             FormStateOverrides held = doc.GetFormStateOverrides(snapshot);
             if (held.IsEmpty)
             {
-                return;
+                return page;
             }
 
             Document d = snapshot.Document;
@@ -142,7 +168,9 @@ internal sealed class FormStateFeed
                 Add(box, m, FormStateKind.UserInteracted, held.GetUserInteracted(n));
                 Add(box, m, FormStateKind.PopoverOpen, held.GetPopoverOpen(n));
                 Add(box, m, FormStateKind.Modal, held.GetModal(n));
-                if (held.GetModal(n) == true || held.GetPopoverOpen(n) == true)
+                bool? fullscreen = doc.GetFormState(m, FormStateKind.Fullscreen);
+                Add(box, m, FormStateKind.Fullscreen, fullscreen);
+                if (fullscreen == true || held.GetModal(n) == true || held.GetPopoverOpen(n) == true)
                 {
                     _raised.Add(m);
                 }
@@ -152,6 +180,8 @@ internal sealed class FormStateFeed
                     box.Add(new Entry(m, FormStateKind.Value, null, text));
                 }
             }
+
+            return page;
         }
 
         static void Add(List<Entry> box, MutableNode m, FormStateKind kind, bool? value)
@@ -163,16 +193,13 @@ internal sealed class FormStateFeed
         }
     }
 
-    /// <summary>Stops delivering to a page.</summary>
-    internal void Leave(InteractivePage page)
+    private void Leave(Subscription page)
     {
-        lock (this)
+        lock (_gate)
         {
-            _inboxes.Remove(page);
-            _left.Remove(page);
             for (int i = _pages.Count - 1; i >= 0; i--)
             {
-                if (!_pages[i].TryGetTarget(out InteractivePage? p) || ReferenceEquals(p, page))
+                if (!_pages[i].TryGetTarget(out Subscription? s) || ReferenceEquals(s, page))
                 {
                     _pages.RemoveAt(i);
                 }
@@ -192,13 +219,12 @@ internal sealed class FormStateFeed
         }
     }
 
-    // Whether the page has form state changes waiting, without taking them.
-    internal bool HasPending(InteractivePage page, MutableDocument doc, WorkingSnapshot snapshot)
+    private bool HasPending(Subscription page, MutableDocument doc, WorkingSnapshot snapshot)
     {
-        lock (this)
+        lock (_gate)
         {
             Distribute(doc, snapshot);
-            return _inboxes.TryGetValue(page, out List<Entry>? mine) && mine.Count > 0;
+            return page.Inbox.Count > 0;
         }
     }
 
@@ -216,17 +242,17 @@ internal sealed class FormStateFeed
                     continue;
                 }
 
-                if (c.Value == true && c.Kind is FormStateKind.Modal or FormStateKind.PopoverOpen)
+                if (c.Value == true && c.Kind is FormStateKind.Modal or FormStateKind.PopoverOpen or FormStateKind.Fullscreen)
                 {
                     _raised.Add(m);
                 }
 
                 var entry = new Entry(m, c.Kind, c.Value, c.Text);
-                foreach (WeakReference<InteractivePage> w in _pages)
+                foreach (WeakReference<Subscription> w in _pages)
                 {
-                    if (w.TryGetTarget(out InteractivePage? p) && _inboxes.TryGetValue(p, out List<Entry>? box))
+                    if (w.TryGetTarget(out Subscription? s))
                     {
-                        box.Add(entry);
+                        s.Inbox.Add(entry);
                     }
                 }
             }
@@ -240,13 +266,14 @@ internal sealed class FormStateFeed
     /// inbox into <paramref name="into"/> as changes of its snapshot. Changes for elements the page's snapshot does not have are dropped
     /// for that page.
     /// </summary>
-    internal int Drain(InteractivePage page, MutableDocument doc, WorkingSnapshot snapshot, List<FormStateChange> into)
+    private int Drain(Subscription page, MutableDocument doc, WorkingSnapshot snapshot, List<FormStateChange> into)
     {
-        lock (this)
+        lock (_gate)
         {
             Distribute(doc, snapshot);
 
-            if (!_inboxes.TryGetValue(page, out List<Entry>? mine) || mine.Count == 0)
+            List<Entry> mine = page.Inbox;
+            if (mine.Count == 0)
             {
                 return 0;
             }

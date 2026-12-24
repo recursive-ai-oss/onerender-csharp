@@ -56,17 +56,31 @@ public sealed partial class InteractivePage
     // The modal dialogs, the one added first first. The topmost makes the rest of the document inert (HTML "blocked by a modal dialog").
     private readonly List<MutableNode> _modals = [];
 
-    // Whether a modal dialog blocks the node: there is one, and the node is not a flat-tree inclusive descendant of the topmost, so light
-    // children slotted into a dialog in a shadow tree are inside it (HTML "blocked by a modal dialog").
+    // The elements in full screen, the one that entered first first; the root element is not among them.
+    private readonly List<MutableNode> _fullscreen = [];
+
+    // The elements that entered full screen since the last drain.
+    private readonly List<MutableNode> _entered = [];
+
+    // The viewport's scroll position when the first element entered full screen, to go back to when the last one leaves.
+    private (double X, double Y) _scrollBeforeFullscreen;
+    private bool _restoreScroll;
+    private bool _fullscreenMoved;
+
+    // Whether a modal dialog or a full screen element blocks the node: there is one, and the node is not a flat-tree inclusive descendant
+    // of it, so light children slotted into a dialog in a shadow tree are inside it (HTML "blocked by a modal dialog"). The topmost modal
+    // dialog decides, also over an element that entered full screen after it opened; else the topmost full screen element does, and unlike
+    // a dialog it blocks what was added to the top layer above it too (as Chrome does).
     private bool BlockedByModal(Node node)
     {
         WorkingSnapshot snap = _bridge.Snap;
-        if (_modals.Count == 0 || (node = TwinNode(node, snap)).IsNull)
+        List<MutableNode> blockers = _modals.Count > 0 ? _modals : _fullscreen;
+        if (blockers.Count == 0 || (node = TwinNode(node, snap)).IsNull)
         {
             return false;
         }
 
-        MutableNode top = _modals[^1];
+        MutableNode top = blockers[^1];
         for (Node n = node; !n.IsNull; n = n.FlatParent)
         {
             if (snap.ToMutable(n) == top)
@@ -92,7 +106,7 @@ public sealed partial class InteractivePage
             return;
         }
 
-        _feed.TakeLeft(this, _leftTopLayer);
+        _feed.TakeLeft(_leftTopLayer);
         if (_leftTopLayer.Count == 0)
         {
             return;
@@ -101,8 +115,8 @@ public sealed partial class InteractivePage
         foreach (MutableNode m in _leftTopLayer)
         {
             // Not ||: both lists let go of the element.
-            bool wasModal = _modals.Remove(m);
-            _topLayerLeft |= _topLayer.Remove(m) | wasModal;
+            bool blocked = _modals.Remove(m) | LeaveFullscreen(m);
+            _topLayerLeft |= _topLayer.Remove(m) | blocked;
 
             // A dialog that was removed gives focus back to nobody when it is closed later.
             _previousFocus.Remove(m);
@@ -117,7 +131,7 @@ public sealed partial class InteractivePage
     {
         _page.Form.TopLayerOrderOf = TopLayerOrderOf;
         _page.Form.BlockedByModal = BlockedByModal;
-        _page.Form.ModalCount = _modals.Count;
+        _page.Form.ModalCount = _modals.Count + _fullscreen.Count;
     }
 
     // Records a modal change. Returns whether the set of modal dialogs changed.
@@ -145,7 +159,110 @@ public sealed partial class InteractivePage
     private bool InTopLayer(Node element)
     {
         MutableNode m = _bridge.Snap.ToMutable(element);
-        return !m.IsNull && (_bridge.Doc.GetFormState(m, FormStateKind.PopoverOpen) == true || _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true);
+        return !m.IsNull && (_bridge.Doc.GetFormState(m, FormStateKind.PopoverOpen) == true || _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true
+            || IsFullscreenInLayer(m));
+    }
+
+    // The root element fills the viewport as it is: it is not lifted above anything and blocks nothing.
+    private bool IsFullscreenInLayer(MutableNode m) =>
+        _bridge.Doc.GetFormState(m, FormStateKind.Fullscreen) == true && m.Parent.Kind != NodeKind.Document;
+
+    // Records a full screen change. An element that enters goes to the top of the top layer, also when it was in it already (Fullscreen
+    // Standard, "add to the top layer"). Returns whether anything moved.
+    private bool NoteFullscreen(Node element)
+    {
+        MutableNode m = _bridge.Snap.ToMutable(element);
+        bool on = !m.IsNull && IsFullscreenInLayer(m);
+        if (m.IsNull || on == _fullscreen.Contains(m))
+        {
+            return false;
+        }
+
+        if (on)
+        {
+            if (_fullscreen.Count == 0)
+            {
+                ViewportOffset(out double x, out double y);
+                _scrollBeforeFullscreen = (x, y);
+                _restoreScroll = false;
+            }
+
+            _fullscreen.Add(m);
+            _topLayer.Remove(m);
+            _topLayer.Add(m);
+            _entered.Add(m);
+        }
+        else
+        {
+            LeaveFullscreen(m);
+            if (!InTopLayer(element))
+            {
+                _topLayer.Remove(m);
+            }
+        }
+
+        _fullscreenMoved = true;
+        return true;
+    }
+
+    private bool LeaveFullscreen(MutableNode m)
+    {
+        if (!_fullscreen.Remove(m))
+        {
+            return false;
+        }
+
+        _restoreScroll = _fullscreen.Count == 0;
+        _fullscreenMoved = true;
+        return true;
+    }
+
+    // The document does not say in which order states set before one flush were set, so elements that entered full screen together are
+    // stacked in tree order: an ancestor below its descendant.
+    private void OrderEntered()
+    {
+        if (_entered.Count > 1)
+        {
+            WorkingSnapshot snap = _bridge.Snap;
+            _entered.Sort((a, b) => snap.ToNode(a).Index.CompareTo(snap.ToNode(b).Index));
+            foreach (MutableNode m in _entered)
+            {
+                _fullscreen.Remove(m);
+                _fullscreen.Add(m);
+                _topLayer.Remove(m);
+                _topLayer.Add(m);
+            }
+        }
+
+        _entered.Clear();
+    }
+
+    // After the page shows a change of what is in full screen: focus that is now outside is dropped, and when the last element has left,
+    // the viewport scrolls back.
+    private InputOutcome SettleFullscreen()
+    {
+        if (!_fullscreenMoved)
+        {
+            return InputOutcome.None;
+        }
+
+        _fullscreenMoved = false;
+        InputOutcome outcome = InputOutcome.None;
+        if (!_focused.IsNull && !IsFocusableNode(_focused))
+        {
+            outcome |= SetFocus(default, FocusReason.Script, false);
+        }
+
+        if (_restoreScroll)
+        {
+            _restoreScroll = false;
+            if (ScrollViewportTo(_scrollBeforeFullscreen.X, _scrollBeforeFullscreen.Y))
+            {
+                outcome |= InputOutcome.Scrolled;
+            }
+        }
+
+        return outcome;
     }
 
     // Records a modal or popover change. Returns whether the top layer's membership changed.
@@ -199,6 +316,18 @@ public sealed partial class InteractivePage
         SetHostFormState(element, FormStateKind.Modal, modal, cancellationToken);
 
     /// <summary>
+    /// Puts an element in full screen or takes it out, as the Fullscreen Standard's flag does: it feeds <c>:fullscreen</c>, paints and is
+    /// hit above the whole page with its <c>::backdrop</c>, and makes the rest of the document inert. The page keeps no full screen rules
+    /// of its own: the host decides what may enter, sizes the viewport and fires <c>fullscreenchange</c>. See <c>docs/fullscreen.md</c>.
+    /// </summary>
+    /// <param name="element">The element. The root element matches <c>:fullscreen</c> but stays where it is and blocks nothing.</param>
+    /// <param name="fullscreen">True to enter, false to leave.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>What changed on the page; nothing when the state was already that.</returns>
+    public InputOutcome SetFullscreen(Node element, bool fullscreen, CancellationToken cancellationToken = default) =>
+        SetHostFormState(element, FormStateKind.Fullscreen, fullscreen ? true : null, cancellationToken);
+
+    /// <summary>
     /// Reports the constraint validity of a control, <c>form</c> or <c>fieldset</c> as the host computed it (HTML §4.10.20). It feeds
     /// <c>:valid</c>, <c>:invalid</c>, <c>:user-valid</c> and <c>:user-invalid</c>; without a report the page uses the attribute-based approximation.
     /// </summary>
@@ -245,16 +374,15 @@ public sealed partial class InteractivePage
     }
 
     // The document's form state changes go to every page that follows it, not to whichever flushes first.
-    private FormStateFeed? _feed;
+    private FormStateFeed.Subscription? _feed;
 
-    private FormStateFeed Feed
+    private FormStateFeed.Subscription Feed
     {
         get
         {
             if (_feed is null)
             {
-                _feed = FormStateFeed.For(_bridge.Doc);
-                _feed.Join(this, _bridge.Doc, _bridge.Snap);
+                _feed = FormStateFeed.For(_bridge.Doc).Join(_bridge.Doc, _bridge.Snap);
             }
 
             return _feed;
@@ -271,9 +399,9 @@ public sealed partial class InteractivePage
         }
 
         _domForm.Clear();
-        FormStateFeed feed = Feed;
+        FormStateFeed.Subscription feed = Feed;
         ForgetRemovedFromTopLayer();
-        if (feed.Drain(this, _bridge.Doc, _bridge.Snap, _domForm) == 0 && !_topLayerLeft)
+        if (feed.Drain(_bridge.Doc, _bridge.Snap, _domForm) == 0 && !_topLayerLeft)
         {
             return InputOutcome.None;
         }
@@ -338,11 +466,16 @@ public sealed partial class InteractivePage
                 case FormStateKind.UserInteracted:
                 case FormStateKind.PopoverOpen:
                 case FormStateKind.Modal:
+                case FormStateKind.Fullscreen:
                     AddApply(ref apply, new FormStateChange(InSnapshot(page), c.Kind, c.Value));
 
                     // The document reports every kind of an element that changed; only one with a value can set something new.
                     onlyRemovals &= c.Value is null;
-                    if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
+                    if (c.Kind == FormStateKind.Fullscreen)
+                    {
+                        topLayerChanged |= NoteFullscreen(c.Element);
+                    }
+                    else if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
                     {
                         // An element is in the top layer while it is a showing popover or a modal; a report about one of the two says nothing of the other.
                         topLayerChanged |= NoteTopLayer(c.Element, InTopLayer(c.Element));
@@ -374,6 +507,7 @@ public sealed partial class InteractivePage
             }
         }
 
+        OrderEntered();
         if (scratch == 0 && apply == 0 && !rebuild && !topLayerChanged)
         {
             return InputOutcome.None;
@@ -386,24 +520,28 @@ public sealed partial class InteractivePage
             HookTopLayer();
         }
 
-        if (apply > 0)
+        if (scratch > 0)
+        {
+            StyleFormState(scratch, new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
+        }
+        else if (apply > 0)
         {
             LiveDocumentStyles live = EnsureLive();
             live.ApplyFormState(new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
             _viewStale = true;
-            if (onlyRemovals && scratch == 0 && !rebuild && !topLayerChanged && live.ChangedElementIndices.Length == 0)
+            if (onlyRemovals && !rebuild && !topLayerChanged && live.ChangedElementIndices.Length == 0)
             {
                 // What the user typed, coming back from the document: the page shows it already.
                 return InputOutcome.None;
             }
         }
 
-        if (scratch > 0)
+        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
+        if (topLayerChanged)
         {
-            StyleFormState(scratch);
+            outcome |= SettleFullscreen();
         }
 
-        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
         for (int i = 0; i < scratch; i++)
         {
             if (IsEditableText(_formScratch[i]))

@@ -188,9 +188,18 @@ public sealed partial class HtmlPage
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
-            if (!el.IsNull && st.FindBySource(el.Index).IsNull)
+            if (!el.IsNull)
             {
-                MarkSvgOwnerDirty(st, el);
+                // An inline svg is drawn from markup written from its attributes as they are, its own included, also where no style moves.
+                StyledNode owner = st.FindBySource(el.Index);
+                if (owner.IsNull)
+                {
+                    MarkSvgOwnerDirty(st, el);
+                }
+                else if (st.ReplacedOf(owner.Index) == ReplacedKind.Svg)
+                {
+                    st.MarkStyleDirty(owner.Index);
+                }
             }
 
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (flatChanged && (roots.Contains(el.Index) || InsideInserted(el, roots))))
@@ -363,6 +372,11 @@ public sealed partial class HtmlPage
                     return Fail("flat change of a node that is not an element");
                 }
 
+                if (!sn.IsNull && _front.IsBackdropOwner(sn.Index))
+                {
+                    return Fail("backdrop");
+                }
+
                 if (sn.IsNull || st.KindOf(sn.Index) != (byte)StyledNodeKind.Element)
                 {
                     continue; // not rendered: inside display: none or content built specially
@@ -472,8 +486,11 @@ public sealed partial class HtmlPage
 
         LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
-        // With fullRestyle every computed style may differ, and every node is computed again below.
-        if (!fullRestyle)
+        // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
+        // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
+        // custom property names every element and moves hardly any.
+        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges;
+        if (!everyNode)
         {
             foreach (int index in restyled)
             {
@@ -527,15 +544,34 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (fullRestyle)
+        st.CustomOnlyIsQuiet = Motion is null || (Motion.ElementCount == 0 && !AnyMotionConfigured(st));
+        st.CustomReaders = fullRestyle ? null : Motion;
+        if (everyNode)
         {
             st.RestyleEvery();
         }
 
-        _updater.Restyle();
+        // Where more changed than the list holds, every node has just been computed; the restyle would only compute them all again.
+        if (!everyNode || !st.PendingOverflowed)
+        {
+            _updater.Restyle();
+        }
+
+        st.CustomOnlyIsQuiet = false;
+        st.CustomReaders = null;
         if (_front.TakeGeneratedStale())
         {
             return Fail("generated content");
+        }
+
+        if (Form.TopLayerCount > 0)
+        {
+            if (!_front.TryMarkBackdrops(styles))
+            {
+                return Fail("backdrop");
+            }
+
+            _updater.Restyle();
         }
 
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
@@ -546,7 +582,8 @@ public sealed partial class HtmlPage
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
-        if (fullRestyle && st.PendingOverflowed)
+        // A list cut off at its limit may miss animated elements, which then show their cascaded values.
+        if (st.PendingOverflowed && (fullRestyle || (st.PendingCount >= StyledTree.MaxPendingChanges && Motion is { ElementCount: > 0 })))
         {
             return Fail("too many changed styles");
         }
@@ -598,6 +635,12 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
+        }
+
+        // An element built again, or moved, would leave its ::backdrop box where it was.
+        if (Form.TopLayerCount > 0 && ((again2?.Exists(_front.IsBackdropOwner) ?? false) || Array.Exists(movedStyled, m => m >= 0 && _front.IsBackdropOwner(m))))
+        {
+            return Fail("backdrop");
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the

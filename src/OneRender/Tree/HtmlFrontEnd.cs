@@ -95,6 +95,7 @@ public sealed partial class HtmlFrontEnd
     private void BuildOnce(DocumentStyles styles, Document identity, CancellationToken cancellationToken)
     {
         Document doc = styles.Document;
+        _tree.Styles.QuirkyLengths = doc.Mode == QuirksMode.Quirks;
         _inSubtree = false;
         _counted.Clear();
         _tree.Clear();
@@ -104,6 +105,8 @@ public sealed partial class HtmlFrontEnd
         _fieldsetOrig.Clear();
         _wrapperOf.Clear();
         _detailsWrap.Clear();
+        _backdrops.Clear();
+        _backdropOwners.Clear();
         _ranges.Clear();
         _tableBorder.Clear();
         _svgOutsideIds.Clear();
@@ -691,7 +694,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
-        _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
+        _tree.SetCustom(idx, cs);
         string tag = element.LocalName;
         ReplacedKind replaced = element.Namespace switch
         {
@@ -847,6 +850,12 @@ public sealed partial class HtmlFrontEnd
 
         if (replaced != ReplacedKind.None)
         {
+            // CSS Position 4 §3: a replaced element in the top layer (a full screen video, a modal image) has a ::backdrop like any other.
+            if (!_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+            {
+                AddBackdrop(styles, element, idx, parentIdx);
+            }
+
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
             {
                 _ = NextListOrdinal(element, parentIdx); // a replaced list item has no marker but still counts (CSS Lists 3 section 4.4.1)
@@ -978,21 +987,41 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
+    // The top layer elements the tree was built with and the ::backdrop box of each (-1 for none), both ways round.
+    private readonly Dictionary<int, int> _backdrops = [];
+    private readonly Dictionary<int, int> _backdropOwners = [];
+
     // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
     // and above everything under it. It is a sibling after the element, so it never takes part in the element's own overflow, clip or scroll.
     private void AddBackdrop(DocumentStyles styles, Node element, int idx, int parentIdx)
     {
-        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
-        if (rank <= 0 || parentIdx < 0 || styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        if (_tree.Styles[_tree.StyleOf(idx)].TopLayerOrder <= 0 || parentIdx < 0)
         {
             return;
         }
 
+        int box = BackdropStyle(new StyleSource(styles), element, idx) is { } style ? _tree.NewNode(StyledNodeKind.Element, parentIdx, style, -1) : -1;
+        _backdrops[idx] = box;
+        if (box >= 0)
+        {
+            _backdropOwners[box] = idx;
+        }
+    }
+
+    // Null when the element has no ::backdrop box. The pseudo-element inherits from its originating element (CSS Position 4).
+    private StyleId? BackdropStyle(StyleSource styles, Node element, int idx)
+    {
+        if (styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        {
+            return null;
+        }
+
+        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
         StyleId sid = Resolve(backdrop, _tree.StyleOf(idx), true, false);
         ComputedValues v = _tree.Styles[sid];
         if (v.Display.IsNone)
         {
-            return;
+            return null;
         }
 
         v.Display = new DisplayType(OuterDisplay.Block, InnerDisplay.Flow);
@@ -1001,7 +1030,34 @@ public sealed partial class HtmlFrontEnd
         v.Width = v.Height = Length.Auto;
         v.MarginTop = v.MarginRight = v.MarginBottom = v.MarginLeft = Length.FromPx(0);
         v.TopLayerOrder = rank - 1;
-        _ = _tree.NewNode(StyledNodeKind.Element, parentIdx, _tree.Styles.Derive(sid, in v), -1);
+        return _tree.Styles.Derive(sid, in v);
+    }
+
+    /// <summary>Whether an element of the styled tree is in the top layer and so has, or may get, a ::backdrop box beside it.</summary>
+    internal bool IsBackdropOwner(int node) => _backdrops.ContainsKey(node);
+
+    /// <summary>
+    /// Marks the ::backdrop boxes to be styled again after their elements were (they are siblings, so no inheritance reaches them).
+    /// False when a box would come or go, or an element is not the one it was made for; the page is then built again.
+    /// </summary>
+    internal bool TryMarkBackdrops(StyleSource styles)
+    {
+        foreach ((int owner, int box) in _backdrops)
+        {
+            int source = _tree.IsFreeSlot(owner) ? -1 : _tree.SourceIndexOf(owner);
+            if (source < 0 || _tree.Styles[_tree.StyleOf(owner)].TopLayerOrder <= 0 || (box >= 0 && _tree.IsFreeSlot(box))
+                || BackdropStyle(styles, styles.Document.GetNode(source), owner) is null != box < 0)
+            {
+                return false;
+            }
+
+            if (box >= 0)
+            {
+                _tree.MarkStyleDirty(box);
+            }
+        }
+
+        return true;
     }
 
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
@@ -1205,6 +1261,40 @@ public sealed partial class HtmlFrontEnd
     private bool IsDisclosureShape(string type) =>
         CounterStyles.IsDisclosure(type) && !(_gcConfigured && _gc!.User is { } user && user.Map.ContainsKey(type));
 
+    // What the user agent gives a marker that shows text; a restyle applies it again.
+    private static void ApplyMarkerTextDefaults(ref ComputedValues mv, ComputedStyle? marker)
+    {
+        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
+        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
+        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
+        {
+            mv.Display = DisplayType.Inline;
+        }
+
+        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
+        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
+        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
+        {
+            mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("unicode-bidi"))
+        {
+            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
+        }
+
+        if (marker is null || !marker.IsDeclared("text-transform"))
+        {
+            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
+        }
+
+        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
+        {
+            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
+            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
+        }
+    }
+
     private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
     {
         bool rich = false;
@@ -1317,41 +1407,14 @@ public sealed partial class HtmlFrontEnd
             return true;
         }
 
-        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
-        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
-        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
-        {
-            mv.Display = DisplayType.Inline;
-        }
-
-        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
-        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
-        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
-        {
-            mv.TextWrapMode = TextWrapModeKind.Wrap;
-        }
-
-        if (marker is null || !marker.IsDeclared("unicode-bidi"))
-        {
-            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
-        }
-
-        if (marker is null || !marker.IsDeclared("text-transform"))
-        {
-            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
-        }
-
-        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
-        {
-            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
-            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
-        }
+        ApplyMarkerTextDefaults(ref mv, marker);
 
         StyleId finalStyle = table.Derive(sid, in mv);
         int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
         if (idx >= 0)
         {
             _tree.SetText(idx, text);
+            _tree.SetComputedSource(idx, marker); // what a later comparison of ::marker styles starts from
             _tree.HasMarkerText = true; // numbers and strings depend on the item's place in its list, which the in-place paths do not track
         }
 
@@ -1399,7 +1462,7 @@ public sealed partial class HtmlFrontEnd
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
-            _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
+            _tree.SetCustom(idx, cs);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             int uses = CounterUses;
             ulong outer = BeginCounting();
@@ -2017,6 +2080,8 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
+        ApplyQuirkyMargins(element, idx, tag);
+
         // align on a div places its block children too. The cascade's hint for it only carries the plain keyword, above any user sheet,
         // so it is completed here; descendants inherit from this style.
         if (tag.Equals("div", StringComparison.Ordinal) && element.GetAttribute("align") is { } divAlign)
@@ -2167,7 +2232,7 @@ public sealed partial class HtmlFrontEnd
     // A video is as large as its picture once the host reported it (HTML §4.8.9, §15.4.2); the controls are painted from the element's state.
     private void ApplyMediaState(Node element, int idx, string tag)
     {
-        byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0));
+        byte flags = (byte)((MediaHasControls(element) ? 1 : 0) | (tag.Equals("audio", StringComparison.Ordinal) ? 2 : 0) | Painting.MediaOffer.ControlsList(element.GetAttribute("controlslist")));
         _tree.SetMediaFlags(idx, flags);
         if (tag.Equals("audio", StringComparison.Ordinal))
         {

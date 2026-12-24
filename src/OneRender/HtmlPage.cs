@@ -105,6 +105,9 @@ public sealed class HtmlPageOptions
     // Paged output of a document whose root is vertical cuts the root's flow in its own frame, so the layout leaves the root unturned.
     internal bool DeferRootFlowMap { get; init; }
 
+    // Tests set it to have the reference an in-place pass over new container sizes is compared with.
+    internal bool BuildAgainForContainers { get; init; }
+
     // Paged output whose pages differ in width: per box index, how much wider or narrower than the layout width the page a box starts on is.
     internal double[]? PageWidthDeltas { get; set; }
 
@@ -415,12 +418,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// <para>HTML §15.5.5 (The details and summary elements) is not here: the front end builds the <c>::details-content</c> box itself, with
     /// <c>content-visibility: hidden</c> while the details is closed.</para>
     /// </summary>
-    // A list item with a dir attribute keeps the text-align it inherits, so `start` follows the item's own direction: the reference browser's
-    // capture of an item with dir=ltr in a right-to-left list puts its text on the left. Other items keep the HTML rendering section's
-    // `li { text-align: match-parent }`.
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } li[dir] { text-align: inherit; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    private const string QuirksSupplement = "input:not([type=image i]), textarea { box-sizing: border-box; }";
+
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
 
     // HTML §15.3.8 keeps a hidden row, row group or column as a collapsed table part; the reference browser does not render it at all,
     // and one that an author gives another display (or hidden=until-found) is visible.
@@ -564,6 +566,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 sheets.Add(Stylesheet.Parse(HiddenElementsSheet, null, null, cancellationToken));
             }
 
+            if (options.UserAgentStyles && document.Mode == QuirksMode.Quirks)
+            {
+                // HTML rendering section, quirks mode: text fields are sized by their border boxes.
+                sheets.Add(Stylesheet.Parse(QuirksSupplement, null, null, cancellationToken));
+            }
+
             if (registered is not null)
             {
                 sheets.Add(Stylesheet.Parse(registered, null, null, cancellationToken));
@@ -580,7 +588,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 IncludeUserAgentSheet = options.UserAgentStyles,
                 UserSheets = sheets.Count > 0 ? sheets : null,
                 BaseUrl = options.BaseUrl,
-                DeclarationValidator = StyleValidation.Validator,
+                DeclarationValidator = document.Mode == QuirksMode.Quirks ? StyleValidation.QuirksValidator : StyleValidation.Validator,
                 Resolver = bytes is null ? null : url =>
                 {
                     byte[]? b = bytes(url);
@@ -683,8 +691,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    // Builds the page, and lays it out again under the container sizes it measured until the container queries settle (CSS Conditional 5
-    // section 5: the cascade has no layout, so the page hands it the sizes). A page with no query container is built once.
+    // Builds the page, and styles it again under the container sizes it measured until the container queries settle (CSS Conditional 5
+    // section 5: the cascade has no layout, so the page hands it the sizes): in place where it can, else by building it again. A page with no
+    // query container is built once.
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
@@ -701,7 +710,14 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            page.AddUnmatchedContainers(styles.Context.ContainerSizes);
             styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
+            if (!options.BuildAgainForContainers && page.CanSettleContainersInPlace(motion, previous) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken))
+            {
+                page.ContainerStyles = styles;
+                continue;
+            }
+
             HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
             next._cqNode = page._cqNode;
             next._cqW = page._cqW;
@@ -1113,7 +1129,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer || Options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !Options.HandlesResize, FormTheme = Options.FormTheme }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Spelling = Form.Spelling, Frames = NestedFrames, SmallResizeHandle = !Options.HasFinePointer || Options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !Options.HandlesResize, FormTheme = Options.FormTheme, Form = Form }, cancellationToken);
     }
 
     /// <summary>
