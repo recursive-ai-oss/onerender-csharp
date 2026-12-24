@@ -106,7 +106,7 @@ public static class HtmlRender
             DisplayListRasterizer.CheckSurface((long)Math.Ceiling(options.Width * dpr), (long)Math.Ceiling(options.Height * dpr));
         }
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.MaxDecodedImageBytes }; // a data: address needs no host
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.MaxDecodedImageBytes, Private = true }; // a data: address needs no host
         var pageOptions = new HtmlPageOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             Images = images,

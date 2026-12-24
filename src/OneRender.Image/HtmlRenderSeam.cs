@@ -26,11 +26,46 @@ public sealed class RgbaImage
         Pixels = pixels;
     }
 
+    private int _naturalWidth;
+    private int _naturalHeight;
+
     /// <summary>Width in pixels.</summary>
     public int Width { get; }
 
     /// <summary>Height in pixels.</summary>
     public int Height { get; }
+
+    /// <summary>
+    /// The width of the image these pixels are of, in whose pixels a display list counts source rectangles (sprites, <c>border-image</c>
+    /// slices). Default <see cref="Width"/>. <see cref="ImageStore"/> sets it on a picture it decoded smaller, so a resolver that hands a
+    /// store's picture on needs to do nothing; a resolver that makes smaller pixels itself sets it to the full width.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public int NaturalWidth
+    {
+        get => _naturalWidth == 0 ? Width : _naturalWidth;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _naturalWidth = value;
+        }
+    }
+
+    /// <summary>The height of the image these pixels are of, as <see cref="NaturalWidth"/>. Default <see cref="Height"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public int NaturalHeight
+    {
+        get => _naturalHeight == 0 ? Height : _naturalHeight;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _naturalHeight = value;
+        }
+    }
+
+    // The pixel limit of the store that decoded the picture, or 0 for one a store did not make: whoever draws it through a resolver of
+    // its own can then keep to the limit too.
+    internal long StoreLimit { get; set; }
 
     /// <summary>The pixel bytes, RGBA, not premultiplied.</summary>
     public byte[] Pixels { get; }

@@ -14,6 +14,8 @@ internal sealed class PdfShared
     private readonly Dictionary<int, (PdfCreatedImage? Image, float ScaleX, float ScaleY)> _images = [];
     private readonly Dictionary<(FontFace Face, int Glyph), PdfCreatedImage?> _glyphImages = [];
     private bool _saidReduced;
+    private byte[] _rgb = [];
+    private byte[] _alpha = [];
 
     /// <summary>The pictures of blurred box shadows already embedded, so equal shadows share one.</summary>
     internal Dictionary<PageEmitter.ShadowKey, PdfCreatedImage> ShadowImages { get; } = [];
@@ -149,15 +151,21 @@ internal sealed class PdfShared
         {
             pixels = store.Resolve(handle, out scaleX, out scaleY, cancellationToken);
             refused = pixels is null && scaleX == 0f;
+        }
+        else
+        {
+            pixels = Images?.Resolve(handle);
+        }
+
+        if (pixels is not null)
+        {
+            // A resolver may hand out fewer pixels than the image has.
+            (scaleX, scaleY) = ((float)pixels.Width / pixels.NaturalWidth, (float)pixels.Height / pixels.NaturalHeight);
             if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
             {
                 _saidReduced = true;
                 Diagnostics.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is embedded at a lower resolution");
             }
-        }
-        else
-        {
-            pixels = Images?.Resolve(handle);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -195,8 +203,16 @@ internal sealed class PdfShared
     public PdfCreatedImage Embed(RgbaImage pixels)
     {
         int count = pixels.Width * pixels.Height;
-        byte[] rgb = new byte[count * 3];
-        byte[] alpha = new byte[count];
+
+        // The writer copies what it is given, so one pair of planes serves every image and they do not pile up as garbage.
+        if (_alpha.Length < count)
+        {
+            _rgb = new byte[count * 3];
+            _alpha = new byte[count];
+        }
+
+        Span<byte> rgb = _rgb.AsSpan(0, count * 3);
+        Span<byte> alpha = _alpha.AsSpan(0, count);
         bool translucent = false;
         byte[] src = pixels.Pixels;
         for (int i = 0; i < count; i++)

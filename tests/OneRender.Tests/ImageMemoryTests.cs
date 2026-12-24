@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using OneImage;
@@ -134,5 +135,110 @@ public class ImageMemoryTests
         store.NoteImageVisibility([], []);
         Assert.Equal(0, store.DecodedBytes);
         Assert.NotNull(store.Resolve(info.Handle));
+    }
+
+    [Fact]
+    public void AHostsStoreSaysWhatItDroppedAndNeverHandsABufferOnAgain()
+    {
+        byte[] png = TwoColours(100, 100);
+        long dropped = 0;
+        var store = new ImageStore(_ => png) { MaxDecodedBytes = 100_000, PixelsDropped = bytes => dropped += bytes };
+        var seen = new HashSet<byte[]>();
+        foreach (string address in new[] { "a", "b", "c" })
+        {
+            Assert.True(store.TryGetImage(address, out var info));
+            Assert.True(seen.Add(store.Resolve(info.Handle)!.Pixels));
+        }
+
+        Assert.Equal(160_000, dropped); // three decodes and one picture dropped
+    }
+
+    [Fact]
+    public void AOneCallStoreDecodesIntoWhatItDropped()
+    {
+        byte[] png = TwoColours(100, 100);
+        var store = new ImageStore(_ => png) { MaxDecodedBytes = 100_000, Private = true };
+        var seen = new List<byte[]>();
+        foreach (string address in new[] { "a", "b", "c" })
+        {
+            Assert.True(store.TryGetImage(address, out var info));
+            seen.Add(store.Resolve(info.Handle)!.Pixels);
+        }
+
+        Assert.Same(seen[0], seen[2]);
+        Assert.Equal((255, 0, 0, 255), (seen[2][0], seen[2][1], seen[2][2], seen[2][3]));
+    }
+
+    [Fact]
+    public void VectorPicturesShareTheBuffersOfAOneCallStore()
+    {
+        byte[] svg = Encoding.UTF8.GetBytes("<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='red'/></svg>");
+        var store = new ImageStore(_ => svg) { MaxDecodedBytes = 100_000, Private = true };
+        var seen = new HashSet<byte[]>();
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.True(store.TryGetImage("a" + i, out var info));
+            RgbaImage pixels = store.Resolve(info.Handle)!;
+            seen.Add(pixels.Pixels);
+            Assert.Equal((255, 0, 0), At(pixels, 50, 50));
+        }
+
+        Assert.Equal(2, seen.Count);
+    }
+
+    // A host's resolver in front of a store: it knows nothing about limits or scales.
+    private sealed class Wrapper(ImageStore store) : IImageResolver
+    {
+        public RgbaImage? Resolve(ImageHandle handle) => store.Resolve(handle);
+    }
+
+    private static (DisplayList List, ImageStore Store) Painted(string html, byte[] png, long limit)
+    {
+        var store = new ImageStore(_ => png) { MaxDecodedBytes = limit };
+        var page = HtmlPage.Create(html, new HtmlPageOptions(FontProviders.ForCurrentThread()) { Images = store, Replaced = store, ViewportWidth = 400, ViewportHeight = 300 });
+        var list = new DisplayList();
+        page.Paint(list);
+        return (list, store);
+    }
+
+    [Fact]
+    public void SourceRectanglesFitASmallerPictureThroughAnyResolver()
+    {
+        byte[] png = TwoColours(200, 100);
+        const string Html = "<style>body{margin:0}div,img{display:block;width:80px;height:50px}</style>"
+            + "<div style='width:40px;border-left:40px solid;border-image:url(a) 0 0 0 100 fill'></div>" // left slice: the red half
+            + "<div style='background:url(a) -100px 0'></div>" // a sprite: the blue half
+            + "<img src=a style='object-fit:none;object-position:left'><img src=a style='object-fit:none;object-position:right'>";
+        (DisplayList list, ImageStore store) = Painted(Html, png, 60_000);
+        var diagnostics = new DiagnosticBag();
+        RgbaImage drawn = DisplayListRasterizer.Render(list, 100, 200, new RasterOptions { Images = new Wrapper(store), Diagnostics = diagnostics }, TestContext.Current.CancellationToken);
+        Assert.Equal((255, 0, 0), At(drawn, 20, 25));
+        Assert.Equal((0, 0, 255), At(drawn, 40, 75));
+        Assert.Equal((255, 0, 0), At(drawn, 40, 125));
+        Assert.Equal((0, 0, 255), At(drawn, 40, 175));
+        Assert.Contains(diagnostics.Items, d => d.Message.Contains("lower resolution", StringComparison.Ordinal));
+
+        var direct = new MemoryStream();
+        var wrapped = new MemoryStream();
+        foreach ((MemoryStream output, IImageResolver resolver) in new (MemoryStream, IImageResolver)[] { (direct, store), (wrapped, new Wrapper(store)) })
+        {
+            using var writer = new DisplayListPdfWriter(output, new PdfOutputOptions { LeaveOpen = true }, resolver);
+            writer.AddPage(list, new PdfPageSetup(400, 300));
+            writer.Finish();
+        }
+
+        Assert.Equal(direct.ToArray(), wrapped.ToArray());
+    }
+
+    [Fact]
+    public void AStoresLimitHoldsBehindAnotherResolver()
+    {
+        byte[] png = TwoColours(100, 100);
+        string html = "<style>body{margin:0}img{float:left;width:10px;height:10px}</style>" + string.Concat(Enumerable.Repeat("<img src=a><img src=b><img src=c>", 20));
+        (DisplayList list, ImageStore store) = Painted(html, png, 100_000);
+        var diagnostics = new DiagnosticBag();
+        DisplayListRasterizer.Render(list, 400, 300, new RasterOptions { Images = new Wrapper(store), Diagnostics = diagnostics }, TestContext.Current.CancellationToken);
+        Assert.Single(diagnostics.Items, d => d.Message.Contains("more decoding", StringComparison.Ordinal));
+        Assert.InRange(store.DecodedBytes, 1, 100_000);
     }
 }

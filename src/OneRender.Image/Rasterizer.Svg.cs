@@ -318,7 +318,7 @@ internal static class SvgRaster
         Render(markup, width, height, color, scale, default);
 
     // The renderer works when its pixels are asked for, and notices the token then.
-    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken)
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -331,8 +331,11 @@ internal static class SvgRaster
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, cancellationToken).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>(0, cancellationToken);
-            byte[] raw = new byte[px.Length * 4];
+            int count = (int)(pw * ph);
+            Span<Rgba32> px = store is null ? new Rgba32[count] : store.Rows(count);
+            byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
+            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, cancellationToken);
+            image.ReleaseDecodedPixels();
             for (int i = 0; i < px.Length; i++)
             {
                 raw[i * 4] = px[i].R;
