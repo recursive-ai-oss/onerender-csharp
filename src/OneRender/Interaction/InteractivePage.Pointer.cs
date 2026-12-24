@@ -337,6 +337,16 @@ public sealed partial class InteractivePage
     private TouchActionKinds EffectiveTouchAction(Node target)
     {
         TouchActionKinds allowed = TouchActionKinds.Auto;
+
+        // A slider keeps the finger along its own axis: only a drag across it scrolls the page, as in Chrome.
+        if (IsRange(target))
+        {
+            StyledNode slider = _page.Styled.FindBySource(target.Index);
+            allowed = !slider.IsNull && slider.Values.WritingMode != Style.WritingModeKind.HorizontalTb
+                ? TouchActionKinds.PanLeft | TouchActionKinds.PanRight
+                : TouchActionKinds.PanUp | TouchActionKinds.PanDown;
+        }
+
         for (Node n = target; !n.IsNull && n.IsElement; n = n.FlatParent)
         {
             StyledNode s = _page.Styled.FindBySource(n.Index);
@@ -374,7 +384,14 @@ public sealed partial class InteractivePage
         TouchActionKinds direction = Math.Abs(dx) >= Math.Abs(dy)
             ? (dx < 0 ? TouchActionKinds.PanLeft : TouchActionKinds.PanRight)
             : (dy < 0 ? TouchActionKinds.PanUp : TouchActionKinds.PanDown);
-        if ((slot.Allowed & direction) == 0 || !_hits.HitTest(slot.DownX, slot.DownY, out HitResult down) || down.Fragment.IsNull)
+        if ((slot.Allowed & direction) == 0)
+        {
+            // The direction a gesture starts in decides it: a slider dragged along keeps the finger wherever it goes next, as in Chrome.
+            slot.PanBlocked = true;
+            return false;
+        }
+
+        if (!_hits.HitTest(slot.DownX, slot.DownY, out HitResult down) || down.Fragment.IsNull)
         {
             return false;
         }

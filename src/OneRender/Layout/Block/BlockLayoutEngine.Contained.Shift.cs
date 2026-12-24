@@ -19,13 +19,19 @@ public sealed partial class BlockLayoutEngine
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether a contained box may come out another size, with the boxes around it moved and sized without being laid out again. Off only to compare timings and results in tests.</summary>
-    internal static bool ShiftedLayoutEnabled { get; set; } = true;
+    internal static bool ShiftedLayoutEnabled { get => !t_shiftedLayoutEnabledOff; set => t_shiftedLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_shiftedLayoutEnabledOff;
 
     /// <summary>
     /// Whether the anonymous block that wraps a run of inline content between blocks is laid out alone when only its text changed (a label renamed
     /// in a page of 100,000 rows: 0.2 ms of layout, not 100). On; tests turn it off to compare with a layout of the whole page.
     /// </summary>
-    internal static bool AnonymousBlockLayoutEnabled { get; set; } = true;
+    internal static bool AnonymousBlockLayoutEnabled { get => !t_anonymousBlockLayoutEnabledOff; set => t_anonymousBlockLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_anonymousBlockLayoutEnabledOff;
 
     private struct ShiftLevel
     {

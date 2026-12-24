@@ -791,7 +791,10 @@ public sealed partial class InteractivePage
     {
         try
         {
-            m.Value = s.Editor.Text.ToString();
+            string text = s.Editor.Text.ToString();
+
+            // The document holds the value: nothing while a number field's text is not a number.
+            m.Value = s.Numeric && !FormValues.TryParseNumber(text, out _) ? string.Empty : text;
         }
         catch (DomException e) when (e.Kind == DomExceptionKind.LimitExceeded)
         {

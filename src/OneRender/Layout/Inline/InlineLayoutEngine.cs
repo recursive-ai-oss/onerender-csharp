@@ -44,7 +44,10 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     private bool _keepPrepared;
 
     // Off only for the test that compares the two.
-    internal static bool ReusePreparedParagraphs { get; set; } = true;
+    internal static bool ReusePreparedParagraphs { get => !t_reusePreparedParagraphsOff; set => t_reusePreparedParagraphsOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_reusePreparedParagraphsOff;
 
     // Between these two the box tree is one layout's: paragraphs prepared once are placed from what was kept.
     internal void BeginLayout()

@@ -17,6 +17,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
+- The time popup has seconds and milliseconds columns when the step or value needs them, and calendar arrows that lead only outside `min` and `max` are greyed.
+- A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.
 - A page with a frame, `object` or `embed` that shows a document no longer loses its own `@font-face` fonts to it. Each such document has its own faces, and `FontArrived` and `HtmlPageOptions.FontPending` work inside it.
 - With a frame host (`HtmlPageOptions.FrameHost`) the address of an `iframe` is no longer also asked for as a picture.
 - A document with a `base` element keeps the `FrameHost`, `ScriptingEnabled`, `HostRunsScripts` and `ResizeHandles` settings of its options instead of falling back to the defaults.

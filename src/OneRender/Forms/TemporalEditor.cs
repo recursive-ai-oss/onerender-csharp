@@ -346,6 +346,9 @@ internal sealed class TemporalEditor
     /// <summary>Sets one field of the fields, as a picker does: the time columns and the calendar choose parts of the value.</summary>
     public void SetField(TemporalField field, int value) => Set(field, value);
 
+    /// <summary>Whether the input shows the field at all.</summary>
+    public bool HasField(TemporalField field) => IndexOf(field) >= 0;
+
     /// <summary>The number a field holds, or -1 when it is empty or the input has no such field.</summary>
     public int FieldValue(TemporalField field) => Get(field);
 

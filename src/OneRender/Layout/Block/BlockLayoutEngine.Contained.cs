@@ -25,10 +25,16 @@ public sealed partial class BlockLayoutEngine
     private int[] _cWalk = new int[64];
 
     /// <summary>Whether a change inside a contained box is laid out on that box alone. Off only to compare timings and results in tests.</summary>
-    internal static bool ContainedLayoutEnabled { get; set; } = true;
+    internal static bool ContainedLayoutEnabled { get => !t_containedLayoutEnabledOff; set => t_containedLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_containedLayoutEnabledOff;
 
     /// <summary>Whether a contained box that comes out with other fragments than it had is written over the old ones. Off only to compare timings and results in tests.</summary>
-    internal static bool ReshapedSpliceEnabled { get; set; } = true;
+    internal static bool ReshapedSpliceEnabled { get => !t_reshapedSpliceEnabledOff; set => t_reshapedSpliceEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_reshapedSpliceEnabledOff;
 
     /// <summary>Why the last attempt at laying out a contained subtree gave up (a diagnostic for tests and tooling); null after a success.</summary>
     internal string? ContainedRefusal { get; private set; }

@@ -354,9 +354,9 @@ public sealed partial class Painter
             PaintGapRules(f, in v);
         }
 
-        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.0 or 1.0 && !g.Border.IsEmpty)
+        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.5 or -1.0 or 1.0 or 1.5 && !g.Border.IsEmpty)
         {
-            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0);
+            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0, disabled: v.ControlFraction is -1.5 or 1.5);
         }
 
         if (look is NativeLook.Overlay or NativeLook.Bare)

@@ -42,7 +42,7 @@ public sealed partial class InteractivePage
         }
 
         string type = FocusRules.IsHtml(control, "input") ? TypeOf(control) : FocusRules.IsHtml(control, "select") ? "select" : "text";
-        if (v.ValueMissing)
+        if (v.ValueMissing && !v.BadInput)
         {
             return type switch
             {
