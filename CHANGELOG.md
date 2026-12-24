@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
 - Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
 - A PDF no longer draws what is wider than its page again on later pages.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.

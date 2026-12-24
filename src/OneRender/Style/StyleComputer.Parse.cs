@@ -524,7 +524,36 @@ internal sealed partial class StyleComputer
         return n;
     }
 
-    private static ComponentValueList ListOf(ComponentValue part) => CssTree.ParseComponentValueList(part.Raw.ToString()).Values;
+    // One part of a value as a list of its own, which is what the value parsers take. Making one tokenizes the part again, and the same short
+    // parts ("0px", "50%") come back for every element and every point of a shape, so those are kept. A parsed list never changes.
+    private const int MaxKeptPartLength = 32;
+    private const int MaxKeptParts = 1024;
+    private Dictionary<string, ComponentValueList>? _keptParts;
+
+    private ComponentValueList ListOf(ComponentValue part)
+    {
+        ReadOnlySpan<char> raw = part.Raw;
+        if (raw.Length > MaxKeptPartLength)
+        {
+            return CssTree.ParseComponentValueList(raw.ToString()).Values;
+        }
+
+        _keptParts ??= new Dictionary<string, ComponentValueList>(StringComparer.Ordinal);
+        Dictionary<string, ComponentValueList>.AlternateLookup<ReadOnlySpan<char>> kept = _keptParts.GetAlternateLookup<ReadOnlySpan<char>>();
+        if (!kept.TryGetValue(raw, out ComponentValueList list))
+        {
+            string text = raw.ToString();
+            list = CssTree.ParseComponentValueList(text).Values;
+            if (_keptParts.Count >= MaxKeptParts)
+            {
+                _keptParts.Clear();
+            }
+
+            _keptParts[text] = list;
+        }
+
+        return list;
+    }
 
     private static bool IsSlash(ComponentValue part) => part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Delim && part.Raw.Length == 1 && part.Raw[0] == '/';
 

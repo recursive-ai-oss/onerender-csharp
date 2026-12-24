@@ -1,6 +1,7 @@
 using OneRender.Layout;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Interaction;
 
@@ -26,7 +27,9 @@ public sealed partial class InteractivePage
         _groupAnchorsSnapshot = _snapshot;
         var found = new List<(Node, Node)>();
         Document doc = _page.Document;
-        var styles = new StyleSource(CurrentView());
+        DocumentStyles view = CurrentView();
+        var styles = new StyleSource(view);
+        bool? declared = null;
         for (int i = 0; i < doc.NodeCount; i++)
         {
             Node a = doc.GetNode(i);
@@ -36,7 +39,8 @@ public sealed partial class InteractivePage
             }
 
             string? href = a.GetAttribute("href");
-            if (href is not { Length: > 1 } || href[0] != '#' || !InAutoGroup(a, styles))
+            // InAutoGroup reads the styles of every ancestor, so it is asked only where the property is written at all.
+            if (href is not { Length: > 1 } || href[0] != '#' || !(declared ??= Declares(view, "scroll-target-group")) || !InAutoGroup(a, styles))
             {
                 continue;
             }
@@ -50,6 +54,27 @@ public sealed partial class InteractivePage
 
         _groupAnchors = [.. found];
         return _groupAnchors;
+    }
+
+    // Whether a style sheet or a style attribute names a property.
+    private static bool Declares(DocumentStyles view, string property)
+    {
+        if (Mentions(view, property))
+        {
+            return true;
+        }
+
+        Document doc = view.Document;
+        for (int i = 0; i < doc.NodeCount; i++)
+        {
+            Node node = doc.GetNode(i);
+            if (node.IsElement && node.GetAttribute("style") is { } style && style.Contains(property, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool InAutoGroup(Node anchor, StyleSource styles)

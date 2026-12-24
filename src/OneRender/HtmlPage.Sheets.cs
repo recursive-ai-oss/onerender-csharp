@@ -17,10 +17,15 @@ public sealed partial class HtmlPage
     // The names of the @keyframes rules the last sheet change added, removed or edited.
     private HashSet<string>? _changedKeyframes;
 
+    private (IReadOnlyList<StyleSheetInfo> Sheets, SheetRules Rules)? _lastSheetRules;
+
     /// <summary>Takes a new set of style sheets. Returns why the page has to be built again, or null when it can be restyled in place.</summary>
     internal string? TakeSheets(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
     {
-        SheetRules was = SheetRules.Read(before, cancellationToken), now = SheetRules.Read(after, cancellationToken);
+        // What was read of the new sheets the last time is what the old ones hold now.
+        SheetRules was = _lastSheetRules is { } last && ReferenceEquals(last.Sheets, before.Sheets) ? last.Rules : SheetRules.Read(before, cancellationToken);
+        SheetRules now = SheetRules.Read(after, cancellationToken);
+        _lastSheetRules = (after.Sheets, now);
         _changedKeyframes = SheetRules.ChangedNames(was.Keyframes, now.Keyframes);
 
         // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs.

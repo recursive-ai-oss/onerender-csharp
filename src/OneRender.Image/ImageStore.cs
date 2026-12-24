@@ -273,7 +273,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
     {
         width = height = 0;
-        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
+        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(Address(source), out ImageInfo info))
         {
             return false;
         }
@@ -298,7 +298,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
     {
         ratio = 0;
-        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(Address(source), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
         {
             return false;
         }
@@ -328,7 +328,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     {
         width = height = 0;
         alpha = default;
-        if (address.IsEmpty || !TryGetImage(address.ToString(), out ImageInfo info))
+        if (address.IsEmpty || !TryGetImage(Address(address), out ImageInfo info))
         {
             return false;
         }
@@ -418,6 +418,21 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         }
 
         return Array.IndexOf(b, (byte)0) < 0;
+    }
+
+    // Layout asks with a span. An address seen before is answered with the string kept for it: a data: URL can be very long, and a copy
+    // for every question would cost its length each time.
+    private string Address(ReadOnlySpan<char> address)
+    {
+        lock (_gate)
+        {
+            if (_byAddress.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(address, out string? kept, out _))
+            {
+                return kept;
+            }
+        }
+
+        return address.ToString();
     }
 
     private int Lookup(string address, bool storedOrientation = false)
