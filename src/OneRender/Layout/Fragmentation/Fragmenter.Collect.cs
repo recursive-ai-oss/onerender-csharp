@@ -165,7 +165,7 @@ internal sealed partial class Fragmenter
 
     private readonly List<RepeatRecord> _repeats = [];
 
-    // CSS Tables 3 §9.1: a group repeats only when it is at most a quarter of the page or column high, which leaves at least half of
+    // CSS Tables 3 §9.1: a group repeats only when it avoids breaks inside and is at most a quarter of the page or column high, which leaves at least half of
     // each to the rows. For pages the limit is only known once the page sizes are, so the collection remembers the tallest group it repeats and the
     // shortest it leaves alone, and PlanPages collects again when the limit falls on the other side of either.
     private double _repeatLimit = double.PositiveInfinity;
@@ -282,7 +282,7 @@ internal sealed partial class Fragmenter
         Box box = _boxes.Make(_t.BoxOf(w.Frag));
         bool avoidSelf = AvoidInside(box.Values.BreakInside);
         bool ancestorAvoids = wi > 0 && _walk[wi - 1].AvoidUp;
-        if (ancestorAvoids || (w.AvoidUp && !(avoidSelf && _kind == FragmentationKind.Column)))
+        if (ancestorAvoids || (w.AvoidUp && !(avoidSelf && _kind == FragmentationKind.Column)) || (box.Context == FormattingContext.TableCell && !avoidSelf))
         {
             return;
         }
@@ -625,7 +625,7 @@ internal sealed partial class Fragmenter
 
             Box gb = _boxes.Make(_t.BoxOf(g));
             Rect r = _t.BorderBoxOf(g);
-            if (gb.Context == FormattingContext.TableHeaderGroup && header < 0 && Repeatable(r.Height, outer))
+            if (gb.Context == FormattingContext.TableHeaderGroup && header < 0 && AvoidInside(gb.Values.BreakInside) && Repeatable(r.Height, outer))
             {
                 header = g;
                 headerReserve = r.Height;
@@ -638,7 +638,7 @@ internal sealed partial class Fragmenter
                     }
                 }
             }
-            else if (gb.Context == FormattingContext.TableFooterGroup && footer < 0 && Repeatable(r.Height, outer))
+            else if (gb.Context == FormattingContext.TableFooterGroup && footer < 0 && AvoidInside(gb.Values.BreakInside) && Repeatable(r.Height, outer))
             {
                 footer = g;
                 footerReserve = r.Height + (double.IsNaN(prevBottom) ? 0 : Math.Max(0, r.Y - prevBottom));
@@ -674,6 +674,44 @@ internal sealed partial class Fragmenter
 
         _tallestRepeated = Math.Max(_tallestRepeated, needed);
         return true;
+    }
+
+    // CSS Break 3 section 4.1, class C: a table row can be cut in the room no cell has content in, above the highest content (where
+    // vertical-align moves it down) and below the lowest. The cells stand side by side, so room that is empty in one cell alone is
+    // not empty: a cut there would go through the content of its neighbours. The row does this for its cells, once.
+    private void RowGaps(int wi)
+    {
+        ref Walk w = ref _walk[wi];
+        double height = _t.BorderBoxOf(w.Frag).Height;
+        double top = 0, bottom = height, firstTop = double.PositiveInfinity, lastBottom = double.NegativeInfinity;
+        for (int cell = _t.FirstChildOf(w.Frag); cell >= 0; cell = _t.NextSiblingOf(cell))
+        {
+            // A cell that avoids breaks inside keeps its own room whole, and with it the row's.
+            if (AvoidInside(_boxes.Make(_t.BoxOf(cell)).Values.BreakInside))
+            {
+                return;
+            }
+
+            Rect bb = _t.BorderBoxOf(cell);
+            Insets border = _t.BorderOf(cell), pad = _t.PaddingOf(cell);
+            top = Math.Max(top, bb.Y + border.Top + pad.Top);
+            bottom = Math.Min(bottom, bb.Bottom - border.Bottom - pad.Bottom);
+            for (int child = _t.FirstChildOf(cell); child >= 0; child = _t.NextSiblingOf(child))
+            {
+                Rect r = _t.BorderBoxOf(child);
+                firstTop = Math.Min(firstTop, bb.Y + r.Y);
+                lastBottom = Math.Max(lastBottom, bb.Y + r.Bottom);
+            }
+        }
+
+        if (double.IsPositiveInfinity(firstTop))
+        {
+            AddPieceFiller(w.Top + top, w.Top + bottom, false, in w);
+            return;
+        }
+
+        AddPieceFiller(w.Top + top, w.Top + Math.Min(firstTop, bottom), false, in w);
+        AddPieceFiller(w.Top + Math.Max(lastBottom, top), w.Top + bottom, false, in w);
     }
 
     private void Visit(int wi, int c)
@@ -1035,6 +1073,10 @@ internal sealed partial class Fragmenter
         {
             Walk parent = _walk[wi];
             PushWalk(c, cTop, false, in parent, _t.FirstChildOf(c));
+            if (box.Context == FormattingContext.TableRow && !_walk[_wsp - 1].AvoidUp)
+            {
+                RowGaps(_wsp - 1);
+            }
         }
         else if (r.Height > Eps)
         {
@@ -1045,7 +1087,7 @@ internal sealed partial class Fragmenter
             // CSS Break 3 section 3.3: break-inside: avoid is honoured only while the box fits a fragmentainer; one that cannot fit is cut
             // like monolithic content that is too tall, so it is a filler that is used only when it is taller than the fragmentainer.
             bool avoid = w.AvoidUp || AvoidInside(v.BreakInside);
-            if (!avoid || !w.Overlapping)
+            if ((!avoid || !w.Overlapping) && (avoid || box.Context != FormattingContext.TableCell))
             {
                 if (_fn == _fillers.Length)
                 {

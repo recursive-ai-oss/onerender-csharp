@@ -14,7 +14,7 @@ namespace OneRender.Tests;
 [Collection("ContainedLayoutSwitch")]
 public class SeveralEditsEqualityTests
 {
-    private const string Page = "<!DOCTYPE html><style>html{overflow:hidden}body{margin:0;font:14px/18px Liberation Sans}.row{display:flex;gap:4px}"
+    private const string Page = "<!DOCTYPE html><style>body{margin:0;font:14px/18px Liberation Sans}.row{display:flex;gap:4px}"
         + ".cell{width:150px;height:60px}.fc{display:flow-root;height:40px}.rel{position:relative;height:50px}.abs{position:absolute;left:4px;top:4px;width:180px}"
         + ".clip{overflow:hidden}.red{color:#900}.big{font-size:20px}.auto{height:auto}</style>"
         + "<div class=row><div class='cell clip' id=t0><p id=t1>alpha</p></div><div class=cell id=t2><span id=t3>beta</span> <b id=t4>gamma</b></div></div>"

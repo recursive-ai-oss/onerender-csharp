@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A repaint after a change in the width or height of the document resizes the thumbs of the viewport scrollbars, also for a host that paints without a scroll state.
+- Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
+- Paged output and columns: a table row can be cut in the room that vertical alignment leaves in its cells, so a tall row starts under its header instead of leaving nearly empty pages; a row is no longer cut through the lines of a cell beside a shorter one.
 - `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
 - A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
@@ -23,6 +26,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+
+### Changed
+
+- A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
 
 ## [1.12.0] - 2026-12-23
 

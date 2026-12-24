@@ -36,9 +36,11 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     {
         Array.Clear(_workers);
         _prepared = null;
+        _lines = null;
     }
 
     private Dictionary<int, InlineWorker.PreparedParagraph>? _prepared;
+    private FragmentTree? _lines;
     private bool _keepPrepared;
 
     // Off only for the test that compares the two.
@@ -49,25 +51,29 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
     {
         _keepPrepared = ReusePreparedParagraphs;
         _prepared = null;
+        _lines = null;
     }
 
     internal void EndLayout()
     {
         _keepPrepared = false;
         _prepared = null;
+        _lines = null;
         foreach (InlineWorker? worker in _workers)
         {
             if (worker is not null)
             {
                 worker.Prepared = null;
+                worker.Lines = null;
             }
         }
     }
 
-    private InlineWorker Worker()
+    private InlineWorker Worker(BoxTree? boxes)
     {
         InlineWorker worker = _workers[_depth] ??= new InlineWorker();
         worker.Prepared = _keepPrepared ? _prepared ??= [] : null;
+        worker.Lines = _keepPrepared && boxes is not null ? (_lines?.Boxes == boxes ? _lines : _lines = new FragmentTree(boxes)) : null;
         return worker;
     }
 
@@ -87,7 +93,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
-        InlineWorker worker = Worker();
+        InlineWorker worker = Worker(request.Container.Tree);
         _depth++;
         try
         {
@@ -110,7 +116,7 @@ public sealed class InlineLayoutEngine : IInlineLayout, IAtomicInlineHostAware
             return;
         }
 
-        InlineWorker worker = Worker();
+        InlineWorker worker = Worker(container.Tree);
         _depth++;
         try
         {

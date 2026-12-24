@@ -357,36 +357,33 @@ public sealed partial class Painter
             return false;
         }
 
-        if (_scroll is not null)
+        if (_scroll is null && _boxes.ViewportBars == 0)
         {
-            // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
-            // whether the document scrolls at all decides which items exist, so that cannot change.
-            ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
-            if (!range.Equals(_vpRange))
+            return true;
+        }
+
+        // The viewport scroll range follows the document's extent. The entries that clamp against it take the new range;
+        // whether the document scrolls at all decides which items exist, so that cannot change.
+        ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        if (_scroll is not null && !range.Equals(_vpRange))
+        {
+            if (range.CanScroll != _vpRange.CanScroll)
             {
-                if (range.CanScroll != _vpRange.CanScroll)
-                {
-                    return false;
-                }
+                return false;
+            }
 
-                _vpRange = range;
-                for (int k = 0; k < _patchCount; k++)
+            _vpRange = range;
+            for (int k = 0; k < _patchCount; k++)
+            {
+                if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
                 {
-                    if (_patch[k].Kind is PatchViewportKind or PatchFixedKind)
-                    {
-                        _patch[k].Range = range;
-                    }
-                }
-
-                // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
-                if (_boxes.ViewportBars != 0 && !RewriteViewportBars(retained.Damage))
-                {
-                    return false;
+                    _patch[k].Range = range;
                 }
             }
         }
 
-        return true;
+        // The viewport's own bars are sized by the range and are painted last, outside any fragment's span.
+        return _boxes.ViewportBars == 0 || range.Equals(_vbRange) || RewriteViewportBars(retained.Damage);
     }
 
     private bool Patch(RetainedDisplayList retained, LayoutDelta? delta, bool layoutRan, in PaintOptions options, bool mapped)
