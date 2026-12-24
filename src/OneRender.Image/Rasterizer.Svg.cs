@@ -278,12 +278,18 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        // A filtered SVG costs its pixels once for each filter primitive; one the effect budget cannot pay for is not drawn.
+        if (markup.Contains("<filter", StringComparison.Ordinal) && !_budget.TryCharge(pw * ph, EffectBudget.SvgPrimitive * (long)EffectBudget.Primitives(markup), _diagnostics))
+        {
+            return;
+        }
+
         try
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
+            Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
             {

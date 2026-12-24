@@ -23,8 +23,16 @@ internal sealed partial class Rasterizer
     private const long MaxProjectedPixels = 1L << 24;
     private float[]? _blurScratch;
 
-    // Fills in the layer part of the saved frame and swaps in a fresh canvas. Returns false when the content has no pixels to show.
-    private bool BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
+    private enum LayerStart
+    {
+        Opened,
+        Nothing,
+        TooMuchWork,
+    }
+
+    // Fills in the layer part of the saved frame and swaps in a fresh canvas. Nothing: the content has no pixels to show.
+    // TooMuchWork: the render's effect budget cannot pay the layer's pixels at the given weight; no frame is saved.
+    private LayerStart BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, long weight, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
     {
         skipTo = it.MatchIndex;
         if (_clip.IsEmpty || _groups >= MaxOpenGroups)
@@ -34,7 +42,7 @@ internal sealed partial class Rasterizer
                 throw new RasterizationException("Groups, filters and masks are nested more than " + MaxOpenGroups + " deep.");
             }
 
-            return false;
+            return LayerStart.Nothing;
         }
 
         float outerDpr = _dpr;
@@ -47,10 +55,15 @@ internal sealed partial class Rasterizer
         _dpr = outerDpr;
         if (region.IsEmpty)
         {
-            return false;
+            return LayerStart.Nothing;
         }
 
         long px = (long)region.Width * region.Height;
+        if (!_budget.TryCharge(px, weight, _diagnostics))
+        {
+            return LayerStart.TooMuchWork;
+        }
+
         if (_layerPixels + px > MaxLayerPixels)
         {
             throw new RasterizationException("Layers would use more than " + MaxLayerPixels + " pixels.");
@@ -89,6 +102,20 @@ internal sealed partial class Rasterizer
 
         // The enclosing clip applies once, when the finished layer is composited; inside only new clips count.
         _clip = default;
+        return LayerStart.Opened;
+    }
+
+    // A scope whose effect is not paid for is drawn straight into the layer around it. The frame only gives its pop something to restore.
+    private void DrawWithoutLayer() => Save(ItemKind.PushClipRect);
+
+    private bool EndWithoutLayer()
+    {
+        if (_sp == 0 || _stack[_sp - 1].Kind != ItemKind.PushClipRect)
+        {
+            return false;
+        }
+
+        Restore();
         return true;
     }
 
@@ -205,9 +232,19 @@ internal sealed partial class Rasterizer
 
     private void PushGroup(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushGroup, false, out _skip))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushGroup, false, EffectBudget.Layer, out _skip);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            // Without the layer a nearly clear group is better left out than drawn opaque over what is under it.
+            if (start == LayerStart.TooMuchWork && it.Opacity >= 0.5f)
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -218,6 +255,11 @@ internal sealed partial class Rasterizer
 
     private void PopGroup()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -233,9 +275,18 @@ internal sealed partial class Rasterizer
 
     private void PushFilter(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushFilter, false, out _skip))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushFilter, false, EffectBudget.FilterWeight(it), out _skip);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            if (start == LayerStart.TooMuchWork && !HidesContent(it))
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -243,10 +294,30 @@ internal sealed partial class Rasterizer
         _stack[_sp - 1].Scale = ScaleOf(_stack[_sp - 1].Ctm);
     }
 
+    // filter: opacity(0) hides what it is on; that must stay hidden when the chain is left out.
+    private static bool HidesContent(in DisplayItem push)
+    {
+        for (int i = 0; i < push.FilterOpCount; i++)
+        {
+            FilterOp op = push.GetFilterOp(i);
+            if (op.Kind == FilterOpKind.Opacity && op.A < 0.5f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static float ScaleOf(in Matrix3x2 m) => MathF.Sqrt(MathF.Abs((m.M11 * m.M22) - (m.M12 * m.M21)));
 
     private void PopFilter()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -257,6 +328,7 @@ internal sealed partial class Rasterizer
             {
                 for (int i = 0; i < n; i++)
                 {
+                    _ct.ThrowIfCancellationRequested();
                     FilterOp op = push.GetFilterOp(i);
                     px = op.Kind == FilterOpKind.Url
                         ? ApplySvgFilter(px, in f, in push, i)
@@ -361,31 +433,38 @@ internal sealed partial class Rasterizer
 
         int n = it.FilterOpCount;
         float scale = ScaleOf(_ctm);
-        float margin = 0f;
-        for (int i = 0; i < n; i++)
-        {
-            FilterOp op = it.GetFilterOp(i);
-            margin += op.Kind == FilterOpKind.Blur ? 3f * op.A * scale : op.Kind == FilterOpKind.DropShadow ? 3f * op.C * scale : 0f;
-        }
 
         // Filter Effects 2 §2: the input is the backdrop clipped to the border box; what a blur reaches beyond it is the mirrored edge
         // (see BlurMirrored), not the content around the box.
-        _ = margin;
         RectF dev = it.Rect.Transform(_ctm);
-        int m = 0;
-        long x0 = Math.Max((long)Math.Floor(dev.X) - m, 0), y0 = Math.Max((long)Math.Floor(dev.Y) - m, 0);
-        long x1 = Math.Min((long)Math.Ceiling(dev.Right) + m, _width), y1 = Math.Min((long)Math.Ceiling(dev.Bottom) + m, _height);
+        long x0 = Math.Max((long)Math.Floor(dev.X), 0), y0 = Math.Max((long)Math.Floor(dev.Y), 0);
+        long x1 = Math.Min((long)Math.Ceiling(dev.Right), _width), y1 = Math.Min((long)Math.Ceiling(dev.Bottom), _height);
         if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > MaxLayerPixels)
         {
             return;
         }
 
         var region = new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
+        if (!_budget.TryCharge(BackdropWork(in it, region, scale), 1, _diagnostics))
+        {
+            return; // the box is painted over the backdrop as it is
+        }
+
         // The backdrop is what lies below the element's own group, filter and mask scopes (Filter Effects 2 §2), which are open here so
         // that they apply to the result: the layer below them with the layers of the ancestors that only isolate flattened over it.
         int through = it.BackdropThrough;
         float[] px;
-        if (through == 0)
+        Span<int> frames = stackalloc int[8];
+        int found = 0;
+        for (int k = _sp - 1; k >= 0 && found < through && found < frames.Length; k--)
+        {
+            if (_stack[k].Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
+            {
+                frames[found++] = k;
+            }
+        }
+
+        if (found == 0)
         {
             Rgba32[] cur = new Rgba32[region.Width * region.Height];
             _target.CopyTo<Rgba32>(cur, new ImageRect(region.X, region.Y, region.Width, region.Height));
@@ -393,16 +472,6 @@ internal sealed partial class Rasterizer
         }
         else
         {
-            Span<int> frames = stackalloc int[8];
-            int found = 0;
-            for (int k = _sp - 1; k >= 0 && found < through; k--)
-            {
-                if (_stack[k].Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
-                {
-                    frames[found++] = k;
-                }
-            }
-
             // frames[found - 1] is the outermost layer: its parent canvas is the bottom of the backdrop.
             Frame bottom = _stack[frames[found - 1]];
             px = ToFloat(ReadPart(bottom.Target, bottom.Off, bottom.W, bottom.H, region));
@@ -436,13 +505,52 @@ internal sealed partial class Rasterizer
         _target.Fill(brush, shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
     }
 
+    // Reading and writing the region, flattening the layers under it, and the chain; a blur runs over the region padded by its reach.
+    private static long BackdropWork(in DisplayItem it, in RectI region, float scale)
+    {
+        long area = (long)region.Width * region.Height;
+        long work = area * (EffectBudget.FilterLayer + (EffectBudget.MaskLayer * (long)Math.Min(it.BackdropThrough, 8)));
+        for (int i = 0; i < it.FilterOpCount; i++)
+        {
+            FilterOp op = it.GetFilterOp(i);
+            if (op.Kind == FilterOpKind.Blur)
+            {
+                long pad = 2 * (long)Math.Ceiling(3f * Math.Min(Math.Max(op.A * scale, 0f), MaxSigma));
+                work += (region.Width + pad) * (region.Height + pad) * EffectBudget.Blur;
+            }
+            else
+            {
+                work += area * (op.Kind == FilterOpKind.DropShadow ? EffectBudget.Blur : EffectBudget.ColorOp);
+            }
+        }
+
+        return work;
+    }
+
     // ---------------------------------------------------------------- masks
 
     private void PushMask(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushMask, false, out _skip))
+        // The whole mask is paid for here, one weight for the content and one for each mask layer.
+        long weight = EffectBudget.MaskLayer;
+        for (int j = index + 1; j < it.MatchIndex && _list[j].Kind == ItemKind.PushMaskLayer; j = _list[j].MatchIndex + 1)
         {
-            _next = _skip;
+            weight += EffectBudget.MaskLayer;
+        }
+
+        LayerStart start = BeginLayer(index, it, ItemKind.PushMask, false, weight, out _skip);
+        if (start != LayerStart.Opened)
+        {
+            // The content is drawn unmasked; the mask layers find no mask open and are skipped.
+            if (start == LayerStart.TooMuchWork)
+            {
+                DrawWithoutLayer();
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -516,6 +624,11 @@ internal sealed partial class Rasterizer
 
     private void PopMask()
     {
+        if (EndWithoutLayer())
+        {
+            return;
+        }
+
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -627,9 +740,20 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip, planeDpr, in toPlane))
+        LayerStart start = BeginLayer(index, it, ItemKind.PushTransform3D, true, EffectBudget.Projection, out _skip, planeDpr, in toPlane);
+        if (start != LayerStart.Opened)
         {
-            _next = _skip;
+            if (start == LayerStart.TooMuchWork)
+            {
+                // Drawn directly through the matrix, without the plane of its own.
+                Save(ItemKind.PushTransform);
+                _ctm = device;
+            }
+            else
+            {
+                _next = _skip;
+            }
+
             return;
         }
 
@@ -638,7 +762,7 @@ internal sealed partial class Rasterizer
 
     private void PushProjection(int index, in DisplayItem it)
     {
-        if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip))
+        if (BeginLayer(index, it, ItemKind.PushTransform3D, true, EffectBudget.Projection, out _skip) != LayerStart.Opened)
         {
             _next = _skip;
             return;
@@ -939,7 +1063,7 @@ internal sealed partial class Rasterizer
                 image = image.Resize(w, h, OneImage.Fit.Stretch);
             }
 
-            return ToFloat(image.ToArray<Rgba32>());
+            return ToFloat(image.ToArray<Rgba32>(0, _ct));
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
@@ -1012,6 +1136,7 @@ internal sealed partial class Rasterizer
         float[] sh = new float[px.Length];
         for (int y = 0; y < h; y++)
         {
+            _ct.ThrowIfCancellationRequested();
             int sy = y - dy;
             if (sy < 0 || sy >= h)
             {

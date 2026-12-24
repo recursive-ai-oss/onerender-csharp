@@ -66,6 +66,21 @@ public sealed class HtmlRenderOptions
     /// unknown inline element and its fallback content is shown.
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>
+    /// The most work the render may spend on effects (filters, shadows, masks, layers), as <see cref="RasterOptions.MaxEffectWork"/>
+    /// describes. Effects beyond it are not applied. Default <see cref="RasterOptions.DefaultMaxEffectWork"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public long MaxEffectWork
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = RasterOptions.DefaultMaxEffectWork;
 }
 
 /// <summary>
@@ -123,6 +138,6 @@ public static class HtmlRender
         page.Paint(list, null, cancellationToken);
         int w = (int)Math.Ceiling(options.Width * options.DevicePixelRatio);
         int h = (int)Math.Ceiling(options.Height * options.DevicePixelRatio);
-        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog }, cancellationToken);
+        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog, MaxEffectWork = options.MaxEffectWork }, cancellationToken);
     }
 }

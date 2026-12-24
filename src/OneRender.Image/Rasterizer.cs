@@ -25,6 +25,12 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
     private readonly CancellationToken _ct;
+    private readonly EffectBudget _budget;
+
+    // Plain painting is free up to this many times the pixels drawn into; large fills beyond that are work like an effect's.
+    private const int FreePaintLayers = 64;
+    private readonly long _largePaint;
+    private long _freePaint;
     private readonly int _surfaceW;
     private readonly int _surfaceH;
     private int _width;
@@ -113,6 +119,9 @@ internal sealed partial class Rasterizer : IDisposable
         _options = options;
         _diagnostics = options.Diagnostics;
         _ct = ct;
+        _budget = options.Budget ?? EffectBudget.ForPicture(options.MaxEffectWork, (long)width * height);
+        _freePaint = FreePaintLayers * (long)_width * _height;
+        _largePaint = (long)_width * _height / 64;
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
@@ -285,7 +294,7 @@ internal sealed partial class Rasterizer : IDisposable
             switch (it.Kind)
             {
                 case ItemKind.FillRect:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         RectF r = it.Rect;
                         Brush b = MakeBrush(it);
@@ -294,7 +303,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.FillRoundedRect:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         Brush b = MakeBrush(it);
                         DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
@@ -302,7 +311,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.FillPath:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         Brush b = MakeBrush(it);
                         DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
@@ -324,7 +333,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.Image:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         DrawImage(it);
                     }
@@ -434,7 +443,7 @@ internal sealed partial class Rasterizer : IDisposable
 
                     break;
                 case ItemKind.SvgImage:
-                    if (Visible(it))
+                    if (Visible(it) && PayForPaint(it))
                     {
                         DrawSvg(it);
                     }
@@ -500,6 +509,33 @@ internal sealed partial class Rasterizer : IDisposable
         RectF b = replaced ? moved : _plane || _in3D ? it.LayerBounds : it.RootBounds;
         b = _plane ? b.Transform(_planeInv) : b;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
+    }
+
+    // Thousands of large fills stacked on one another cost as much as any effect. Small ones are never counted, and a page
+    // would need more than FreePaintLayers full layers before a large one is.
+    private bool PayForPaint(in DisplayItem it)
+    {
+        RectF b = it.RootBounds;
+        if (!_plane && !_in3D)
+        {
+            b = RectF.Intersect(b, _visible);
+        }
+
+        long area = b.IsEmpty ? 0 : (long)Math.Min((double)b.Width * b.Height * _dpr * _dpr, (double)_width * _height);
+        if (area <= _largePaint)
+        {
+            return true;
+        }
+
+        if (area <= _freePaint)
+        {
+            _freePaint -= area;
+            return true;
+        }
+
+        long over = area - _freePaint;
+        _freePaint = 0;
+        return _budget.TryCharge(over, 1, _diagnostics);
     }
 
     private static Rgba32 ToRgba(in PaintColor c) =>
@@ -833,7 +869,12 @@ internal sealed partial class Rasterizer : IDisposable
             }
 
             Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
-            byte[] mask = BlurredMask(region, sigma, white: false, path, null, _ctm);
+            if (!PayForBlurredShape(region))
+            {
+                return;
+            }
+
+            byte[] mask = BlurredMask(region, sigma, white: false, path, _ctm);
             FillMask(run.Color, mask, region, clip);
             return;
         }
