@@ -734,7 +734,7 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderTransform(pi))
+            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderFixedContainingBlock(pi))
             {
                 PlaceFixed(pi, c, r, cTop);
                 return;
@@ -1284,13 +1284,19 @@ internal sealed partial class Fragmenter
         return last;
     }
 
-    private bool UnderTransform(int pi)
+    // CSS Transforms 1 §3, Filter Effects 1 §5 and Containment 2 §3.3: under such an ancestor a fixed box is placed against that ancestor
+    // like an absolute one, so it is neither repeated on every page nor free of the ancestor's clip. Filters on the root are excepted.
+    private bool UnderFixedContainingBlock(int pi)
     {
         for (int fi = pi; fi >= 1; fi--)
         {
-            if (_af[fi].Src >= 0 && _boxes.Make(_t.BoxOf(_af[fi].Src)).Values.CreatesTransformContext)
+            if (_af[fi].Src >= 0)
             {
-                return true;
+                ref readonly ComputedValues v = ref _boxes.Make(_t.BoxOf(_af[fi].Src)).Values;
+                if (v.CreatesTransformContext || (fi > 1 && v.CreatesFilterContainingBlock))
+                {
+                    return true;
+                }
             }
         }
 

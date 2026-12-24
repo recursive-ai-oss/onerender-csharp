@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- In print, a fixed box inside an element with paint or layout containment or a filter stays in that element, as on screen, instead of being placed at the top of every page.
 - A full screen video, canvas, image, frame or other replaced element has its `::backdrop`, so the page no longer shows around its content.
 - The `select` event of a text field that Tab moves into runs from `DispatchQueuedEvents` after the key down, when a host calls it there, instead of waiting for the key up.
 - Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.

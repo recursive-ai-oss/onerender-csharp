@@ -133,6 +133,25 @@ public sealed class PagedClippingTests
         Assert.False(pages[0].Red);
     }
 
+    // Paint and layout containment, a filter or a transform make the ancestor the containing block of a fixed box, which then lies in
+    // the flow with it: from the top of the box to its end, not at the top of every page.
+    [Theory]
+    [InlineData("contain:paint")]
+    [InlineData("transform:translate(0);overflow:hidden")]
+    [InlineData("filter:opacity(1);overflow:hidden")]
+    [InlineData("contain:layout;overflow:hidden")]
+    public void AFixedBoxInItsContainingAncestorFollowsItAcrossPages(string style)
+    {
+        List<(bool Red, int LastRedRow)> pages = Render(Head + "<div style='height:300px;" + style + "'><div style='position:fixed;top:0;left:0;width:100%;height:900px;background:#f00'></div></div><div style='height:600px'></div>");
+        Assert.Equal((true, 199), pages[0]);
+        Assert.Equal((true, 199), pages[1]);
+        Assert.Equal((true, 49), pages[2]);
+        for (int i = 3; i < pages.Count; i++)
+        {
+            Assert.False(pages[i].Red, $"red on page {i + 1}");
+        }
+    }
+
     // A shape or rectangle given in lengths is the whole box's, so it ends where the box does and not a box's height into each page.
     [Theory]
     [InlineData("clip-path:polygon(0 0,300px 0,300px 300px,0 300px)")]
