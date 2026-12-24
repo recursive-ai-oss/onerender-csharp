@@ -1,6 +1,7 @@
 using System.Linq;
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
@@ -70,6 +71,8 @@ public class DisplayToggleTests
         throw new InvalidOperationException("no element " + id);
     }
 
+    private static void Point(InteractivePage p, double x, double y) => p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = x, Y = y });
+
     private static void AssertSame(InteractivePage p, InteractivePage fresh, string where)
     {
         string[] a = p.Page.Boxes.Dump().Split('\n').Concat(p.Page.Fragments.Dump().Split('\n')).ToArray();
@@ -115,12 +118,13 @@ public class DisplayToggleTests
         }
     }
 
-    // Where a menu's items could move the numbers of another list the page is built again; either way it shows what a fresh page shows.
+    // A menu that is a list of its own moves no number outside it.
     [Fact]
-    public void MenusOnAPageWithNumberedListsEqualAFreshPage()
+    public void MenusOnAPageWithNumberedListsAreBuiltAloneAndEqualAFreshPage()
     {
         MutableDocument md = Parse(0, numbered: true);
         InteractivePage p = Make(md);
+        HtmlPage page = p.Page;
         var rng = new Random(4);
         int on = 0;
         for (int step = 0; step < 30; step++)
@@ -129,6 +133,7 @@ public class DisplayToggleTests
             on ^= 1 << n;
             Find(md, "t" + n).Checked = (on & (1 << n)) != 0;
             p.Flush();
+            Assert.True(ReferenceEquals(page, p.Page), $"step {step}: menu {n} built the page again");
             AssertSame(p, Make(Parse(on, numbered: true)), $"step {step} menu {n}");
         }
     }
@@ -152,10 +157,100 @@ public class DisplayToggleTests
         Find(md, "a").Checked = true;
         p.Flush();
         Assert.Same(page, p.Page);
+        Assert.Equal(25, p.Layout.ScrollTop(p.NodeOf(Find(md, "ma"))));
         Assert.Equal(Find(md, "in"), p.MutableNodeOf(p.FocusedElement));
         Find(md, "b").Checked = false;
         p.Flush();
         Assert.Same(page, p.Page);
+    }
+
+    // Changes of display that make other boxes, by a control's state, by a class set from script, and under the pointer.
+    [Theory]
+    [InlineData("block", "none")]
+    [InlineData("block", "list-item")]
+    [InlineData("block", "contents")]
+    [InlineData("none", "contents")]
+    [InlineData("none", "list-item")]
+    [InlineData("flex", "inline")]
+    [InlineData("block", "block;content-visibility:hidden")]
+    public void OtherDisplayChangesAreBuiltAloneAndEqualAFreshPage(string from, string to)
+    {
+        string style = $"<!DOCTYPE html><style>body{{margin:0;width:300px}}.t{{display:{from};border:1px solid;padding:3px;margin-left:20px}}input:checked~.t,.t.on,.h:hover .t{{display:{to}}}</style>";
+        string Html(bool check, bool on) =>
+            $"{style}<p>before</p><div><input type=checkbox{(check ? " checked" : "")}><div class='t{(on ? " on" : "")}' id=a><p>one</p> two <b>three</b></div><p>after</p></div><div class=h id=h><p id=over>over</p><div class=t><span>x</span> y</div></div><p>end</p>";
+        MutableDocument md = MutableDocument.Parse(Html(false, false));
+        InteractivePage p = Make(md);
+        HtmlPage page = p.Page;
+        MutableNode box = Find(md, "a"), input = box.PreviousSibling;
+        for (int i = 0; i < 4; i++)
+        {
+            bool set = i % 2 == 0;
+            input.Checked = set;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(set, false))), $"checkbox {i}");
+            Assert.True(ReferenceEquals(page, p.Page), $"checkbox {i} built the page again {p.LastMutationRebuildReason}");
+            input.Checked = false;
+            box.SetAttribute("class", set ? "t on" : "t");
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(false, set))), $"class {i}");
+            Assert.True(ReferenceEquals(page, p.Page), $"class {i} built the page again {p.LastMutationRebuildReason}");
+            box.SetAttribute("class", "t");
+            p.Flush();
+        }
+
+        Rect over = p.GetBoundingClientRect(Find(md, "over"));
+        for (int i = 0; i < 4; i++)
+        {
+            Point(p, i % 2 == 0 ? over.X + 2 : 290, i % 2 == 0 ? over.Y + 2 : 2);
+            p.Flush();
+            InteractivePage fresh = Make(MutableDocument.Parse(Html(false, false)));
+            Point(fresh, i % 2 == 0 ? over.X + 2 : 290, i % 2 == 0 ? over.Y + 2 : 2);
+            AssertSame(p, fresh, $"hover {i}");
+            Assert.True(ReferenceEquals(page, p.Page), $"hover {i} built the page again {p.LastMutationRebuildReason}");
+        }
+
+        Assert.Same(page, p.Page);
+        Assert.Equal(0, p.MutationRebuildCount);
+    }
+
+    // What a menu can hold or be reached by: whether or not the page takes it in place, it shows what a fresh page shows.
+    [Theory]
+    [InlineData("body{counter-reset:n}li{counter-increment:n}li::before{content:counter(n)}p::after{content:counter(n)}", "<ul><li>a</li><li>b</li></ul>")]
+    [InlineData("p::first-letter{font-size:200%}.m::first-line{color:red}", "<p>Words in a menu</p>")]
+    [InlineData("iframe{width:80px;height:30px}", "<iframe srcdoc='<p>inside</p>'></iframe>")]
+    [InlineData("a:hover::before,input:checked~.m a::before{content:'> '}input:checked~label::after{content:'open'}", "<a href=#>item</a></ul><label>menu</label><ul>")]
+    [InlineData(".m{overflow:auto;height:20px}", "<textarea>text</textarea><select><option>one</select><fieldset><legend>l</legend>f</fieldset><table><tr><td>c</table>")]
+    public void WhatAMenuHoldsEqualsAFreshPage(string style, string content)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>.m{{display:none}}input:checked~.m{{display:block}}{style}</style><p>Before</p><div><input type=checkbox{(on ? " checked" : "")}><ul class=m>{content}</ul></div><p>After</p><ul><li>z</li></ul>";
+        MutableDocument md = MutableDocument.Parse(Html(false).Replace("<input ", "<input id=c ", StringComparison.Ordinal));
+        InteractivePage p = Make(md);
+        for (int i = 0; i < 4; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+    }
+
+    [Fact]
+    public void AnAnimationStartsWhenItsElementAppears()
+    {
+        const string html = "<!DOCTYPE html><style>body{margin:0}@keyframes k{from{margin-left:0}to{margin-left:100px}}.m{display:none;width:10px;animation:k 1s linear forwards}" +
+            "input:checked~.m{display:block}</style><input type=checkbox id=c><div class=m id=x>m</div>";
+        MutableDocument md = MutableDocument.Parse(html);
+        InteractivePage p = Make(md);
+        for (int i = 0; i < 2; i++)
+        {
+            Find(md, "c").Checked = true;
+            p.Flush();
+            p.Advance((i * 2000) + 500);
+            Assert.Equal(50, p.GetBoundingClientRect(Find(md, "x")).X, 3);
+            Find(md, "c").Checked = false;
+            p.Flush();
+            p.Advance((i * 2000) + 2000);
+        }
     }
 
     [Fact]

@@ -184,16 +184,14 @@ public sealed partial class HtmlPage
             }
 
             int node = st.PendingNode(k);
-            DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents
-                || (QuotesChanged(st, node) && !(_recount |= _front.CanRecount)) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
+            if ((QuotesChanged(st, node) && !(_recount |= _front.CanRecount)) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
             {
                 return false;
             }
 
             // A box that comes, goes or is made differently changes which nodes exist: the element alone is built again.
             // The text boxes of an element that goes or comes are built again with it.
-            if (BoxesMadeAnew(st, node) && !(containerPass && st.KindOf(node) == (byte)StyledNodeKind.Text && DisplayCameOrWent(st, st.ParentOf(node))))
+            if (BoxesMadeAnew(st, node) && !(st.KindOf(node) == (byte)StyledNodeKind.Text && st.ParentOf(node) is var holder and >= 0 && BoxesMadeAnew(st, holder)))
             {
                 if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || (!unshown && Motion?.NeedsRebuildToToggle(st, node) == true))
                 {
@@ -246,9 +244,6 @@ public sealed partial class HtmlPage
 
         return false;
     }
-
-    private static bool DisplayCameOrWent(StyledTree st, int node) =>
-        node >= 0 && st.Styles[st.OldStyleOf(node)].Display.IsNone != st.Styles[st.StyleOf(node)].Display.IsNone;
 
     /// <summary>
     /// Restyles only the given scroll parts (buttons, groups, markers) in place after their state (<c>:disabled</c>, <c>:target-current</c>) changed:
