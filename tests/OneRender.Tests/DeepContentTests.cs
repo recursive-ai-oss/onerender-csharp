@@ -70,7 +70,7 @@ public class DeepContentTests
         byte[] roomy = [], deep = [];
         OnThread(32 * 1024, () => roomy = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 300, Height = 200 }).Pixels.AsSpan().ToArray());
         var engine = new BlockLayoutEngine();
-        OnThread(1536, () => Deeper(1100, () => deep = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 300, Height = 200, Layout = engine }).Pixels.AsSpan().ToArray()));
+        OnThread(1536, () => Deeper(1320, () => deep = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 300, Height = 200, Layout = engine }).Pixels.AsSpan().ToArray()));
         Assert.Equal(roomy, deep);
     }
 
@@ -82,7 +82,7 @@ public class DeepContentTests
         var engine = new BlockLayoutEngine();
         OnThread(32 * 1024, () => HtmlRender.ToImage(html, new HtmlRenderOptions { Layout = engine }));
         Assert.Equal(0, engine.Relay.ThreadsStarted);
-        OnThread(1536, () => Deeper(1200, () => HtmlRender.ToImage(html, new HtmlRenderOptions { Layout = engine })));
+        OnThread(1536, () => Deeper(1320, () => HtmlRender.ToImage(html, new HtmlRenderOptions { Layout = engine })));
         Assert.InRange(engine.Relay.ThreadsStarted, 1, 4);
     }
 
@@ -92,7 +92,7 @@ public class DeepContentTests
         var engine = new BlockLayoutEngine();
         engine.Relay.ThreadsUnavailable = true;
         var page = default(HtmlPage);
-        OnThread(1536, () => Deeper(1200, () =>
+        OnThread(1536, () => Deeper(1320, () =>
             page = HtmlPage.Create(Nest("<div style='display:inline-block'>", "</div>", 100), new HtmlPageOptions(FontProviders.CreateDefault()) { Layout = engine })));
         Assert.Contains(page!.Styled.Diagnostics.Items, d => d.Kind == DiagnosticKind.LimitExceeded && d.Message.Contains("stack", StringComparison.Ordinal));
     }
