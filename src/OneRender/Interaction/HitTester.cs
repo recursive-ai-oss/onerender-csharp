@@ -896,9 +896,13 @@ public sealed class HitTester
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
             int p = _tree.ParentOf(f);
             int context = p < 0 ? f : _context[p];
-            if (IsTopLayer(f) || EscapesClippedContext(f, context))
+            if (IsTopLayer(f))
             {
                 context = 0;
+            }
+            else if (ClipEscape(f) is var escape and >= 0)
+            {
+                context = _context[_tree.ParentOf(escape)];
             }
 
             AddEntry(context, z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive), f);
@@ -1213,16 +1217,23 @@ public sealed class HitTester
         return v.Control == Forms.ControlKind.SelectPopup ? Style.TopLayerRank.Popup : v.TopLayerOrder;
     }
 
-    // CSS Position 3 §3: the overflow clip of a scroller above the stacking context of a fixed box does not clip it (its containing block is
-    // the viewport), so it takes part in the root context, as the painter does.
-    private bool EscapesClippedContext(int f, int context)
+    // As the painter does: a fixed box that a clip above its stacking context must not cut stands beside the outermost clipped context, at
+    // that context's z-order. Returns that context, or -1 for a box that stays.
+    private int ClipEscape(int f)
     {
-        if (context <= 0 || (_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
+        if ((_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
         {
-            return false;
+            return -1;
         }
 
-        bool clipped = false;
+        int parent = _tree.ParentOf(f);
+        int context = parent < 0 ? -1 : _context[parent];
+        if (context <= 0)
+        {
+            return -1;
+        }
+
+        int below = context, target = -1;
         for (int a = context, steps = 0; a > 0 && steps < 4096; a = _tree.ParentOf(a), steps++)
         {
             if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
@@ -1233,13 +1244,29 @@ public sealed class HitTester
             ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
             if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
             {
-                return false;
+                return -1;
             }
 
-            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+            if ((_flags[a] & FlagStacking) != 0)
+            {
+                below = a;
+            }
+
+            if ((_flags[a] & (FlagClips | FlagScroller)) != 0)
+            {
+                target = below;
+            }
         }
 
-        return clipped;
+        return target;
+    }
+
+    private int StackZOf(int context)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(context)).Values;
+        int parentBox = _tree.BoxOf(_tree.ParentOf(context));
+        bool applies = v.Position != PositionKind.Static || (parentBox >= 0 && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid);
+        return applies && !v.ZIndexAuto ? v.ZIndex : 0;
     }
 
     private bool IsEffect(int f) =>
@@ -1255,6 +1282,11 @@ public sealed class HitTester
 
         uint order = (uint)_sortCount;
         int rank = TopLayerRankOf(fragment);
+        if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
+        {
+            z = StackZOf(escape);
+        }
+
         if (rank > 0)
         {
             // The top layer sorts after every z-index, by its own ranking and then tree order.
