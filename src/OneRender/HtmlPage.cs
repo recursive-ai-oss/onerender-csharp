@@ -105,6 +105,9 @@ public sealed class HtmlPageOptions
     // Paged output of a document whose root is vertical cuts the root's flow in its own frame, so the layout leaves the root unturned.
     internal bool DeferRootFlowMap { get; init; }
 
+    // Tests set it to have the reference an in-place pass over new container sizes is compared with.
+    internal bool BuildAgainForContainers { get; init; }
+
     // Paged output whose pages differ in width: per box index, how much wider or narrower than the layout width the page a box starts on is.
     internal double[]? PageWidthDeltas { get; set; }
 
@@ -701,7 +704,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             cancellationToken.ThrowIfCancellationRequested();
             page.AddUnmatchedContainers(styles.Context.ContainerSizes);
             styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
-            if (page.CanSettleContainersInPlace(motion) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken))
+            if (!options.BuildAgainForContainers && page.CanSettleContainersInPlace(motion, previous) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken))
             {
                 page.ContainerStyles = styles;
                 continue;

@@ -20,21 +20,35 @@ public sealed partial class HtmlPage
         "direction", "writing-mode", "contain", "content-visibility", "quotes",
     ];
 
-    private static readonly string[] s_motion = ["animation-name", "transition-duration", "transition-delay", "transition-property"];
+    private static readonly string[] s_motion = ["animation-name"];
 
     private IReadOnlyList<StyleSheetInfo>? _containerRuleScan;
     private bool _containerRulesReachPseudos, _sheetsCount;
 
-    /// <summary>True when the first build may take the container sizes in place: no animation or transition that a second style could start or move.</summary>
-    private bool CanSettleContainersInPlace(Animation.AnimationController? motion) =>
-        CanRestyleInPlace && (motion is null || (motion.ElementCount == 0 && !AnyMotionConfigured(Styled)));
+    // Whether the first build may take the container sizes in place. A page not yet shown has no earlier style for a transition to start
+    // from, so declared transitions do not matter; declared animations do, since what a query shows or hides starts and stops them.
+    private bool CanSettleContainersInPlace(Animation.AnimationController? motion, StyledTree? previous) =>
+        CanRestyleInPlace && (motion is null || (previous is null && motion.ElementCount == 0 && !AnyAnimationNamed(Styled)));
+
+    private static bool AnyAnimationNamed(StyledTree st)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && st.Styles[st.StyleOf(i)].HasAnimations)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// Shows <paramref name="styles"/>, which differ from the ones on the page by their container sizes only. False when the page has to be
     /// built again; it may then be partly restyled and must not be shown.
     /// </summary>
     /// <param name="styles">The cascade under the new sizes, made from the one the page shows.</param>
-    /// <param name="firstLoad">The page was never shown, so a change of the animation properties must not start anything from its styles.</param>
+    /// <param name="firstLoad">The page was never shown: no transition starts from the styles it has, and an animation a query names builds it again.</param>
     /// <param name="now">The animation clock in ms.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
     internal bool TryRestyleForContainers(DocumentStyles styles, bool firstLoad, double now, CancellationToken cancellationToken)
@@ -68,7 +82,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (!TryRestyle(new StyleSource(styles), changed, false, cancellationToken, now, containerPass: true))
+        if (!TryRestyle(new StyleSource(styles), changed, false, cancellationToken, now, containerPass: true, unshown: firstLoad))
         {
             return false;
         }

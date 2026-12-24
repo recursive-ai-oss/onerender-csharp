@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false)
     {
         if (all || edit)
         {
@@ -137,7 +137,7 @@ public sealed partial class HtmlPage
         // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
         // than compared; the walk over the styles and the cascade are still skipped. This comes before anything below gives up on the page in place:
         // the full build that follows compares against this tree, whose styles are already the new ones, so a transition not started here is lost.
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        if (!unshown && Motion is { } motion && motion.RecalcPending(st, now, styles))
         {
             _updater.InvalidateBoxes();
         }
@@ -161,7 +161,7 @@ public sealed partial class HtmlPage
             // The text boxes of an element that goes or comes are built again with it.
             if (BoxesMadeAnew(st, node) && !(containerPass && st.KindOf(node) == (byte)StyledNodeKind.Text && DisplayCameOrWent(st, st.ParentOf(node))))
             {
-                if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || Motion?.NeedsRebuildToToggle(st, node) == true)
+                if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || (!unshown && Motion?.NeedsRebuildToToggle(st, node) == true))
                 {
                     return false;
                 }

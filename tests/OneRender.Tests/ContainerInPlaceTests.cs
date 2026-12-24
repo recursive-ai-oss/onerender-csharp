@@ -38,6 +38,9 @@ public class ContainerInPlaceTests
         "@container (min-width:150px){.s{display:list-item}}",
         "@container (min-width:150px){.q{transition:color 1s;color:green}}",
         "@container (min-width:150px){li{direction:rtl}}",
+        ".q{transition:color 1s,width 1s}@container (min-width:150px){.q{color:green;width:50px}}",
+        "@keyframes k{from{width:10px}to{width:30px}}@container (max-width:149px){.s{animation:k 1s both}}",
+        ".h{animation:k 1s both}@keyframes k{from{margin-left:3px}to{margin-left:9px}}",
     ];
 
     private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 600 };
@@ -69,11 +72,14 @@ public class ContainerInPlaceTests
         return result;
     }
 
-    // A page that is never restyled is built again for every pass, so it says what the others must show.
+    // The reference is built again for every pass over new container sizes.
     private static void AssertSameAsBuiltAgain(InteractivePage p, MutableDocument md, string where)
     {
         p.Flush();
-        HtmlPage built = HtmlPage.Create(md.Snapshot().Document, Options());
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 600, BuildAgainForContainers = true };
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options);
+        fresh.Advance(p.AnimationTime);
+        HtmlPage built = fresh.Page;
         Assert.Equal(0, built.ContainerPassesInPlace);
         List<string> a = Picture(p.Page), b = Picture(built);
         int n = 0;
@@ -94,6 +100,20 @@ public class ContainerInPlaceTests
         AssertSameAsBuiltAgain(p, md, "first load");
     }
 
+    // Transitions are declared on many pages; before the page is shown there is nothing for one to start from.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(12)]
+    public void TheFirstLoadIsTakenInPlaceWithTransitionsDeclaredAndStartsNone(int extra)
+    {
+        MutableDocument md = MutableDocument.Parse(Html(extra, Body));
+        InteractivePage p = InteractivePage.Create(md, Options());
+        Assert.True(p.Page.ContainerPassesInPlace > 0);
+        AssertSameAsBuiltAgain(p, md, "first load");
+        p.Advance(500);
+        AssertSameAsBuiltAgain(p, md, "half way through a transition that must not run");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -107,6 +127,9 @@ public class ContainerInPlaceTests
     [InlineData(9)]
     [InlineData(10)]
     [InlineData(11)]
+    [InlineData(12)]
+    [InlineData(13)]
+    [InlineData(14)]
     public void RandomChangesEqualAPageBuiltAgain(int extra)
     {
         var rng = new Random(1000 + extra);
@@ -131,7 +154,7 @@ public class ContainerInPlaceTests
                 log.Add(id + " " + name);
 
                 // A transition a change starts is still running on the page and not on a new one.
-                if (extra != 10)
+                if (extra is not (10 or 12 or 13 or 14))
                 {
                     AssertSameAsBuiltAgain(p, md, "rules " + extra + " round " + round + " after " + string.Join(", ", log));
                 }
