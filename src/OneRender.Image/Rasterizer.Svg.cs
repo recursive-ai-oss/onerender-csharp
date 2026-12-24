@@ -278,6 +278,12 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        // A filtered SVG costs its pixels once for each filter primitive; one the effect budget cannot pay for is not drawn.
+        if (markup.Contains("<filter", StringComparison.Ordinal) && !_budget.TryCharge(pw * ph, EffectBudget.SvgPrimitive * (long)EffectBudget.Primitives(markup), _diagnostics))
+        {
+            return;
+        }
+
         try
         {
             if (_svgWork.Fit(markup, dst.Width, dst.Height, _diagnostics) is not { } fitted)
@@ -319,7 +325,14 @@ internal static class SvgRaster
     /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
-    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct)
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale) =>
+        Render(markup, width, height, color, scale, default(CancellationToken));
+
+    // The renderer works when its pixels are asked for, and notices the token then.
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken) =>
+        Render(markup, width, height, color, scale, new SvgWork(SvgWork.Default), null, cancellationToken);
+
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))

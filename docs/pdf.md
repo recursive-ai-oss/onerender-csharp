@@ -9,7 +9,7 @@ The backend turns the retained display list (`display-list.md`, format 1.2) into
 | Low level | `DisplayListPdfWriter(Stream, PdfOutputOptions?, IImageResolver?)`, `AddPage(list, PdfPageSetup[, RectF region])`, `Finish()`, `Diagnostics`, `PageCount` | one list, any number of pages, each page a region of the list in CSS px |
 | Happy path | `HtmlPdf.ToPdf(html, Stream, HtmlPdfOptions?, ct)` returns `HtmlPdfResult(PageCount, Diagnostics)`; `HtmlPdf.ToPdf(html, options)` returns the bytes | HTML to PDF in one call; the happy path uses only the public low-level pieces (`HtmlPage`, `PageFragmentation`, `Painter`, `DisplayListPdfWriter`) |
 
-`PdfPageSetup` is in CSS px (96 per inch; `A4` and `Letter` have 48 px margins); each edge is at most 14,400 px. `PdfOutputOptions` carries title, author, language, creation date (none by default, so output is deterministic), `Tagged` (default true), `Profile`, `Compress`, `DocumentId`, `RasterDpi` (default 192), `MaxPages` (default 100,000).
+`PdfPageSetup` is in CSS px (96 per inch; `A4` and `Letter` have 48 px margins); each edge is at most 14,400 px. `PdfOutputOptions` carries title, author, language, creation date (none by default, so output is deterministic), `Tagged` (default true), `Profile`, `Compress`, `DocumentId`, `RasterDpi` (default 192), `MaxPages` (default 100,000), `MaxDecodedImageBytes` (default 384 MiB).
 
 With `Profile = None` the file streams: bytes are written as each page is committed and memory does not grow with the page count (the display list and layout of the whole document are of course in memory). With `PdfUA1`, `PdfA2a` or both, OnePdf can only write the XMP metadata when it re-saves a finished document, so the file is built in memory first, then re-saved with the identification; the write fails with `PdfRenderException` listing the rules it breaks if the file is not conforming.
 
@@ -88,6 +88,8 @@ Identity: a tag item's element is `Id >> 16` (the box, the part, the occurrence 
 ## Limits
 
 `PdfPageSetup` edges are 1 to 14,400 px and the margins must leave content (`ArgumentOutOfRangeException`); `MaxPages` fails with `PdfRenderException`; island pixel caps as above; tag nesting as above; clip and transform nesting 21 `q` levels per page and 6 transparency-group forms deep, beyond which the inner ones are flattened with a diagnostic; a document draws at most 262,144 image tiles one by one and 1,024 more for every page (later ones are left out), and an image that repeats more than 4,096 times in one place with tiles under a pixel is stretched once over the area, both with a diagnostic. Only `PdfRenderException`, `ArgumentException` (and its subclasses), `DisplayListException` and `OperationCanceledException` leave the public methods. The `pdf` fuzz target (`fuzz/`) feeds hostile display lists, page sizes and profiles through the writer and checks the file reopens.
+
+`MaxDecodedImageBytes` (default 384 MiB) bounds the decoded image pixels `HtmlPdf` holds; see "Image memory" in `guide.md`. An image too large for it is embedded at a lower resolution, with a `LimitExceeded` diagnostic. Every image is decoded and embedded from its pixels.
 
 ## Known limitation: complex-script text and PDF/UA-1
 

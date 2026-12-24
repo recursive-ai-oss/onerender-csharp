@@ -179,11 +179,11 @@ public class ModalInertTests
         Assert.True(p.RevealHiddenUntilFound(Ix.Id(p, "in1")));
         Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(p, "in1")).Height > 0);
 
-        // Outermost first: the details opens, then the hidden ancestor gets beforematch and loses its attribute.
+        // From the target outward: the hidden ancestor gets beforematch and loses its attribute, then the details around it opens.
         var log = new List<string>();
         p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "h")), "beforematch", e => log.Add("beforematch:" + (p.Layout.GetBoundingClientRect(Ix.Id(p, "in2")).Height > 0)));
         Assert.True(p.RevealHiddenUntilFound(Ix.Id(p, "in2")));
-        Assert.Equal(["beforematch:True"], log);
+        Assert.Equal(["beforematch:False"], log);
         Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(p, "in2")).Height > 0);
     }
 }

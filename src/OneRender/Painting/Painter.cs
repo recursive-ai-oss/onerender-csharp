@@ -1180,6 +1180,18 @@ public sealed partial class Painter
     private void LinkSorted()
     {
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+
+        // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
+        // mostly made in tree order, so ordering each run by index first leaves the insertion sort below almost nothing to move.
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                Array.Sort(_sortFrags, start, end - start);
+                start = end;
+            }
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).

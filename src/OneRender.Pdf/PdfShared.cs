@@ -11,14 +11,16 @@ namespace OneRender.Pdf;
 internal sealed class PdfShared
 {
     private readonly Dictionary<FontFace, PdfCreatedFont?> _fonts = new(ReferenceEqualityComparer.Instance as IEqualityComparer<FontFace>);
-    private readonly Dictionary<int, PdfCreatedImage?> _images = [];
+    private readonly Dictionary<int, (PdfCreatedImage? Image, float ScaleX, float ScaleY)> _images = [];
     private readonly Dictionary<(FontFace Face, int Glyph), PdfCreatedImage?> _glyphImages = [];
+    private bool _saidReduced;
 
     /// <summary>The pictures of blurred box shadows already embedded, so equal shadows share one.</summary>
     internal Dictionary<PageEmitter.ShadowKey, PdfCreatedImage> ShadowImages { get; } = [];
 
     public PdfShared(PdfDocumentWriter writer, PdfOutputOptions options, IImageResolver? images, DiagnosticBag diagnostics)
     {
+        Effects = new OneRender.Image.EffectBudget(options.MaxEffectWork);
         Writer = writer;
         Options = options;
         SvgWork = new SvgWork(options.MaxSvgPathWork);
@@ -68,6 +70,9 @@ internal sealed class PdfShared
 
     /// <summary>Total number of embedded raster-island pixels, to bound a hostile document that is all filters.</summary>
     public long IslandPixels { get; set; }
+
+    /// <summary>The work the document may still spend on effects computed as pictures.</summary>
+    public OneRender.Image.EffectBudget Effects { get; }
 
     public const long MaxIslandPixels = 400_000_000;
 
@@ -142,22 +147,46 @@ internal sealed class PdfShared
         return image;
     }
 
-    public PdfCreatedImage? ImageFor(ImageHandle handle)
+    /// <summary>The embedded image of a handle, and how much smaller it is than the image in each direction.</summary>
+    public (PdfCreatedImage? Image, float ScaleX, float ScaleY) ImageFor(ImageHandle handle, CancellationToken cancellationToken)
     {
-        if (_images.TryGetValue(handle.Value, out PdfCreatedImage? image))
+        if (_images.TryGetValue(handle.Value, out (PdfCreatedImage? Image, float ScaleX, float ScaleY) known))
         {
-            return image;
+            return known;
         }
 
-        RgbaImage? pixels = Images?.Resolve(handle);
-        image = pixels is null ? null : Embed(pixels);
-        if (image is null)
+        cancellationToken.ThrowIfCancellationRequested();
+        RgbaImage? pixels;
+        float scaleX = 1f, scaleY = 1f;
+        bool refused = false;
+        if (Images is ImageStore store)
+        {
+            pixels = store.Resolve(handle, out scaleX, out scaleY, cancellationToken);
+            refused = pixels is null && scaleX == 0f;
+            if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
+            {
+                _saidReduced = true;
+                Diagnostics.Add(DiagnosticKind.LimitExceeded, "an image is too large for the decoded-image limit and is embedded at a lower resolution");
+            }
+        }
+        else
+        {
+            pixels = Images?.Resolve(handle);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        PdfCreatedImage? image = pixels is null ? null : Embed(pixels);
+        if (refused)
+        {
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
+        }
+        else if (image is null)
         {
             Diagnostics.Add(DiagnosticKind.MissingResource, "image " + handle.Value + " was not supplied; it is not drawn");
         }
 
-        _images[handle.Value] = image;
-        return image;
+        _images[handle.Value] = (image, scaleX, scaleY);
+        return (image, scaleX, scaleY);
     }
 
     /// <summary>Embeds a picture of one colour with the given coverage as its alpha channel (a blurred shadow).</summary>
