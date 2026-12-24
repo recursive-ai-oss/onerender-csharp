@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Threading;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Style;
@@ -52,8 +53,13 @@ public sealed class StyleTable
 
     private const int MinReclaimGap = 1024;
 
-    /// <summary>Counts the resets of any table; caches keyed by style row drop their entries when it changes.</summary>
-    internal static int ResetGeneration { get; private set; }
+    private static long s_generations;
+
+    /// <summary>
+    /// Changes when a row of this table may come to name another style (a reset, or rows freed for reuse); caches keyed by style row drop
+    /// their entries when it does. No two tables ever have the same value, and what one table does leaves every other table's value alone.
+    /// </summary>
+    internal long Generation { get; private set; } = Interlocked.Increment(ref s_generations);
 
     /// <summary>Counts the resets of this table. A style id obtained before a reset names no row any more.</summary>
     internal int Resets { get; private set; }
@@ -252,7 +258,7 @@ public sealed class StyleTable
     /// <summary>Drops every cached style. Handles obtained before the call must not be used afterwards.</summary>
     public void Reset()
     {
-        ResetGeneration++;
+        Generation = Interlocked.Increment(ref s_generations);
         Resets++;
         _intern.Clear();
         _bySource.Clear();
@@ -652,7 +658,7 @@ public sealed class StyleTable
         int freed = before - live;
         if (freed > 0)
         {
-            ResetGeneration++;
+            Generation = Interlocked.Increment(ref s_generations);
             _reclaims++;
         }
 
