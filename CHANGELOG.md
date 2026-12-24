@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
