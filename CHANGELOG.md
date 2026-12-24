@@ -12,6 +12,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
+- A PDF no longer draws what is wider than its page again on later pages.
+- `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
+- The engine no longer reads the machine's clock.
+- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
 - Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
 - PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
 - Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
@@ -29,7 +34,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
 - A documentation page on rendering pages from strangers (docs/untrusted-input.md).
 - Deeply nested content no longer ends the process with a stack overflow on a thread with little stack left: layout carries on on a further thread (host callbacks may then run there; see docs/untrusted-input.md), and walks that followed the depth of the document, in layout checks, editing, box queries, focus in canvas fallback and SVG strokes, are loops.
-- Rasterizing more than 32 nested groups, filters or masks, or more layer pixels than the limit, no longer throws `RasterizationException`: the further effects are left out, with a `LimitExceeded` diagnostic.
 
 ## [1.13.0] - 2026-12-24
 
@@ -80,7 +84,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
 - A repaint after a change in the width or height of the document resizes the thumbs of the viewport scrollbars, also for a host that paints without a scroll state.
 - Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
-- Paged output and columns: a table row can be cut in the room that vertical alignment leaves in its cells, so a tall row starts under its header instead of leaving nearly empty pages; a row is no longer cut through the lines of a cell beside a shorter one.
+- Paged output and columns: where the cells of a table row hold only text and blocks that grow with their content and no cell spans into or out of it, the row can be cut in the room that vertical alignment leaves in them, so a tall row starts under its header instead of leaving nearly empty pages, and it is no longer cut through the lines of a cell beside a shorter one.
 - `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
 - A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.

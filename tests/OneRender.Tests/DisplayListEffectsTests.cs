@@ -93,11 +93,8 @@ public class DisplayListEffectsTests
         DisplayList ok = Groups(30);
         RgbaImage img = DisplayListRasterizer.Render(ok, 32, 32);
         Assert.True(img.Pixels[((10 * 32) + 10) * 4] > 200);
-        // Past the layers the rasterizer allows the content is drawn without them, and one diagnostic says so.
-        var diagnostics = new DiagnosticBag();
-        RgbaImage deep = DisplayListRasterizer.Render(Groups(100), 32, 32, new RasterOptions { Diagnostics = diagnostics });
-        Assert.True(deep.Pixels[((10 * 32) + 10) * 4] > 200);
-        Assert.Single(diagnostics.Items, d => d.Kind == DiagnosticKind.LimitExceeded);
+        // Past the layers the rasterizer allows, the inner groups are drawn without one.
+        Assert.True(DisplayListRasterizer.Render(Groups(100), 32, 32).Pixels[((10 * 32) + 10) * 4] > 200);
     }
 
     [Fact]

@@ -188,6 +188,10 @@ internal sealed class PdfShared
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
         }
+        else if (image is null && Images is ImageStore vectors && vectors.GetSvg(handle) is not null)
+        {
+            Diagnostics.Add(DiagnosticKind.Unsupported, "an SVG image could not be drawn");
+        }
         else if (image is null)
         {
             Diagnostics.Add(DiagnosticKind.MissingResource, "image " + handle.Value + " was not supplied; it is not drawn");

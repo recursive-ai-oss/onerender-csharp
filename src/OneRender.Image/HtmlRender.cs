@@ -108,6 +108,7 @@ public static class HtmlRender
     /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
     /// <exception cref="SurfaceTooLargeException">The viewport times the device-pixel ratio is over the rasterizer's surface limits (see <see cref="DisplayListRasterizer.MaxDimension"/>).</exception>
     /// <exception cref="ArgumentOutOfRangeException">The viewport or the device-pixel ratio is out of range.</exception>
+    /// <exception cref="RasterizationException">The page holds more than a display list can (<see cref="DisplayListLimits"/>), or drawing it failed.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public static RgbaImage ToImage(string html, HtmlRenderOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -144,7 +145,15 @@ public static class HtmlRender
         };
         HtmlPage page = HtmlPage.Create(html, pageOptions, cancellationToken);
         var list = new DisplayList();
-        page.Paint(list, null, cancellationToken);
+        try
+        {
+            page.Paint(list, null, cancellationToken);
+        }
+        catch (DisplayListLimitException ex)
+        {
+            throw new RasterizationException("The page is too large to draw: " + ex.Message, ex);
+        }
+
         int w = (int)Math.Ceiling(options.Width * options.DevicePixelRatio);
         int h = (int)Math.Ceiling(options.Height * options.DevicePixelRatio);
         return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog, MaxSvgPathWork = options.MaxSvgPathWork, MaxEffectWork = options.MaxEffectWork }, cancellationToken);

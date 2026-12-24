@@ -260,7 +260,7 @@ public class EditShapeCostTimingTests
             page.Hits.EnsureBuilt();
             double hitMs = Stopwatch.GetElapsedTime(th).TotalMilliseconds;
             sb.Append($" act {actMs:F1} advance {advMs:F1} repaint {repMs:F1} hits {hitMs:F1} (index refreshed {page.Hits.LastRefreshWhy});");
-            sb.Append($" {label}=shiftMs {painter.LastShiftMs:F1} patch {painter.LastPatchDecline} (fragment {painter.LastReclassifyFragment} kind {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.KindOf(painter.LastReclassifyFragment) : -1)} box {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.BoxOf(painter.LastReclassifyFragment) : -1)}) unit {painter.LastUnitDecline}; hits {page.Hits.LastRefreshWhy}; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail};");
+            sb.Append($" {label}=patch {painter.LastPatchDecline} (fragment {painter.LastReclassifyFragment} kind {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.KindOf(painter.LastReclassifyFragment) : -1)} box {(painter.LastReclassifyFragment >= 0 ? page.Page.Fragments.BoxOf(painter.LastReclassifyFragment) : -1)}) unit {painter.LastUnitDecline}; hits {page.Hits.LastRefreshWhy}; layout '{page.Page.Updater!.ContainedRefusal}' {page.Page.Updater.ContainedRefusalDetail};");
         }
 
         sb.Append($"  (shifted layouts {page.Page.Updater.ShiftedLayouts}; contained layouts {page.Page.Updater.ContainedLayouts - layouts0}; of {repaints} repaints: patched {painter.PatchedPaints - patched0}, unit {painter.UnitRepaints - units0}, shifted {painter.ShiftedPaints - shifted0}, reshaped {painter.ReshapedPaints - reshaped0}; hit index refreshed {page.Hits.RefreshedInPlace - hits0})\n");

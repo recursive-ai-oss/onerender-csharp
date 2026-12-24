@@ -403,13 +403,11 @@ public sealed partial class Painter
         }
 
         _ordBoxCount = 0;
-        long tMap = System.Diagnostics.Stopwatch.GetTimestamp();
         if (mapped && !MapFragments(delta!, in options))
         {
             return false;
         }
 
-        LastMapFragmentsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
         if (layoutRan && delta!.ShiftCount > 0 && !ShiftItems(delta, retained.Damage))
         {
             _shiftBroken = true;
@@ -417,13 +415,10 @@ public sealed partial class Painter
             return Fail();
         }
 
-        tMap = System.Diagnostics.Stopwatch.GetTimestamp();
         if (mapped && !MapItems(delta!, retained))
         {
             return false;
         }
-
-        LastMapItemsMs = System.Diagnostics.Stopwatch.GetElapsedTime(tMap).TotalMilliseconds;
 
         // The fragments that can paint differently.
         if (++_rStamp == int.MaxValue)
@@ -992,16 +987,6 @@ public sealed partial class Painter
     // The painter's record of where each fragment's items stand, after the range of one fragment was replaced by another number of items. Fragments that
     // painted nothing at the point where the range begins stand before it or after it in paint order, and a fragment of the same list tells which.
     private void AfterSplice(int x, int start, int newCount)
-    {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        AfterSpliceCore(x, start, newCount);
-        LastSpliceMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-    }
-
-    /// <summary>How long the last update of the records after a range of items changed length took, in ms (a diagnostic for timings).</summary>
-    internal double LastSpliceMs;
-
-    private void AfterSpliceCore(int x, int start, int newCount)
     {
         int s = _list.SpliceStart, d = _list.SpliceDelta;
         bool insertion = _list.SpliceOldEnd == s;

@@ -105,7 +105,7 @@ public sealed partial class DisplayList
     public const int MaxMaskLayers = 16;
 
     /// <summary>The largest SVG markup a list accepts, in UTF-16 units.</summary>
-    public const int MaxSvgChars = 1 << 20;
+    public const int MaxSvgChars = 1 << 23;
 
     private const int FilterStride = 8;
     private const int UrlTrailer = 8;

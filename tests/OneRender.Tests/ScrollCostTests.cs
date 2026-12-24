@@ -117,7 +117,7 @@ public class ScrollCostTests
             double step = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
             if (step > 5 && i >= 10)
             {
-                split = $" (heal{(painter.LastPaintReused ? " reusing the classification" : "")}: run {painter.LastRunMs:F1} = prepass {painter.LastPrepassMs:F1} + execute {painter.LastExecuteMs:F1})";
+                split = $" (heal{(painter.LastPaintReused ? " reusing the classification" : "")})";
             }
 
             bool hasMove = list.Damage.MoveCount > 0;

@@ -107,7 +107,6 @@ public sealed partial class HtmlPage
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
-        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
@@ -339,8 +338,6 @@ public sealed partial class HtmlPage
             ops.Add((n.Index, movedStyled[i]));
         }
 
-        LastPrepareMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         ops.Sort(static (a, b) => b.NewIndex.CompareTo(a.NewIndex));
         DocumentStyles view = styles.ToSnapshot();
         foreach ((int newIndex, int existing) in ops)
@@ -484,8 +481,6 @@ public sealed partial class HtmlPage
             }
         }
 
-        LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
@@ -574,8 +569,6 @@ public sealed partial class HtmlPage
             _updater.Restyle();
         }
 
-        LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
         {
             _updater.InvalidateBoxes();
@@ -706,10 +699,7 @@ public sealed partial class HtmlPage
             Motion?.RefollowChanged(st);
         }
 
-        LastDisplayCheckMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         _updater.UpdateBoxesAndLayout(cancellationToken);
-        LastBoxesLayoutMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         return true;
     }
 
@@ -948,9 +938,6 @@ public sealed partial class HtmlPage
 
         return !_front.NeedsCounters || Fail("counters");
     }
-
-    // Milliseconds of the latest applied mutation: renumbering and removals, placing nodes, restyling the styled tree, the display check, boxes and layout.
-    internal double LastPrepareMs, LastPlaceMs, LastStyledMs, LastDisplayCheckMs, LastBoxesLayoutMs;
 
     private static bool IsDead(StyledTree st, int node) => node != 0 && (st.IsFreeSlot(node) || st.ParentOf(node) < 0);
 

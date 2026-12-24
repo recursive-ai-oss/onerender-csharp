@@ -478,9 +478,6 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    // Milliseconds the latest mutation flush spent in the cascade, the live-style rebase, applying the change to the page and the hit index.
-    internal double LastCascadeMs, LastRebaseMs, LastApplyMs, LastHitsMs;
-
     private InputOutcome FlushMutation(CancellationToken ct)
     {
         // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
@@ -592,8 +589,9 @@ public sealed partial class InteractivePage
         WorkingSnapshot from = _snap!;
         DocumentChanges changes = step?.Changes ?? md.ChangesSince(from);
         // HTML focus fixup: the document drops focus when the focused element is removed from it, also by a move that removes and inserts;
-        // a state-preserving move keeps it.
-        if (!_focused.IsNull && RecursiveAI.OneHtml.Events.Focus.FocusedElement(md).IsNull)
+        // a state-preserving move keeps it. While blur and focusout run the document designates no element (HTML, focus update steps), so a
+        // flush from their listeners says nothing about the element that is about to take focus.
+        if (!_focusPending && !_focused.IsNull && RecursiveAI.OneHtml.Events.Focus.FocusedElement(md).IsNull)
         {
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
@@ -630,7 +628,6 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         CaptureAnchors();
         DocumentStyles oldView = CurrentView();
-        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         // A commit of value edits (text, attributes, classes) keeps every node's index: the map is one array shared by such commits, and
         // nothing that follows walks the document to renumber it.
         bool identity = KeepsEveryNodeIndex(changes, from, to);
@@ -648,9 +645,7 @@ public sealed partial class InteractivePage
         // The live styles of the new version: the restyle's styles hold the interaction state and the form overrides of the nodes that stayed.
         // After a full recompute the page is built again from the new cascade, which already holds them: live styles made now would compute
         // every style a second time, so they are made when a state next changes.
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         LiveDocumentStyles? live = step.Last.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Create(step.Styles);
-        LastRebaseMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         // From here the page and its state are numbered by the new snapshot.
         if (_events.Depth == 0 && _holdReplaced == 0)
@@ -708,7 +703,6 @@ public sealed partial class InteractivePage
         }
 
         bool applied = false;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (reason is null)
         {
             HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle);
@@ -723,8 +717,6 @@ public sealed partial class InteractivePage
         // Built again below, or patched only when nothing left the top layer.
         _topLayerLeft = false;
 
-        LastApplyMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
-        phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (applied)
         {
             if (!everyStyle && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
@@ -751,7 +743,6 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
-        LastHitsMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         // The new snapshot may have other scroll parts while every scroll position stayed: their states are worked out again.
         _controlsVersion = -1;
         SettleContainers(ct);
