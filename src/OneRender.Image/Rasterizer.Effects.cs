@@ -2,6 +2,7 @@ using System.IO;
 using System.Globalization;
 using System.Text;
 using System.Numerics;
+using System.Runtime.Intrinsics;
 using OneRender.Painting;
 using AlphaComposition = OneImage.AlphaComposition;
 using Brush = OneImage.Drawing.Brush;
@@ -20,6 +21,7 @@ namespace OneRender.Image;
 internal sealed partial class Rasterizer
 {
     private const long MaxProjectedPixels = 1L << 24;
+    private float[]? _blurScratch;
 
     // Fills in the layer part of the saved frame and swaps in a fresh canvas. Returns false when the content has no pixels to show.
     private bool BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
@@ -275,7 +277,7 @@ internal sealed partial class Rasterizer
     // a shadow reaches. A layer that is mostly empty (a plane much larger than what it holds) is therefore filtered over the box of its
     // ink grown by that reach, which gives the same pixels at a fraction of the cost. A chain with a url() step runs on the whole
     // layer, because an SVG filter may draw into empty space. Returns false when the whole layer should be filtered.
-    private static bool ApplyCropped(ref float[] px, int w, int h, in DisplayItem push, int n, float scale)
+    private bool ApplyCropped(ref float[] px, int w, int h, in DisplayItem push, int n, float scale)
     {
         double reach = 0;
         for (int i = 0; i < n; i++)
@@ -810,7 +812,7 @@ internal sealed partial class Rasterizer
 
     // ---------------------------------------------------------------- filter functions (Filter Effects 1 §5; sRGB)
 
-    private static float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale, bool mirror = false)
+    private float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale, bool mirror = false)
     {
         switch (op.Kind)
         {
@@ -1004,7 +1006,7 @@ internal sealed partial class Rasterizer
         return px;
     }
 
-    private static float[] DropShadow(float[] px, int w, int h, in FilterOp op, float scale)
+    private float[] DropShadow(float[] px, int w, int h, in FilterOp op, float scale)
     {
         int dx = (int)MathF.Round(op.A * scale), dy = (int)MathF.Round(op.B * scale);
         float[] sh = new float[px.Length];
@@ -1048,7 +1050,7 @@ internal sealed partial class Rasterizer
 
     // Gaussian blur of premultiplied data (Filter Effects 1 §5.1: standard deviation sigma; Gaussian for small sigma, three box blurs
     // of the size the SVG filter spec gives for large ones). Pixels outside the layer count as transparent.
-    private static float[] Blur(float[] px, int w, int h, float sigma)
+    private float[] Blur(float[] px, int w, int h, float sigma)
     {
         sigma = Math.Min(sigma, MaxSigma);
         if (!(sigma > 0.05f))
@@ -1056,7 +1058,13 @@ internal sealed partial class Rasterizer
             return px;
         }
 
-        float[] tmp = new float[px.Length];
+        // Kept for the next pass of a chain, so a chain of blurs does not allocate a buffer each time.
+        if (_blurScratch is null || _blurScratch.Length != px.Length)
+        {
+            _blurScratch = new float[px.Length];
+        }
+
+        float[] tmp = _blurScratch;
         if (sigma <= 8f)
         {
             int r = (int)MathF.Ceiling(sigma * 3f);
@@ -1073,16 +1081,16 @@ internal sealed partial class Rasterizer
                 k[i] /= sum;
             }
 
-            Convolve(px, tmp, w, h, k, r, true);
-            Convolve(tmp, px, w, h, k, r, false);
+            ConvolveRows(px, tmp, w, h, k, r);
+            ConvolveColumns(tmp, px, w, h, k, r);
             return px;
         }
 
         int d = (int)MathF.Floor((sigma * 3f * MathF.Sqrt(2f * MathF.PI) / 4f) + 0.5f);
         for (int pass = 0; pass < 3; pass++)
         {
-            Box(px, tmp, w, h, d, true);
-            Box(tmp, px, w, h, d, false);
+            BoxRows(px, tmp, w, h, d);
+            BoxColumns(tmp, px, w, h, d);
         }
 
         return px;
@@ -1112,7 +1120,7 @@ internal sealed partial class Rasterizer
 
     // A blur whose edges mirror the image (the edge mode of backdrop filters): the image is padded with its reflection (period 2n) by
     // three deviations, blurred, and cropped. A deviation that covers the whole image averages it.
-    private static float[] BlurMirrored(float[] px, int w, int h, float sigma)
+    private float[] BlurMirrored(float[] px, int w, int h, float sigma)
     {
         if (!(sigma > 0.05f) || w < 1 || h < 1)
         {
@@ -1170,38 +1178,58 @@ internal sealed partial class Rasterizer
         return px;
     }
 
-    private static void Convolve(float[] src, float[] dst, int w, int h, float[] k, int r, bool horizontal)
+    // The blur passes treat the four channels of a pixel as one vector, and the vertical passes walk whole rows, which keeps memory
+    // access sequential. Each lane does the same additions in the same order as one channel of one column would on its own, so the
+    // result does not depend on the vector width.
+    private void ConvolveRows(float[] src, float[] dst, int w, int h, float[] k, int r)
     {
-        int len = horizontal ? w : h, lines = horizontal ? h : w;
-        int step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
-        for (int l = 0; l < lines; l++)
+        for (int y = 0; y < h; y++)
         {
-            int baseOff = l * lineStep;
-            for (int p = 0; p < len; p++)
+            _ct.ThrowIfCancellationRequested();
+            int row = y * w * 4;
+            for (int p = 0; p < w; p++)
             {
-                float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-                int from = Math.Max(0, p - r), to = Math.Min(len - 1, p + r);
+                Vector128<float> acc = Vector128<float>.Zero;
+                int from = Math.Max(0, p - r), to = Math.Min(w - 1, p + r);
                 for (int q = from; q <= to; q++)
                 {
-                    float wgt = k[q - p + r];
-                    int o = baseOff + (q * step);
-                    a0 += src[o] * wgt;
-                    a1 += src[o + 1] * wgt;
-                    a2 += src[o + 2] * wgt;
-                    a3 += src[o + 3] * wgt;
+                    acc += Vector128.Create(src, row + (q * 4)) * k[q - p + r];
                 }
 
-                int od = baseOff + (p * step);
-                dst[od] = a0;
-                dst[od + 1] = a1;
-                dst[od + 2] = a2;
-                dst[od + 3] = a3;
+                acc.CopyTo(dst, row + (p * 4));
+            }
+        }
+    }
+
+    private void ConvolveColumns(float[] src, float[] dst, int w, int h, float[] k, int r)
+    {
+        int stride = w * 4;
+        for (int p = 0; p < h; p++)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Span<float> into = dst.AsSpan(p * stride, stride);
+            into.Clear();
+            int from = Math.Max(0, p - r), to = Math.Min(h - 1, p + r);
+            for (int q = from; q <= to; q++)
+            {
+                float wgt = k[q - p + r];
+                ReadOnlySpan<float> row = src.AsSpan(q * stride, stride);
+                int i = 0;
+                for (; i <= stride - Vector<float>.Count; i += Vector<float>.Count)
+                {
+                    (new Vector<float>(into[i..]) + (new Vector<float>(row[i..]) * wgt)).CopyTo(into[i..]);
+                }
+
+                for (; i < stride; i++)
+                {
+                    into[i] += row[i] * wgt;
+                }
             }
         }
     }
 
     // A box blur of width d centered on the pixel (for even d, the SVG rule's offset alternation is not applied: the box is centered at a half pixel).
-    private static void Box(float[] src, float[] dst, int w, int h, int d, bool horizontal)
+    private void BoxRows(float[] src, float[] dst, int w, int h, int d)
     {
         if (d <= 1)
         {
@@ -1209,36 +1237,93 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        int len = horizontal ? w : h, lines = horizontal ? h : w;
-        int step = horizontal ? 4 : w * 4, lineStep = horizontal ? w * 4 : 4;
         int left = d / 2, right = d - left - 1;
         float inv = 1f / d;
-        for (int l = 0; l < lines; l++)
+        for (int y = 0; y < h; y++)
         {
-            int baseOff = l * lineStep;
-            for (int c = 0; c < 4; c++)
+            _ct.ThrowIfCancellationRequested();
+            int row = y * w * 4;
+            Vector128<float> sum = Vector128<float>.Zero;
+            for (int q = 0; q <= Math.Min(right, w - 1); q++)
             {
-                float sum = 0f;
-                for (int q = 0; q <= Math.Min(right, len - 1); q++)
+                sum += Vector128.Create(src, row + (q * 4));
+            }
+
+            for (int p = 0; p < w; p++)
+            {
+                (sum * inv).CopyTo(dst, row + (p * 4));
+                int add = p + right + 1, sub = p - left;
+                if (add < w)
                 {
-                    sum += src[baseOff + (q * step) + c];
+                    sum += Vector128.Create(src, row + (add * 4));
                 }
 
-                for (int p = 0; p < len; p++)
+                if (sub >= 0)
                 {
-                    dst[baseOff + (p * step) + c] = sum * inv;
-                    int add = p + right + 1, sub = p - left;
-                    if (add < len)
-                    {
-                        sum += src[baseOff + (add * step) + c];
-                    }
-
-                    if (sub >= 0)
-                    {
-                        sum -= src[baseOff + (sub * step) + c];
-                    }
+                    sum -= Vector128.Create(src, row + (sub * 4));
                 }
             }
+        }
+    }
+
+    private void BoxColumns(float[] src, float[] dst, int w, int h, int d)
+    {
+        if (d <= 1)
+        {
+            Array.Copy(src, dst, src.Length);
+            return;
+        }
+
+        int left = d / 2, right = d - left - 1;
+        float inv = 1f / d;
+        int stride = w * 4;
+        float[] sums = new float[stride];
+        for (int q = 0; q <= Math.Min(right, h - 1); q++)
+        {
+            Accumulate(sums, src.AsSpan(q * stride, stride), 1f);
+        }
+
+        for (int p = 0; p < h; p++)
+        {
+            _ct.ThrowIfCancellationRequested();
+            Span<float> into = dst.AsSpan(p * stride, stride);
+            int i = 0;
+            for (; i <= stride - Vector<float>.Count; i += Vector<float>.Count)
+            {
+                (new Vector<float>(sums, i) * inv).CopyTo(into[i..]);
+            }
+
+            for (; i < stride; i++)
+            {
+                into[i] = sums[i] * inv;
+            }
+
+            int add = p + right + 1, sub = p - left;
+            if (add < h)
+            {
+                Accumulate(sums, src.AsSpan(add * stride, stride), 1f);
+            }
+
+            if (sub >= 0)
+            {
+                Accumulate(sums, src.AsSpan(sub * stride, stride), -1f);
+            }
+        }
+    }
+
+    // sums += row, or sums -= row.
+    private static void Accumulate(float[] sums, ReadOnlySpan<float> row, float sign)
+    {
+        int i = 0;
+        for (; i <= sums.Length - Vector<float>.Count; i += Vector<float>.Count)
+        {
+            Vector<float> s = new(sums, i), v = new(row[i..]);
+            (sign > 0f ? s + v : s - v).CopyTo(sums, i);
+        }
+
+        for (; i < sums.Length; i++)
+        {
+            sums[i] = sign > 0f ? sums[i] + row[i] : sums[i] - row[i];
         }
     }
 }
