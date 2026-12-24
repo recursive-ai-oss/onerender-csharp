@@ -22,11 +22,31 @@ public sealed partial class HtmlPage
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
 
-    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
-    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    // The attributes of HTML elements that something besides the cascade may read (boxes, images, controls, tables, lists, media, legacy
+    // presentation). Any other name (ping, a framework's own jsaction) reaches the page only through rules and attr(), which the restyle follows.
+    private static readonly System.Collections.Frozen.FrozenSet<string> s_readAttributes = System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+    {
+        "abbr", "accept", "accesskey", "align", "alink", "allow", "allowfullscreen", "alt", "as", "autocapitalize", "autocomplete", "autocorrect",
+        "autofocus", "autoplay", "background", "bgcolor", "border", "bordercolor", "capture", "cellpadding", "cellspacing", "char", "charoff",
+        "charset", "checked", "class", "clear", "closedby", "color", "cols", "colspan", "command", "commandfor", "compact", "content",
+        "contenteditable", "controls", "controlslist", "coords", "crossorigin", "data", "decoding", "default", "dir", "dirname", "disabled",
+        "draggable", "enctype", "exportparts", "face", "fetchpriority", "for", "form", "formaction", "formenctype", "formmethod", "formnovalidate",
+        "formtarget", "frame", "frameborder", "headers", "height", "hidden", "high", "href", "hreflang", "hspace", "http-equiv", "id", "inert",
+        "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
+        "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
+        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
+        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "rel", "required", "reversed", "role", "rows", "rowspan",
+        "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
+        "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
+        "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
+    }, StringComparer.Ordinal);
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
+    // nothing reads, popover while no element is in the top layer, and value for the elements that do not show it.
     private bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
+            || !s_readAttributes.Contains(name)
             || (name == "popover" && Form.TopLayerCount == 0)
             || (name == "value" && ValueIsNotShown(element)));
 
