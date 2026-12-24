@@ -51,6 +51,16 @@ public class RightToLeftExtractionTests
     }
 
     [Theory]
+    [InlineData(Pointed)]
+    [InlineData(Arabic)]
+    [InlineData(Marked)]
+    public void OnePdfExtractsWordsWhole(string line)
+    {
+        using PdfDocument doc = PdfDocument.Open(Render("<p dir=\"rtl\">" + line + "</p>"));
+        Assert.Equal(line.Normalize(NormalizationForm.FormD), doc.Pages[0].ExtractText().Text.Trim().Normalize(NormalizationForm.FormD));
+    }
+
+    [Theory]
     [InlineData("<p dir=\"rtl\">" + Hebrew + "</p>", Hebrew)]
     [InlineData("<p dir=\"rtl\">" + Pointed + "</p>", Pointed)]
     [InlineData("<p dir=\"rtl\">" + Arabic + "</p>", Arabic)]

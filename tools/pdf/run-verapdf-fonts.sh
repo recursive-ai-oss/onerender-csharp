@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes the mixed-script pages set in the opt-in fonts packages (the font package test project saves them when ONERENDER_PDF_OUT is
-# set) and validates them with veraPDF against PDF/UA-1. The first page must pass; the second holds scripts whose glyphs
-# are split into several per character, which veraPDF's rule 7.21.7 reports (informational). Run from the repository root; needs
+# set) and validates them with veraPDF against PDF/UA-1. Both must pass; the second holds scripts whose glyphs
+# are split into several per character. Run from the repository root; needs
 # .NET 10 and tools/pdf/fetch-verapdf.sh already run.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +18,7 @@ export JAVA_HOME="$tools/jre" PATH="$tools/jre/bin:$PATH"
 rc=0
 for name in mixed-scripts complex-scripts; do
   "$tools/verapdf/verapdf" --flavour ua1 --format xml "$OUT/$name.pdf" >"$OUT/$name.verapdf.xml" 2>"$OUT/$name.verapdf.err"
-  if grep -q 'isCompliant="true"' "$OUT/$name.verapdf.xml"; then verdict=PASS; else verdict=FAIL; [ "$name" = mixed-scripts ] && rc=1; fi
+  if grep -q 'isCompliant="true"' "$OUT/$name.verapdf.xml"; then verdict=PASS; else verdict=FAIL; rc=1; fi
   echo "$name $verdict $(grep -o 'failedRules="[0-9]*"' "$OUT/$name.verapdf.xml" | head -1) $(grep -o 'failedChecks="[0-9]*"' "$OUT/$name.verapdf.xml" | head -1)"
 done
 exit $rc
