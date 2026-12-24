@@ -115,6 +115,7 @@ public sealed partial class Painter
         _tree = fragments;
         _boxes = fragments.Boxes;
         _list = retained.Current;
+        _list.RemapClashes = true;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         try
         {
@@ -124,6 +125,7 @@ public sealed partial class Painter
         {
             _tree = null!;
             _boxes = null!;
+            retained.Current.RemapClashes = false;
             _list = null!;
         }
     }

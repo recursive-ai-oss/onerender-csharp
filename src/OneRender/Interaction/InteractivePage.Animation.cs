@@ -285,6 +285,9 @@ public sealed partial class InteractivePage
     private Painter? _repaintPainter;
     private RetainedDisplayList? _repaintList;
 
+    // ImageAvailable was called since the last repaint: the images the list shows are asked for again.
+    private bool _imagesArrived;
+
     /// <summary>
     /// Paints the page into <paramref name="list"/> after <see cref="Advance"/> or an input changed it. When the layout kept the fragments
     /// where they were, only the fragments that changed and the boxes whose style or text changed are painted again, over their old items;
@@ -313,7 +316,9 @@ public sealed partial class InteractivePage
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
-        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint)
+        bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
+        _imagesArrived = false;
+        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint && !imagesMoved)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
             if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))

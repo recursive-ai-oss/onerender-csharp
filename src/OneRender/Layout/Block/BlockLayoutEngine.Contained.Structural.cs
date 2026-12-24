@@ -51,6 +51,13 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // A box that lays its content out on its own keeps the margins of its content inside (CSS2 §8.3.1).
+        Box b = boxes.Make(box);
+        if (b.Kind == BoxKind.Container && EstablishesBfc(b, in v, false))
+        {
+            return true;
+        }
+
         int budget = 64;
         return BlockMarginsZero(boxes, box, ref budget);
     }

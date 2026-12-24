@@ -64,14 +64,15 @@ public sealed partial class HtmlPage
 
     // Whether a pseudo-element rule the comparison does not follow has something on this page to apply to under these styles. When none
     // does, the page can be kept although its sheets name one.
-    private bool UncomparedPseudoRulesApply(StyleSource styles)
+    private bool UncomparedPseudoRulesApply(StyleSource styles, bool linesFollowed = false)
     {
-        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
+        bool lineRules = _lineRules && !linesFollowed;
+        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (lineRules && (Styled.HasSplitText || Styled.HasLineSplit)))
         {
             return true;
         }
 
-        if (!_lineRules && !_fileButtonRules)
+        if (!lineRules && !_fileButtonRules)
         {
             return false;
         }
@@ -90,7 +91,7 @@ public sealed partial class HtmlPage
                 return true;
             }
 
-            if (_lineRules && (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
+            if (lineRules && (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
             {
                 return true;
             }
@@ -99,8 +100,11 @@ public sealed partial class HtmlPage
         return false;
     }
 
-    /// <summary>Whether a view in which any style may differ can be shown by computing every styled node again.</summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view));
+    /// <summary>
+    /// Whether a view in which any style may differ can be shown by computing every styled node again. First lines and letters are
+    /// followed by the mutation that asks.
+    /// </summary>
+    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view), linesFollowed: true);
 
     private enum PseudoChange
     {

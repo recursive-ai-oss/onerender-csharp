@@ -1602,17 +1602,32 @@ public sealed partial class Painter
     private static ImageSampling SamplingOf(in ComputedValues v) =>
         v.ImageRendering is ImageRenderingKind.Pixelated or ImageRenderingKind.CrispEdges ? ImageSampling.Pixelated : ImageSampling.Smooth;
 
+    // The picture of an image whose box was made as broken. The front end has reported it missing, and its box is painted again when it
+    // arrives, so this neither reports nor records it: a page with images still to come can then be patched.
+    private bool TryBrokenImage(string address, out ImageInfo info, bool storedOrientation, double zoom)
+    {
+        info = default;
+        if (_images is null || !_images.TryGetImage(address, storedOrientation, out info))
+        {
+            return false;
+        }
+
+        info = Zoomed(in info, zoom);
+        return true;
+    }
+
+    private static ImageInfo Zoomed(in ImageInfo info, double zoom) =>
+        zoom == 1 ? info : info with { Width = info.Width * zoom, Height = info.Height * zoom };
+
     // CSS Viewport 1 §4: the natural size of an image is multiplied by the used zoom of the element that draws it.
     private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false, double zoom = 1)
     {
         info = default;
-        if (_images is not null && _images.TryGetImage(address, storedOrientation, out info))
+        bool supplied = _images is not null && _images.TryGetImage(address, storedOrientation, out info);
+        NoteAsked(address, storedOrientation, supplied ? info : default);
+        if (supplied)
         {
-            if (zoom != 1)
-            {
-                info = info with { Width = info.Width * zoom, Height = info.Height * zoom };
-            }
-
+            info = Zoomed(in info, zoom);
             return true;
         }
 
@@ -2167,13 +2182,10 @@ public sealed partial class Painter
 
             // Where the outline's items stand, so a change that leaves the box where it is can write them again in place.
             int at = _list.Count;
-            OnPageOf(e);
             PaintOutline(e);
             _olStart[e] = at;
             _olCount[e] = _list.Count - at;
         }
-
-        OnPageOf(owner);
     }
 
     private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;

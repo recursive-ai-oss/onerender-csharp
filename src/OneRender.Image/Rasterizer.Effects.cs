@@ -21,8 +21,7 @@ namespace OneRender.Image;
 internal sealed partial class Rasterizer
 {
     private const long MaxProjectedPixels = 1L << 24;
-    private float[]? _blurScratch;
-
+    
     private enum LayerStart
     {
         Opened,
@@ -339,6 +338,7 @@ internal sealed partial class Rasterizer
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
+            EffectArrays<float>.Give(px);
             Composite(layer, f.Region, 1f, OBlend.Normal, false);
         }
         finally
@@ -402,7 +402,7 @@ internal sealed partial class Rasterizer
             return false;
         }
 
-        float[] part = new float[cw * ch * 4];
+        float[] part = EffectArrays<float>.Take(cw * ch * 4);
         for (int y = 0; y < ch; y++)
         {
             Array.Copy(px, (((y0 + y) * w) + x0) * 4, part, y * cw * 4, cw * 4);
@@ -413,11 +413,13 @@ internal sealed partial class Rasterizer
             part = ApplyOp(part, cw, ch, push.GetFilterOp(i), scale);
         }
 
-        px = new float[px.Length];
+        Array.Clear(px);
         for (int y = 0; y < ch; y++)
         {
             Array.Copy(part, y * cw * 4, px, (((y0 + y) * w) + x0) * 4, cw * 4);
         }
+
+        EffectArrays<float>.Give(part);
 
         return true;
     }
@@ -468,22 +470,23 @@ internal sealed partial class Rasterizer
 
         if (found == 0)
         {
-            Rgba32[] cur = new Rgba32[region.Width * region.Height];
+            Rgba32[] cur = EffectArrays<Rgba32>.Take(region.Width * region.Height);
             _target.CopyTo<Rgba32>(cur, new ImageRect(region.X, region.Y, region.Width, region.Height));
             px = ToFloat(cur);
+            EffectArrays<Rgba32>.Give(cur);
         }
         else
         {
             // frames[found - 1] is the outermost layer: its parent canvas is the bottom of the backdrop.
             Frame bottom = _stack[frames[found - 1]];
-            px = ToFloat(ReadPart(bottom.Target, bottom.Off, bottom.W, bottom.H, region));
+            px = PartToFloat(bottom.Target, bottom.Off, bottom.W, bottom.H, region);
             for (int j = found - 1; j >= 0; j--)
             {
                 // The canvas of the layer frames[j] is what the next frame inside it (or the current target) was saved on.
                 Canvas layer = j == 0 ? _target : _stack[frames[j - 1]].Target;
                 (int X, int Y) layerOff = j == 0 ? _off : _stack[frames[j - 1]].Off;
                 int lw = j == 0 ? _width : _stack[frames[j - 1]].W, lh = j == 0 ? _height : _stack[frames[j - 1]].H;
-                float[] over = ToFloat(ReadPart(layer, layerOff, lw, lh, region));
+                float[] over = PartToFloat(layer, layerOff, lw, lh, region);
                 for (int i = 0; i < px.Length; i += 4)
                 {
                     float inv = 1f - over[i + 3];
@@ -492,6 +495,8 @@ internal sealed partial class Rasterizer
                     px[i + 2] = over[i + 2] + (px[i + 2] * inv);
                     px[i + 3] = over[i + 3] + (px[i + 3] * inv);
                 }
+
+                EffectArrays<float>.Give(over);
             }
         }
 
@@ -502,6 +507,7 @@ internal sealed partial class Rasterizer
 
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
         Write(tmp, px, region.Width, region.Height);
+        EffectArrays<float>.Give(px);
         Brush brush = Brush.FromImage(tmp.Snapshot(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
         Path shape = Shapes.RoundedRect(it.Rect, it.Radii);
         _target.Fill(brush, shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
@@ -557,7 +563,7 @@ internal sealed partial class Rasterizer
         }
 
         ref Frame f = ref _stack[_sp - 1];
-        f.Coverage = new float[f.Region.Width * f.Region.Height];
+        f.Coverage = EffectArrays<float>.Take(f.Region.Width * f.Region.Height);
     }
 
     private void PushMaskLayer(int index, in DisplayItem it)
@@ -617,6 +623,8 @@ internal sealed partial class Rasterizer
                     _ => s + (d * (1f - s)),
                 };
             }
+
+            EffectArrays<float>.Give(src);
         }
         finally
         {
@@ -646,6 +654,8 @@ internal sealed partial class Rasterizer
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
+            EffectArrays<float>.Give(px);
+            EffectArrays<float>.Give(cov);
             Composite(layer, f.Region, 1f, OBlend.Normal, false);
         }
         finally
@@ -828,9 +838,9 @@ internal sealed partial class Rasterizer
             }
 
             int w = (int)(x1 - x0), h = (int)(y1 - y0);
-            Rgba32[] src = new Rgba32[f.Region.Width * f.Region.Height];
+            Rgba32[] src = EffectArrays<Rgba32>.Take(f.Region.Width * f.Region.Height);
             layer.CopyTo<Rgba32>(src, new ImageRect(0, 0, f.Region.Width, f.Region.Height));
-            Rgba32[] dst = new Rgba32[w * h];
+            Rgba32[] dst = EffectArrays<Rgba32>.Take(w * h);
             for (int y = 0; y < h; y++)
             {
                 for (int x = 0; x < w; x++)
@@ -848,6 +858,8 @@ internal sealed partial class Rasterizer
 
             using Canvas warped = new(w, h, PixelFormat.Rgba8);
             warped.CopyFrom<Rgba32>(dst, new ImageRect(0, 0, w, h));
+            EffectArrays<Rgba32>.Give(src);
+            EffectArrays<Rgba32>.Give(dst);
             Composite(warped, new RectI((int)x0, (int)y0, w, h), 1f, OBlend.Normal, false);
         }
         finally
@@ -893,16 +905,27 @@ internal sealed partial class Rasterizer
 
     // ---------------------------------------------------------------- pixel buffers (premultiplied float RGBA)
 
+    // The arrays these give are the caller's to hand back to EffectArrays once nothing reads them.
     private static float[] Read(Canvas c, int w, int h)
     {
-        Rgba32[] px = new Rgba32[w * h];
+        Rgba32[] px = EffectArrays<Rgba32>.Take(w * h);
         c.CopyTo<Rgba32>(px, new ImageRect(0, 0, w, h));
-        return ToFloat(px);
+        float[] f = ToFloat(px);
+        EffectArrays<Rgba32>.Give(px);
+        return f;
+    }
+
+    private float[] PartToFloat(Canvas source, (int X, int Y) off, int sourceW, int sourceH, RectI region)
+    {
+        Rgba32[] px = ReadPart(source, off, sourceW, sourceH, region);
+        float[] f = ToFloat(px);
+        EffectArrays<Rgba32>.Give(px);
+        return f;
     }
 
     private static float[] ToFloat(Rgba32[] px)
     {
-        float[] f = new float[px.Length * 4];
+        float[] f = EffectArrays<float>.Take(px.Length * 4);
         for (int i = 0; i < px.Length; i++)
         {
             float a = px[i].A / 255f;
@@ -917,7 +940,7 @@ internal sealed partial class Rasterizer
 
     private static void Write(Canvas c, float[] f, int w, int h)
     {
-        Rgba32[] px = new Rgba32[w * h];
+        Rgba32[] px = EffectArrays<Rgba32>.Take(w * h);
         for (int i = 0; i < px.Length; i++)
         {
             float a = Math.Clamp(f[(i * 4) + 3], 0f, 1f);
@@ -934,6 +957,7 @@ internal sealed partial class Rasterizer
         }
 
         c.CopyFrom<Rgba32>(px, new ImageRect(0, 0, w, h));
+        EffectArrays<Rgba32>.Give(px);
     }
 
     // ---------------------------------------------------------------- filter functions (Filter Effects 1 §5; sRGB)
@@ -1135,7 +1159,7 @@ internal sealed partial class Rasterizer
     private float[] DropShadow(float[] px, int w, int h, in FilterOp op, float scale)
     {
         int dx = (int)MathF.Round(op.A * scale), dy = (int)MathF.Round(op.B * scale);
-        float[] sh = new float[px.Length];
+        float[] sh = EffectArrays<float>.Take(px.Length);
         for (int y = 0; y < h; y++)
         {
             _ct.ThrowIfCancellationRequested();
@@ -1172,6 +1196,7 @@ internal sealed partial class Rasterizer
             sh[i + 3] = px[i + 3] + (sh[i + 3] * inv);
         }
 
+        EffectArrays<float>.Give(px);
         return sh;
     }
 
@@ -1185,13 +1210,7 @@ internal sealed partial class Rasterizer
             return px;
         }
 
-        // Kept for the next pass of a chain, so a chain of blurs does not allocate a buffer each time.
-        if (_blurScratch is null || _blurScratch.Length != px.Length)
-        {
-            _blurScratch = new float[px.Length];
-        }
-
-        float[] tmp = _blurScratch;
+        float[] tmp = EffectArrays<float>.Take(px.Length);
         if (sigma <= 8f)
         {
             int r = (int)MathF.Ceiling(sigma * 3f);
@@ -1210,6 +1229,7 @@ internal sealed partial class Rasterizer
 
             ConvolveRows(px, tmp, w, h, k, r);
             ConvolveColumns(tmp, px, w, h, k, r);
+            EffectArrays<float>.Give(tmp);
             return px;
         }
 
@@ -1220,6 +1240,8 @@ internal sealed partial class Rasterizer
             BoxColumns(tmp, px, w, h, d);
         }
 
+        EffectArrays<float>.Give(tmp);
+
         return px;
     }
 
@@ -1227,19 +1249,21 @@ internal sealed partial class Rasterizer
     // that layer has none.
     private Rgba32[] ReadPart(Canvas source, (int X, int Y) off, int sourceW, int sourceH, RectI region)
     {
-        var result = new Rgba32[region.Width * region.Height];
+        Rgba32[] result = EffectArrays<Rgba32>.Take(region.Width * region.Height);
         int dx = _off.X - off.X, dy = _off.Y - off.Y;
         long sx0 = Math.Max((long)region.X + dx, 0), sy0 = Math.Max((long)region.Y + dy, 0);
         long sx1 = Math.Min((long)region.X + dx + region.Width, sourceW), sy1 = Math.Min((long)region.Y + dy + region.Height, sourceH);
         if (sx1 > sx0 && sy1 > sy0)
         {
             int pw = (int)(sx1 - sx0);
-            var part = new Rgba32[pw * (int)(sy1 - sy0)];
+            Rgba32[] part = EffectArrays<Rgba32>.Take(pw * (int)(sy1 - sy0));
             source.CopyTo<Rgba32>(part, new ImageRect((int)sx0, (int)sy0, pw, (int)(sy1 - sy0)));
             for (int row = 0; row < sy1 - sy0; row++)
             {
                 Array.Copy(part, row * pw, result, (((int)(sy0 - dy - region.Y) + row) * region.Width) + (int)(sx0 - dx - region.X), pw);
             }
+
+            EffectArrays<Rgba32>.Give(part);
         }
 
         return result;
@@ -1280,7 +1304,7 @@ internal sealed partial class Rasterizer
         sigma = Math.Min(sigma, MaxSigma);
         int pad = (int)Math.Ceiling(sigma * 3f);
         int pw = w + (2 * pad), ph = h + (2 * pad);
-        float[] big = new float[pw * ph * 4];
+        float[] big = EffectArrays<float>.Take(pw * ph * 4);
         static int Reflect(int i, int n)
         {
             int period = 2 * n, m = ((i % period) + period) % period;
@@ -1301,6 +1325,8 @@ internal sealed partial class Rasterizer
         {
             Array.Copy(big, (((y + pad) * pw) + pad) * 4, px, y * w * 4, w * 4);
         }
+
+        EffectArrays<float>.Give(big);
 
         return px;
     }
@@ -1404,7 +1430,7 @@ internal sealed partial class Rasterizer
         int left = d / 2, right = d - left - 1;
         float inv = 1f / d;
         int stride = w * 4;
-        float[] sums = new float[stride];
+        float[] sums = EffectArrays<float>.Take(stride);
         for (int q = 0; q <= Math.Min(right, h - 1); q++)
         {
             Accumulate(sums, src.AsSpan(q * stride, stride), 1f);
@@ -1436,6 +1462,8 @@ internal sealed partial class Rasterizer
                 Accumulate(sums, src.AsSpan(sub * stride, stride), -1f);
             }
         }
+
+        EffectArrays<float>.Give(sums);
     }
 
     // sums += row, or sums -= row.

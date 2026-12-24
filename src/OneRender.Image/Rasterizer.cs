@@ -173,52 +173,29 @@ internal sealed partial class Rasterizer : IDisposable
     }
 
     /// <summary>Copies the whole windowed canvas into the same rectangle of the surface's pixels.</summary>
-    public void StoreWindow(RgbaImage surface)
-    {
-        int w = _width, h = _height, stride = surface.Width * 4;
-        byte[] b = surface.Pixels;
-        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(w);
-        try
-        {
-            for (int y = 0; y < h; y++)
-            {
-                _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(0, y, w, 1));
-                int o = ((_off.Y + y) * surface.Width + _off.X) * 4;
-                for (int x = 0; x < w; x++)
-                {
-                    Rgba32 p = row[x];
-                    b[o++] = p.R;
-                    b[o++] = p.G;
-                    b[o++] = p.B;
-                    b[o++] = p.A;
-                }
-            }
-        }
-        finally
-        {
-            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
-        }
-    }
+    public void StoreWindow(RgbaImage surface) =>
+        CopyRows(0, 0, _width, _height, surface.Pixels, ((_off.Y * surface.Width) + _off.X) * 4, surface.Width * 4);
 
     /// <summary>Copies the part of the canvas that starts at (<paramref name="left"/>, <paramref name="top"/>) over the whole of <paramref name="target"/>.</summary>
-    public void CopyOut(RgbaImage target, int left, int top)
+    public void CopyOut(RgbaImage target, int left, int top) => CopyRows(left, top, target.Width, target.Height, target.Pixels, 0, target.Width * 4);
+
+    // A rectangle of the canvas into RGBA bytes, the first row at `offset` and the next ones `stride` apart.
+    private void CopyRows(int left, int top, int width, int height, byte[] into, int offset, int stride)
     {
-        int w = target.Width;
-        byte[] b = target.Pixels;
-        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(w);
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(width);
         try
         {
-            int o = 0;
-            for (int y = 0; y < target.Height; y++)
+            for (int y = 0; y < height; y++)
             {
-                _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(left, top + y, w, 1));
-                for (int x = 0; x < w; x++)
+                _root.CopyTo<Rgba32>(row.AsSpan(0, width), new ImageRect(left, top + y, width, 1));
+                int o = offset + (y * stride);
+                for (int x = 0; x < width; x++)
                 {
                     Rgba32 p = row[x];
-                    b[o++] = p.R;
-                    b[o++] = p.G;
-                    b[o++] = p.B;
-                    b[o++] = p.A;
+                    into[o++] = p.R;
+                    into[o++] = p.G;
+                    into[o++] = p.B;
+                    into[o++] = p.A;
                 }
             }
         }
@@ -228,50 +205,37 @@ internal sealed partial class Rasterizer : IDisposable
         }
     }
 
+    // The three copies below go a row at a time through a pooled buffer. A buffer of the whole surface for every drawn region lands on the large
+    // object heap, and the full collections that empties it with stop a viewer for a long time.
     public void LoadPixels(RgbaImage surface)
     {
-        Rgba32[] px = new Rgba32[_width * _height];
         byte[] b = surface.Pixels;
-        for (int i = 0; i < px.Length; i++)
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(_width);
+        try
         {
-            px[i] = new Rgba32(b[i * 4], b[(i * 4) + 1], b[(i * 4) + 2], b[(i * 4) + 3]);
-        }
-
-        _root.CopyFrom<Rgba32>(px, new ImageRect(0, 0, _width, _height));
-    }
-
-    public void StorePixels(RgbaImage surface, RectI region)
-    {
-        Rgba32[] px = new Rgba32[region.Width * region.Height];
-        _root.CopyTo<Rgba32>(px, new ImageRect(region.X, region.Y, region.Width, region.Height));
-        byte[] b = surface.Pixels;
-        for (int y = 0; y < region.Height; y++)
-        {
-            for (int x = 0; x < region.Width; x++)
+            for (int y = 0, i = 0; y < _height; y++)
             {
-                Rgba32 p = px[(y * region.Width) + x];
-                int o = (((region.Y + y) * _width) + region.X + x) * 4;
-                b[o] = p.R;
-                b[o + 1] = p.G;
-                b[o + 2] = p.B;
-                b[o + 3] = p.A;
+                for (int x = 0; x < _width; x++, i += 4)
+                {
+                    row[x] = new Rgba32(b[i], b[i + 1], b[i + 2], b[i + 3]);
+                }
+
+                _root.CopyFrom<Rgba32>(row.AsSpan(0, _width), new ImageRect(0, y, _width, 1));
             }
         }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
     }
+
+    public void StorePixels(RgbaImage surface, RectI region) =>
+        CopyRows(region.X, region.Y, region.Width, region.Height, surface.Pixels, ((region.Y * _width) + region.X) * 4, _width * 4);
 
     public RgbaImage ToImage()
     {
-        Rgba32[] px = new Rgba32[_width * _height];
-        _root.CopyTo<Rgba32>(px, new ImageRect(0, 0, _width, _height));
-        byte[] bytes = new byte[px.Length * 4];
-        for (int i = 0; i < px.Length; i++)
-        {
-            bytes[i * 4] = px[i].R;
-            bytes[(i * 4) + 1] = px[i].G;
-            bytes[(i * 4) + 2] = px[i].B;
-            bytes[(i * 4) + 3] = px[i].A;
-        }
-
+        byte[] bytes = new byte[_width * _height * 4];
+        CopyRows(0, 0, _width, _height, bytes, 0, _width * 4);
         return new RgbaImage(_width, _height, bytes);
     }
 
@@ -325,8 +289,10 @@ internal sealed partial class Rasterizer : IDisposable
                 if (Visible(it) && PayForPaint(it))
                 {
                     RectF r = it.Rect;
-                    Brush b = MakeBrush(it);
-                    DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                    if (!TryFillWholePixels(r, it.Paint))
+                    {
+                        DrawPath(MakeBrush(it), Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                    }
                 }
 
                 break;
@@ -562,6 +528,62 @@ internal sealed partial class Rasterizer : IDisposable
 
     private static Rgba32 ToRgba(in PaintColor c) =>
         new(PaintColor.ToByte(c.R), PaintColor.ToByte(c.G), PaintColor.ToByte(c.B), PaintColor.ToByte(c.A));
+
+    // An opaque colour over a rectangle that ends on pixel edges, under no clip but such rectangles, replaces its pixels: they are written
+    // row by row, many times as fast as filling a path (page and box backgrounds are most of what a scrolled strip paints). False when the
+    // fill needs anti-aliasing or blending, and the path is filled instead, with the same pixels wherever both can draw.
+    private bool TryFillWholePixels(in RectF rect, in Paint paint)
+    {
+        if (paint.Kind != PaintKind.Solid || _ctm.M12 != 0f || _ctm.M21 != 0f || (_clip.Path is not null && !_clip.IsRect))
+        {
+            return false;
+        }
+
+        Rgba32 color = ToRgba(paint.Color);
+        if (color.A != 255)
+        {
+            return false;
+        }
+
+        if (_clip.IsEmpty)
+        {
+            return true;
+        }
+
+        RectF device = RectF.Intersect(rect.Transform(_ctm), new RectF(0, 0, _width, _height));
+        if (_clip.Path is not null)
+        {
+            device = RectF.Intersect(device, _clip.Rect);
+        }
+
+        if (device.IsEmpty)
+        {
+            return true;
+        }
+
+        float left = device.X, top = device.Y, right = device.Right, bottom = device.Bottom;
+        if (left != MathF.Floor(left) || top != MathF.Floor(top) || right != MathF.Floor(right) || bottom != MathF.Floor(bottom))
+        {
+            return false;
+        }
+
+        int x = (int)left, width = (int)right - x;
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(width);
+        try
+        {
+            row.AsSpan(0, width).Fill(color);
+            for (int y = (int)top; y < (int)bottom; y++)
+            {
+                _target.CopyFrom<Rgba32>(row.AsSpan(0, width), new ImageRect(x, y, width, 1));
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
+
+        return true;
+    }
 
     private Brush MakeBrush(in DisplayItem it)
     {

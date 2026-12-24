@@ -795,7 +795,6 @@ public sealed partial class PagedDocument
             {
                 OriginX = originX,
                 OriginY = originY,
-                PageTags = true,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,

@@ -640,4 +640,43 @@ public sealed partial class BlockLayoutEngine
             e.StartRight = e.ParentRtl;
         }
     }
+
+
+    /// <summary>
+    /// Stands the placeholders of the absolutely positioned children among the items: they paint as if their <c>order</c> were 0
+    /// (Flexbox §5.4.1), so positioned boxes of the same level stay in order-modified document order (CSS2 Appendix E). The placeholders
+    /// were queued before every item, in document order, and the items follow in order-modified order.
+    /// </summary>
+    private void FlexOrderAbsolute(int top, int fi)
+    {
+        ref FlexFrame fx = ref _fx[fi];
+        if (fx.AbsCount == 0)
+        {
+            return;
+        }
+
+        int container = _frames[top].Frag;
+        RankChildBoxes(fx.BoxIdx);
+        int cursor = _out.LastChildOf(container);
+
+        // Last box first: each one's place is at or before the place of the one after it, so the cursor only ever moves back.
+        for (int i = fx.AbsStart + fx.AbsCount - 1; i >= fx.AbsStart; i--)
+        {
+            int placeholder = _abs[_absBoxes[i]].Frag;
+            int box = _abs[_absBoxes[i]].Box;
+            while (cursor >= 0 && cursor != placeholder && PaintsAfterPositioned(cursor, box))
+            {
+                cursor = _out.PreviousSiblingOf(cursor);
+            }
+
+            if (cursor == placeholder)
+            {
+                cursor = _out.PreviousSiblingOf(cursor);
+            }
+            else if (cursor >= 0)
+            {
+                _out.MoveAfter(placeholder, cursor);
+            }
+        }
+    }
 }

@@ -22,11 +22,31 @@ public sealed partial class HtmlPage
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
 
-    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
-    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    // The attributes of HTML elements that something besides the cascade may read (boxes, images, controls, tables, lists, media, legacy
+    // presentation). Any other name (ping, a framework's own jsaction) reaches the page only through rules and attr(), which the restyle follows.
+    private static readonly System.Collections.Frozen.FrozenSet<string> s_readAttributes = System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+    {
+        "abbr", "accept", "accesskey", "align", "alink", "allow", "allowfullscreen", "alt", "as", "autocapitalize", "autocomplete", "autocorrect",
+        "autofocus", "autoplay", "background", "bgcolor", "border", "bordercolor", "capture", "cellpadding", "cellspacing", "char", "charoff",
+        "charset", "checked", "class", "clear", "closedby", "color", "cols", "colspan", "command", "commandfor", "compact", "content",
+        "contenteditable", "controls", "controlslist", "coords", "crossorigin", "data", "decoding", "default", "dir", "dirname", "disabled",
+        "draggable", "enctype", "exportparts", "face", "fetchpriority", "for", "form", "formaction", "formenctype", "formmethod", "formnovalidate",
+        "formtarget", "frame", "frameborder", "headers", "height", "hidden", "high", "href", "hreflang", "hspace", "http-equiv", "id", "inert",
+        "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
+        "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
+        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
+        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "rel", "required", "reversed", "role", "rows", "rowspan",
+        "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
+        "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
+        "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
+    }, StringComparer.Ordinal);
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
+    // nothing reads, popover while no element is in the top layer, and value for the elements that do not show it.
     private bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
+            || !s_readAttributes.Contains(name)
             || (name == "popover" && Form.TopLayerCount == 0)
             || (name == "value" && ValueIsNotShown(element)));
 
@@ -169,7 +189,15 @@ public sealed partial class HtmlPage
 
         if (_front.HasShadowContent || again.Count > 0)
         {
-            AddHostsAboveChanges(again, changes, from, to, oldToNew);
+            AddHostsAboveChanges(again, st, changes, from, to, oldToNew);
+        }
+
+        // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
+        var lineRoots = new HashSet<int>();
+        if ((_lineRules || st.HasLineSplit)
+            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle, lineRoots))
+        {
+            return Fail("first line or letter");
         }
 
         var roots = RebuildRoots(again, changes, to);
@@ -253,11 +281,6 @@ public sealed partial class HtmlPage
             return Fail("full restyle");
         }
 
-        if (!fullRestyle && LineRulesMayChange(styles, pseudoMayDiffer, restyled))
-        {
-            return Fail("first line or letter");
-        }
-
         _front.CurrentStyles = styles;
         // Before anything is built: an edit may add, remove or change something an svg takes from elsewhere in the document.
         _front.RefreshSvgCopies(styles);
@@ -329,6 +352,18 @@ public sealed partial class HtmlPage
                 if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
                 {
                     return Fail("moved out of shadow content");
+                }
+
+                st.Remove(st.Make(movedStyled[i]));
+                movedStyled[i] = -1;
+            }
+
+            // Part of a first line or letter may stay behind or go along: what comes out of such an element is made again where it arrives.
+            if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && st.OutermostLineOwner(st.ParentOf(movedStyled[i])) >= 0)
+            {
+                if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
+                {
+                    return Fail("moved out of a first line or letter");
                 }
 
                 st.Remove(st.Make(movedStyled[i]));
@@ -435,8 +470,8 @@ public sealed partial class HtmlPage
             }
             else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
             {
-                // In a shadow tree or under a host, text that gets its first characters has no neighbours to be placed by.
-                if (_front.HasShadowContent && !InLightTree(n.Parent))
+                // Where the flat tree rearranges children, text that gets its first characters has no neighbours to be placed by.
+                if (_front.HasShadowContent && RearrangesChildren(st, n.Parent))
                 {
                     return Fail("text placed in shadow content");
                 }
@@ -554,6 +589,32 @@ public sealed partial class HtmlPage
 
         st.CustomOnlyIsQuiet = false;
         st.CustomReaders = null;
+        // An inherited value can reach into such an element from an ancestor without the cascade naming anything inside.
+        if (st.HasLineSplit)
+        {
+            if (st.PendingOverflowed)
+            {
+                return Fail("first line or letter");
+            }
+
+            for (int k = 0; k < st.PendingCount; k++)
+            {
+                if ((st.PendingKinds(k) & NodeChanges.Style) != 0)
+                {
+                    AddLineRoot(st, st.PendingNode(k), lineRoots);
+                }
+            }
+        }
+
+        if (_changedFontRules is { } fontRules)
+        {
+            _changedFontRules = null;
+            if (UsesChangedFont(st, fontRules))
+            {
+                return Fail("font rules");
+            }
+        }
+
         if (_front.TakeGeneratedStale())
         {
             return Fail("generated content");
@@ -689,6 +750,21 @@ public sealed partial class HtmlPage
             }
         }
 
+        foreach (int owner in lineRoots)
+        {
+            if (IsDead(st, owner))
+            {
+                continue;
+            }
+
+            if (SubtreeHoldsViewState(st, owner))
+            {
+                return Fail("first line or letter around a control or a scroller");
+            }
+
+            (again2 ??= []).Add(owner);
+        }
+
         if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken))
         {
             return false;
@@ -697,6 +773,12 @@ public sealed partial class HtmlPage
         if (again2 is not null)
         {
             Motion?.RefollowChanged(st);
+        }
+
+        // Boxes split from one text, and first-line twins, are not patched: they are generated again, from the styles already computed.
+        if (lineRoots.Count > 0)
+        {
+            _updater.InvalidateBoxes();
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
@@ -962,29 +1044,235 @@ public sealed partial class HtmlPage
         }
     }
 
-    // A first line or letter is split off its text when the boxes are made, which nothing here does or undoes: a page that has one,
-    // or a change after which an element asks for one (CSS Pseudo-Elements 4 section 2), is built again. The cascade names the
-    // elements whose pseudo-element rules may match differently.
-    private bool LineRulesMayChange(StyleSource styles, IReadOnlyList<int>? pseudoMayDiffer, ReadOnlySpan<int> restyled)
+    // A first line or letter is split off its text when the boxes are made, which nothing here undoes: the element that has the rule is
+    // built again when a change reaches into it (CSS Pseudo-Elements 4 section 2). The changes elsewhere leave it as it is. False when
+    // the page has to be built again: an element outside those built here starts to ask for such a rule, or what changed is not placed by
+    // walking up the tree.
+    private bool LineRulesStayOutside(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, List<int> removedStyled, int[] movedStyled,
+        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, HashSet<int> roots)
     {
-        if (!_lineRules)
+        if (st.HasLineSplit)
+        {
+            if (_front!.HasShadowContent)
+            {
+                return false;
+            }
+
+            // Which letters go together depends on the language (Dutch "ij").
+            foreach (AttributeChange a in changes.Attributes)
+            {
+                foreach (AttributeDelta d in a.Deltas)
+                {
+                    if (d.LocalName == "lang")
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            foreach (int r in removedStyled)
+            {
+                AddLineRoot(st, st.ParentOf(r), roots);
+            }
+
+            foreach (int m in movedStyled)
+            {
+                AddLineRoot(st, m < 0 ? -1 : st.ParentOf(m), roots);
+            }
+
+            foreach (MutableNode m in changes.ChildListChanged)
+            {
+                AddLineRoot(st, NearestStyled(st, to.ToNode(m)), roots);
+            }
+
+            foreach ((int styled, MutableNode m) in textStyled)
+            {
+                AddLineRoot(st, styled >= 0 ? st.ParentOf(styled) : -1, roots);
+                Node n = to.ToNode(m);
+                AddLineRoot(st, n.IsNull ? -1 : NearestStyled(st, n.Parent), roots);
+            }
+        }
+
+        var inserted = new HashSet<int>();
+        foreach (InsertedNode i in changes.Inserted)
+        {
+            Node n = to.ToNode(i.Node);
+            if (!n.IsNull)
+            {
+                inserted.Add(n.Index);
+            }
+        }
+
+        foreach (int m in movedStyled)
+        {
+            if (m >= 0 && st.OutermostLineOwner(st.ParentOf(m)) >= 0 && st.SourceIndexOf(m) is var source and >= 0)
+            {
+                inserted.Add(source);
+            }
+        }
+
+        // A rule that reads the shape of the tree (:first-child, :empty) starts or stops to match without the cascade naming the element,
+        // so what each element with such a rule said is asked again, and after a change to the tree every other element is asked too.
+        foreach ((int owner, (ComputedStyle? letter, ComputedStyle? line)) in st.LineOwners)
+        {
+            int source = st.IsFreeSlot(owner) ? -1 : st.SourceIndexOf(owner);
+            if (source >= 0 && styles.Document.GetNode(source) is { IsElement: true } element
+                && (!SameRule(letter, styles.GetPseudoStyle(element, PseudoElementKind.FirstLetter)) || !SameRule(line, styles.GetPseudoStyle(element, PseudoElementKind.FirstLine))))
+            {
+                AddLineRoot(st, owner, roots);
+            }
+        }
+
+        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0))
+        {
+            for (int i = 0; i < styles.Document.NodeCount; i++)
+            {
+                if (AsksAnew(st, styles, styles.Document.GetNode(i), inserted, roots))
+                {
+                    return false;
+                }
+            }
+        }
+
+        int also = pseudoMayDiffer?.Count ?? 0;
+        for (int i = 0; i < restyled.Length + also; i++)
+        {
+            Node node = styles.Document.GetNode(i < restyled.Length ? restyled[i] : pseudoMayDiffer![i - restyled.Length]);
+            if (!node.IsElement)
+            {
+                continue;
+            }
+
+            if (st.HasLineSplit)
+            {
+                int nearest = NearestStyled(st, node);
+                if (nearest >= 0 && st.OutermostLineOwner(nearest) >= 0)
+                {
+                    AddLineRoot(st, nearest, roots);
+                    continue;
+                }
+            }
+
+            if (AsksAnew(st, styles, node, inserted, roots))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SameRule(ComputedStyle? before, ComputedStyle? now) => before is null ? now is null : now is not null && before.ValueEquals(now);
+
+    // Whether an element that stays in place asks for a rule it had none of and that nothing built again here would serve. An element that
+    // is built by this change finds its own rules; one that is not rendered has nothing to split yet.
+    private static bool AsksAnew(StyledTree st, StyleSource styles, Node node, HashSet<int> inserted, HashSet<int> roots)
+    {
+        if (!node.IsElement)
         {
             return false;
         }
 
-        if (Styled.HasSplitText)
+        StyledNode sn = st.FindBySource(node.Index);
+        if (sn.IsNull || st.LineOwners.ContainsKey(sn.Index)
+            || (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is null && styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is null)
+            || InsideInserted(node, inserted) || styles.GetStyle(node).Display.Kind == DisplayKind.None)
+        {
+            return false;
+        }
+
+        int owner = st.OutermostLineOwner(sn.Index);
+        return owner < 0 || !roots.Contains(owner);
+    }
+
+    // The styled node of the node or of the closest ancestor that has one, or -1.
+    private static int NearestStyled(StyledTree st, Node node)
+    {
+        for (Node a = node; !a.IsNull; a = a.Parent)
+        {
+            StyledNode sn = st.FindBySource(a.Index);
+            if (!sn.IsNull)
+            {
+                return sn.Index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static void AddLineRoot(StyledTree st, int changed, HashSet<int> roots)
+    {
+        int owner = changed < 0 ? -1 : st.OutermostLineOwner(changed);
+        if (owner >= 0)
+        {
+            roots.Add(owner);
+        }
+    }
+
+    private bool AnyInsideLineOwner(Document document, ReadOnlySpan<int> changed)
+    {
+        foreach (int index in changed)
+        {
+            int nearest = NearestStyled(Styled, document.GetNode(index));
+            if (nearest >= 0 && Styled.OutermostLineOwner(nearest) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether a style moved inside an element with a first line or letter: an inherited value can reach there from an ancestor without
+    // the cascade naming anything inside.
+    private static bool LineStyleMoved(StyledTree st)
+    {
+        if (!st.HasLineSplit)
+        {
+            return false;
+        }
+
+        if (st.PendingOverflowed)
         {
             return true;
         }
 
-        int count = pseudoMayDiffer?.Count ?? restyled.Length;
-        for (int i = 0; i < count; i++)
+        for (int k = 0; k < st.PendingCount; k++)
         {
-            Node node = styles.Document.GetNode(pseudoMayDiffer is null ? restyled[i] : pseudoMayDiffer[i]);
-            if (node.IsElement && (styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is not null || styles.GetPseudoStyle(node, PseudoElementKind.FirstLetter) is not null))
+            if ((st.PendingKinds(k) & NodeChanges.Style) != 0 && st.OutermostLineOwner(st.PendingNode(k)) >= 0)
             {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    // What a new set of styled nodes would lose: a scroll position, the state of a control.
+    private static bool SubtreeHoldsViewState(StyledTree st, int root)
+    {
+        for (int i = root; i >= 0;)
+        {
+            if (st.KindOf(i) == (byte)StyledNodeKind.Element)
+            {
+                ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
+                if (v.IsScrollContainer || st.TagNameOf(i) is "input" or "textarea" or "select")
+                {
+                    return true;
+                }
+            }
+
+            int next = st.FirstChildOf(i);
+            while (next < 0 && i != root)
+            {
+                next = st.NextSiblingOf(i);
+                if (next < 0)
+                {
+                    i = st.ParentOf(i);
+                }
+            }
+
+            i = next;
         }
 
         return false;
@@ -1022,19 +1310,24 @@ public sealed partial class HtmlPage
         return found;
     }
 
+    // Whether the flat tree shows the children of a node otherwise than the document has them (CSS Scoping 2.2): a host, a slot, a shadow root, or
+    // content that no flat tree places (a child of a host that no slot takes). Every other element in a shadow tree has its own children, in order.
+    private static bool RearrangesChildren(StyledTree st, Node parent) =>
+        parent.IsShadowRoot || parent.IsShadowHost || parent.IsSlot || (st.FindBySource(parent.Index).IsNull && !InLightTree(parent));
+
     // Where a node came, went or moved somewhere the flat tree differs from the light tree (CSS Scoping 2.2), the host above is built again.
-    private static void AddHostsAboveChanges(SortedSet<int> set, DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+    private static void AddHostsAboveChanges(SortedSet<int> set, StyledTree st, DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
     {
-        static void AddNew(SortedSet<int> set, Node parent)
+        static void AddNew(SortedSet<int> set, StyledTree st, Node parent)
         {
-            if (!parent.IsNull && !InLightTree(parent) && OutermostHost(parent) is { IsNull: false } host)
+            if (!parent.IsNull && RearrangesChildren(st, parent) && OutermostHost(parent) is { IsNull: false } host)
             {
                 set.Add(host.Index);
             }
         }
 
         // A place in the old tree: the host above it, or what became of one of that host's ancestors.
-        static void AddOld(SortedSet<int> set, Node parent, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+        static void AddOld(SortedSet<int> set, StyledTree st, Node parent, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
         {
             if (parent.IsNull || InLightTree(parent))
             {
@@ -1045,7 +1338,7 @@ public sealed partial class HtmlPage
             {
                 if (oldToNew[a.Index] >= 0)
                 {
-                    AddNew(set, to.Document.GetNode(oldToNew[a.Index]));
+                    AddNew(set, st, to.Document.GetNode(oldToNew[a.Index]));
                     return;
                 }
             }
@@ -1056,7 +1349,7 @@ public sealed partial class HtmlPage
             Node now = to.ToNode(n.Node);
             if (!now.IsNull)
             {
-                AddNew(set, now.Parent);
+                AddNew(set, st, now.Parent);
             }
         }
 
@@ -1064,7 +1357,7 @@ public sealed partial class HtmlPage
         {
             if (from.Contains(n.Node))
             {
-                AddOld(set, from.ToNode(n.Node).Parent, to, oldToNew);
+                AddOld(set, st, from.ToNode(n.Node).Parent, to, oldToNew);
             }
         }
 
@@ -1073,12 +1366,12 @@ public sealed partial class HtmlPage
             Node was = from.ToNode(n.Node), now = to.ToNode(n.Node);
             if (!was.IsNull)
             {
-                AddOld(set, was.Parent, to, oldToNew);
+                AddOld(set, st, was.Parent, to, oldToNew);
             }
 
             if (!now.IsNull)
             {
-                AddNew(set, now.Parent);
+                AddNew(set, st, now.Parent);
             }
         }
     }
@@ -1104,7 +1397,13 @@ public sealed partial class HtmlPage
 
         foreach (int index in flatChanged)
         {
+            // What changed inside a node that is new (a component that brings its shadow tree) is built with it, whatever hosts lie above.
             Node node = to.Document.GetNode(index);
+            if (inserted.Contains(index) || InsideInserted(node, inserted))
+            {
+                continue;
+            }
+
             Node host = OutermostHost(node);
             if (!host.IsNull)
             {

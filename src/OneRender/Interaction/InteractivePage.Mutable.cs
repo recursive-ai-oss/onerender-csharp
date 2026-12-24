@@ -675,7 +675,7 @@ public sealed partial class InteractivePage
         StyleSource source = live is null ? new(view) : new(live);
         // After a full recompute the cascade names no elements: every one of them may have changed.
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
-        bool everyStyle = step.Full || sheets;
+        bool everyStyle = step.Full || (sheets && !SheetsOnlyInNewShadowTrees(changes, to));
         IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
@@ -770,6 +770,114 @@ public sealed partial class InteractivePage
         outcome |= SettleFullscreen();
         return outcome | FlushStates(ct);
     }
+
+    // A component brings its style sheet with it: a sheet in the shadow tree of a host that is itself new reaches only that host and what it holds
+    // (CSS Scoping 2.1), all of which is styled as it is inserted. The elements that were there keep their rules, and the cascade has named those
+    // whose styles moved. False whenever an edit could have changed any other sheet.
+    private static bool SheetsOnlyInNewShadowTrees(DocumentChanges changes, WorkingSnapshot to)
+    {
+        if (changes.IsApproximate || changes.ShadowRootsAttached.Count == 0 || changes.AdoptedStyleSheetsChanged.Count > 0 || changes.Removed.Count > 0 || changes.Moved.Count > 0)
+        {
+            return false;
+        }
+
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            if (IsSheetElement(to.ToNode(a.Element)))
+            {
+                return false;
+            }
+        }
+
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            if (IsSheetElement(to.ToNode(m)))
+            {
+                return false;
+            }
+        }
+
+        foreach (TextChange t in changes.Text)
+        {
+            Node n = to.ToNode(t.Node);
+            if (!n.IsNull && IsSheetElement(n.Parent))
+            {
+                return false;
+            }
+        }
+
+        var inserted = new HashSet<int>();
+        foreach (InsertedNode i in changes.Inserted)
+        {
+            Node n = to.ToNode(i.Node);
+            if (!n.IsNull && !n.IsShadowRoot)
+            {
+                inserted.Add(n.Index);
+            }
+        }
+
+        // Every root that was attached belongs to a host that is new.
+        foreach (MutableNode m in changes.ShadowRootsAttached)
+        {
+            Node root = to.ToNode(m);
+            bool fresh = false;
+            for (Node a = root.IsNull ? default : root.IsShadowRoot ? root.Host : root; !a.IsNull && !fresh; a = a.IsShadowRoot ? a.Host : a.Parent)
+            {
+                fresh = inserted.Contains(a.Index);
+            }
+
+            if (!fresh)
+            {
+                return false;
+            }
+        }
+
+        // No sheet arrived in a tree that was there before: not among the new nodes of the light tree, and not as a new node of an older shadow tree.
+        var walk = new Stack<Node>();
+        foreach (int index in inserted)
+        {
+            Node top = to.Document.GetNode(index);
+            walk.Push(top);
+            while (walk.TryPop(out Node n))
+            {
+                if (IsSheetElement(n) && !InNewShadowTree(n, inserted))
+                {
+                    return false;
+                }
+
+                for (Node c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    walk.Push(c);
+                }
+            }
+        }
+
+        return true;
+
+        static bool InNewShadowTree(Node n, HashSet<int> inserted)
+        {
+            for (Node a = n; !a.IsNull; a = a.Parent)
+            {
+                if (a.IsShadowRoot)
+                {
+                    for (Node h = a.Host; !h.IsNull; h = h.IsShadowRoot ? h.Host : h.Parent)
+                    {
+                        if (inserted.Contains(h.Index))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private static bool IsSheetElement(Node n) =>
+        !n.IsNull && n.Kind == NodeKind.DocumentType || !n.IsNull && n.IsElement && n.LocalName is "style" or "link" or "base";
 
     private static int[] Elements(Document document)
     {

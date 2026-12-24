@@ -7,6 +7,26 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
+- A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
+- The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
+- Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
+- An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
+
+### Fixed
+
+- A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
+- `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
+- A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
+- The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.
+- A `position: fixed` box inside a stacking context that lies in a clipping ancestor is no longer painted and hit under that context's own background: a consent dialog stood behind its own backdrop. It keeps the z-order of the context it is in.
+- Scrolling, hovering or focusing on a page with a numbered list no longer builds the whole page again when the change leaves the list numbers alone.
+- A change below a list item that starts with a block no longer loses the item's number.
+- After a small change, a block with a minimum height no longer comes out taller than a fresh layout makes it.
+- A page with a `::first-letter` or `::first-line` rule is no longer built again as a whole at every script change: only the element that has the rule is, and only when the change reaches into it. On a page of 1,500 styles a change elsewhere allocated 30 MB and now allocates what it does without the rule.
+- Emoji and other colour glyphs under two or more text shadows no longer make the paint throw "Item id ... is used twice in one list". The engine's own paints no longer throw for a duplicate id at all: the later item takes a free one, and the list is painted in full again next time.
+- An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
+- Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
+- An image that was not yet fetched and turns out missing shows as a broken image, and a broken image whose address changes no longer paints the picture at the old one.
 
 ## [1.13.0] - 2026-12-24
 
@@ -73,8 +93,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
 - Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
-- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
-- A PDF no longer draws what is wider than its page again on later pages.
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters. In PDF, a box millions of px wide with a rounded outline, a huge spread shadow or a filtered image still takes a minute or more, as before.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
 - The engine no longer reads the machine's clock.
 - A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.

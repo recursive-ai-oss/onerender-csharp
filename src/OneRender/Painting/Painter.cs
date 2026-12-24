@@ -90,9 +90,6 @@ public readonly struct PaintOptions
 
     // How unstyled form controls look (see HtmlPageOptions.FormTheme).
     internal Forms.FormTheme FormTheme { get; init; }
-
-    /// <summary>The fragments are a paged document's: the list records the page of each item.</summary>
-    internal bool PageTags { get; init; }
 }
 
 /// <summary>
@@ -349,6 +346,8 @@ public sealed partial class Painter
         _list = list;
         _boxes = fragments.Boxes;
         _lastTree = fragments;
+        bool remapped = list.RemapClashes;
+        list.RemapClashes = true;
         try
         {
             // The whole pixels of the x origin shift the list; what is left of it, and all of the y origin, move the boxes before their
@@ -380,6 +379,7 @@ public sealed partial class Painter
         }
         finally
         {
+            list.RemapClashes = remapped;
             _tree = null!;
             _list = null!;
             _boxes = null!;
@@ -500,6 +500,7 @@ public sealed partial class Painter
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        ForgetAsked();
         _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;
@@ -558,13 +559,6 @@ public sealed partial class Painter
         _prepassTags = options.Tags;
         _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
         _running = true;
-        _pageOf = null;
-        if (options.PageTags)
-        {
-            _list.TrackPages();
-            _pageOf = PagesOfFragments();
-        }
-
         try
         {
             Execute(ct);
@@ -572,12 +566,6 @@ public sealed partial class Painter
         finally
         {
             _running = false;
-        }
-
-        if (_pageOf is not null)
-        {
-            _list.Page = -1;
-            _pageOf = null;
         }
 
         while (_list.TopIsTag)
@@ -591,7 +579,7 @@ public sealed partial class Painter
         _vbCount = _list.Count - _vbStart;
         _vbEntries = _patchCount - _vbEntry;
 
-        _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
+        _journalPending = !_noPatch && _list.Clashes == 0 && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
     }
 
     private void EnsureCapacity(int n)
@@ -1113,6 +1101,11 @@ public sealed partial class Painter
         }
 
         int rank = TopLayerRankOf(fragment);
+        if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
+        {
+            z = (int)(uint)_phaseOf[escape];
+        }
+
         if (rank > 0)
         {
             // The top layer sorts after every z-index, by its own ranking and then tree order.
@@ -1212,7 +1205,8 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int context = IsTopLayer(f) || EscapesClippedContext(f) ? 0 : ContextOf(f);
+            int escape = IsTopLayer(f) ? -1 : ClipEscape(f);
+            int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? f : escape);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
@@ -1234,21 +1228,23 @@ public sealed partial class Painter
     }
 
     // CSS Position 3 §3: a fixed box's containing block is the viewport, so the overflow clip of a scroller above its stacking context does not
-    // clip it. Such a box inside a clipped, effect-free stacking context is painted in the root context instead, at its own z-order.
-    private bool EscapesClippedContext(int f)
+    // clip it. A clip is one scope around everything its stacking context paints, so such a box is painted outside it: beside the outermost
+    // stacking context that is clipped, at that context's z-order and after it in tree order, which keeps it above the context it is in
+    // (CSS2 Appendix E: nothing of a stacking context is painted under its background). Returns that context, or -1 for a box that stays.
+    private int ClipEscape(int f)
     {
         if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(f)).Values.Position != PositionKind.Fixed)
         {
-            return false;
+            return -1;
         }
 
         int context = ContextOf(f);
         if (context <= 0 || HasTransformedAncestor(f))
         {
-            return false;
+            return -1;
         }
 
-        bool clipped = false;
+        int below = context, target = -1;
         for (int a = context, steps = 0; a > 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
         {
             if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
@@ -1259,13 +1255,21 @@ public sealed partial class Painter
             ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
             if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
             {
-                return false;
+                return -1;
             }
 
-            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+            if ((_flags[a] & FlagStackingContext) != 0)
+            {
+                below = a;
+            }
+
+            if ((_flags[a] & (FlagClips | FlagScroller)) != 0)
+            {
+                target = below;
+            }
         }
 
-        return clipped;
+        return target;
     }
 
     // The stacking context a deferred fragment paints in: its parent's context.
@@ -1472,47 +1476,6 @@ public sealed partial class Painter
 
     // ------------------------------------------------------------------ execution
 
-    private int[]? _pageOf;
-
-    // The pages are the columns that are children of the root; everything below one belongs to it.
-    private int[] PagesOfFragments()
-    {
-        var pages = new int[_tree.Count];
-        Array.Fill(pages, -1);
-        var open = new Stack<int>();
-        int page = 0;
-        for (int column = _tree.FirstChildOf(0); column >= 0; column = _tree.NextSiblingOf(column))
-        {
-            if ((FragmentKind)_tree.KindOf(column) != FragmentKind.Column)
-            {
-                continue;
-            }
-
-            open.Push(column);
-            while (open.Count > 0)
-            {
-                int f = open.Pop();
-                pages[f] = page;
-                for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
-                {
-                    open.Push(c);
-                }
-            }
-
-            page++;
-        }
-
-        return pages;
-    }
-
-    private void OnPageOf(int fragment)
-    {
-        if (_pageOf is { } pages)
-        {
-            _list.Page = (uint)fragment < (uint)pages.Length ? pages[fragment] : -1;
-        }
-    }
-
     private void Execute(CancellationToken ct, int root = 0)
     {
         int sp = 0;
@@ -1530,7 +1493,6 @@ public sealed partial class Painter
             {
                 int enterStart = _list.Count;
                 int entries = _patchCount;
-                OnPageOf(_stack[top].Fragment);
                 Enter(top);
                 RecordEnter(top, enterStart, entries);
                 _stack[top].Phase = 0;
@@ -1541,7 +1503,6 @@ public sealed partial class Painter
             if (_stack[top].Phase >= PhaseCount)
             {
                 int unit = _stack[top].Fragment;
-                OnPageOf(unit);
                 Exit(top);
                 _unitEnd[unit] = _list.Count;
                 sp--;
@@ -1583,17 +1544,14 @@ public sealed partial class Painter
             }
             else if (entry >= 2 * _n)
             {
-                OnPageOf(entry - (2 * _n));
                 PaintDeferredContent(entry - (2 * _n));
             }
             else if ((_flags[entry] & FlagAnchor) != 0)
             {
-                OnPageOf(entry - _n);
                 PaintAnchor(entry - _n);
             }
             else if ((_flags[entry] & FlagIsText) != 0)
             {
-                OnPageOf(entry);
                 SyncTags(entry, true);
                 int start = _list.Count;
                 if (!(_cullOn && !_elAny && TryCullText(entry, top)))
@@ -1606,7 +1564,6 @@ public sealed partial class Painter
             }
             else
             {
-                OnPageOf(entry);
                 SyncTags(entry, false);
                 int start = _list.Count;
                 if (!(_cullOn && !_elAny && TryCullBox(entry, top)))
@@ -2589,7 +2546,7 @@ public sealed partial class Painter
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
             {
                 // The containing block scrolls, and so does this box with it, although it is painted outside that block's own scope.
-                ItemId sid = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]);
+                ItemId sid = Free(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(9 | (slot << 4)), (ushort)_ordinal[entry]));
                 PushScrollTransform(a, sid, in av);
                 mask |= 1UL << slot;
             }
@@ -2986,6 +2943,9 @@ public sealed partial class Painter
     private ItemId Id(int fragment, int kind)
     {
         int ordinal = _ordinal[fragment];
-        return ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal);
+        return Free(ItemId.Of((uint)(_tree.BoxOf(fragment) + 1), (ushort)(kind | ((ordinal >> 16) << 4)), (ushort)ordinal));
     }
+
+    // Ids the patch path records must be the ones the list really uses, so a clash is settled before the item is added.
+    private ItemId Free(ItemId id) => _list.IsTaken(id) ? _list.Unclashed(id) : id;
 }
