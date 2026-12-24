@@ -55,6 +55,12 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        // A first line or letter is kept in place only while nothing reaches it: only a state change names what it reaches.
+        if (Styled.HasLineSplit && (all || edit || containerPass || unshown || styles.HasInteractivePseudoElementRules || AnyInsideLineOwner(styles.Document, changed)))
+        {
+            return false;
+        }
+
         // Whether a ::before, ::after or ::marker box exists, and the text it shows, are fixed when the boxes are made; an edit can change them.
         if (edit && UsesGeneratedContentRules(styles.ToSnapshot()))
         {
@@ -121,7 +127,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.Restyle();
-        if (_front.TakeGeneratedStale())
+        if (_front.TakeGeneratedStale() || LineStyleMoved(st))
         {
             return false;
         }
@@ -214,7 +220,7 @@ public sealed partial class HtmlPage
     internal bool TryRestyleScrollParts(StyleSource styles, ReadOnlySpan<int> parts, double now, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
-        if (_updater is null || _front is null || (st.HasMarkerText || (st.HasSplitText && !st.SplitByScrollPartsOnly)))
+        if (_updater is null || _front is null || st.HasMarkerText || st.HasLineSplit || (st.HasSplitText && !st.SplitByScrollPartsOnly))
         {
             return false;
         }
@@ -631,7 +637,9 @@ public sealed partial class HtmlPage
     /// <returns>False when the element is not of that shape (the caller builds the page again, which reads the text from the overrides).</returns>
     internal bool TryApplyText(int sourceIndex, string text, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasUntrackedText || !ApplyElementText(Styled, sourceIndex, text))
+        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasMarkerText
+            || (Styled.FindBySource(sourceIndex) is { IsNull: false } target && Styled.OutermostLineOwner(target.Index) >= 0)
+            || !ApplyElementText(Styled, sourceIndex, text))
         {
             return false;
         }
