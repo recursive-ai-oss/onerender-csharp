@@ -591,6 +591,13 @@ public sealed partial class InteractivePage
 
         WorkingSnapshot from = _snap!;
         DocumentChanges changes = step?.Changes ?? md.ChangesSince(from);
+        // HTML focus fixup: the document drops focus when the focused element is removed from it, also by a move that removes and inserts;
+        // a state-preserving move keeps it.
+        if (!_focused.IsNull && RecursiveAI.OneHtml.Events.Focus.FocusedElement(md).IsNull)
+        {
+            outcome |= SetFocus(default, FocusReason.Script, false);
+        }
+
         if (changes.IsEmpty || OnlyOrdinaryFlatChildren(changes, to))
         {
             _seenVersion = to.Version;
@@ -771,6 +778,7 @@ public sealed partial class InteractivePage
             SyncMedia();
         }
 
+        outcome |= SettleFullscreen();
         return outcome | FlushStates(ct);
     }
 

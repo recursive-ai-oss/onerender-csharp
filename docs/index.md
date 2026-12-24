@@ -26,6 +26,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [scroll-controls.md](scroll-controls.md) | Scroll buttons and markers: boxes, `:disabled` and `:target-current`, activation, focus. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
+| [fullscreen.md](fullscreen.md) | How a host does full screen, and what the page does with the elements. |
 | [spelling.md](spelling.md) | Spellchecking of editable text: the host seam, the `spellcheck` attribute, what is asked and when, the squiggle and `::spelling-error`, suggestions and replacement. |
 | [selection.md](selection.md) | The page's selection: what a host does to show it, `::selection`, defaults, `user-select`, images, line ends, known differences from Chrome. |
 | [user-select.md](user-select.md) | `user-select`: computed and used values, what a host that selects and copies text reads per element. |
