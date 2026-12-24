@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false, bool viewportOnly = false)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false, bool viewportOnly = false, ReadOnlySpan<Node> controls = default)
     {
         if (all || edit)
         {
@@ -60,7 +60,7 @@ public sealed partial class HtmlPage
         }
 
         // A first line or letter is kept in place only while nothing reaches it: only a state change names what it reaches.
-        if (Styled.HasLineSplit && (all || edit || containerPass || unshown || styles.HasInteractivePseudoElementRules || AnyInsideLineOwner(styles.Document, changed)))
+        if (Styled.HasLineSplit && (all || edit || containerPass || unshown || styles.HasInteractivePseudoElementRules || AnyInsideLineOwner(styles.Document, changed) || AnyInsideLineOwner(controls)))
         {
             return false;
         }
@@ -101,6 +101,17 @@ public sealed partial class HtmlPage
                 {
                     MarkSvgOwnerDirty(st, styles.Document.GetNode(index));
                 }
+            }
+        }
+
+        // Controls whose state changed may show another text (a text field's value, a select's chosen option).
+        foreach (Node control in controls)
+        {
+            StyledNode n = st.FindBySource(control.Index);
+            if (!n.IsNull)
+            {
+                st.MarkStyleDirty(n.Index);
+                _front.RefreshContent(control, n.Index);
             }
         }
 
@@ -587,83 +598,12 @@ public sealed partial class HtmlPage
 
     /// <summary>
     /// Brings the page up to date after the form state of some controls changed (a checkbox toggled, a range moved, an option selected):
-    /// their styles are recomputed, the text they show is refreshed, and only what changed is laid out and painted again.
+    /// their styles are recomputed, the text they show is refreshed, and only what changed is laid out and painted again. A state that
+    /// shows or hides something (<c>:checked ~ menu</c>) builds only that element's boxes again.
     /// </summary>
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
-    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
-    {
-        bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasLineSplit || (comparePseudo && !_pseudoComparable && UncomparedPseudoRulesApply(styles)))
-        {
-            return false;
-        }
-
-        StyledTree st = Styled;
-        _front.CurrentStyles = styles;
-        if (styles.HasInteractivePseudoElementRules)
-        {
-            _front.MarkRangePartsDirty();
-        }
-
-        foreach (int index in changed)
-        {
-            // Controls whose `:checked`, `:disabled` or `:indeterminate` style changed, and what depends on them.
-            StyledNode n = st.FindBySource(index);
-            if (!n.IsNull)
-            {
-                st.MarkStyleDirty(n.Index);
-            }
-        }
-
-        foreach (Node control in controls)
-        {
-            StyledNode n = st.FindBySource(control.Index);
-            if (n.IsNull)
-            {
-                continue;
-            }
-
-            st.MarkStyleDirty(n.Index);
-            _front.RefreshContent(control, n.Index);
-        }
-
-        List<int>? stale = null;
-        if (comparePseudo)
-        {
-            ComparePseudoBoxesAfterStateChange(st, styles, default, ref stale);
-        }
-
-        // State can decide what counts (a checked box that resets a counter): the numbers are then given again.
-        _recount = _front.UsesCounters && CountsDifferently(st, styles, changed);
-        if (_recount && !_front.CanRecount)
-        {
-            return false;
-        }
-
-        _updater.Restyle();
-        for (int k = 0; k < st.PendingCount; k++)
-        {
-            if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
-            {
-                continue;
-            }
-
-            int node = st.PendingNode(k);
-            DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
-            {
-                return false;
-            }
-        }
-
-        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
-        {
-            return false;
-        }
-
-        _updater.UpdateBoxesAndLayout(cancellationToken);
-        return true;
-    }
+    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0) =>
+        TryRestyle(styles, changed, all: false, cancellationToken, now, controls: controls);
 
     /// <summary>
     /// Puts the text of an edited control on screen: its text nodes are updated and only what the new text changes is laid out again.

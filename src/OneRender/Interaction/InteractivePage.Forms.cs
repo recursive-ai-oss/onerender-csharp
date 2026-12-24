@@ -451,7 +451,7 @@ public sealed partial class InteractivePage
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
+        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow))
         {
             _page = Rebuilt(_page, CurrentView(), ct);
             _hits = NewHitTester(_page);
@@ -460,6 +460,7 @@ public sealed partial class InteractivePage
         else
         {
             _hits.Rebuild();
+            SettleContainers(ct);
         }
 
         _generation++;
