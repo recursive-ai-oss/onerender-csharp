@@ -640,6 +640,7 @@ public sealed partial class BoxTree
 
             Unlink(g);
             _structGone[_structGoneCount++] = g;
+            NoteDroppedMargins(g);
             int gn = _winGoneNode[i];
             if (_nodeBox[gn] == g)
             {
