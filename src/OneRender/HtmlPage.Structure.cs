@@ -541,7 +541,12 @@ public sealed partial class HtmlPage
             st.RestyleEvery();
         }
 
-        _updater.Restyle();
+        // Where more changed than the list holds, every node has just been computed; the restyle would only compute them all again.
+        if (!everyNode || !st.PendingOverflowed)
+        {
+            _updater.Restyle();
+        }
+
         st.CustomOnlyIsQuiet = false;
         if (_front.TakeGeneratedStale())
         {

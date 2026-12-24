@@ -64,9 +64,9 @@ public sealed partial class HtmlPage
 
     // Whether a pseudo-element rule the comparison does not follow has something on this page to apply to under these styles. When none
     // does, the page can be kept although its sheets name one.
-    private bool UncomparedPseudoRulesApply(StyleSource styles, bool backdropsFollowed = false)
+    private bool UncomparedPseudoRulesApply(StyleSource styles)
     {
-        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0 && !backdropsFollowed) || (_lineRules && Styled.HasSplitText))
+        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
         {
             return true;
         }
@@ -100,7 +100,7 @@ public sealed partial class HtmlPage
     }
 
     /// <summary>Whether a view in which any style may differ can be shown by computing every styled node again.</summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && !UncomparedPseudoRulesApply(new StyleSource(view), backdropsFollowed: true);
+    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view));
 
     private enum PseudoChange
     {
