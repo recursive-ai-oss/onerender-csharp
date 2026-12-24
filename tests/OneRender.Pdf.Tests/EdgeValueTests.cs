@@ -1,5 +1,3 @@
-using System.Text;
-using OnePdf;
 using Xunit;
 
 namespace OneRender.Pdf.Tests;
@@ -7,25 +5,17 @@ namespace OneRender.Pdf.Tests;
 /// <summary>Small documents with values at the edge of what CSS allows.</summary>
 public class EdgeValueTests
 {
-    private static HtmlPdfOptions Plain => new() { Output = new PdfOutputOptions { Compress = false, Tagged = false } };
-
-    private static string[] Pages(byte[] pdf)
+    // Content that runs over from a column or a grid lies on a later page than the box that holds it, and is drawn there.
+    [Theory]
+    [InlineData("<div style='padding:10px'><div style='float:left;width:100%'><div style='height:340px'></div></div></div><div style='display:grid;grid-template-columns:1fr 1fr'><div style='columns:3'><div style='width:60px'></div></div>kept1</div>", "kept1")]
+    [InlineData("<div style='columns:3;height:150px'><div style='display:flex'>kept1<div style='height:630px;contain:size'>kept2</div></div><div style='height:340px;break-inside:avoid'>kept3</div></div>", "kept1 kept2 kept3")]
+    [InlineData("<div style='columns:3;height:150px'><div style='height:630px'></div><div style='float:right'>kept1</div></div><div style='height:340px'></div>", "kept1")]
+    public void TextThatRunsOverToALaterPageIsDrawn(string body, string words)
     {
-        using PdfDocument doc = PdfDocument.Open(pdf);
-        return [.. doc.Pages.Select(p => string.Concat(p.ContentStreams.Select(c => Encoding.Latin1.GetString(c.GetDecodedBytes().Span))))];
-    }
+        string html = "<!DOCTYPE html><style>@page{size:300px 300px;margin:0}body{margin:0;font:10px/20px Liberation Sans}</style>" + body;
+        string text = Support.AllText(HtmlPdf.ToPdf(html));
 
-    [Fact]
-    public void ABoxWiderThanThePageIsNotDrawnAgainOnLaterPages()
-    {
-        string[] pages = Pages(HtmlPdf.ToPdf(
-            "<!DOCTYPE html><style>body{margin:0}</style><div style='width:9000px;height:50px;background:red;outline:2px solid blue'></div><div style='height:5000px'></div>",
-            Plain));
-
-        Assert.True(pages.Length > 3);
-        Assert.Contains("1 0 0 rg", pages[0]);
-        Assert.All(pages[1..], p => Assert.DoesNotContain("1 0 0 rg", p));
-        Assert.All(pages[1..], p => Assert.DoesNotContain("0 0 1 ", p));
+        Assert.All(words.Split(' '), word => Assert.Contains(word, text, StringComparison.Ordinal));
     }
 
     [Fact]

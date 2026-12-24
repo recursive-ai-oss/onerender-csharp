@@ -6,12 +6,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
 - An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
 
 ### Fixed
 
+- A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
 - The bubble of an invalid field and `GetValidationMessage` say what is wrong, as Chrome words it (the fault in an e-mail address, date and time limits, the nearest valid values of a step), and a host can give its own text with `IFormHost.ValidationMessage`. `validationMessage` no longer appends the `title` to a pattern mismatch; the bubble shows it on a second line.
 - A date, month, week or date-and-time popup of an empty field opens on today (the host's `IFormHost.Now`) instead of January 1970, stays inside `min` and `max`, greys what they exclude, and Enter takes the highlighted entry; time popups mark the current time.
 - `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
@@ -94,8 +96,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
 - Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
-- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
-- A PDF no longer draws what is wider than its page again on later pages.
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters. In PDF, a box millions of px wide with a rounded outline, a huge spread shadow or a filtered image still takes a minute or more, as before.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
 - The engine no longer reads the machine's clock.
 - A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
