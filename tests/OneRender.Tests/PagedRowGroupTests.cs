@@ -33,6 +33,25 @@ public sealed class PagedRowGroupTests
         Assert.Equal(reserved, groups[1].Top, 0.5);
     }
 
+    // 20 rows of 40 px on pages of 400 px with a repeated group of 99 px: a row is cut 21 px into the first page's room.
+    [Theory]
+    [InlineData("thead", 99)]
+    [InlineData("tfoot", 0)]
+    public void ARowCutByThePageEndStopsShortOfTheRoomForRepeatedGroups(string group, double top)
+    {
+        string rows = string.Concat(Enumerable.Repeat("<tr><td style='padding:0'><div style='height:40px'>r</div></td></tr>", 20));
+        PagedDocument doc = PagedDocument.Create(
+            "<!doctype html><style>@page{size:300px 440px;margin:20px}body{margin:0}</style><table style='border-collapse:collapse;width:100%'><" + group +
+            "><tr><td style='padding:0'><div style='height:99px'>g</div></td></tr></" + group + "><tbody>" + rows + "</tbody></table>",
+            new PagedOptions(FontProviders.CreateDefault()));
+
+        var groups = new List<(double Top, double Height, double Rows)>();
+        Collect(doc.Content.Fragments.Root, groups);
+
+        Assert.Equal([301, 299, 200], groups.Select(g => Math.Round(g.Height)));
+        Assert.All(groups, g => Assert.Equal(top, g.Top, 0.5));
+    }
+
     private static void Collect(Fragment f, List<(double, double, double)> groups)
     {
         if (f.Kind == FragmentKind.Box && f.Box.Context == FormattingContext.TableRowGroup && (f.Traits & FragmentTraits.Repeated) == 0)
