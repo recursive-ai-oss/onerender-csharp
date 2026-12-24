@@ -26,4 +26,14 @@ public class InlineBlockContainerBaselineTests
             new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
         Assert.Equal(y, p.Layout.GetBoundingClientRect(Ix.Id(p, "s")).Y);
     }
+
+    [Fact]
+    public void AFlexRowOfTextAndButtonsTakesTheBaselineOfItsText()
+    {
+        InteractivePage p = InteractivePage.Create(
+            "<!doctype html><style>body{margin:0;font:13px/16px Liberation Sans}.f{display:flex;align-items:center}button{display:flex;border:0;padding:0;width:24px;height:24px}</style>"
+            + "<div id=a><div style=display:inline-block><div class=f>Helpful?<button><svg width=24 height=24></svg></button></div></div></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        Assert.Equal(24, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Height);
+    }
 }
