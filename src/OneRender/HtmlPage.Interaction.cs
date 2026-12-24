@@ -50,7 +50,10 @@ public sealed partial class HtmlPage
         }
 
         bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || Styled.HasSplitText || (Styled.HasMarkerText && !containerPass) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
+        // List numbers depend on an item's place in its list, which a restyle does not compute again: a page that shows them takes a change in place
+        // only when no changed element takes another part in numbering (the container pass has checked that already).
+        bool numbered = !containerPass && Styled.HasMarkerText;
+        if (_updater is null || _front is null || Styled.HasSplitText || (numbered && (all || edit || NumberingChanged(Styled, styles, changed))) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
         {
             return false;
         }
@@ -113,9 +116,9 @@ public sealed partial class HtmlPage
         {
             ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
         }
-        else if (containerPass)
+        else if (containerPass || numbered)
         {
-            // A custom property or a list property a query changed can reach a pseudo-element's content without any rule for it changing.
+            // A custom property or a list property that changed can reach a pseudo-element's content without any rule for it changing.
             foreach (int index in changed)
             {
                 StyledNode n = st.FindBySource(index);
@@ -182,7 +185,7 @@ public sealed partial class HtmlPage
         }
 
         // An element built again in a page that numbers things must not move any number after it.
-        if (stale is not null && containerPass && (st.HasMarkerText || _sheetsCount))
+        if (stale is not null && (st.HasMarkerText || (containerPass && _sheetsCount)))
         {
             foreach (int node in stale)
             {

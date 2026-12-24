@@ -283,6 +283,38 @@ public sealed partial class BoxTree
         return true;
     }
 
+    // CSS Lists 3 section 3.1: an outside marker sits in the first line box of its item, which can be in a block well below it (see
+    // MoveMarkerToFirstLine). Making boxes again under such an item would leave the marker behind in a box that goes, or in one that no
+    // longer holds the first line, so those changes generate the tree again.
+    private bool ReachesMovedMarker(int x, StyledTree st)
+    {
+        for (int a = x; a >= 0; a = st.ParentOf(a))
+        {
+            int item = _nodeBox[a];
+            if (item < 0 || _node[item] != a || (_flags[item] & (ushort)BoxTraits.ListItem) == 0)
+            {
+                continue;
+            }
+
+            for (int c = st.FirstChildOf(a); c >= 0; c = st.NextSiblingOf(c))
+            {
+                if (st.KindOf(c) == (byte)StyledNodeKind.Marker)
+                {
+                    int marker = _nodeBox[c];
+                    if (marker >= 0 && (_flags[marker] & (ushort)BoxTraits.OutsideRichMarker) != 0
+                        && (_parent[marker] != item || (a != x && (_flags[item] & (ushort)BoxTraits.HasBlockChild) != 0)))
+                    {
+                        return true;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private void AddTarget(int node, StyledTree st)
     {
         if (node < 0 || _tgtMark[node] == _markStamp)
@@ -367,6 +399,14 @@ public sealed partial class BoxTree
             if (_mark[node] == _markStamp && node != 0)
             {
                 AddTarget(FindTarget(st.ParentOf(node)), st);
+            }
+        }
+
+        for (int t = 0; t < _tgtCount; t++)
+        {
+            if (ReachesMovedMarker(_tgt[t], st))
+            {
+                return false;
             }
         }
 
