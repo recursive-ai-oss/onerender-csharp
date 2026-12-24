@@ -421,8 +421,10 @@ public sealed partial class InteractivePage
                 return 0;
         }
 
-        string v = GetValue(input);
-        if (required && v.Length == 0)
+        string v = TextOf(input);
+
+        // A number that does not parse leaves the value empty, so a required field is also missing one, as in Chrome.
+        if (required && (v.Length == 0 || (type == "number" && SanitizedNumber(input, v).Length == 0)))
         {
             bits |= ValidityState.BitValueMissing;
         }

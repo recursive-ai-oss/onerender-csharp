@@ -127,6 +127,7 @@ public sealed partial class HtmlPage
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
+        _recount = false;
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
@@ -239,9 +240,9 @@ public sealed partial class HtmlPage
                 // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
                 // Quotation marks left to the language (quotes: auto) change with it on boxes whose styles do not.
-                if (d.LocalName == "lang" && _front.UsesQuotes)
+                if (d.LocalName == "lang" && (_front.UsesQuotes || _front.UsesCounters))
                 {
-                    return Fail("counters");
+                    _recount = true;
                 }
 
                 // A style attribute that starts to count turns the counters on for the whole page, which only a build does.
@@ -272,7 +273,12 @@ public sealed partial class HtmlPage
         if (_front.UsesCounters && (_front.CountsInPlace ? RootsShowCounts(st, roots) || CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
             : flatChanged || changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled)))
         {
-            return Fail("counters");
+            if (!_front.CountsInPlace)
+            {
+                return Fail("counters");
+            }
+
+            _recount = true;
         }
 
         // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
@@ -432,7 +438,12 @@ public sealed partial class HtmlPage
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
                 {
-                    return Fail("counters");
+                    if (!_front.CountsInPlace)
+                    {
+                        return Fail("counters");
+                    }
+
+                    _recount = true;
                 }
 
                 if (made >= 0 && next >= 0)
@@ -699,7 +710,12 @@ public sealed partial class HtmlPage
             // Which quotation mark a quote shows runs through the document, as counters do.
             if (QuotesChanged(st, node))
             {
-                return Fail("counters");
+                if (!_front.CountsInPlace)
+                {
+                    return Fail("counters");
+                }
+
+                _recount = true;
             }
 
             if (BoxesMadeAnew(st, node))
@@ -764,6 +780,12 @@ public sealed partial class HtmlPage
                 }
             }
 
+            if (renumber.Count > 0 && _front.CountersOn && _front.CountsInPlace)
+            {
+                _recount = true;
+                renumber.Clear();
+            }
+
             foreach (int list in renumber)
             {
                 if (IsDead(st, list) || !_front.TryRenumberList(list))
@@ -796,6 +818,11 @@ public sealed partial class HtmlPage
         if (again2 is not null)
         {
             Motion?.RefollowChanged(st);
+        }
+
+        if (!Recount(view, cancellationToken))
+        {
+            return false;
         }
 
         // Boxes split from one text, and first-line twins, are not patched: they are generated again, from the styles already computed.
@@ -951,6 +978,22 @@ public sealed partial class HtmlPage
         return styles.GetStyle(element).GetPropertyValue("scroll-marker-group") is { Length: > 0 } group && group != "none";
     }
 
+    // A change reached something that counts: boxes may show other numbers than before.
+    private bool _recount;
+
+    // Gives the boxes that show counters or quotes their text again, after a change that reached what counts. False when the page has to be
+    // built again instead.
+    private bool Recount(DocumentStyles view, CancellationToken cancellationToken)
+    {
+        if (!_recount)
+        {
+            return true;
+        }
+
+        _recount = false;
+        return _front!.TryRecount(view, cancellationToken) || Fail("counters");
+    }
+
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
     {
@@ -1013,7 +1056,7 @@ public sealed partial class HtmlPage
 
             if (_front.UsesCounters && _front.RemovalShows(node))
             {
-                return Fail("counters");
+                _recount = true;
             }
 
             if (Motion?.MovesUnder(st, node) == true)
@@ -1027,7 +1070,7 @@ public sealed partial class HtmlPage
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
             if (_front.UsesCounters && _front.CountedInSubtree)
             {
-                return Fail("counters");
+                _recount = true;
             }
 
             if (made >= 0 && next >= 0)
@@ -1687,10 +1730,12 @@ public sealed partial class HtmlPage
             }
 
             idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
-            if (_front.NeedsCounters || (_front.UsesCounters && _front.CountedInSubtree))
+            if (_front.NeedsCounters || (_front.UsesCounters && _front.CountedInSubtree && !_front.CountsInPlace))
             {
                 return Fail("counters");
             }
+
+            _recount |= _front.UsesCounters && _front.CountedInSubtree;
         }
 
         if (idx >= 0 && before >= 0)

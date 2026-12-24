@@ -64,6 +64,12 @@ internal sealed class PickerState
     /// <summary>A second line of the validation bubble: the <c>title</c> of a control whose pattern failed, else empty.</summary>
     public string Detail { get; set; } = string.Empty;
 
+    /// <summary>How far the popup is moved from its place under (or over) the input to stay inside the viewport.</summary>
+    public double ShiftX { get; set; }
+
+    /// <summary>As <see cref="ShiftX"/>, downwards; negative moves up.</summary>
+    public double ShiftY { get; set; }
+
     /// <summary>Whether the popup opens above its input because it does not fit below.</summary>
     public bool Above { get; set; }
 }

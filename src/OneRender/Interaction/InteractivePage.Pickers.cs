@@ -391,7 +391,56 @@ public sealed partial class InteractivePage
     private InputOutcome ShowPicker(PickerState pk, CancellationToken ct)
     {
         _page.Form.OpenPicker(pk);
-        return Rebuild(ct);
+        InputOutcome shown = Rebuild(ct);
+        if (PlacePicker(pk))
+        {
+            _page.Form.TouchPicker();
+            shown |= Rebuild(ct);
+        }
+
+        return shown;
+    }
+
+    // A popup that runs out of the viewport opens above its input when it fits there, and is else moved back inside, over the input if need be.
+    private bool PlacePicker(PickerState pk)
+    {
+        StyledNode owner = _page.Styled.FindBySource(pk.Index);
+        StyledNode popup = owner.IsNull ? default : owner.FirstChild;
+        while (!popup.IsNull && popup.Values.Control != ControlKind.SelectPopup)
+        {
+            popup = popup.NextSibling;
+        }
+
+        if (popup.IsNull)
+        {
+            return false;
+        }
+
+        Layout.Rect list = _queries.GetBoundingClientRect(popup), input = _queries.GetBoundingClientRect(owner);
+        if (list.Width <= 0 || list.Height <= 0)
+        {
+            return false;
+        }
+
+        double right = ViewportWidth - (list.X + list.Width), bottom = ViewportHeight - (list.Y + list.Height);
+        if (pk.Kind != PickerKind.DataList && (right < 0 || list.X < 0))
+        {
+            pk.ShiftX = Math.Max(Math.Min(0, right), -list.X);
+        }
+
+        if (bottom < 0)
+        {
+            if (input.Y - 1 >= list.Height)
+            {
+                pk.Above = true;
+            }
+            else if (pk.Kind != PickerKind.DataList)
+            {
+                pk.ShiftY = Math.Max(bottom, -Math.Max(0, list.Y));
+            }
+        }
+
+        return pk.Above || pk.ShiftX != 0 || pk.ShiftY != 0;
     }
 
     private InputOutcome OpenDatePicker(Node input, TemporalType t, CancellationToken ct)
@@ -442,7 +491,10 @@ public sealed partial class InteractivePage
     // A time popup opens with the chosen hour and minute in view, centred as far as the lists allow, so a long list does not show only its first rows.
     private void ScrollTimeColumns(Node input, TemporalEditor ed)
     {
-        TemporalEditor.PickerTimeParts(ed, _page.Form.Picker?.NowSeconds ?? -1, out int hour12, out int minute, out _);
+        int now = _page.Form.Picker?.NowSeconds ?? -1;
+        TemporalEditor.PickerTimeParts(ed, now, out int hour12, out int minute, out _);
+        int second = ed.FieldValue(TemporalField.Second), millisecond = ed.FieldValue(TemporalField.Millisecond);
+        second = second < 0 && now >= 0 ? now % 60 : second;
         StyledNode owner = _page.Styled.FindBySource(input.Index);
         int column = 0;
         var stack = new Stack<StyledNode>();
@@ -452,7 +504,7 @@ public sealed partial class InteractivePage
         }
 
         var found = new List<StyledNode>();
-        while (stack.Count > 0 && found.Count < 3)
+        while (stack.Count > 0 && found.Count < 5)
         {
             StyledNode n = stack.Pop();
             if (n.Kind == StyledNodeKind.Element && n.Values.Control == ControlKind.PickerColumn)
@@ -476,7 +528,15 @@ public sealed partial class InteractivePage
         foreach (StyledNode col in found)
         {
             // Hours are 1 to 12 and minutes 0 to 59; the AM/PM list is shorter than its column.
-            double row = column switch { 0 => hour12 > 0 ? hour12 - 1 : 0, 1 => minute > 0 ? minute : 0, _ => 0 };
+            // The columns in order: hours, minutes, seconds and milliseconds where shown, AM/PM.
+            double row = column switch
+            {
+                0 => hour12 - 1,
+                1 => minute,
+                2 when ed.HasField(TemporalField.Second) => second,
+                3 when ed.HasField(TemporalField.Millisecond) => millisecond / 100,
+                _ => 0,
+            };
             column++;
             Box box = _page.Boxes.PrincipalBox(col);
             if (!box.IsNull && row > 0)

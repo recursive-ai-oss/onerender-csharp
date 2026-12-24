@@ -398,7 +398,7 @@ internal sealed partial class StyleComputer
 
     private bool TryLengthPart(ComponentValue p, LengthAllow allow, out Length l) => Len(ListOf(p), allow, out l);
 
-    private static bool TryAnglePart(ComponentValue p, out double radians)
+    private bool TryAnglePart(ComponentValue p, out double radians)
     {
         radians = 0;
         if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))

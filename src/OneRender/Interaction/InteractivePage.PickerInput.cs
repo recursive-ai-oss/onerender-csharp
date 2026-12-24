@@ -635,7 +635,7 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        string text = GetValue(input);
+        string text = TextOf(input);
         string? stepAttr = DocumentSnapshots.Attr(input, "step");
         decimal step = 1;
         if (stepAttr is not null && !stepAttr.Trim().Equals("any", StringComparison.OrdinalIgnoreCase) && TryPickerDecimal(stepAttr, out decimal sa) && sa > 0)
@@ -858,7 +858,7 @@ public sealed partial class InteractivePage
         if (nav)
         {
             int a = (int)id;
-            if (a == 0)
+            if (a == 0 || id is -1.5 or 1.5)
             {
                 return InputOutcome.None;
             }
@@ -902,6 +902,8 @@ public sealed partial class InteractivePage
             {
                 case 1: ed.SetField(TemporalField.Hour, v); break;
                 case 2: ed.SetField(TemporalField.Minute, v); break;
+                case 4: ed.SetField(TemporalField.Second, v); break;
+                case 5: ed.SetField(TemporalField.Millisecond, v); break;
                 default: ed.SetField(TemporalField.Meridiem, v); break;
             }
 
@@ -924,6 +926,14 @@ public sealed partial class InteractivePage
                 if (ed.FieldValue(TemporalField.Hour) < 1)
                 {
                     ed.SetField(TemporalField.Hour, 12);
+                }
+
+                foreach (TemporalField unset in (ReadOnlySpan<TemporalField>)[TemporalField.Second, TemporalField.Millisecond])
+                {
+                    if (ed.FieldValue(unset) < 0)
+                    {
+                        ed.SetField(unset, 0);
+                    }
                 }
             }
 

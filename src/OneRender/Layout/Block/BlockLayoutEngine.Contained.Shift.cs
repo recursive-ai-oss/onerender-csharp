@@ -19,13 +19,19 @@ public sealed partial class BlockLayoutEngine
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether a contained box may come out another size, with the boxes around it moved and sized without being laid out again. Off only to compare timings and results in tests.</summary>
-    internal static bool ShiftedLayoutEnabled { get; set; } = true;
+    internal static bool ShiftedLayoutEnabled { get => !t_shiftedLayoutEnabledOff; set => t_shiftedLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_shiftedLayoutEnabledOff;
 
     /// <summary>
     /// Whether the anonymous block that wraps a run of inline content between blocks is laid out alone when only its text changed (a label renamed
     /// in a page of 100,000 rows: 0.2 ms of layout, not 100). On; tests turn it off to compare with a layout of the whole page.
     /// </summary>
-    internal static bool AnonymousBlockLayoutEnabled { get; set; } = true;
+    internal static bool AnonymousBlockLayoutEnabled { get => !t_anonymousBlockLayoutEnabledOff; set => t_anonymousBlockLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_anonymousBlockLayoutEnabledOff;
 
     private struct ShiftLevel
     {
@@ -212,6 +218,40 @@ public sealed partial class BlockLayoutEngine
                     return FlowNo(6);
                 }
             }
+        }
+
+        return true;
+    }
+
+    private static bool OldMarginAtEdge(BoxTree boxes, FragmentTree old, int fragment, bool top)
+    {
+        for (int depth = 0; depth < 256; depth++)
+        {
+            ref readonly ComputedValues v = ref boxes.Make(old.BoxOf(fragment)).Values;
+            if (top ? v.PaddingTop.Value != 0 || v.BorderTopWidth != 0 : v.PaddingBottom.Value != 0 || v.BorderBottomWidth != 0)
+            {
+                return false;
+            }
+
+            int child = top ? old.FirstChildOf(fragment) : old.LastChildOf(fragment);
+            if (child < 0 || (FragmentKind)old.KindOf(child) != FragmentKind.Box)
+            {
+                return false;
+            }
+
+            Box box = boxes.Make(old.BoxOf(child));
+            ref readonly ComputedValues cv = ref box.Values;
+            if (box.Level != BoxLevel.Block)
+            {
+                return false;
+            }
+
+            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+            {
+                return true;
+            }
+
+            fragment = child;
         }
 
         return true;
@@ -621,6 +661,15 @@ public sealed partial class BlockLayoutEngine
         {
             RevertBars(boxes);
             return ShiftRefuse("outer size: the block would sit elsewhere or have other edges");
+        }
+
+        // A child's margin that reached the edge of the old content escaped the block (CSS2 section 8.3.1). When the child is gone, only the
+        // old layout still says so.
+        if (!IsTextControl(in b.Values) && !EstablishesBfc(b, in b.Values, false)
+            && (OldMarginAtEdge(boxes, output, dst, top: true) || OldMarginAtEdge(boxes, output, dst, top: false)))
+        {
+            RevertBars(boxes);
+            return ShiftRefuse("outer size: a margin reached an edge of the old content");
         }
 
         if (CollapseChangesTransformedContribution(boxes, output, mini, dst))

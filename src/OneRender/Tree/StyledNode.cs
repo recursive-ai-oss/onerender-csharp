@@ -87,6 +87,15 @@ public interface IResourceResolver
     bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height);
 
     /// <summary>
+    /// The same question as <see cref="Painting.IImageSource.AllowsEmbeddedResource"/>, asked of the resolver, so that a page without an image
+    /// source can refuse too. A class that is both is asked once. A class that wraps another resolver must forward it.
+    /// </summary>
+    /// <param name="element">The <c>iframe</c>, <c>object</c> or <c>embed</c> element.</param>
+    /// <param name="address">The attribute's value; made absolute in a nested document or one with a <c>base</c> element.</param>
+    /// <returns>True (the default) to let the element use the address.</returns>
+    bool AllowsEmbeddedResource(RecursiveAI.OneHtml.Node element, string address) => true;
+
+    /// <summary>
     /// Supplies the source text of an HTML document that an <c>iframe</c>, <c>object</c> or <c>embed</c> shows (HTML Standard §4.8.5 to §4.8.7).
     /// The engine lays the document out in the element's content box and paints it into the page's display list.
     /// </summary>

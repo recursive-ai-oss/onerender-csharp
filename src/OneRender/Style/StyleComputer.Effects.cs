@@ -492,7 +492,7 @@ internal sealed partial class StyleComputer
         return seg.Length == 1 && TryLengthPart(seg[0], allowPercent ? LengthAllow.Percent : LengthAllow.Length, out l);
     }
 
-    private static bool AngleOf(ComponentValue[] seg, out double rad)
+    private bool AngleOf(ComponentValue[] seg, out double rad)
     {
         rad = 0;
         return seg.Length == 1 && TryAnglePart(seg[0], out rad);

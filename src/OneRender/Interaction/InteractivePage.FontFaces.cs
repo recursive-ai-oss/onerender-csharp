@@ -90,6 +90,14 @@ public sealed partial class InteractivePage
     {
         FlushPending();
         InputOutcome outcome = FlushStates(cancellationToken);
+        if (_page.Styled.Frames is { } frames && frames.FontArrived(cancellationToken))
+        {
+            _pointerFrame = null;
+            _repaintList = null;
+            _generation++;
+            outcome |= InputOutcome.Relaid;
+        }
+
         FontCatalog catalog = _options.Fonts.Catalog;
         int version = catalog.Version;
         HashSet<string> families = catalog.RetryPendingFaces();

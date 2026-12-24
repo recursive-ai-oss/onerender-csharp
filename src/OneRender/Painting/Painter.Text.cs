@@ -1842,6 +1842,13 @@ public sealed partial class Painter
             return;
         }
 
+        // A frame the host runs shows only what the frame host or a document supplies: its address is never looked up as a picture.
+        if (box.Node.Replaced == ReplacedKind.Embedded && v.ContentImage.Kind == ImageSourceKind.None && box.Node.Tree is { HostRunsFrames: true }
+            && box.Node.TagName.Equals("iframe", StringComparison.Ordinal))
+        {
+            return;
+        }
+
         string? src = box.Node.ReplacedSource;
         RectF cr = g.Content;
         if (v.ContentImage.Kind == ImageSourceKind.Gradient && !cr.IsEmpty)

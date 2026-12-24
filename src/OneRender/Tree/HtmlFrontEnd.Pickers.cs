@@ -557,16 +557,22 @@ public sealed partial class HtmlFrontEnd
             v.Width = Length.FromPx(width);
         }
 
+        double shiftY = Form?.Picker?.ShiftY ?? 0;
         if (Form?.Picker is { Above: true })
         {
             v.Top = Length.Auto;
             v.Bottom = Length.FromPercent(100);
-            v.MarginBottom = Length.FromPx(1);
+            v.MarginBottom = Length.FromPx(1 - shiftY);
         }
         else
         {
             v.Top = Length.FromPercent(100);
-            v.MarginTop = Length.FromPx(1);
+            v.MarginTop = Length.FromPx(1 + shiftY);
+        }
+
+        if (!full)
+        {
+            v.MarginLeft = Length.FromPx(Form?.Picker?.ShiftX ?? 0);
         }
 
         v.BoxSizing = BoxSizingKind.BorderBox;
@@ -755,7 +761,9 @@ public sealed partial class HtmlFrontEnd
         string current = ed.Value;
         TemporalValues.TryToNumber(type, current, out long currentNumber);
         bool hasValue = current.Length > 0;
-        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 218, full: false, calendar: type != TemporalType.Time);
+        // A time popup gets wider by each column its step or value adds.
+        int extra = (ed.HasField(TemporalField.Second) ? 1 : 0) + (ed.HasField(TemporalField.Millisecond) ? 1 : 0);
+        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 + (extra * 46) : 218, full: false, calendar: type != TemporalType.Time);
         if (root < 0)
         {
             return;
@@ -786,8 +794,9 @@ public sealed partial class HtmlFrontEnd
         {
             string title = s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture);
             TitleWithCaret(row, title);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            CursorBounds(type, ed, out long low, out long high);
+            long firstOfMonth = TemporalValues.DaysFromCivil(pk.ViewYear, pk.ViewMonth, 1);
+            AddArrows(row, back: low < firstOfMonth, forward: high >= firstOfMonth + TemporalValues.DaysInMonth(pk.ViewYear, pk.ViewMonth));
         }
 
         int head = Row(root, 24, marginTop: 11);
@@ -867,8 +876,9 @@ public sealed partial class HtmlFrontEnd
         if (row >= 0)
         {
             TitleWithCaret(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            CursorBounds(TemporalType.Month, ed, out long low, out long high);
+            long january = (pk.ViewYear - 1970L) * 12;
+            AddArrows(row, back: low < january, forward: high >= january + 12);
         }
 
         CursorBounds(TemporalType.Month, ed, out long min, out long max);
@@ -894,6 +904,13 @@ public sealed partial class HtmlFrontEnd
             _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
             AddTodayButton(foot, pk, TemporalType.Month, min, max);
         }
+    }
+
+    // The arrows to the month (or year) before and after; one with nothing in range there is greyed, and marked by 1.5 in place of 1.
+    private void AddArrows(int row, bool back, bool forward)
+    {
+        _ = Cell(row, string.Empty, ControlKind.PickerNav, back ? -1 : -1.5, false, false, false, 28, 28);
+        _ = Cell(row, string.Empty, ControlKind.PickerNav, forward ? 1 : 1.5, false, false, false, 28, 28);
     }
 
     private static readonly ColorValue s_outOfRange = Rgba(189, 189, 189);
@@ -941,6 +958,30 @@ public sealed partial class HtmlFrontEnd
         for (int m = 0; m < 60; m++)
         {
             _ = Cell(column, m.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 2000 + m, m == minute, false, false, 0, 24);
+        }
+
+        int now = pk.NowSeconds;
+        if (ed.HasField(TemporalField.Second))
+        {
+            int second = ed.FieldValue(TemporalField.Second);
+            second = second < 0 && now >= 0 ? now % 60 : second;
+            column = Column(cols);
+            for (int s = 0; s < 60; s++)
+            {
+                _ = Cell(column, s.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 4000 + s, s == second, false, false, 0, 24);
+            }
+        }
+
+        if (ed.HasField(TemporalField.Millisecond))
+        {
+            // Chrome 156 lists the hundreds only.
+            int millisecond = ed.FieldValue(TemporalField.Millisecond);
+            millisecond = millisecond < 0 && now >= 0 ? 0 : millisecond;
+            column = Column(cols);
+            for (int m = 0; m < 1000; m += 100)
+            {
+                _ = Cell(column, m.ToString("000", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 5000 + m, m == millisecond, false, false, 0, 24);
+            }
         }
 
         column = Column(cols);

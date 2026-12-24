@@ -93,3 +93,69 @@ public class DatePopupOpeningTests
     [InlineData("type=time", "15:45")]
     public void TheHighlightedEntryIsChromes(string attributes, string expected) => Assert.Equal(expected, Taken(attributes));
 }
+
+// The columns a step or value adds to the time popup, and the calendar's arrows at min and max.
+public class TimePopupColumnTests
+{
+    private static List<(string Text, double X, double Y)> Texts(InteractivePage p)
+    {
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        var texts = new List<(string, double, double)>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                var b = list[i].RootBounds;
+                texts.Add((list[i].GlyphRun.Text.ToString(), b.X + (b.Width / 2), b.Y + (b.Height / 2)));
+            }
+        }
+
+        return texts;
+    }
+
+    private static InteractivePage Open(string attributes)
+    {
+        InteractivePage p = Ix.Page("<body style=margin:0><input id=d " + attributes + ">", 500, 500);
+        p.OpenPicker(Ix.Id(p, "d"));
+        return p;
+    }
+
+    private static void Click(InteractivePage p, double x, double y)
+    {
+        p.HandlePointer(Ix.Move(x, y, 1));
+        p.HandlePointer(Ix.Down(x, y, 2));
+        p.HandlePointer(Ix.Up(x, y, 3));
+    }
+
+    [Fact]
+    public void ASecondsValueHasASecondsColumnThatPicks()
+    {
+        InteractivePage p = Open("type=time value=10:20:30");
+        var second = Texts(p).Find(t => t.Text == "31" && t.Y > 40 && t.X > 90);
+        Click(p, second.X, second.Y);
+        Assert.Equal("10:20:31", p.GetValue(Ix.Id(p, "d")));
+    }
+
+    [Fact]
+    public void AMillisecondStepListsTheHundreds()
+    {
+        InteractivePage p = Open("type=time step=0.001 value=10:20:30.500");
+        var hundred = Texts(p).Find(t => t.Text == "600");
+        Click(p, hundred.X, hundred.Y);
+        Assert.Equal("10:20:30.6", p.GetValue(Ix.Id(p, "d")));
+    }
+
+    [Fact]
+    public void AnArrowWithNothingInRangeBeyondItDoesNothing()
+    {
+        InteractivePage p = Open("type=date value=2027-03-10 min=2027-03-05 max=2027-04-20");
+        var title = Texts(p).Find(t => t.Text.StartsWith("March", StringComparison.Ordinal));
+
+        // The two arrows are the last 56 px of the title row; the popup is 218 px wide and starts at the left edge.
+        Click(p, 176, title.Y);
+        Assert.Contains(Texts(p), t => t.Text == "March 2027");
+        Click(p, 204, title.Y);
+        Assert.Contains(Texts(p), t => t.Text == "April 2027");
+    }
+}

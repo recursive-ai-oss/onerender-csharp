@@ -49,7 +49,7 @@ public sealed partial class FontCatalog
     }
 
     /// <summary>Problems found while loading and using fonts. Bounded; equal reports are kept once.</summary>
-    public TextDiagnostics Diagnostics { get; } = new();
+    public TextDiagnostics Diagnostics { get; private init; } = new();
 
     /// <summary>The host's font file source for <c>@font-face</c>. May be set at any time; changing it does not retry fonts that already failed.</summary>
     public IFontResourceResolver? Resolver { get; set; }

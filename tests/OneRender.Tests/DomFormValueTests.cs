@@ -566,4 +566,33 @@ public class DomFormValueTests
             Assert.Equal((key, expected, expected), (key, start, stop));
         }
     }
+
+    [Fact]
+    public void ANumberThatIsNotOneYetIsShownButHasNoValue()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<input id=t type=number required>");
+        using InteractivePage page = p;
+        p.Focus(Of(p, md, "t"));
+        foreach (string key in new[] { "1", "e" })
+        {
+            p.HandleKey(Ix.Key(key));
+            p.HandleKey(Ix.Key(key, down: false));
+            p.Flush();
+        }
+
+        Node t = Of(p, md, "t");
+        Assert.Equal(string.Empty, p.GetValue(t));
+        Assert.Equal(string.Empty, p.GetCommittedValue(t));
+        Assert.Equal(string.Empty, Find(md, "t").Value);
+        Assert.True(p.GetValidity(t).BadInput);
+        Assert.True(p.GetValidity(t).ValueMissing);
+        Assert.Equal("Please enter a number.", p.GetValidationMessage(t));
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        Assert.Contains(Enumerable.Range(0, list.Count), i => list[i].Kind == ItemKind.GlyphRun && list[i].GlyphRun.Text.ToString() == "1e");
+
+        p.SetValue(t, string.Empty);
+        Assert.False(p.GetValidity(Of(p, md, "t")).BadInput);
+    }
 }
+

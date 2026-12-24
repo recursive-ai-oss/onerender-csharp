@@ -57,7 +57,7 @@ public class FontFaceInPlaceTests
         StructuralEditEqualityTests.AssertSameAsFresh(p, md, where, options ?? Options(Load));
 
     // A list kept up to date by repaints must end up with the items of a fresh page's list.
-    private sealed class Kept(InteractivePage page)
+    internal sealed class Kept(InteractivePage page)
     {
         private readonly Painter _painter = new();
         private readonly RetainedDisplayList _list = new();

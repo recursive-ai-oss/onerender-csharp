@@ -258,7 +258,7 @@ public sealed partial class InteractivePage
                         if (_queries.GetBoundingClientRect(n).Height > 0)
                         {
                             Separator();
-                            AddText(n, GetValue(n), control: true);
+                            AddText(n, TextOf(n), control: true);
                             Separator();
                         }
                     }

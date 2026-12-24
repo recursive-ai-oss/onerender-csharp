@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
 - A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
+- Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
+- Drawing text again, as a scrolled strip or a repaint does, builds no glyph outlines (they are kept, at most 24 MiB in all) and reads the canvas back with far fewer allocations: a strip of a text page allocates about a tenth of what it did, with the same pixels.
+- Asking `ImageStore` again about an image it knows no longer copies the address: with a `data:` picture that was a copy of the whole picture at every layout.
+- Drawing a region of a display list no longer allocates its frame stack (about 60 KB) every time.
 - A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
@@ -15,6 +19,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
+- After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.
+- Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
+- The time popup has seconds and milliseconds columns when the step or value needs them, and calendar arrows that lead only outside `min` and `max` are greyed.
+- A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.
+- A page with a frame, `object` or `embed` that shows a document no longer loses its own `@font-face` fonts to it. Each such document has its own faces, and `FontArrived` and `HtmlPageOptions.FontPending` work inside it.
+- With a frame host (`HtmlPageOptions.FrameHost`) the address of an `iframe` is no longer also asked for as a picture.
+- A document with a `base` element keeps the `FrameHost`, `ScriptingEnabled`, `HostRunsScripts` and `ResizeHandles` settings of its options instead of falling back to the defaults.
 - An `@font-face` rule that comes, changes or goes for a family in use no longer builds the page again: only the text set in that family is laid out and painted again, and faces whose rules did not change keep their loaded files. An inline SVG without text of its own no longer forces a build.
 - A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
 - The bubble of an invalid field and `GetValidationMessage` say what is wrong, as Chrome words it (the fault in an e-mail address, date and time limits, the nearest valid values of a step), and a host can give its own text with `IFormHost.ValidationMessage`. `validationMessage` no longer appends the `title` to a pattern mismatch; the bubble shows it on a second line.
@@ -36,6 +48,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
 ## [1.13.0] - 2026-12-24
