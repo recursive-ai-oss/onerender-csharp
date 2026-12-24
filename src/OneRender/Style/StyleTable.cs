@@ -56,8 +56,8 @@ public sealed class StyleTable
     private static long s_generations;
 
     /// <summary>
-    /// Changes when a row of this table may come to name another style (a reset, or rows freed for reuse); caches keyed by style row drop
-    /// their entries when it does. No two tables ever have the same value, and what one table does leaves every other table's value alone.
+    /// Changes when a row of this table may come to name another style (a reset, rows freed or reused, a row changed in place); caches
+    /// keyed by style row drop their entries when it does. No two tables ever have the same value, and what one table does leaves every other table's value alone.
     /// </summary>
     internal long Generation { get; private set; } = Interlocked.Increment(ref s_generations);
 
@@ -710,6 +710,7 @@ public sealed class StyleTable
         {
             int reused = _free[--_freeCount];
             _used[reused] = _epoch;
+            Generation = Interlocked.Increment(ref s_generations);
             return reused;
         }
 
@@ -745,7 +746,11 @@ public sealed class StyleTable
     }
 
     /// <summary>The row of a private style, for in-place change. Only valid for ids from <see cref="TryAllocatePrivate"/>.</summary>
-    internal ref ComputedValues MutableRow(StyleId id) => ref _rows[id.Index];
+    internal ref ComputedValues MutableRow(StyleId id)
+    {
+        Generation = Interlocked.Increment(ref s_generations);
+        return ref _rows[id.Index];
+    }
 
     /// <summary>Copies one property from <paramref name="source"/> into <paramref name="target"/>, all the fields that make it up.</summary>
     internal void CopyProperty(PropertyId id, ref ComputedValues target, in ComputedValues source)

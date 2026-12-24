@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.
 - A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
 - After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.
