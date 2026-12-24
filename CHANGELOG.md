@@ -19,6 +19,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
+- With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
+- A repeated table header or footer leaves out the boxes positioned against something outside its table.
+- A table header or footer repeats on the following pages and columns also when the content between them is in no row.
+- In print, a table row cut by the end of a page no longer extends into the room kept for the repeated header or footer.
+- The window of a page gets `blur` when focus moves into one of its frames and `focus` when it comes back.
+- `scrollWidth` and `scrollHeight` of a box leave out the absolutely positioned descendants that are placed against something further out.
+- White space or an empty inline box after an absolutely positioned box no longer keeps the margins around their block from collapsing.
+- When a click listener changes a label's `for`, the control it then names is focused before it is clicked.
 - Hebrew and Arabic text in PDFs copies in the right order, with every letter and mark, in viewers built on Poppler, PDFium and MuPDF. 1.7.0 to 1.12.1 gave a right-to-left run one replacement text, which those readers reversed, losing letters.
 - Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
 - An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.

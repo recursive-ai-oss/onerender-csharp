@@ -65,6 +65,45 @@ public class FrameHostTests
 
     private static Node Id(InteractivePage p, string id) => p.Page.Document.GetElementById(id);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheWindowLosesFocusToAFrameAndTakesItBack(bool hosted)
+    {
+        (InteractivePage p, _) = Pair(hosted, "<button id=a>a</button>", "<input type=checkbox id=c>", "<button id=b>b</button>");
+        var log = new List<string>();
+        foreach (string type in new[] { "focus", "blur" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, _ => log.Add("window " + type), new EventListenerOptions());
+            p.Events.AddEventListener(EventTarget.Of(Id(p, "a")), type, _ => log.Add("a " + type));
+            p.Events.AddEventListener(EventTarget.Of(Id(p, "b")), type, _ => log.Add("b " + type));
+        }
+
+        p.Focus(Id(p, "a"));
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.Equal(["a focus", "a blur", "window blur"], log);
+
+        log.Clear();
+        p.HandleKey(Ix.Key("Tab"));
+        Assert.Equal(["window focus", "b focus"], log);
+
+        log.Clear();
+        p.HandleKey(Ix.Key("Tab", m: KeyModifiers.Shift));
+        Assert.Equal(["b blur", "window blur"], log);
+
+        log.Clear();
+        p.Focus(Id(p, "a"));
+        Assert.Equal(["window focus", "a focus"], log);
+
+        // A press outside the frame: the window has its focus back after mousedown, before the button takes it.
+        p.HandleKey(Ix.Key("Tab"));
+        p.Events.AddEventListener(EventTarget.Window, "mousedown", _ => log.Add("mousedown"));
+        log.Clear();
+        var b = p.Layout.GetBoundingClientRect(Id(p, "b"));
+        p.HandlePointer(Ix.Down(b.X + 2, b.Y + 2));
+        Assert.Equal(["mousedown", "window focus", "b focus"], log);
+    }
+
     private static DisplayList Paint(InteractivePage p, Painter? painter = null, RetainedDisplayList? list = null)
     {
         list ??= new RetainedDisplayList();
