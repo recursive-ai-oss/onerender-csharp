@@ -94,12 +94,6 @@ public sealed partial class DisplayList
             Match = -1,
             State = -1,
         };
-        if (_itemPages is not null)
-        {
-            Grow(ref _itemPages, _count + 1);
-            _itemPages[_count] = Page;
-        }
-
         _count++;
     }
 
