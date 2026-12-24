@@ -59,8 +59,8 @@ The style computer asks the font provider for that face's metrics once per compu
 `font-weight`, `font-style` and `font-stretch` are known, and resolves `ex` (x-height), `ch` (advance of "0") and `ic` (advance of
 U+6C34) from them (CSS Values 4 §6.1.1). Where the face lacks the measure, the spec's fallbacks apply: 0.5 em for `ex` and `ch`, 1 em
 for `ic`. `font-size` itself is computed in the parent's font, so its `ex` and `ch` use the parent's face. The font set must be
-complete before styles are computed (the page registers `@font-face` rules first); cached styles keep the numbers they were
-computed with. A page built without a font provider uses the fallbacks.
+complete before styles are computed (the page registers `@font-face` rules first); when faces change later, every style is
+computed again. A page built without a font provider uses the fallbacks.
 
 `rex`, `rcap`, `rch` and `ric` (CSS Values 4 §6.1.2) use the root element's font, not the element's: after the root's style is computed
 its face gives the four ratios, which every later style receives (`LengthContext.RootExRatio`, `RootCapRatio`, `RootChRatio`,
