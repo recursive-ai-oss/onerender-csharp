@@ -187,6 +187,9 @@ public sealed partial class BoxTree : IStyleHolder
 
     internal void SetBars(int i, byte bars) => _bars[i] = bars;
 
+    /// <summary>Whether any box, the viewport aside, has a scroll bar.</summary>
+    internal bool HasBoxBars => _bars.AsSpan(0, Math.Min(Count, _bars.Length)).ContainsAnyExcept((byte)0);
+
     /// <summary>The scrollbars the viewport has after the last layout (bits of <c>ScrollbarBits</c>).</summary>
     internal byte ViewportBars { get; set; }
 
