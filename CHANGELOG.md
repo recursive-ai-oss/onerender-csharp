@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
 - Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
