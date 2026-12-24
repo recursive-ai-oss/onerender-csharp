@@ -326,6 +326,14 @@ public sealed class StyleTable
         return false;
     }
 
+    // Faces came or went: what is read from a font (ch, ex, line-height: normal) may differ, so every style is computed again when next asked
+    // for. A style that comes out the same keeps its id.
+    internal void ForgetComputed()
+    {
+        _intern.Clear();
+        _bySource.Clear();
+    }
+
     private void RememberWeak(object source, int version, int parent, int row)
     {
         if (!_bySource.TryGetValue(source, out SourceCache? cache))

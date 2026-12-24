@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
+
 ### Changed
 
 - A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
@@ -14,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
+- An `@font-face` rule that comes, changes or goes for a family in use no longer builds the page again: only the text set in that family is laid out and painted again, and faces whose rules did not change keep their loaded files. An inline SVG without text of its own no longer forces a build.
 - `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.

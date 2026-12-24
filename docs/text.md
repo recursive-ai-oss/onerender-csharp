@@ -99,6 +99,10 @@ exceptions.
 
 **In a document.** `HtmlPage.Create` removes the `@font-face` faces left by an earlier document from the provider's catalog, then walks the document's style sheets (top level, `@media`, `@supports` and `@layer` blocks that apply) and adds every rule. Font files are fetched through the page's `StylesheetBytes` lookup, the same host callback as style sheets, so a relative `src` resolves against the sheet's address. `HtmlRender`, `HtmlRenderSeam` and the WPT runner get this through `HtmlPage`. Faces load lazily during layout, so a font that first appears in a later incremental change is not loaded by it.
 
+**A change to the rules.** When a script adds, edits or removes rules, the faces of the rules that did not change are kept, loaded files and all. The text set in a family whose faces changed is laid out and painted again; other layout is kept. A family that stands behind every list (a registered family or a generic default) reaches all text.
+
+**A file that is not there yet.** When the lookup returns null, the host may answer true from `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`): the face then has the status loading, its remaining sources wait with it, and text is set in the next family of the list. `InteractivePage.FontArrived` asks every waiting face again.
+
 `FontLoader.Load(bytes, limits)` reads TrueType/OpenType, WOFF (zlib) and WOFF2 (Brotli, with the glyf/loca and hmtx
 transforms). `FontLimits` bounds input size (32 MiB), decoded size (64 MiB) and table count (256) before anything is
 allocated. Runtimes without a native Brotli (browser WebAssembly) report WOFF2 as `UnsupportedFormat` with a message.

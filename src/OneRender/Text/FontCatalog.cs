@@ -159,7 +159,10 @@ public sealed partial class FontCatalog
     /// <summary>Adds the faces of an <c>@font-face</c> rule. The font file is read the first time text needs it.</summary>
     /// <param name="rule">The parsed rule.</param>
     /// <returns>False when the collection is full.</returns>
-    public bool AddFontFace(FontFaceRule rule)
+    public bool AddFontFace(FontFaceRule rule) => AddFontFace(rule, null);
+
+    // With the rule's text, so that a later reload can keep the face if the text is the same.
+    internal bool AddFontFace(FontFaceRule rule, string? ruleText)
     {
         ArgumentNullException.ThrowIfNull(rule);
         if ((_nextId - _released) >= MaxFaces)
@@ -196,7 +199,18 @@ public sealed partial class FontCatalog
             }
         }
 
-        FaceEntry e = Stamp(FaceEntry.FromRule(_nextId++, rule));
+        FaceEntry? e = null;
+        if (ruleText is not null && _retired is not null && _retired.Remove(ruleText, out e))
+        {
+            _released--;
+        }
+
+        if (e is null)
+        {
+            e = Stamp(FaceEntry.FromRule(_nextId++, rule));
+            e.RuleText = ruleText;
+        }
+
         if (!_web.TryGetValue(rule.Family, out List<FaceEntry>? list))
         {
             _web[rule.Family] = list = [];
@@ -997,6 +1011,13 @@ public sealed partial class FontCatalog
             byte[]? file = src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
                 ? DecodeDataUrl(src.Value, Limits.MaxInputBytes)
                 : Resolver?.LoadFont(src.Value, rule.BaseUrl);
+            if (file is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(src.Value, rule.BaseUrl) == true)
+            {
+                // The sources are tried in order, so the ones after this one wait with it.
+                entry.Waiting = true;
+                return null;
+            }
+
             if (file is null)
             {
                 Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontResourceMissing, Subject: src.Value, Detail: Resolver is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "No resource resolver is set." : "The resource was not found."));

@@ -40,6 +40,13 @@ public sealed class HtmlPageOptions
     public Func<string, byte[]?>? StylesheetBytes { get; init; }
 
     /// <summary>
+    /// Asked when <see cref="StylesheetBytes"/> returns null for the file of an <c>@font-face</c> rule, with the same address: true means the
+    /// file is not there yet. The face then stays loading (CSS Font Loading 3 section 2), text is set in the next family, and
+    /// <see cref="Interaction.InteractivePage.FontArrived"/> asks for it again. Null (the default) means a missing file has failed.
+    /// </summary>
+    public Func<string, bool>? FontPending { get; init; }
+
+    /// <summary>
     /// Returns the <c>charset</c> of the transport's <c>Content-Type</c> for a sheet returned by <see cref="StylesheetBytes"/>, or null when there is none.
     /// Per CSS Syntax 3 §3.2 that label decides how the bytes are decoded ahead of an <c>@charset</c> rule and a byte order mark;
     /// without it the sheet's own <c>@charset</c>, then UTF-8, decide. Null (the default) gives no sheet a label.
@@ -203,6 +210,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = baseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = replaced,
         Images = images,
@@ -231,6 +239,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -262,6 +271,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = height,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -673,7 +683,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl);
+            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending);
         }
 
         try
@@ -862,7 +872,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 switch (node.AtRuleKind)
                 {
                     case AtRuleKind.FontFace:
-                        if (added < MaxFontFaceRules && FontFaceRule.FromNode(node, baseUrl, catalog.Diagnostics) is { } rule && catalog.AddFontFace(rule))
+                        if (added < MaxFontFaceRules && FontFaceRule.FromNode(node, baseUrl, catalog.Diagnostics) is { } rule && catalog.AddFontFace(rule, string.Concat(baseUrl, "\n", node.Raw)))
                         {
                             added++;
                         }
@@ -1132,9 +1142,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase) : IFontResourceResolver
+    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending) : IFontResourceResolver
     {
         public byte[]? LoadFont(string url, string? baseUrl) => bytes(ResourceAddress.Resolve(baseUrl ?? documentBase, url));
+
+        public bool IsPending(string url, string? baseUrl) => pending?.Invoke(ResourceAddress.Resolve(baseUrl ?? documentBase, url)) == true;
     }
 
     /// <summary>Paints the page into <paramref name="list"/>, which is cleared first.</summary>

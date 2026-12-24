@@ -1,3 +1,4 @@
+using OneRender.Tree;
 using OneRender.Text;
 
 namespace OneRender.Interaction;
@@ -77,6 +78,49 @@ public sealed partial class InteractivePage
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     public bool CheckFontFaces(string family, string text) => _options.Fonts.Catalog.CheckFontFaces(family, text);
 
+    /// <summary>
+    /// Tells the page that a font file it was told was not there yet (<see cref="HtmlPageOptions.FontPending"/>) may be there now: the
+    /// waiting faces are asked for again, and only the text set in their families is laid out and painted again. One call takes every file
+    /// that has arrived. A face whose file is still not there goes on waiting.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when a face was waiting; <see cref="Generation"/> has moved, so paint again.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome FontArrived(CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        InputOutcome outcome = FlushStates(cancellationToken);
+        FontCatalog catalog = _options.Fonts.Catalog;
+        int version = catalog.Version;
+        HashSet<string> families = catalog.RetryPendingFaces();
+        if (families.Count == 0)
+        {
+            return outcome;
+        }
+
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            HtmlPage before = _page;
+            if (!DisableInPlaceRestyle && before.TryFontsArrived(new StyleSource(CurrentView()), families, version, _motionNow = Math.Max(_motionNow, _lastTime), cancellationToken))
+            {
+                _generation++;
+                _hits.Rebuild();
+                SettleContainers(cancellationToken);
+                return outcome | InputOutcome.Relaid | ClampScrollPositions();
+            }
+
+            outcome |= Rebuild(cancellationToken);
+            _page.Scroll.Remap(before.Styled, _page.Styled);
+            return outcome;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+            NoteFontFaces();
+        }
+    }
+
     private HtmlPage.PageFontResolver? _fontResolver;
 
     // Faces load the first time layout needs them, which can be long after the page was made; the page's own resolver is in place for the
@@ -87,7 +131,7 @@ public sealed partial class InteractivePage
         IFontResourceResolver? saved = catalog.Resolver;
         if (_options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl);
+            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending);
         }
 
         return saved;
