@@ -127,8 +127,6 @@ internal sealed partial class Rasterizer : IDisposable
         _diagnostics = options.Diagnostics;
         _ct = ct;
         _budget = options.Budget ?? EffectBudget.ForPicture(options.MaxEffectWork, (long)width * height);
-        _freePaint = FreePaintLayers * (long)_width * _height;
-        _largePaint = (long)_width * _height / 64;
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
@@ -150,6 +148,8 @@ internal sealed partial class Rasterizer : IDisposable
 
         _target = _root;
         _clip = default;
+        _freePaint = FreePaintLayers * (long)_width * _height;
+        _largePaint = (long)_width * _height / 64;
     }
 
     public void Dispose()
