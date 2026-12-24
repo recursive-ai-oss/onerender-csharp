@@ -1109,7 +1109,13 @@ public sealed partial class HtmlPage
 
         foreach (int index in flatChanged)
         {
+            // What changed inside a node that is new (a component that brings its shadow tree) is built with it, whatever hosts lie above.
             Node node = to.Document.GetNode(index);
+            if (inserted.Contains(index) || InsideInserted(node, inserted))
+            {
+                continue;
+            }
+
             Node host = OutermostHost(node);
             if (!host.IsNull)
             {
