@@ -299,6 +299,17 @@ CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts w
 
 **`-webkit-line-clamp` keeps what it clamps.** CSS Overflow 4 section 5 suppresses the content after the clamp point. For `line-clamp` and `continue: collapse` that content is not laid out. For the legacy `-webkit-line-clamp` on a `-webkit-box`, Chrome 156 lays all of it out: every element keeps its client rectangles and offsets, and the box's scroll height reaches the last line. What the clamp changes is the height. A block that holds the clamp point ends there, without the margins of what it cuts off; each later block of the same formatting context ends after its own first line; lines go on past those heights. What comes after the clamp point is visually suppressed, as the specification says: it is neither painted nor hit, whatever `overflow` says. Chrome paints it where `overflow` does not clip it (with `overflow: visible`, and as a sliver inside bottom padding); the WPT tests expect it unseen. Where the ellipsis displaces words from the last shown line, the next line still begins where ordinary breaking puts it. Chrome instead cuts the last shown line between characters, so an element in that cut part can have a rectangle there and none here, and Chrome counts the ellipsis in the rectangle of the inline box that holds it, which is not done here.
 
+## Quirks mode sizes
+
+What the Quirks Mode Standard and the HTML rendering section leave open, or Chrome 156 does differently (quirks mode only):
+
+- **The root and body fill the viewport** (Quirks Mode Standard 3.6, 3.7). `min-height` and `max-height` still apply. The margins taken off a block body are the ones it ends up with, collapsed ones included. A root that floats or is positioned absolutely does not fill; a body fills only as the child of a block root, and not when it is inline, floated, absolutely positioned or a table. A column flex body takes the height without justifying its items in it.
+- **Percentage heights** resolve against what the root and body leave; a body `min-height` in pixels that is greater counts instead.
+- **Table cells** size their border boxes by `height` (3.13). In every mode `min-height` and `max-height` on a cell count for nothing.
+- **A table with no row group and no caption** has a height of 0 but keeps its border (3.10 also removes the border).
+- **Line height** (3.3): an inline box with no text of its own and no left or right border or padding adds nothing to the line.
+- **Unitless lengths** (CSS Values 4, appendix C) are read for `width`, `height`, their minima and maxima, margins and border widths. The properties the cascade parses itself (insets, `font-size`, the `margin` and `padding` shorthands, hashless colors) still need a unit.
+
 ## Margin collapsing quirks
 
 The HTML rendering section states the quirks-mode margin rules in terms of the children of `body`, `td` and `th`. Chrome applies them to

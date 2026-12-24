@@ -42,8 +42,24 @@ internal sealed partial class StyleComputer
     private static readonly string[] StretchWords = ["ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"];
     private static readonly double[] StretchPercents = [50, 62.5, 75, 87.5, 100, 112.5, 125, 150, 200];
 
+    // CSS Values 4 appendix C: in quirks mode these properties read a number without a unit as pixels.
+    internal bool QuirkyLengths { get; set; }
+
+    private static bool TakesQuirkyLength(PropertyId id) => id is PropertyId.Width or PropertyId.Height or PropertyId.MinWidth or PropertyId.MinHeight
+        or PropertyId.MaxWidth or PropertyId.MaxHeight or PropertyId.MarginTop or PropertyId.MarginRight or PropertyId.MarginBottom or PropertyId.MarginLeft
+        or PropertyId.PaddingTop or PropertyId.PaddingRight or PropertyId.PaddingBottom or PropertyId.PaddingLeft or PropertyId.Top or PropertyId.Right
+        or PropertyId.Bottom or PropertyId.Left or PropertyId.BorderTopWidth or PropertyId.BorderRightWidth or PropertyId.BorderBottomWidth
+        or PropertyId.BorderLeftWidth or PropertyId.FontSize or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent
+        or PropertyId.VerticalAlign;
+
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (QuirkyLengths && TakesQuirkyLength(id) && SinglePart(v, out ComponentValue number) && !number.Raw.Contains('(')
+            && CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity unitless) && unitless.Value != 0)
+        {
+            v = CssTree.ParseComponentValueList(unitless.Value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "px").Values;
+        }
+
         if (TryApplyAnchorLength(id, v, out bool anchorValid))
         {
             return anchorValid;

@@ -152,6 +152,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // basis they resolve against instead.
         public bool QuirkPass;
         public double QuirkH;
+        // For a body that fills the root: the height its border box, less its margins, may not be under. NaN for every other box.
+        public double QuirkFill;
 
         // Offset of the end of the last in-flow child's border box from the content-box top.
         public double Cursor;
@@ -495,6 +497,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             // The frame stands for the box whose content this is, so percentage heights see what that box's children would (Quirks §3.5).
             QuirkPass = _quirks && _sp > 0 && _frames[_sp - 1].QuirkPass,
             QuirkH = _quirks && _sp > 0 ? _frames[_sp - 1].QuirkH : double.NaN,
+            QuirkFill = double.NaN,
             FirstBaseline = double.NaN,
         });
         _rootParent = parent;

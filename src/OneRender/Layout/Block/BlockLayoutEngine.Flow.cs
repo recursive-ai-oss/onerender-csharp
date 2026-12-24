@@ -53,6 +53,8 @@ public sealed partial class BlockLayoutEngine
         // CSS Rhythm 1 section 2.1: a block-level box with a block-step-size other than none is an independent formatting context.
         || (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && c.Kind == BoxKind.Container)
         // CSS Overflow 4 section 5.3: continue: collapse makes the box an independent formatting context that is a line-clamp container.
+        // HTML rendering section, the fieldset element: it is an independent formatting context.
+        || v.Control == OneRender.Forms.ControlKind.Fieldset
         || IsLineClamp(c, in v);
 
     /// <summary>CSS Box 4 section 3.3: margin-trim applies to block containers (and multi-column containers) laid out as block flow.</summary>
@@ -466,7 +468,8 @@ public sealed partial class BlockLayoutEngine
             // Not when the box has a `clear` that names floats of its formatting context: see the empty-clearing-box rule after Attach below.
             bool eligible = (double.IsNaN(t.SpecH) || (t.SpecH == 0 && (fl & FrameFlags.AnyChild) == 0))
                 && (fl & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) == 0 && t.BottomEdge == 0 && t.MinH == 0 && double.IsNaN(t.RatioH)
-                && !(_boxes.Make(t.Box).Values.Ext.BlockStepSize > 0 && _boxes.Make(t.Box).Values.Display.IsBlockLevel);
+                && !(_boxes.Make(t.Box).Values.Ext.BlockStepSize > 0 && _boxes.Make(t.Box).Values.Display.IsBlockLevel)
+                && !(t.QuirkFill > 0);
             if (eligible)
             {
                 ref Frame pp = ref _frames[pi];
@@ -605,6 +608,11 @@ public sealed partial class BlockLayoutEngine
         {
             // ... and so are the floats it contains.
             alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
+        }
+
+        if (!double.IsNaN(t.QuirkFill))
+        {
+            contentH = QuirkFilledHeight(in t, pi, contentH + t.ContentTop + t.BottomEdge) - t.ContentTop - t.BottomEdge;
         }
 
         ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
@@ -988,10 +996,11 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
-    private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH)
+    private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH, bool cell = false, bool quirks = false)
     {
         bool definite = !double.IsNaN(basis);
-        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        // Quirks section 3.13: the heights of a table cell are those of its border box, whatever box-sizing says.
+        bool borderBox = (cell && quirks) || v.BoxSizing == BoxSizingKind.BorderBox;
         double val = double.NaN;
         Length hl = v.Height;
         switch (hl.Kind)
@@ -1046,6 +1055,13 @@ public sealed partial class BlockLayoutEngine
         else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             maxH = Math.Max(0, mxl.Resolve(basis) - (borderBox ? pv : 0));
+        }
+
+        if (cell)
+        {
+            // CSS2 §10.7 leaves min-height and max-height on a table cell undefined; browsers ignore them, the row's height decides.
+            minH = 0;
+            maxH = double.PositiveInfinity;
         }
 
         specH = double.IsNaN(val) ? double.NaN : Math.Max(minH, Math.Min(maxH, val));

@@ -456,7 +456,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
+        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN, quirkFill = double.NaN;
         bool ratioHeightDefinite = false;
         if (replaced)
         {
@@ -487,19 +487,13 @@ public sealed partial class BlockLayoutEngine
                 f.PercentChild = true;
             }
 
-            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH, cell: tableCell, quirks: _quirks);
             if (c.Index == _contentBlockRoot)
             {
                 // Sizing the root by its lines alone: the specified block size is not part of the content size.
                 specH = double.NaN;
                 ratioH = double.NaN;
             }
-            if (tableCell)
-            {
-                // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
-                minH = 0;
-            }
-
             if (forced && _absLimits)
             {
                 minH = _absMinH;
@@ -519,6 +513,28 @@ public sealed partial class BlockLayoutEngine
                 // A horizontal scrollbar still takes its height on top of that empty content (CSS Overflow 3 §3); it is taken back off below.
                 specH = Math.Max(minH, Math.Min(maxH, (double.IsNaN(ch) ? 0 : ch) + gutB));
                 ratioH = double.NaN;
+            }
+
+            if (_quirks && QuirkFillsViewport(in f, c, in v))
+            {
+                // Quirks sections 3.6 and 3.7: the root and body boxes fill what holds them, less their margins. A formatting context
+                // root takes that as a minimum height now; a block body does when it closes, where its collapsed margins are known.
+                double fill = QuirkFillHeight(in f);
+                // A column flex body is filled when it closes too: Chrome 156 does not justify its items in the height it is given.
+                bool atClose = c.Index != 0 && (c.Context == FormattingContext.Block && !v.IsMulticol && v.AlignContent == AlignKind.Normal
+                    || c.Context == FormattingContext.Flex && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
+                if (!atClose)
+                {
+                    double least = fill - mt - mb - pv;
+                    if (least > minH)
+                    {
+                        minH = Math.Max(minH, Math.Min(least, maxH));
+                    }
+                }
+                else
+                {
+                    quirkFill = fill;
+                }
             }
 
             ownSpecH = specH;
@@ -819,6 +835,7 @@ public sealed partial class BlockLayoutEngine
             RatioH = ratioH,
             QuirkPass = _quirks && v.Height.Kind == LengthKind.Auto && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot) && v.Position is not (PositionKind.Absolute or PositionKind.Fixed) && !KeepsPercentagesInside(in v),
             QuirkH = _quirks ? QuirkBasisBelow(in f, c, mt + mb + bt + bb + pt + pb) : double.NaN,
+            QuirkFill = quirkFill,
             Cursor = 0,
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
@@ -1611,7 +1628,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool rootOrBody = c.Index == 0 || (c.Parent.Index == 0 && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase));
-        return rootOrBody ? Math.Max(0, basis - verticalEdges) : basis;
+        if (!rootOrBody)
+        {
+            return basis;
+        }
+
+        // The body's own minimum height counts where it is the greater (measured from Chrome 156).
+        Length least = c.Values.MinHeight;
+        return Math.Max(c.Index != 0 && least.Kind == LengthKind.Px ? least.Value : 0, Math.Max(0, basis - verticalEdges));
     }
 
     /// <summary>

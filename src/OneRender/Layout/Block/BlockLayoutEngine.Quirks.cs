@@ -84,4 +84,40 @@ public sealed partial class BlockLayoutEngine
     // The same for its end margin. A box that margins collapse through has both in one run: a default start margin makes the end one default.
     private static bool QuirkyEnd(in ComputedValues v, bool collapsedThrough) =>
         (v.QuirkyMargins & (collapsedThrough ? QuirkyMargin.Start | QuirkyMargin.End : QuirkyMargin.End)) != 0;
+
+    // Quirks Mode Standard sections 3.6 (the html element fills the viewport) and 3.7 (the body element fills the html element), for a
+    // box with an auto height. Chrome 156 leaves out a root that floats or is positioned absolutely, and a body that is not the child
+    // of a block container (an item of a flex or grid root is stretched by that layout, or keeps its own height).
+    private static bool QuirkFillsViewport(in Frame parent, Box c, in ComputedValues v)
+    {
+        if (v.Height.Kind != LengthKind.Auto || v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed
+            || v.OwnFrame != FlowFrame.HorizontalTb)
+        {
+            return false;
+        }
+
+        if (c.Index == 0)
+        {
+            return true;
+        }
+
+        return !c.Node.IsNull && !c.Parent.IsNull && c.Parent.Index == 0 && parent.Box == 0
+            && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase)
+            && c.Parent.Context is FormattingContext.Block or FormattingContext.FlowRoot
+            && v.Display.IsBlockLevel
+            && c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid;
+    }
+
+    // The height of the content box the root or body fills: the initial containing block's, or the root's.
+    private static double QuirkFillHeight(in Frame parent) =>
+        parent.Box < 0 ? PercentBasisH(in parent) : double.IsNaN(parent.SpecH) ? Math.Max(parent.MinH, 0) : parent.SpecH;
+
+    // A block body that fills the root: its height, given that its margins (those collapsed through its edges included) come off the fill.
+    private double QuirkFilledHeight(in Frame t, int pi, double contentH)
+    {
+        double top = t.Y - _frames[pi].ContentTop;
+        double bottom = Math.Max(_pos, t.MarginBottom) + Math.Min(_neg, t.MarginBottom);
+        double least = t.QuirkFill - top - bottom;
+        return least > contentH ? Math.Max(contentH, Math.Min(least, t.MaxH)) : contentH;
+    }
 }

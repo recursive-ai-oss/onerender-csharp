@@ -95,6 +95,7 @@ public sealed partial class HtmlFrontEnd
     private void BuildOnce(DocumentStyles styles, Document identity, CancellationToken cancellationToken)
     {
         Document doc = styles.Document;
+        _tree.Styles.QuirkyLengths = doc.Mode == QuirksMode.Quirks;
         _inSubtree = false;
         _counted.Clear();
         _tree.Clear();
