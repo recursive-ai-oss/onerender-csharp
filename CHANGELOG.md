@@ -14,6 +14,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
 - What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
 - Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
+- A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
+- Painting a long table with collapsed borders takes time in proportion to its rows: a 20,000-row table paints about seven times faster.
+- Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
+- A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
+- A documentation page on rendering pages from strangers (docs/untrusted-input.md).
 
 ## [1.13.0] - 2026-12-24
 

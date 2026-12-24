@@ -763,7 +763,19 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
         // the animated values for this time.
-        motion?.Recalc(styled, previous, now, styles);
+        if (motion is not null)
+        {
+            motion.Cancellation = cancellationToken;
+            try
+            {
+                motion.Recalc(styled, previous, now, styles);
+            }
+            finally
+            {
+                motion.Cancellation = default;
+            }
+        }
+
         if (motion is not null && sampleAt > now)
         {
             motion.Tick(sampleAt);

@@ -282,11 +282,8 @@ internal sealed partial class Rasterizer : IDisposable
         int n = _list.Count;
         for (int i = 0; i < n; i++)
         {
-            if ((i & 127) == 0)
-            {
-                _ct.ThrowIfCancellationRequested();
-            }
-
+            // Every item: one large picture or path can take tens of milliseconds.
+            _ct.ThrowIfCancellationRequested();
             DisplayItem it = _list[i];
             _next = -1;
             switch (it.Kind)

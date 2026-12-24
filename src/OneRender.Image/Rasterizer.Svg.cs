@@ -282,7 +282,7 @@ internal sealed partial class Rasterizer
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
