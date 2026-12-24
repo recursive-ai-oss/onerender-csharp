@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
 - A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
@@ -48,6 +49,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
+- `DisplayList.ComputeDamage` and `InvalidateImage` take the `TransformOverride`s two lists are drawn with, and only read the lists, so a host can see what changed while other threads draw them.
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
 - `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
 - `ImageStore` can be used by several drawing threads while the page loads images.

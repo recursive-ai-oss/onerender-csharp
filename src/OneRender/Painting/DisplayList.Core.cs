@@ -892,13 +892,7 @@ public sealed partial class DisplayList
         _num[n + 3] = matrix.M22;
         _num[n + 4] = matrix.M31;
         _num[n + 5] = matrix.M32;
-        ulong h = Mix(HashSeed, (ulong)ItemKind.PushTransform);
-        for (int k = 0; k < 6; k++)
-        {
-            h = Mix(h, Bits(_num[n + k]));
-        }
-
-        _items[i].ContentHash = h;
+        _items[i].ContentHash = TransformHash(matrix);
         Rewalk(i);
         AddRange(i, damage);
     }
@@ -924,6 +918,13 @@ public sealed partial class DisplayList
         _items[i].ContentHash = h;
         Rewalk(i);
         AddRange(i, damage);
+    }
+
+    // The content hash of a transform item that holds this matrix.
+    private static ulong TransformHash(in Matrix3x2 m)
+    {
+        ulong h = Mix(Mix(Mix(HashSeed, (ulong)ItemKind.PushTransform), Bits(m.M11)), Bits(m.M12));
+        return Mix(Mix(Mix(Mix(h, Bits(m.M21)), Bits(m.M22)), Bits(m.M31)), Bits(m.M32));
     }
 
     private int FindClosed(ItemId id, ItemKind kind)
