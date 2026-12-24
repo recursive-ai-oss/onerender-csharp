@@ -94,6 +94,14 @@ public class FrameHostTests
         log.Clear();
         p.Focus(Id(p, "a"));
         Assert.Equal(["window focus", "a focus"], log);
+
+        // A press outside the frame: the window has its focus back after mousedown, before the button takes it.
+        p.HandleKey(Ix.Key("Tab"));
+        p.Events.AddEventListener(EventTarget.Window, "mousedown", _ => log.Add("mousedown"));
+        log.Clear();
+        var b = p.Layout.GetBoundingClientRect(Id(p, "b"));
+        p.HandlePointer(Ix.Down(b.X + 2, b.Y + 2));
+        Assert.Equal(["mousedown", "window focus", "b focus"], log);
     }
 
     private static DisplayList Paint(InteractivePage p, Painter? painter = null, RetainedDisplayList? list = null)

@@ -269,7 +269,11 @@ public sealed partial class InteractivePage
 
             if (input.Action == PointerAction.Down)
             {
+                // This window gets its focus back when the press has been dispatched, with the focusing that follows it.
+                bool away = _windowLeftForFrame;
+                _windowLeftForFrame = false;
                 outcome |= LeaveFrameFocus(ct);
+                _windowLeftForFrame = away;
             }
 
             return false;
