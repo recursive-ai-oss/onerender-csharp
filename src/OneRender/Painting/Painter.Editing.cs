@@ -325,7 +325,7 @@ public sealed partial class Painter
 
     // CSS Pseudo 4 section 3.2: the selected glyphs are drawn again in the ::selection color, clipped to the highlight. They sit in a
     // block of their own after the text, one slot for each line of text (up to the number of highlight slots), so that the block has the
-    // same shape whatever is selected; a slot that is not needed is clipped to nothing.
+    // same shape whatever is selected; a slot that is not needed is transparent and clipped to nothing.
     private void EmitRecolorSlots(in TextGeometry g, TextEditView e)
     {
         _edRecolorFirst = _list.Count;
@@ -398,7 +398,8 @@ public sealed partial class Painter
         }
 
         _list.PushClipRect(clip, rect);
-        _list.FillRect(fill, rect, e.SelectionBackground);
+        // An unused slot is empty; it is transparent too, like an unused highlight slot.
+        _list.FillRect(fill, rect, rect.IsEmpty ? default(PaintColor) : e.SelectionBackground);
         _recolor = true;
         _recolorColor = e.SelectionForeground;
         _recolorId = glyphs;
