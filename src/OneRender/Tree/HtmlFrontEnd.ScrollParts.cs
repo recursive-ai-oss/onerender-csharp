@@ -49,7 +49,7 @@ public sealed partial class HtmlFrontEnd
 
     // Whether a rule styles a ::scroll-button() of the element. An object with no resource that has one is an ordinary box, since the buttons are
     // children it must be able to hold (CSS Overflow 5 section 3.2); otherwise it stays the empty replaced box of its default size.
-    private static bool HasScrollButtonRule(DocumentStyles styles, Node element)
+    private static bool HasScrollButtonRule(StyleSource styles, Node element)
     {
         for (PseudoElementKind k = PseudoElementKind.ScrollButtonUp; k <= PseudoElementKind.ScrollButtonNext; k++)
         {
@@ -86,7 +86,7 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
-    private void AddScrollParts(DocumentStyles styles, Node owner, int ownerIdx, int depth)
+    private void AddScrollParts(StyleSource styles, Node owner, int ownerIdx, int depth)
     {
         // The buttons are made for any element whose rule gives them content, scroll container or not (css-overflow scroll-buttons-001 expects them
         // on a plain div); the draft's "scroll containers" wording is satisfied by the author asking for them.
@@ -142,7 +142,7 @@ public sealed partial class HtmlFrontEnd
 
     // CSS Overflow 5 section 3.3: every element under the scroll container (down to, but not into, another container that has a group of its own)
     // whose ::scroll-marker has content gets a marker in the container's group, in tree order.
-    private void AddScrollMarkers(DocumentStyles styles, Node scroller, int groupIdx, int depth)
+    private void AddScrollMarkers(StyleSource styles, Node scroller, int groupIdx, int depth)
     {
         Node cur = scroller.FlatFirstChild;
         while (!cur.IsNull)
@@ -202,7 +202,7 @@ public sealed partial class HtmlFrontEnd
     // CSS Multicol 2: a multicol scroll container whose ::column::scroll-marker has content gets one marker per column in the container's group,
     // after the markers of the elements inside it. How many columns there are is known only after layout, so the page lays out first with the
     // count it last measured (none the first time) and builds again when the count differs (see HtmlPage.SyncColumnMarkers).
-    private void AddColumnMarkers(DocumentStyles styles, Node owner, int ownerIdx, int groupIdx, int depth)
+    private void AddColumnMarkers(StyleSource styles, Node owner, int ownerIdx, int groupIdx, int depth)
     {
         ComputedValues ov = _tree.Styles[_tree.StyleOf(ownerIdx)];
         if (Columns is null || !ov.IsMulticol || styles.GetPseudoStyle(owner, PseudoElementKind.ColumnScrollMarker) is null)
@@ -211,7 +211,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _columnStyles.Clear();
-        var source = new StyleSource(styles);
+        StyleSource source = styles;
         int count = Columns.Counts.TryGetValue(owner.Index, out int n) ? n : 0;
         int current = Columns.CurrentOf(owner.Index);
         int made = 0;
