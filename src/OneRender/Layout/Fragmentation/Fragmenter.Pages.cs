@@ -47,6 +47,8 @@ internal sealed partial class Fragmenter
     /// <returns>The number of pages.</returns>
     internal int PlanPages(double contentWidth, ReadOnlySpan<double> sizes, bool cyclic, bool firstPageRight, int maxPages, double stride, out bool truncated)
     {
+        _nameCursors.Clear();
+
         // The lowest page decides, so that no page gets a group that is more than a quarter of it.
         double minH = double.PositiveInfinity;
         for (int i = 0; i < sizes.Length; i++)
@@ -177,6 +179,9 @@ internal sealed partial class Fragmenter
         return moved;
     }
 
+    // For each node PageNameAt has walked: the strip offset asked for and the first child that reached past it, -1 for none.
+    private readonly Dictionary<int, (double Y, int Child)> _nameCursors = [];
+
     /// <summary>
     /// The page name (Paged Media 3 §7.3) of the first in-flow content at or after strip offset <paramref name="y"/>: the used name of the
     /// innermost box reached by always taking the first child that extends past <paramref name="y"/>. Null for <c>auto</c>.
@@ -192,7 +197,14 @@ internal sealed partial class Fragmenter
         {
             int next = -1;
             double nextOff = off;
-            for (int c = tree.FirstChildOf(node); c >= 0; c = tree.NextSiblingOf(c))
+            // Pages ask in order: the children that ended above an earlier page need not be looked at again.
+            int first = tree.FirstChildOf(node);
+            if (_nameCursors.TryGetValue(node, out (double Y, int Child) cursor) && y >= cursor.Y)
+            {
+                first = cursor.Child;
+            }
+
+            for (int c = first; c >= 0; c = tree.NextSiblingOf(c))
             {
                 if ((FragmentKind)tree.KindOf(c) != FragmentKind.Box || !InFlowBox(c))
                 {
@@ -208,6 +220,7 @@ internal sealed partial class Fragmenter
                 }
             }
 
+            _nameCursors[node] = (y, next);
             if (next < 0)
             {
                 return name;
