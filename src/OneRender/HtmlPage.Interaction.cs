@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false, bool viewportOnly = false)
     {
         if (all || edit)
         {
@@ -53,7 +53,8 @@ public sealed partial class HtmlPage
         // List numbers depend on an item's place in its list, which a restyle does not compute again: a page that shows them takes a change in place
         // only when no changed element takes another part in numbering (the container pass has checked that already).
         bool numbered = !containerPass && Styled.HasMarkerText;
-        if (_updater is null || _front is null || Styled.HasSplitText || (numbered && (all || edit || NumberingChanged(Styled, styles, changed))) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
+        // viewportOnly is a resize under the same cascade: no rule starts or stops to apply, so nothing counts or is numbered another way.
+        if (_updater is null || _front is null || Styled.HasSplitText || (numbered && !viewportOnly && (all || edit || NumberingChanged(Styled, styles, changed))) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
         {
             return false;
         }
@@ -129,11 +130,21 @@ public sealed partial class HtmlPage
             }
         }
 
-        _updater.Restyle();
-        if (_front.TakeGeneratedStale() || LineStyleMoved(st))
+        // State can decide what counts, and only the styles from before the restyle tell whether it did.
+        bool counts = !all && !containerPass && _front.UsesCounters && CountsDifferently(st, styles, changed);
+        if (counts && !_front.CanRecount)
         {
             return false;
         }
+
+        _updater.Restyle();
+        if (_front.TakeGeneratedStale() || LineStyleMoved(st) )
+        {
+            return false;
+        }
+
+        // Another cascade may count another way, and a restyle of everything does not tell where.
+        _recount = counts || (all && !viewportOnly && !containerPass && _front.UsesCounters && _front.CanRecount);
 
         // A change set that outgrew its list says which nodes changed no more, so transitions and animations cannot start from it: a page
         // that has any is built again, which compares the old and new trees.
@@ -151,7 +162,10 @@ public sealed partial class HtmlPage
             _updater.InvalidateBoxes();
         }
 
-        for (int k = 0; k < st.PendingCount; k++)
+        // A new viewport starts the style table again, so the ids of the styles from before name nothing. Under the same cascade no box of a
+        // numbered page comes or goes (the display kinds are compared below), and the boxes are all made again from the styled tree.
+        int changes = viewportOnly && st.PendingOverflowed && (numbered || _front.UsesCounters) ? 0 : st.PendingCount;
+        for (int k = 0; k < changes; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
             {
@@ -161,7 +175,7 @@ public sealed partial class HtmlPage
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents
-                || QuotesChanged(st, node) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
+                || (QuotesChanged(st, node) && !(_recount |= _front.CanRecount)) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
             {
                 return false;
             }
@@ -196,7 +210,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
+        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;
@@ -206,6 +220,20 @@ public sealed partial class HtmlPage
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
+    }
+
+    private bool CountsDifferently(StyledTree st, StyleSource styles, ReadOnlySpan<int> changed)
+    {
+        foreach (int source in changed)
+        {
+            StyledNode n = st.FindBySource(source);
+            if (!n.IsNull && !_front!.CountsAsBefore(n.Index, styles))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool DisplayCameOrWent(StyledTree st, int node) =>
@@ -360,7 +388,7 @@ public sealed partial class HtmlPage
     /// features in <paramref name="styles"/>, the boxes follow and everything is laid out for the new initial containing block.
     /// </summary>
     /// <returns>False when the change reaches which nodes and boxes exist (a media query that shows or hides an element); the caller builds a new page with <see cref="Rebuild"/>, which reads <see cref="Options"/>.</returns>
-    internal bool TryResize(HtmlPageOptions options, StyleSource styles, double now, CancellationToken cancellationToken)
+    internal bool TryResize(HtmlPageOptions options, StyleSource styles, bool sameCascade, double now, CancellationToken cancellationToken)
     {
         Options = options;
         if (_updater is null || _front is null)
@@ -369,7 +397,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.ChangeViewport(options.ViewportWidth, options.ViewportHeight, options.DevicePixelRatio);
-        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
+        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true, viewportOnly: sameCascade);
     }
 
     /// <summary>
@@ -565,7 +593,7 @@ public sealed partial class HtmlPage
     internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
     {
         bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || Styled.HasUntrackedText || (comparePseudo && !_pseudoComparable && UncomparedPseudoRulesApply(styles)))
+        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasLineSplit || (comparePseudo && !_pseudoComparable && UncomparedPseudoRulesApply(styles)))
         {
             return false;
         }
@@ -605,6 +633,13 @@ public sealed partial class HtmlPage
             ComparePseudoBoxesAfterStateChange(st, styles, default, ref stale);
         }
 
+        // State can decide what counts (a checked box that resets a counter): the numbers are then given again.
+        _recount = _front.UsesCounters && CountsDifferently(st, styles, changed);
+        if (_recount && !_front.CanRecount)
+        {
+            return false;
+        }
+
         _updater.Restyle();
         for (int k = 0; k < st.PendingCount; k++)
         {
@@ -621,7 +656,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
+        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             return false;
         }
@@ -660,7 +695,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the element is not of that shape (the caller builds the page again, which reads the text from the overrides).</returns>
     internal bool TryApplyText(int sourceIndex, string text, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasMarkerText
+        if (_updater is null || _front is null || Styled.HasSplitText
             || (Styled.FindBySource(sourceIndex) is { IsNull: false } target && Styled.OutermostLineOwner(target.Index) >= 0)
             || !ApplyElementText(Styled, sourceIndex, text))
         {

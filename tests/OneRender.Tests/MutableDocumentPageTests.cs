@@ -142,7 +142,7 @@ public class MutableDocumentPageTests
 
         d.AppendChild(md.CreateElement("p"));
         AssertSameAsFresh(p, md, "counted");
-        Assert.Equal("counters", p.LastMutationRebuildReason);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
     [Fact]
