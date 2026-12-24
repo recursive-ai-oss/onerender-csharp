@@ -427,6 +427,22 @@ public sealed partial class BlockLayoutEngine
         m = pos + neg;
     }
 
+    // CSS Overflow 4 section 5.3.1: what comes after the clamp point is visually suppressed. It keeps its place and size, and neither
+    // paints nor takes hits. An out-of-flow box is shown.
+    private void SuppressAfter(int frame, int last)
+    {
+        for (int c = last < 0 ? _out.FirstChildOf(frame) : _out.NextSiblingOf(last); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            int box = _out.BoxOf(c);
+            if (box >= 0 && (FragmentKind)_out.KindOf(c) == FragmentKind.Box && _boxes.Make(box).Values.Position is PositionKind.Absolute or PositionKind.Fixed)
+            {
+                continue;
+            }
+
+            _out.SetTraits(new Fragment(_out, c), (FragmentTraits)_out.TraitsOf(c) | FragmentTraits.Hidden);
+        }
+    }
+
     private readonly int[] _probeStackP = new int[4096];
     private readonly int[] _probeStackL = new int[4096];
     private readonly int[] _probeStack = new int[4096];

@@ -18,6 +18,7 @@ public sealed partial class Painter
     private StyledNode _editTextNode;
     private int _editControlBox = -1;
     private int _editTextBox = -1;
+    private int _editPlaceholderBox = -1; // the box of the placeholder shown, -1 when none is
 
     // The first text fragment of the edited control's text, found when the first fragment is painted (-2: not looked up yet).
     private int _editFirst = -2;
@@ -35,6 +36,7 @@ public sealed partial class Painter
         _edit = null;
         _editControlBox = -1;
         _editTextBox = -1;
+        _editPlaceholderBox = -1;
         _editFirst = -2;
         TextEditView? view = options.Editing;
         if (view is null)
@@ -76,6 +78,18 @@ public sealed partial class Painter
         _editControlBox = cb.Index;
         Box tb = _boxes.PrincipalBox(text);
         _editTextBox = tb.IsNull ? -1 : tb.Index;
+        if (text.Text.IsEmpty)
+        {
+            for (StyledNode c = text.NextSibling; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.Kind == StyledNodeKind.Text && !c.Text.IsEmpty)
+                {
+                    Box pb = _boxes.PrincipalBox(c);
+                    _editPlaceholderBox = pb.IsNull ? -1 : pb.Index;
+                    break;
+                }
+            }
+        }
     }
 
     private TextGeometry EditGeometry(double lineHeight) => new(_tree, _editControl, _editTextNode, lineHeight, _edit!.Multiline);
@@ -90,6 +104,20 @@ public sealed partial class Painter
         if (_edit is null || _editTextBox < 0 || _tree.BoxOf(f) != _editTextBox || _recolor)
         {
             PaintTextSpelled(f);
+
+            // The caret of an empty field is drawn over its placeholder, so it follows the placeholder's last fragment.
+            if (_edit is not null && _editPlaceholderBox >= 0 && _tree.BoxOf(f) == _editPlaceholderBox && _tree.Make(f).NextOfBox.IsNull)
+            {
+                for (int c = _tree.ParentOf(f); c >= 0; c = _tree.ParentOf(c))
+                {
+                    if (_tree.BoxOf(c) == _editControlBox && (FragmentKind)_tree.KindOf(c) == FragmentKind.Box)
+                    {
+                        PaintEmptyCaret(c);
+                        break;
+                    }
+                }
+            }
+
             return;
         }
 
@@ -104,10 +132,38 @@ public sealed partial class Painter
             PaintHostEmptyCaret(f);
         }
 
-        if (_edit is not null && _tree.BoxOf(f) == _editControlBox && (_editTextNode.Text.IsEmpty || EditGeometry(0).FirstTextFragment() < 0))
+        if (_edit is not null && _tree.BoxOf(f) == _editControlBox && !HoldsPlaceholder(f) && (_editTextNode.Text.IsEmpty || EditGeometry(0).FirstTextFragment() < 0))
         {
             PaintEmptyCaret(f);
         }
+    }
+
+    // Whether the placeholder shown has a fragment under fragment f.
+    private bool HoldsPlaceholder(int f)
+    {
+        if (_editPlaceholderBox < 0)
+        {
+            return false;
+        }
+
+        for (int c = _tree.FirstChildOf(f); c >= 0;)
+        {
+            if (_tree.BoxOf(c) == _editPlaceholderBox && (FragmentKind)_tree.KindOf(c) == FragmentKind.Text)
+            {
+                return true;
+            }
+
+            int next = _tree.FirstChildOf(c);
+            while (next < 0 && c != f)
+            {
+                next = _tree.NextSiblingOf(c);
+                c = next < 0 ? _tree.ParentOf(c) : c;
+            }
+
+            c = next;
+        }
+
+        return false;
     }
 
     // An empty field has no text fragment to hang the caret on: it sits at the start of the content box. The item is there in both blink

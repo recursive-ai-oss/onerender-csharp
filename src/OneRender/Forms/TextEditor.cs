@@ -482,65 +482,15 @@ internal sealed class TextEditor
         return cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark ? CharClass.Word : CharClass.Punctuation;
     }
 
-    /// <summary>The start of the word before <paramref name="offset"/>: white space is skipped backward, then a run of the same class.</summary>
+    /// <summary>The start of the word before <paramref name="offset"/> (<see cref="WordStops"/>).</summary>
     /// <param name="offset">A caret offset.</param>
     /// <returns>The offset.</returns>
-    public int PreviousWord(int offset)
-    {
-        int i = Math.Clamp(offset, 0, _len);
-        while (i > 0 && ClassOf(_buf[i - 1]) == CharClass.Space)
-        {
-            i--;
-        }
+    public int PreviousWord(int offset) => WordStops.Previous(new ReadOnlySpan<char>(_buf, 0, _len), offset);
 
-        if (i > 0 && ClassOf(_buf[i - 1]) == CharClass.Break)
-        {
-            return i - 1;
-        }
-
-        if (i == 0)
-        {
-            return 0;
-        }
-
-        CharClass c = ClassOf(_buf[i - 1]);
-        while (i > 0 && ClassOf(_buf[i - 1]) == c)
-        {
-            i--;
-        }
-
-        return i;
-    }
-
-    /// <summary>The end of the word at or after <paramref name="offset"/>: white space is skipped forward, then a run of the same class.</summary>
+    /// <summary>The end of the word at or after <paramref name="offset"/> (<see cref="WordStops"/>).</summary>
     /// <param name="offset">A caret offset.</param>
     /// <returns>The offset.</returns>
-    public int NextWord(int offset)
-    {
-        int i = Math.Clamp(offset, 0, _len);
-        while (i < _len && ClassOf(_buf[i]) == CharClass.Space)
-        {
-            i++;
-        }
-
-        if (i < _len && ClassOf(_buf[i]) == CharClass.Break)
-        {
-            return i + 1;
-        }
-
-        if (i >= _len)
-        {
-            return _len;
-        }
-
-        CharClass c = ClassOf(_buf[i]);
-        while (i < _len && ClassOf(_buf[i]) == c)
-        {
-            i++;
-        }
-
-        return i;
-    }
+    public int NextWord(int offset) => WordStops.Next(new ReadOnlySpan<char>(_buf, 0, _len), offset);
 
     /// <summary>The word, or run of white space or punctuation, that contains the point between characters <paramref name="offset"/> - 1 and <paramref name="offset"/> (a double click).</summary>
     /// <param name="offset">A caret offset.</param>
@@ -560,8 +510,9 @@ internal sealed class TextEditor
         CharClass c = ClassOf(_buf[at]);
         if (c == CharClass.Break)
         {
+            // A double click past the end of a line takes its line break, as in Chrome.
             start = at;
-            end = at;
+            end = at + 1;
             return;
         }
 
