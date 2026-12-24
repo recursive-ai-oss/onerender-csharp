@@ -887,16 +887,6 @@ public sealed partial class HtmlFrontEnd
 
     private StyleId AdjustWidgetStyle(Node element, StyleId style, StyleId parentStyle)
     {
-        if (_tree.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden && string.Equals(element.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
-        {
-            // HTML rendering, hidden=until-found: the contents are not shown but stay laid out (so they can be found and revealed), and the
-            // element is sized by them. They are hidden by visibility, not skipped; a descendant that sets visibility again would show.
-            ComputedValues uv = _tree.Styles[style];
-            uv.ContentVisibility = ContentVisibilityKind.Visible;
-            uv.Visibility = VisibilityKind.Hidden;
-            style = _tree.Styles.Derive(style, in uv);
-        }
-
         ControlKind kind = ClassifyHere(element);
         if (kind == ControlKind.None)
         {

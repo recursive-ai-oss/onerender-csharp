@@ -1,3 +1,5 @@
+using OneRender.Image;
+
 namespace OneRender.Pdf;
 
 /// <summary>Which accessibility or archival identification the output carries.</summary>
@@ -178,6 +180,13 @@ public sealed class PdfOutputOptions
     /// <exception cref="ArgumentOutOfRangeException">The value is negative (when the options are used).</exception>
     public long MaxEffectWork { get; init; } = OneRender.Image.RasterOptions.DefaultMaxEffectWork;
 
+    /// <summary>
+    /// The most bytes of decoded image pixels <see cref="HtmlPdf"/> holds, as <see cref="ImageStore.MaxDecodedBytes"/>: an image too large
+    /// for it is embedded at a lower resolution, with a diagnostic. A writer given its own resolver uses that resolver's limit. Default
+    /// <see cref="ImageStore.DefaultMaxDecodedBytes"/> (384 MiB). Must be positive.
+    /// </summary>
+    public long MaxDecodedImageBytes { get; init; } = ImageStore.DefaultMaxDecodedBytes;
+
     /// <summary>Which hyperlinks become link annotations. Default <see cref="PdfLinkPolicy.All"/>.</summary>
     public PdfLinkPolicy Links { get; init; }
 
@@ -200,6 +209,7 @@ public sealed class PdfOutputOptions
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
         MaxEffectWork = MaxEffectWork,
+        MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
         LeaveOpen = LeaveOpen,
     };
@@ -220,6 +230,7 @@ public sealed class PdfOutputOptions
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
         MaxEffectWork = MaxEffectWork,
+        MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
         LeaveOpen = true,
     };
@@ -231,6 +242,7 @@ public sealed class PdfOutputOptions
             throw new ArgumentOutOfRangeException(nameof(RasterDpi), "The raster resolution must be 24 to 600 dpi.");
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(MaxDecodedImageBytes);
         if (MaxPages < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(MaxPages));

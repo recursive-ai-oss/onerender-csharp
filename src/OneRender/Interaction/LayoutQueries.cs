@@ -753,6 +753,12 @@ public sealed partial class LayoutQueries
         }
 
         int client = ClientWidth(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            // CSS Containment 2 §4: there is nothing in the box to scroll to, though its contents are laid out so that they can be measured.
+            return client;
+        }
+
         if (IsRoot(s))
         {
             ScrollRange vr = _hits.ViewportRange;
@@ -820,6 +826,11 @@ public sealed partial class LayoutQueries
         }
 
         int client = ClientHeight(element);
+        if (!IsRoot(s) && s.Values.SkipsContents)
+        {
+            return client;
+        }
+
         if (IsRoot(s))
         {
             return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom + _fragments.BorderBoxOf(0).Y));
