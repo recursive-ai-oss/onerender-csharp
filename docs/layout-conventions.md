@@ -326,3 +326,7 @@ margins instead of children, and so do we (quirks mode only, not limited quirks)
   included.
 
 Computed values are unchanged: only layout leaves the margins out.
+
+## Table cells that skip their contents (CSS Containment 2 section 4)
+
+Size containment does not apply to table cells, but a cell with `content-visibility: hidden` (or `hidden="until-found"`) is sized as empty, as the reference browser sizes it: a cell holding a 900 by 3000 pixel block is 2 by 2 pixels, its padding, in a table with no border spacing around it.

@@ -4,7 +4,8 @@
 
 ## What is searched
 
-- The text nodes that have boxes, in tree order. Hidden text (`display: none`, `hidden`), `script`, `style`, `template`, `noscript`, `head`, `select` and `option` are skipped.
+- The text nodes that have boxes, in tree order. Hidden text (`display: none`, `hidden`, what `content-visibility: hidden` skips), `script`, `style`, `template`, `noscript`, `head`, `select` and `option` are skipped.
+- Text in `hidden="until-found"` content is searched. A match there reveals it when it becomes the active one: `beforematch` fires and the attribute is removed (`RevealHiddenUntilFound`).
 - A run of white space in the page or the query matches one space. A match can span inline elements (`hel<b>lo</b>`) but not blocks (the nearest ancestor that is not inline-level) or a `br`.
 - The values of `input` fields of the text types (not `password`) and of `textarea`, as separate runs. Their matches have `FindMatch.InControl` set; the offsets are into the value.
 - Case is ignored unless `FindOptions.MatchCase`; `FindOptions.WholeWord` rejects a match that touches a letter or digit. Accents are not folded.
@@ -27,4 +28,4 @@ Highlights are part of the paint (the same path as misspelled text): every match
 
 ## Not done
 
-`::search-text` (and `:current`) are not styled by author rules; diacritics are not folded; text inside closed `details` and `hidden="until-found"` is not revealed by a match (`RevealHiddenUntilFound` is there for that).
+`::search-text` (and `:current`) are not styled by author rules; diacritics are not folded; text inside closed `details` is not searched.

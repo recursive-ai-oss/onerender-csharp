@@ -1393,6 +1393,11 @@ public sealed partial class BlockLayoutEngine
 
             if (box.Index != _vpSource)
             {
+                if (v.ContainsOverflow)
+                {
+                    ov = new Rect(0, 0, bb.Width, bb.Height);
+                }
+
                 if (v.OverflowX != OverflowKind.Visible)
                 {
                     ov = new Rect(0, ov.Y, bb.Width, ov.Height);
@@ -1438,6 +1443,12 @@ public sealed partial class BlockLayoutEngine
                 {
                     continue;
                 }
+            }
+
+            if (_boxes.Make(_out.BoxOf(target)).Values.SkipsContents)
+            {
+                // CSS Containment 2 §4: skipped contents, positioned boxes included, add nothing to the box's own scrollable overflow.
+                continue;
             }
 
             Rect t = _out.OverflowOf(target);

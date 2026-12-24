@@ -530,7 +530,7 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
+            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell && !_boxes.Make(t.Box).Values.HasSizeContainment)
             {
                 // CSS2 section 17.5.3: the height of a cell is the least its content needs; a specified height can only make it taller.
                 // CSS Tables 3 (cyclic percentages): a percentage height resolved against the cell's own height is not content
@@ -722,9 +722,18 @@ public sealed partial class BlockLayoutEngine
             ovB = Math.Max(t.OvB, bh);
         }
 
+        if (t.Box >= 0 && _boxes.Make(t.Box).Values.SkipsContents)
+        {
+            // CSS Containment 2 §4: skipped contents are not there to be scrolled to; the box's scrollable overflow is its own box.
+            t.OvL = 0;
+            t.OvT = 0;
+            ovR = t.W;
+            ovB = bh;
+        }
+
         _out.SetScrollableOverflow(frag, new Rect(t.OvL, t.OvT, ovR - t.OvL, ovB - t.OvT));
         double x = t.X, y2 = t.Y, wd = t.W, mb = t.MarginBottom, baseline = t.FirstBaseline;
-        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        if (t.Box >= 0 && _boxes.Make(t.Box).Values.HidesBaseline)
         {
             // CSS Containment 2 §3.2: a box with layout containment has no baseline, so a parent that wants it synthesizes one from the border box.
             baseline = double.NaN;
