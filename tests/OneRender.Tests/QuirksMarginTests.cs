@@ -1,5 +1,6 @@
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.TestSupport;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 using static OneRender.Tests.StructuralEditEqualityTests;
@@ -105,5 +106,18 @@ public class QuirksMarginTests
 
             AssertSameAsFresh(p, md, "seed " + seed + " step " + step);
         }
+    }
+
+    [Fact]
+    public void AHoverChangeOnADefaultMarginInAQuirksPageAllocatesNothing()
+    {
+        InteractivePage p = Quirks("<style>p:hover,h2:hover{padding-left:4px;background:#def}</style><p id=a>one</p><table><tr><td><h2 id=b>two</h2></td></tr></table>");
+        Layout.Rect a = Of(p, "a"), b = Of(p, "b");
+        double time = 0;
+        Allocation.AssertZero(() =>
+        {
+            p.HandlePointer(Ix.Move(a.X + 2, a.Y + 2, time += 1));
+            p.HandlePointer(Ix.Move(b.X + 2, b.Y + 2, time += 1));
+        }, "hover changes on a quirks page", warmup: 300, iterations: 100);
     }
 }
