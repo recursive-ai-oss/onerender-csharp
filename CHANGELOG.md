@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.
 - Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
 - A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.

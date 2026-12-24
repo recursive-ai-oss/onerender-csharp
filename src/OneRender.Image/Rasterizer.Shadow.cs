@@ -223,12 +223,16 @@ internal sealed partial class Rasterizer
         }
 
         OneImage.Image blurredImage = layer.Snapshot().GaussianBlur(sigma, sigma, false);
-        Rgba32[] px = blurredImage.ToArray<Rgba32>(0, _ct);
-        byte[] mask = new byte[px.Length];
+        Rgba32[] px = EffectArrays<Rgba32>.Take(region.Width * region.Height);
+        blurredImage.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, region.Width, region.Height), 0, _ct);
+        blurredImage.ReleaseDecodedPixels();
+        byte[] mask = EffectArrays<byte>.Take(px.Length);
         for (int i = 0; i < px.Length; i++)
         {
             mask[i] = px[i].R;
         }
+
+        EffectArrays<Rgba32>.Give(px);
 
         return mask;
     }
@@ -244,5 +248,6 @@ internal sealed partial class Rasterizer
         }
 
         _target.Fill(brush, Path.Rectangle(x0, y0, x1 - x0, y1 - y0), true, IntersectionRule.NonZero, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.SrcOver, false, null, clip, IntersectionRule.NonZero);
+        EffectArrays<byte>.Give(mask);
     }
 }
