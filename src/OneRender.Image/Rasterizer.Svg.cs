@@ -310,6 +310,10 @@ internal sealed partial class Rasterizer
             OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, toLocal * _ctm, true);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
         }
+        catch (OneImage.ImageLimitException)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "inline svg: drawing it takes more than a limit of the SVG renderer allows, so it is not drawn");
+        }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
             _diagnostics?.Add(DiagnosticKind.InvalidValue, "inline svg: the document could not be rendered (" + ex.GetType().Name + ")");
