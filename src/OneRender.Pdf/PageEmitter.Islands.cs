@@ -148,6 +148,12 @@ internal sealed partial class PageEmitter
             }
         }
 
+        if (!shadow && scale < MinPictureScale)
+        {
+            _s.Diagnostics.Add(DiagnosticKind.Unsupported, what + " (item " + _list[from].Id.Value + ") is not drawn: it is too large to be rasterized");
+            return;
+        }
+
         int pw = (int)Math.Clamp(Math.Ceiling(b.Width * scale), 1, DisplayListRasterizer.MaxDimension);
         int ph = (int)Math.Clamp(Math.Ceiling(b.Height * scale), 1, DisplayListRasterizer.MaxDimension);
         // Cards, buttons and list rows repeat the same shadow many times; the picture depends only on the shadow's own geometry and the
@@ -252,6 +258,9 @@ internal sealed partial class PageEmitter
                 pw, ph, BitConverter.DoubleToInt64Bits(scale), it.ShadowInset);
         }
     }
+
+    // The smallest device-pixel ratio the rasterizer takes.
+    private const double MinPictureScale = 0.01;
 
     // Samples per standard deviation of a blurred shadow's picture: enough for a smooth ramp when the viewer enlarges it.
     private const double ShadowSamplesPerDeviation = 3;

@@ -9,6 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
 - Blur filters are several times faster, and a cancelled token is noticed inside a single large blur.
 - Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
+- Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
 
 ## [1.13.0] - 2026-12-24
 
