@@ -19,6 +19,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.
+- A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - Touch: a finger that scrolls a page no longer focuses the link, button or field it started on. Focus, `blur`, caret placement and `:focus` change with a tap, when the tap's `mousedown` fires, as in browsers, and not when the page cancels it. A tap on a slider sets its value without focusing it.
 - A hidden inline `<svg>` with nothing visible inside it no longer puts an item into the display list, so a host no longer finds something lying over what is behind it.
 - A character whose default presentation is text (Unicode UTS #51), such as `U+2714`, is drawn as a text glyph in the text colour, as in Chrome, where a fallback font has one, and no longer as a colour emoji. `U+FE0F`, `font-variant-emoji: emoji` and a colour font named in `font-family` still give the emoji.
