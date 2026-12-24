@@ -16,7 +16,8 @@ public sealed partial class ImageStore
     /// <param name="images">Receives in place <c>i</c> what <see cref="Resolve(ImageHandle)"/> gives for <c>handles[i]</c>, null included. At
     /// least as long as <paramref name="handles"/>; places past that are left as they are.</param>
     /// <param name="maxDegreeOfParallelism">The most pictures decoded at the same time by this call. With 1, and on a platform without
-    /// threads, everything is decoded on the calling thread. The frames of one animation are always decoded one after another. Pictures also
+    /// threads, the calling thread takes them one after another (the decoder of one large picture may still use several threads, as with
+    /// <see cref="Resolve(ImageHandle)"/>). The frames of one animation are always decoded one after another. Pictures also
     /// take turns when their decoding together would go past <see cref="MaxDecodedBytes"/>.</param>
     /// <param name="cancellationToken">Cancels the call. <paramref name="images"/> then holds, for each handle, either its finished picture or
     /// null; what was decoded stays in the store, so asking again goes on from there.</param>
