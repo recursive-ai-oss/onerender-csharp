@@ -24,20 +24,22 @@ public class CustomPropertyEditEqualityTests
         ".ink{color:var(--c)}.box{width:var(--w);border:1px solid var(--c);padding:var(--gap)}" +
         ".tag::before{content:var(--t);color:var(--c)}.tag::after{content:'.';margin-left:var(--gap)}" +
         "li::marker{color:var(--c)}input::placeholder{color:var(--c)}a:visited{color:var(--c)}" +
-        "#sc::-webkit-scrollbar{width:var(--gap)}" +
+        "#sc::-webkit-scrollbar{width:var(--gap)}rect{fill:var(--c)}" +
         "#q{container-name:q}@container q style(--mode: on){.cq{text-indent:30px}}" +
         "table{border-spacing:var(--gap)}td{color:var(--c)}";
 
-    private const string Motion = ".fade{transition:color 1s}";
+    private const string Motion =
+        "@keyframes k{from{width:10px}to{width:var(--w)}}.anim:hover{color:red}.anim{height:5px;animation:k 10s linear -5s paused}" +
+        ".fade{transition:color 1s}";
 
     private const string Body =
         "<div id=a class=ink>alpha <span class=plain>beta <em>gamma</em></span></div><div id=b class=box>delta</div>" +
         "<p id=t class=tag>tag</p><ul><li>one</li><li class=ink>two</li></ul><input id=i placeholder=hint><a href=''>link</a>" +
-        "<div id=sc style='height:30px;overflow:auto'>x<br>y<br>z<br>w</div>" +
+        "<div id=sc style='height:30px;overflow:auto'>x<br>y<br>z<br>w</div><svg id=g width=20 height=20><rect width=10 height=10></rect></svg>" +
         "<div id=q><div class=cq>query <span>inside</span></div></div><table><tbody><tr><td>a</td><td><b>b</b></td></tr></tbody></table>" +
-        "<div id=f class='plain fade'>fade</div><div hidden><span>none</span></div>";
+        "<div class='plain anim'></div><div id=f class='plain fade'>fade</div><div hidden><span>none</span></div>";
 
-    private static readonly string[] Ids = ["a", "b", "t", "i", "sc", "q", "f"];
+    private static readonly string[] Ids = ["a", "b", "t", "i", "sc", "q", "f", "g"];
     private static readonly string[] Classes = ["dark", "wide", "spaced", "other", "red", "big", "ink", "box", "tag", "cq"];
     private static readonly string[] Declarations =
         ["", "--c:#070", "--c:#700", "--w:90px", "--gap:7px", "--t:'y'", "--t:none", "--mode:on", "--unused:3", "--c:#070;--w:200px", "color:#00f"];

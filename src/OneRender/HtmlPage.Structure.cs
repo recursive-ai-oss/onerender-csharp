@@ -188,9 +188,18 @@ public sealed partial class HtmlPage
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
-            if (!el.IsNull && st.FindBySource(el.Index).IsNull)
+            if (!el.IsNull)
             {
-                MarkSvgOwnerDirty(st, el);
+                // An inline svg is drawn from markup written from its attributes as they are, its own included, also where no style moves.
+                StyledNode owner = st.FindBySource(el.Index);
+                if (owner.IsNull)
+                {
+                    MarkSvgOwnerDirty(st, el);
+                }
+                else if (st.ReplacedOf(owner.Index) == ReplacedKind.Svg)
+                {
+                    st.MarkStyleDirty(owner.Index);
+                }
             }
 
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (flatChanged && (roots.Contains(el.Index) || InsideInserted(el, roots))))
@@ -573,7 +582,8 @@ public sealed partial class HtmlPage
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
-        if (fullRestyle && st.PendingOverflowed)
+        // A list cut off at its limit may miss animated elements, which then show their cascaded values.
+        if (st.PendingOverflowed && (fullRestyle || (st.PendingCount >= StyledTree.MaxPendingChanges && Motion is { ElementCount: > 0 })))
         {
             return Fail("too many changed styles");
         }

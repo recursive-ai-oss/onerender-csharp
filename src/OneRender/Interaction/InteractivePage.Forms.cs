@@ -402,14 +402,16 @@ public sealed partial class InteractivePage
 
     // Passes the state of the controls in the scratch list to the live cascade, as overrides of what their attributes say (null: the
     // attribute again, after a reset). Returns how many elements' styles changed; they are listed in the cascade's changed list.
-    private void StyleFormState(int count)
+    // `also` are changes to apply with them: the cascade says which elements its latest call reached, so one change to the page is one call.
+    private void StyleFormState(int count, ReadOnlySpan<FormStateChange> also = default)
     {
-        if (_formChanges.Length < count * 2)
+        if (_formChanges.Length < (count * 2) + also.Length)
         {
-            _formChanges = new FormStateChange[count * 4];
+            _formChanges = new FormStateChange[(count * 4) + also.Length];
         }
 
-        int n = 0;
+        also.CopyTo(_formChanges);
+        int n = also.Length;
         for (int i = 0; i < count; i++)
         {
             Node control = _formScratch[i];

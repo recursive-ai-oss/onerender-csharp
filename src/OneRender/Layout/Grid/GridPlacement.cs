@@ -1,3 +1,4 @@
+using System.Numerics;
 using OneRender.Style;
 
 namespace OneRender.Layout;
@@ -154,23 +155,35 @@ internal struct GridPlaceParams
 /// <summary>The grid item placement algorithm (CSS Grid 2 §8.3 and §8.5), with the limits of §5.4.</summary>
 internal sealed class GridPlacer
 {
+    // The occupancy matrix, stored by bands of rows: all the rows of a band hold the same cells, so only items that start or end
+    // at different rows add storage and work, not the number of rows they span. Band i covers the rows from _start[i] up to
+    // _start[i + 1] and keeps its cells, _words 64-bit words, at _slot[i] * _words. The last band has no end and stays empty.
     private ulong[] _bits = new ulong[64];
+    private int[] _start = new int[16];
+    private int[] _slot = new int[16];
+    private int _bands;
     private int _words;
     private int _rows;
     private int _cols;
     private long _work;
 
-    /// <summary>The most work (cell visits) auto-placement does for one grid before it stacks the remaining items; keeps hostile grids linear.</summary>
+    /// <summary>
+    /// The most work (search steps, and 64-cell words of the occupancy matrix read or written) auto-placement does for one grid before
+    /// it stacks the remaining items; keeps hostile grids linear.
+    /// </summary>
     public const long MaxWork = 50_000_000;
 
-    /// <summary>Largest occupancy matrix, in cells, auto-placement keeps.</summary>
-    public const long MaxCells = 1L << 26;
+    /// <summary>The most 64-cell words the occupancy matrix keeps; an item that would need more is left unmarked.</summary>
+    public const int MaxWords = 1 << 21;
 
     /// <summary>Tracks per axis of the resolved grid, and how many of them come before the explicit grid.</summary>
     public int Count0, Count1, Before0, Before1;
 
     /// <summary>True when auto-placement hit a limit and stacked items.</summary>
     public bool HitLimit;
+
+    /// <summary>The work the last <see cref="Place"/> counted against <see cref="MaxWork"/>.</summary>
+    public long Work => _work;
 
     public void Place(Span<GridPlaceItem> items, in GridPlaceParams p, GridNameIndex names0, GridNameIndex names1)
     {
@@ -370,12 +383,27 @@ internal sealed class GridPlacer
                     break;
                 }
 
-                if (curMinor + minorSpan <= minorCount && IsFree(curMajor, curMinor, majorSpan, minorSpan))
+                if (curMinor + minorSpan <= minorCount)
                 {
-                    break;
+                    int next = NextMinor(curMajor, curMinor, majorSpan, minorSpan, out int band);
+                    if (next < 0)
+                    {
+                        break;
+                    }
+
+                    // One band that rules out every column of the row does the same for every row whose area reaches into it.
+                    if (curMinor == 0 && next + minorSpan > minorCount)
+                    {
+                        curMajor = Math.Min(_start[band + 1], GridTrackList.MaxTracks * 4) - 1;
+                    }
+
+                    curMinor = next;
+                }
+                else
+                {
+                    curMinor++;
                 }
 
-                curMinor++;
                 if (curMinor + minorSpan > minorCount)
                 {
                     curMajor++;
@@ -689,36 +717,15 @@ internal sealed class GridPlacer
         _rows = rows;
         _cols = cols;
         _words = (cols + 63) >> 6;
-        long need = (long)_words * Math.Max(rows, 1);
-        if (need > _bits.Length)
+        _bands = 1;
+        _start[0] = 0;
+        _slot[0] = 0;
+        if (_words > _bits.Length)
         {
-            _bits = new ulong[Math.Max(need, _bits.Length * 2L)];
+            _bits = new ulong[_words];
         }
 
-        Array.Clear(_bits, 0, (int)need);
-    }
-
-    private void EnsureRows(int rows)
-    {
-        if (rows <= _rows)
-        {
-            return;
-        }
-
-        long need = (long)_words * rows;
-        if (need > _bits.Length)
-        {
-            long size = Math.Max(need, _bits.Length * 2L);
-            var nb = new ulong[Math.Min(size, Array.MaxLength)];
-            Array.Copy(_bits, nb, (long)_words * _rows);
-            _bits = nb;
-        }
-        else
-        {
-            Array.Clear(_bits, _words * _rows, (int)(need - (long)_words * _rows));
-        }
-
-        _rows = rows;
+        Array.Clear(_bits, 0, _words);
     }
 
     private void EnsureCols(int cols)
@@ -731,64 +738,165 @@ internal sealed class GridPlacer
         int words = (cols + 63) >> 6;
         if (words != _words)
         {
-            long need = (long)words * _rows;
-            var nb = new ulong[Math.Max(need, 64)];
-            for (int r = 0; r < _rows; r++)
+            // Bands move up the storage, the last one first, so that the buffer is reused when it is large enough.
+            long need = (long)words * _bands;
+            ulong[] target = need <= _bits.Length ? _bits : new ulong[Math.Max(need, Math.Min(_bits.Length * 2L, MaxWords))];
+            for (int b = _bands - 1; b >= 0; b--)
             {
-                Array.Copy(_bits, (long)r * _words, nb, (long)r * words, _words);
+                Array.Copy(_bits, (long)b * _words, target, (long)b * words, _words);
+                Array.Clear(target, b * words + _words, words - _words);
             }
 
-            _bits = nb;
+            _bits = target;
             _words = words;
         }
 
         _cols = cols;
     }
 
-    private bool IsFree(int major, int minor, int majorSpan, int minorSpan)
+    /// <summary>The index of the band that holds <paramref name="row"/>.</summary>
+    private int BandOf(int row)
     {
-        for (int r = major; r < major + majorSpan; r++)
+        int i = Array.BinarySearch(_start, 0, _bands, row);
+        return i >= 0 ? i : ~i - 1;
+    }
+
+    /// <summary>Makes a band start at <paramref name="row"/> and returns its index.</summary>
+    private int Split(int row)
+    {
+        int i = BandOf(row);
+        if (_start[i] == row)
         {
-            if (r >= _rows)
+            return i;
+        }
+
+        if (_bands == _start.Length)
+        {
+            Array.Resize(ref _start, _bands * 2);
+            Array.Resize(ref _slot, _bands * 2);
+        }
+
+        // The new band's cells go at the end of the storage; only the order of the bands shifts.
+        long need = (long)(_bands + 1) * _words;
+        if (need > _bits.Length)
+        {
+            Array.Resize(ref _bits, (int)Math.Max(need, Math.Min(_bits.Length * 2L, MaxWords)));
+        }
+
+        Array.Copy(_bits, (long)_slot[i] * _words, _bits, (long)_bands * _words, _words);
+        _work += _words;
+        i++;
+        Array.Copy(_start, i, _start, i + 1, _bands - i);
+        Array.Copy(_slot, i, _slot, i + 1, _bands - i);
+        _start[i] = row;
+        _slot[i] = _bands++;
+        return i;
+    }
+
+    /// <summary>
+    /// -1 when the area is free. Otherwise the lowest band under the area with an occupied cell in its columns, and in
+    /// <paramref name="column"/> the last such cell's column. Rows and columns outside the matrix are free.
+    /// </summary>
+    private int Blocker(int major, int minor, int majorSpan, int minorSpan, out int column)
+    {
+        column = -1;
+        int end = Math.Min(minor + minorSpan, _cols);
+        if (minor >= end || majorSpan <= 0)
+        {
+            return -1;
+        }
+
+        int first = minor >> 6, last = (end - 1) >> 6;
+        ulong firstMask = ulong.MaxValue << (minor & 63), lastMask = ulong.MaxValue >> (63 - ((end - 1) & 63));
+        for (int b = BandOf(major + majorSpan - 1); b >= 0; b--)
+        {
+            int at = _slot[b] * _words;
+            for (int w = last; w >= first; w--)
+            {
+                _work++;
+                ulong cells = _bits[at + w] & (w == last ? lastMask : ulong.MaxValue) & (w == first ? firstMask : ulong.MaxValue);
+                if (cells != 0)
+                {
+                    column = (w << 6) + BitOperations.Log2(cells);
+                    return b;
+                }
+            }
+
+            if (_start[b] <= major)
             {
                 break;
             }
+        }
 
-            for (int c = minor; c < minor + minorSpan; c++)
+        return -1;
+    }
+
+    /// <summary>
+    /// -1 when the area is free. Otherwise the next column worth trying: every one before it puts the area over an occupied cell,
+    /// either the one found or one of the run of occupied cells that follows it in the same rows.
+    /// </summary>
+    private int NextMinor(int major, int minor, int majorSpan, int minorSpan, out int band)
+    {
+        band = Blocker(major, minor, majorSpan, minorSpan, out int column);
+        if (band < 0)
+        {
+            return -1;
+        }
+
+        int from = column + 1, at = _slot[band] * _words;
+        for (int w = from >> 6; w < _words; w++)
+        {
+            _work++;
+            ulong free = ~_bits[at + w] & (w == from >> 6 ? ulong.MaxValue << (from & 63) : ulong.MaxValue);
+            if (free != 0)
             {
-                _work++;
-                if (c >= _cols)
-                {
-                    break;
-                }
-
-                if ((_bits[r * _words + (c >> 6)] & (1UL << (c & 63))) != 0)
-                {
-                    return false;
-                }
+                return (w << 6) + BitOperations.TrailingZeroCount(free);
             }
         }
 
-        return true;
+        return Math.Max(from, _words << 6);
     }
 
     private void Mark(int major, int minor, int majorSpan, int minorSpan)
     {
-        if ((long)(major + majorSpan) * (minor + minorSpan) > MaxCells)
+        if (majorSpan <= 0 || minorSpan <= 0)
+        {
+            return;
+        }
+
+        // Up to two bands are added for the item's first and last row.
+        int end = minor + minorSpan;
+        if ((long)(_bands + 2) * ((Math.Max(end, _cols) + 63) >> 6) > MaxWords)
         {
             HitLimit = true;
             return;
         }
 
-        EnsureRows(major + majorSpan);
-        EnsureCols(minor + minorSpan);
-        for (int r = major; r < major + majorSpan; r++)
+        _rows = Math.Max(_rows, major + majorSpan);
+        if (_work > MaxWork)
         {
-            for (int c = minor; c < minor + minorSpan; c++)
+            // Past the limit nothing reads the cells any more.
+            HitLimit = true;
+            return;
+        }
+
+        EnsureCols(end);
+        int from = Split(major), to = Split(major + majorSpan);
+        int first = minor >> 6, last = (end - 1) >> 6;
+        ulong firstMask = ulong.MaxValue << (minor & 63), lastMask = ulong.MaxValue >> (63 - ((end - 1) & 63));
+        for (int b = from; b < to; b++)
+        {
+            int at = _slot[b] * _words;
+            _work += last - first + 1;
+            if (first == last)
             {
-                _work++;
-                _bits[r * _words + (c >> 6)] |= 1UL << (c & 63);
+                _bits[at + first] |= firstMask & lastMask;
+                continue;
             }
+
+            _bits[at + first] |= firstMask;
+            _bits.AsSpan(at + first + 1, last - first - 1).Fill(ulong.MaxValue);
+            _bits[at + last] |= lastMask;
         }
     }
 
@@ -797,14 +905,24 @@ internal sealed class GridPlacer
         int minor = from;
         while (_work++ < MaxWork)
         {
-            if ((!bounded || minor + minorSpan <= minorCount) && IsFree(major, minor, majorSpan, minorSpan))
+            if (!bounded || minor + minorSpan <= minorCount)
             {
-                break;
+                int next = NextMinor(major, minor, majorSpan, minorSpan, out _);
+                if (next < 0)
+                {
+                    break;
+                }
+
+                minor = next;
+            }
+            else
+            {
+                minor++;
             }
 
-            minor++;
             if (minor > GridTrackList.MaxTracks)
             {
+                minor = GridTrackList.MaxTracks + 1;
                 HitLimit = true;
                 break;
             }
@@ -825,12 +943,14 @@ internal sealed class GridPlacer
         int major = from;
         while (_work++ < MaxWork && major < GridTrackList.MaxTracks * 4)
         {
-            if (IsFree(major, minor, majorSpan, minorSpan))
+            int band = Blocker(major, minor, majorSpan, minorSpan, out _);
+            if (band < 0)
             {
                 break;
             }
 
-            major++;
+            // Every position down to the end of that band covers one of its occupied rows.
+            major = _start[band + 1];
         }
 
         return major;

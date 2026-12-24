@@ -92,12 +92,12 @@ public sealed partial class InteractivePage
         if (!md.HasPendingChanges)
         {
             StyleStep? step = PendingStep();
-            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, step.To))
+            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To))
             {
                 return step.Styles;
             }
 
-            if (step is null && _snap!.Version == md.Version && !Feed.HasPending(this, _bridge.Doc, _snap))
+            if (step is null && _snap!.Version == md.Version && !Feed.HasPending(_bridge.Doc, _snap))
             {
                 return CurrentView();
             }
@@ -193,7 +193,7 @@ public sealed partial class InteractivePage
         {
             md.Commit();
             WorkingSnapshot to = md.Snapshot(ct);
-            if (Feed.HasPending(this, _bridge.Doc, to))
+            if (Feed.HasPending(_bridge.Doc, to))
             {
                 return null;
             }

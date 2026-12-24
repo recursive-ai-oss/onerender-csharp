@@ -106,7 +106,7 @@ public sealed partial class InteractivePage
             return;
         }
 
-        _feed.TakeLeft(this, _leftTopLayer);
+        _feed.TakeLeft(_leftTopLayer);
         if (_leftTopLayer.Count == 0)
         {
             return;
@@ -374,16 +374,15 @@ public sealed partial class InteractivePage
     }
 
     // The document's form state changes go to every page that follows it, not to whichever flushes first.
-    private FormStateFeed? _feed;
+    private FormStateFeed.Subscription? _feed;
 
-    private FormStateFeed Feed
+    private FormStateFeed.Subscription Feed
     {
         get
         {
             if (_feed is null)
             {
-                _feed = FormStateFeed.For(_bridge.Doc);
-                _feed.Join(this, _bridge.Doc, _bridge.Snap);
+                _feed = FormStateFeed.For(_bridge.Doc).Join(_bridge.Doc, _bridge.Snap);
             }
 
             return _feed;
@@ -400,9 +399,9 @@ public sealed partial class InteractivePage
         }
 
         _domForm.Clear();
-        FormStateFeed feed = Feed;
+        FormStateFeed.Subscription feed = Feed;
         ForgetRemovedFromTopLayer();
-        if (feed.Drain(this, _bridge.Doc, _bridge.Snap, _domForm) == 0 && !_topLayerLeft)
+        if (feed.Drain(_bridge.Doc, _bridge.Snap, _domForm) == 0 && !_topLayerLeft)
         {
             return InputOutcome.None;
         }
@@ -521,21 +520,20 @@ public sealed partial class InteractivePage
             HookTopLayer();
         }
 
-        if (apply > 0)
+        if (scratch > 0)
+        {
+            StyleFormState(scratch, new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
+        }
+        else if (apply > 0)
         {
             LiveDocumentStyles live = EnsureLive();
             live.ApplyFormState(new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
             _viewStale = true;
-            if (onlyRemovals && scratch == 0 && !rebuild && !topLayerChanged && live.ChangedElementIndices.Length == 0)
+            if (onlyRemovals && !rebuild && !topLayerChanged && live.ChangedElementIndices.Length == 0)
             {
                 // What the user typed, coming back from the document: the page shows it already.
                 return InputOutcome.None;
             }
-        }
-
-        if (scratch > 0)
-        {
-            StyleFormState(scratch);
         }
 
         InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
