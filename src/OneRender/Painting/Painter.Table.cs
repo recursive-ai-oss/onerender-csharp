@@ -163,25 +163,19 @@ public sealed partial class Painter
 
         double cellTop = _absY[cell], cellBottom = _absY[cell] + _tree.BorderBoxOf(cell).Height;
         double prevEdge = double.NaN, nextEdge = double.NaN;
-        bool after = false;
-        for (int s = _tree.FirstChildOf(parent); s >= 0; s = _tree.NextSiblingOf(s))
+        // Only the nearest row with cells on each side counts. Walking outwards from this row keeps a long table linear.
+        for (int s = _tree.PreviousSiblingOf(row); s >= 0; s = _tree.PreviousSiblingOf(s))
         {
-            if (s == row)
-            {
-                after = true;
-                continue;
-            }
-
-            if ((FragmentKind)_tree.KindOf(s) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(s)).Context != FormattingContext.TableRow || _tree.FirstChildOf(s) < 0)
-            {
-                continue;
-            }
-
-            if (!after)
+            if (IsRowWithCells(s))
             {
                 prevEdge = _absY[s] + _tree.BorderBoxOf(s).Height;
+                break;
             }
-            else
+        }
+
+        for (int s = _tree.NextSiblingOf(row); s >= 0; s = _tree.NextSiblingOf(s))
+        {
+            if (IsRowWithCells(s))
             {
                 nextEdge = _absY[s];
                 break;

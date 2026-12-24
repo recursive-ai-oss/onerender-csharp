@@ -356,7 +356,16 @@ public sealed partial class Painter
                 list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)wholeX, 0));
             }
 
-            Run(options, cancellationToken);
+            _token = cancellationToken;
+            try
+            {
+                Run(options, cancellationToken);
+            }
+            finally
+            {
+                // Patches made later between paints must not see a token that belonged to this one.
+                _token = default;
+            }
             if (shifted)
             {
                 list.PopTransform();

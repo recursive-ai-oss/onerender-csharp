@@ -14,6 +14,9 @@ public sealed partial class Painter
 
     private NestedFrames? _frames;
     private Painter? _childPainter;
+
+    // The token of the paint in progress, for the parts of it that are not handed one.
+    private CancellationToken _token;
     private bool? _embedderDark;
     private bool _smallResizeHandle;
     private bool _noResizeHandle;
@@ -270,7 +273,7 @@ public sealed partial class Painter
         int mine = _running ? _painted.Count - 1 : -1;
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);
-        _childPainter.PaintNested(child.Fragments, _list, in options, salt, default);
+        _childPainter.PaintNested(child.Fragments, _list, in options, salt, _token);
 
         if (mine >= 0)
         {

@@ -68,6 +68,9 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>Allocates a private row, first making sure the table's sweeps see the rows this controller holds.</summary>
     private int _followStamp;
 
+    // The token of the page build in progress; none outside one, so an update of a shown page is not stopped half way.
+    internal CancellationToken Cancellation { get; set; }
+
     private bool AllocateRow(StyleTable table, in ComputedValues values, out StyleId row)
     {
         if (!ReferenceEquals(_registeredWith, table))
@@ -349,6 +352,8 @@ internal sealed partial class AnimationController : IStyleHolder
         _changedCount = 0;
         for (int i = 0; i < tree.Count; i++)
         {
+            // Every node: one element with long keyframes takes milliseconds.
+            Cancellation.ThrowIfCancellationRequested();
             RecalcNode(tree, i, previous, false, default, now);
         }
 
