@@ -32,6 +32,9 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     private readonly Dictionary<int, OneImage.Image> _undecoded = [];
     private double _clock = double.NaN;
 
+    // Threads drawing one list at once resolve its handles here, which decodes on first use, while the page may still be loading images.
+    private readonly Lock _gate = new();
+
     /// <summary>Creates a store.</summary>
     /// <param name="resources">Returns the encoded bytes of an image by absolute address, or null when the host does not have it.</param>
     /// <param name="baseUrl">The document's address; relative references resolve against it before the host is asked. May be null.</param>
@@ -50,11 +53,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         ArgumentNullException.ThrowIfNull(address);
         ArgumentNullException.ThrowIfNull(image);
-        _byAddress[address] = _images.Count;
-        _images.Add(image);
-        _svg.Add(null);
-        _owner.Add(null);
-        _lazy.Add(null);
+        lock (_gate)
+        {
+            _byAddress[address] = _images.Count;
+            _images.Add(image);
+            _svg.Add(null);
+            _owner.Add(null);
+            _lazy.Add(null);
+        }
     }
 
     /// <summary>
@@ -101,11 +107,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
     private void Release(int handle)
     {
-        _images[handle] = null;
-        _svg[handle] = null;
-        _owner[handle] = null;
-        _lazy[handle] = null;
-        _undecoded.Remove(handle);
+        lock (_gate)
+        {
+            _images[handle] = null;
+            _svg[handle] = null;
+            _owner[handle] = null;
+            _lazy[handle] = null;
+            _undecoded.Remove(handle);
+        }
     }
 
     /// <inheritdoc/>
@@ -116,6 +125,15 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         image = default;
         int index = Lookup(address, storedOrientation);
+        lock (_gate)
+        {
+            return TryDescribe(index, out image);
+        }
+    }
+
+    private bool TryDescribe(int index, out ImageInfo image)
+    {
+        image = default;
         if (_owner[index] is { } animation)
         {
             image = new ImageInfo(new ImageHandle(animation.Handles[animation.Current]), animation.Width, animation.Height);
@@ -221,6 +239,14 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     /// <inheritdoc/>
     public RgbaImage? Resolve(ImageHandle handle)
     {
+        lock (_gate)
+        {
+            return ResolveLocked(handle);
+        }
+    }
+
+    private RgbaImage? ResolveLocked(ImageHandle handle)
+    {
         if ((uint)handle.Value >= (uint)_images.Count)
         {
             return null;
@@ -248,7 +274,13 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     }
 
     /// <summary>The vector source of an SVG image, or null for a bitmap, so the rasterizer can draw it at the size it is shown at.</summary>
-    internal SvgImage? GetSvg(ImageHandle handle) => (uint)handle.Value < (uint)_svg.Count ? _svg[handle.Value] : null;
+    internal SvgImage? GetSvg(ImageHandle handle)
+    {
+        lock (_gate)
+        {
+            return (uint)handle.Value < (uint)_svg.Count ? _svg[handle.Value] : null;
+        }
+    }
 
     /// <inheritdoc/>
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
@@ -437,32 +469,35 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             }
         }
 
-        index = _images.Count;
-        _images.Add(decoded);
-        _svg.Add(vector);
-        _owner.Add(null);
-        _lazy.Add(null);
-        _byAddress[key] = index;
-        if (still is not null)
+        lock (_gate)
         {
-            _undecoded[index] = still;
-        }
-
-        if (animation is not null && decoded is not null)
-        {
-            // The first frame is already decoded and keeps the handle the lookup made; the others are decoded when first drawn.
-            animation.Handles[0] = index;
-            _owner[index] = animation;
-            for (int i = 1; i < animation.Handles.Length; i++)
+            index = _images.Count;
+            _images.Add(decoded);
+            _svg.Add(vector);
+            _owner.Add(null);
+            _lazy.Add(null);
+            _byAddress[key] = index;
+            if (still is not null)
             {
-                animation.Handles[i] = _images.Count;
-                _images.Add(null);
-                _svg.Add(null);
-                _owner.Add(animation);
-                _lazy.Add(animation.Frames[i]);
+                _undecoded[index] = still;
             }
 
-            _animations.Add(animation);
+            if (animation is not null && decoded is not null)
+            {
+                // The first frame is already decoded and keeps the handle the lookup made; the others are decoded when first drawn.
+                animation.Handles[0] = index;
+                _owner[index] = animation;
+                for (int i = 1; i < animation.Handles.Length; i++)
+                {
+                    animation.Handles[i] = _images.Count;
+                    _images.Add(null);
+                    _svg.Add(null);
+                    _owner.Add(animation);
+                    _lazy.Add(animation.Frames[i]);
+                }
+
+                _animations.Add(animation);
+            }
         }
 
         return index;

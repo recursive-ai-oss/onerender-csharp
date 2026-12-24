@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
+- `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
+- `ImageStore` can be used by several drawing threads while the page loads images.
 - Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
 - The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
 - `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.

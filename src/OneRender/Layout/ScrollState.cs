@@ -349,6 +349,38 @@ public sealed class ScrollState
         return count;
     }
 
+    /// <summary>
+    /// Makes this state hold the positions of another one, for example to ask what a painted list would look like with one of them changed
+    /// (<c>Painter.GetScrollTransforms</c>). The other state is only read. Nothing is allocated once this one has held as many containers.
+    /// </summary>
+    /// <param name="source">The state to copy.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    public void CopyFrom(ScrollState source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(source, this))
+        {
+            return;
+        }
+
+        if (_x.Length < source._x.Length)
+        {
+            _x = new double[source._x.Length];
+            _y = new double[source._x.Length];
+            _gen = new int[source._x.Length];
+        }
+
+        Array.Clear(_x);
+        Array.Clear(_y);
+        Array.Clear(_gen);
+        source._x.CopyTo(_x, 0);
+        source._y.CopyTo(_y, 0);
+        source._gen.CopyTo(_gen, 0);
+        ViewportX = source.ViewportX;
+        ViewportY = source.ViewportY;
+        Version++;
+    }
+
     /// <summary>Forgets every position, including the viewport's.</summary>
     public void Clear()
     {
