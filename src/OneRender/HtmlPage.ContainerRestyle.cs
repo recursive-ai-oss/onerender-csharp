@@ -205,7 +205,7 @@ public sealed partial class HtmlPage
                 }
                 else
                 {
-                    string selector = rule.PreludeText.ToString();
+                    ReadOnlySpan<char> selector = rule.PreludeText;
                     pseudo |= selector.Contains("::", StringComparison.Ordinal) || selector.Contains(":before", StringComparison.OrdinalIgnoreCase)
                         || selector.Contains(":after", StringComparison.OrdinalIgnoreCase) || selector.Contains(":first-l", StringComparison.OrdinalIgnoreCase);
                 }
