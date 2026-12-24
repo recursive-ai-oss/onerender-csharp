@@ -100,6 +100,19 @@ public class ContainerInPlaceTests
         AssertSameAsBuiltAgain(p, md, "first load");
     }
 
+    // CSS Conditional 5 section 5: nothing reads the block size of an inline-size container, so its wrapping anew restyles nothing.
+    [Fact]
+    public void ABlockSizeChangeOfAnInlineSizeContainerGivesTheCascadeNothingNew()
+    {
+        MutableDocument md = MutableDocument.Parse(Html(0, "<div id=a class='ct w1'>one two three four five</div>"));
+        InteractivePage p = InteractivePage.Create(md, Options());
+        int before = p.ContainerRestyleCount;
+        StructuralEditEqualityTests.Find(md, "a").FirstChild.AppendData(" six seven eight nine ten eleven twelve");
+        p.Flush();
+        Assert.Equal(before, p.ContainerRestyleCount);
+        AssertSameAsBuiltAgain(p, md, "after the text grew");
+    }
+
     // Transitions are declared on many pages; before the page is shown there is nothing for one to start from.
     [Theory]
     [InlineData(10)]
