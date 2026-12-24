@@ -16,7 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
 - What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
 - Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
-- Blur filters are several times faster, and a cancelled token is noticed inside a single large blur.
+- Blur filters are faster, and a cancelled token is noticed inside a single large blur.
 - Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
 - Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
 - A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
