@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
 - A style sheet that changes while a modal dialog or popover is open no longer builds the whole page again.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
