@@ -31,7 +31,8 @@ public sealed partial class Painter
     /// <summary>True when the source now answers differently for some address the list was painted with, or when that cannot be told.</summary>
     internal bool ImagesMoved(IImageSource? images)
     {
-        if (_askedOverflow)
+        // A document shown in a frame asks through a painter of its own.
+        if (_askedOverflow || _painted.Count != 0)
         {
             return true;
         }
