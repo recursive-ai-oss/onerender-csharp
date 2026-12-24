@@ -8,6 +8,10 @@ namespace OneRender.Text;
 /// The host's way to supply font files for <c>@font-face</c> rules. The engine never fetches: it asks the resolver, which
 /// may read a file, a bundle, a cache or the network, however the host likes.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IFontResourceResolver
 {
     /// <summary>Returns the bytes of a font resource.</summary>
@@ -103,6 +107,10 @@ public sealed class SystemFontFace
 /// Opt-in access to the fonts installed on the host. Off by default: output that uses only the packaged fonts is identical on
 /// every machine, and a provider gives that up. The host implements this; the engine never reads the file system itself.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface ISystemFontProvider
 {
     /// <summary>Lists the installed faces of a family.</summary>
