@@ -28,6 +28,10 @@ internal sealed partial class Rasterizer
         }
 
         float wT = top.Width, wR = right.Width, wB = bottom.Width, wL = left.Width;
+        if (radii.IsZero)
+        {
+            rect = NearView(rect, MathF.Max(MathF.Max(wT, wR), MathF.Max(wB, wL)));
+        }
 
         // Fast path: the sides that show are all solid and of one color: they are one ring, which also avoids the anti-aliased seams
         // along the diagonals between them (a side that shows nothing owns no part of the ring).
@@ -117,6 +121,28 @@ internal sealed partial class Rasterizer
                 : Wedge(rect, radii, side, wT, wR, wB, wL);
             PaintSide(rect, radii, side, s, wT, wR, wB, wL, wedge);
         }
+    }
+
+    // A square-cornered box that reaches very far past what is being drawn is cut just outside it: the pixels are the same (only the phase
+    // of its dashes moves), and dashing and path booleans never see the far edges.
+    private RectF NearView(in RectF rect, float width)
+    {
+        const float Far = 65536f;
+        if (!Matrix3x2.Invert(_ctm, out Matrix3x2 inverse))
+        {
+            return rect;
+        }
+
+        RectF view = new RectF(0, 0, _width, _height).Transform(inverse);
+        if (!(rect.X < view.X - Far || rect.Y < view.Y - Far || rect.Right > view.Right + Far || rect.Bottom > view.Bottom + Far))
+        {
+            return rect;
+        }
+
+        float margin = (2 * width) + 16;
+        float x0 = MathF.Max(rect.X, view.X - margin), y0 = MathF.Max(rect.Y, view.Y - margin);
+        float x1 = MathF.Min(rect.Right, view.Right + margin), y1 = MathF.Min(rect.Bottom, view.Bottom + margin);
+        return x1 > x0 && y1 > y0 ? new RectF(x0, y0, x1 - x0, y1 - y0) : rect;
     }
 
     // A side that draws nothing counts as fine; one that draws must be opaque and one flat color or two flat shades of it (solid, inset, outset,
@@ -210,11 +236,21 @@ internal sealed partial class Rasterizer
         return Math.Max(1f, MathF.Floor(((device + 0.001f) + 1f) / 3f)) / _dpr;
     }
 
+    // The most dashes or dots along the outline of one box.
+    private const int MaxDashes = 100_000;
+
     private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, int side, float wT, float wR, float wB, float wL, Path wedge)
     {
         // Dashes follow the middle line of the ring and are cut to this side's part of it. Dashed: dash 2w, gap w. Dotted:
         // round dots of diameter w with a gap of w. Patterns start at the top-left corner and are not fitted to the sides.
         float w = s.Width;
+        if (2.0 * ((double)rect.Width + rect.Height) > MaxDashes * (s.Style == BorderStyle.Dashed ? 3.0 : 2.0) * w)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "a border has too many dashes or dots to draw and is drawn solid");
+            FillRing(Brush.Solid(ToRgba(s.Color)), rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, wedge);
+            return;
+        }
+
         Path mid;
         if (radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1)
         {

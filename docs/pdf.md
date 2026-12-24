@@ -19,7 +19,7 @@ With `Profile = None` the file streams: bytes are written as each page is commit
 
 The page layer (page background and margin boxes) is drawn first, as artifacts, so the running headers and page numbers are not in the structure tree and do not split the structure elements of the content. A repeated table header is also an artifact inside its table. In-document links (`href="#id"`) are link annotations to named destinations the writer adds at the position of each target; `target-counter()` and `target-text()` make no link by themselves. A document that would need more than `MaxPages` pages makes `ToPdf` throw `PdfRenderException`.
 
-For a long document, `ToPdf` collects the heap between building, painting and writing (at 40 pages or more) and does not keep the cascade alive after the trees are built; the 10,000-row table (213 pages) peaks at about 340 MB instead of 440 MB. Layout and the display list of the whole document are still in memory; paging them out would need a layout that can be resumed page by page.
+For a long document, `ToPdf` asks for a background collection between building, painting and writing (at 40 pages or more) and does not keep the cascade alive after the trees are built; the 10,000-row table (213 pages) peaks at about 340 MB instead of 440 MB. Layout and the display list of the whole document are still in memory; paging them out would need a layout that can be resumed page by page.
 
 ## Outline and links
 
@@ -87,7 +87,7 @@ Identity: a tag item's element is `Id >> 16` (the box, the part, the occurrence 
 
 ## Limits
 
-`PdfPageSetup` edges are 1 to 14,400 px and the margins must leave content (`ArgumentOutOfRangeException`); `MaxPages` fails with `PdfRenderException`; island pixel caps as above; tag nesting as above; clip and transform nesting 21 `q` levels per page and 6 transparency-group forms deep, beyond which the inner ones are flattened with a diagnostic. Only `PdfRenderException`, `ArgumentException` (and its subclasses), `DisplayListException` and `OperationCanceledException` leave the public methods. The `pdf` fuzz target (`fuzz/`) feeds hostile display lists, page sizes and profiles through the writer and checks the file reopens.
+`PdfPageSetup` edges are 1 to 14,400 px and the margins must leave content (`ArgumentOutOfRangeException`); `MaxPages` fails with `PdfRenderException`; island pixel caps as above; tag nesting as above; clip and transform nesting 21 `q` levels per page and 6 transparency-group forms deep, beyond which the inner ones are flattened with a diagnostic; a document draws at most 262,144 image tiles one by one and 1,024 more for every page (later ones are left out), and an image that repeats more than 4,096 times in one place with tiles under a pixel is stretched once over the area, both with a diagnostic. Only `PdfRenderException`, `ArgumentException` (and its subclasses), `DisplayListException` and `OperationCanceledException` leave the public methods. The `pdf` fuzz target (`fuzz/`) feeds hostile display lists, page sizes and profiles through the writer and checks the file reopens.
 
 `MaxDecodedImageBytes` (default 384 MiB) bounds the decoded image pixels `HtmlPdf` holds; see "Image memory" in `guide.md`. An image too large for it is embedded at a lower resolution, with a `LimitExceeded` diagnostic. Every image is decoded and embedded from its pixels.
 

@@ -146,9 +146,6 @@ public class StructuralEditTimingTests
 
         double bestEdit = double.MaxValue, bestAll = double.MaxValue;
         string why = "";
-        double[] ph = new double[10];
-        double[] best = new double[10];
-        Array.Fill(best, double.MaxValue);
         for (int i = 0; i < 7; i++)
         {
             long s = Stopwatch.GetTimestamp();
@@ -158,21 +155,10 @@ public class StructuralEditTimingTests
             page.Repaint(painter, list, in options);
             double all = Stopwatch.GetElapsedTime(s).TotalMilliseconds;
             HtmlPage hp = page.Page;
-            ph[0] = page.LastCascadeMs;
-            ph[1] = page.LastRebaseMs;
-            ph[2] = hp.LastPrepareMs;
-            ph[3] = hp.LastPlaceMs;
-            ph[4] = hp.LastStyledMs;
-            ph[5] = hp.LastDisplayCheckMs;
-            ph[6] = hp.LastBoxesLayoutMs;
-            ph[7] = page.LastHitsMs;
-            ph[8] = hp.Updater!.LastBoxesMs;
-            ph[9] = hp.Updater.LastLayoutMs;
             if (e < bestEdit)
             {
-                why = hp.Updater.ContainedRefusal + " " + hp.Updater.ContainedRefusalDetail + " hits:" + page.Hits.LastRefreshWhy;
+                why = hp.Updater!.ContainedRefusal + " " + hp.Updater.ContainedRefusalDetail + " hits:" + page.Hits.LastRefreshWhy;
                 bestEdit = e;
-                Array.Copy(ph, best, ph.Length);
             }
 
             bestAll = Math.Min(bestAll, all);
@@ -181,7 +167,7 @@ public class StructuralEditTimingTests
             page.Repaint(painter, list, in options);
         }
 
-        string row = $"{name} rows={rows} sheet={sheet}: edit {bestEdit:F2} all {bestAll:F2} | cascade {best[0]:F2} rebase {best[1]:F2} prepare {best[2]:F2} place {best[3]:F2} styled {best[4]:F2} displayCheck {best[5]:F2} boxes+layout {best[6]:F2} (boxes {best[8]:F2} layout {best[9]:F2}) hits {best[7]:F2} | rebuilds {page.MutationRebuildCount} reason {page.LastMutationRebuildReason} | layout '{why}'\n";
+        string row = $"{name} rows={rows} sheet={sheet}: edit {bestEdit:F2} all {bestAll:F2} | rebuilds {page.MutationRebuildCount} reason {page.LastMutationRebuildReason} | layout '{why}'\n";
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", row);
     }
 
@@ -238,7 +224,7 @@ public class StructuralEditTimingTests
         var outp = new StringBuilder();
         foreach ((string name, Action edit, Action undo) in cases)
         {
-            double best = double.MaxValue, bestLayout = 0;
+            double best = double.MaxValue;
             string why = "";
             for (int i = 0; i < 6; i++)
             {
@@ -249,8 +235,7 @@ public class StructuralEditTimingTests
                 if (e < best)
                 {
                     best = e;
-                    bestLayout = page.Page.Updater!.LastLayoutMs;
-                    why = page.Page.Updater.ContainedRefusal + " " + page.Page.Updater.ContainedRefusalDetail + " reused " + page.Page.Updater.ReusedSubtrees + " contained " + page.Page.Updater.ContainedLayouts;
+                    why = page.Page.Updater!.ContainedRefusal + " " + page.Page.Updater.ContainedRefusalDetail + " reused " + page.Page.Updater.ReusedSubtrees + " contained " + page.Page.Updater.ContainedLayouts;
                 }
 
                 page.Repaint(painter, list, in options);
@@ -259,7 +244,7 @@ public class StructuralEditTimingTests
                 page.Repaint(painter, list, in options);
             }
 
-            outp.Append($"app {tag} rows={rows} {name}: flush {best:F2} layout {bestLayout:F2} [{why}]\n");
+            outp.Append($"app {tag} rows={rows} {name}: flush {best:F2} [{why}]\n");
         }
 
         File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", outp.ToString());

@@ -23,9 +23,6 @@ public sealed partial class Painter
     /// <summary>How many flushes followed added and removed fragments in place (a diagnostic for tests and benchmarks).</summary>
     internal int MappedPaints { get; private set; }
 
-    /// <summary>How long the last following of added and removed fragments took for the records and for the items, in ms (a diagnostic for timings).</summary>
-    internal double LastMapFragmentsMs, LastMapItemsMs;
-
     // Tree-order ordinals of the fragments, for the few comparisons a patch needs (fragment indices do not follow tree order).
     private int[] _treeOrd = [];
     private bool _treeOrdValid;

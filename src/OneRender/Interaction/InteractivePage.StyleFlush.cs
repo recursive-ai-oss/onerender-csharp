@@ -249,7 +249,6 @@ public sealed partial class InteractivePage
     // The cascade of `to`, from the latest style-only flush or else from the styles the page shows. Changes nothing the page shows.
     private StyleStep NextStep(StyleStep? prior, WorkingSnapshot to, DocumentChanges changes, CancellationToken ct)
     {
-        long phase = System.Diagnostics.Stopwatch.GetTimestamp();
         DocumentStyles pageView = CurrentView();
         WorkingSnapshot from = prior?.To ?? _snap!;
         DocumentStyles view = prior?.Styles ?? pageView;
@@ -257,7 +256,6 @@ public sealed partial class InteractivePage
         // The restyle moves the interaction and form state of the styles it starts from to the new nodes. Live styles, which hold a few
         // arrays the size of the document, are made only when the page is brought up to date.
         RestyleResult rs = view.Restyle(prior is null ? changes : _mutable!.ChangesSince(from), from, to, ct);
-        LastCascadeMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
 
         bool full = rs.FullRecompute || (prior?.Full ?? false);
         IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;

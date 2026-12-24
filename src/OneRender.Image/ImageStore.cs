@@ -105,6 +105,8 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
                 Release(index);
             }
         }
+
+        Report();
     }
 
     private void Release(int handle)
@@ -255,10 +257,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     /// </remarks>
     public RgbaImage? Resolve(ImageHandle handle)
     {
-        lock (_gate)
-        {
-            return ResolveLocked(handle, default, out _);
-        }
+        return Resolve(handle, default, out _);
     }
 
     /// <summary>The vector source of an SVG image, or null for a bitmap, so the rasterizer can draw it at the size it is shown at.</summary>

@@ -161,7 +161,7 @@ public static class PageFragmentation
             blank = [false];
         }
 
-        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths);
+        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths) { Limited = fragmenter.PieceLimitHit };
     }
 
     /// <summary>
@@ -262,4 +262,7 @@ internal sealed class PaginationResult
 
     /// <summary>True when the page limit stopped the planning; the last page then holds all the remaining content.</summary>
     public bool Truncated { get; }
+
+    /// <summary>True when the limit on page fragments or on copies of fixed boxes was reached.</summary>
+    public bool Limited { get; init; }
 }

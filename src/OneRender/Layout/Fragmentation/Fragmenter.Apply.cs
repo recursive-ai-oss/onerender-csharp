@@ -55,6 +55,7 @@ internal sealed partial class Fragmenter
     private double[] _accB = new double[64];
     private int _pieceBudget;
     private bool _pieceLimitHit;
+    private int _repeatBudget;
 
     // The row being applied.
     private int _rFk;
@@ -154,6 +155,7 @@ internal sealed partial class Fragmenter
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
         _pieceBudget = MaxPieces;
+        _repeatBudget = MaxRepeatedFragments;
         if (_kind == FragmentationKind.Column)
         {
             _heightDefinite = plan.DefiniteH;
@@ -1435,9 +1437,17 @@ internal sealed partial class Fragmenter
                 _t.SetBorderBox(new Fragment(_t, c), rect);
                 _t.AppendChild(parentPiece, c);
             }
+            else if (_repeatBudget <= 0)
+            {
+                // Every copy costs memory on every page: a few thousand fixed boxes on a long document would exhaust it.
+                _pieceLimitHit = true;
+                return;
+            }
             else
             {
+                int before = _t.Count;
                 piece = _t.CloneSubtree(c, parentPiece, rect);
+                _repeatBudget -= _t.Count - before;
                 EnsureFragments(_t.Count + 16);
             }
 

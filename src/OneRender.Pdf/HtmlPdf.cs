@@ -120,7 +120,7 @@ public static class HtmlPdf
         setup.Validate();
         options.Outline?.Validate();
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.Output.MaxDecodedImageBytes }; // a data: address needs no host
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.Output.MaxDecodedImageBytes, Private = true }; // a data: address needs no host
         var pagedOptions = new PagedOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             DefaultPage = new PageGeometry(setup.Width, setup.Height, setup.MarginTop, setup.MarginRight, setup.MarginBottom, setup.MarginLeft),
@@ -141,7 +141,16 @@ public static class HtmlPdf
         var list = new DisplayList();
         var diagnostics = new List<Diagnostic>();
         CompactHeap(doc.PageCount);
-        PdfOutputOptions o = PaintAll(doc, list, options, diagnostics, cancellationToken);
+        PdfOutputOptions o;
+        try
+        {
+            o = PaintAll(doc, list, options, diagnostics, cancellationToken);
+        }
+        catch (DisplayListLimitException ex)
+        {
+            throw new PdfRenderException("The document is too large to draw: " + ex.Message, ex);
+        }
+
         CompactHeap(doc.PageCount);
         using var writer = new DisplayListPdfWriter(output, o, images);
         var names = new List<string>(doc.Destinations.Count);
@@ -151,6 +160,7 @@ public static class HtmlPdf
         }
 
         writer.DeclareDestinations(names);
+        writer.UnchangingList = list;
         int next = 0;
         for (int i = 0; i < doc.PageCount; i++)
         {
@@ -158,6 +168,7 @@ public static class HtmlPdf
             PageGeometry g = p.Geometry;
             // A page-orientation in the document's @page turns that page; otherwise the page option's turn applies (ISO 32000-2 7.7.3.3 /Rotate).
             var ps = new PdfPageSetup(g.Width, g.Height, g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft) { Rotation = g.Rotation != 0 ? g.Rotation : setup.Rotation };
+            writer.PageIndex = i;
             writer.AddPage(list, ps, p.ContentRegion, doc.GetPageLayer(i, cancellationToken), cancellationToken);
             for (; next < doc.Destinations.Count && doc.Destinations[next].PageIndex == i; next++)
             {
@@ -274,12 +285,13 @@ public static class HtmlPdf
     }
 
     // A long document builds hundreds of megabytes of trees and then lists in turn; collecting between the phases keeps the working
-    // set near what is live instead of letting the generations grow to several times that.
+    // set near what is live instead of letting the generations grow to several times that. In the background: the process is the
+    // host's, and stopping all of it can take seconds.
     private static void CompactHeap(int pages)
     {
         if (pages >= LargeDocumentPages)
         {
-            GC.Collect();
+            ImageStore.CollectInBackground();
         }
     }
 
@@ -310,7 +322,7 @@ public static class HtmlPdf
         PdfOutputOptions o = options?.Output ?? new PdfOutputOptions();
         HtmlPdfOptions inner = options is null
             ? new HtmlPdfOptions { Output = o.WithLeaveOpen() }
-            : new HtmlPdfOptions { Page = options.Page, Output = o.WithLeaveOpen(), BaseUrl = options.BaseUrl, Resources = options.Resources, Fonts = options.Fonts, Layout = options.Layout, Outline = options.Outline };
+            : new HtmlPdfOptions { Page = options.Page, Output = o.WithLeaveOpen(), BaseUrl = options.BaseUrl, Resources = options.Resources, Fonts = options.Fonts, Layout = options.Layout, ScriptingEnabled = options.ScriptingEnabled, Outline = options.Outline };
         ToPdf(html, ms, inner, cancellationToken);
         return ms.ToArray();
     }

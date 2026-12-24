@@ -90,6 +90,9 @@ public readonly struct PaintOptions
 
     // How unstyled form controls look (see HtmlPageOptions.FormTheme).
     internal Forms.FormTheme FormTheme { get; init; }
+
+    /// <summary>The fragments are a paged document's: the list records the page of each item.</summary>
+    internal bool PageTags { get; init; }
 }
 
 /// <summary>
@@ -218,6 +221,10 @@ public sealed partial class Painter
     private const byte FlagSticky = 64;
     private ScrollState? _scroll;
     private double _vw;
+
+    // Tiles drawn one by one since the last full paint began (DisplayListLimits.MaxTileFills). A partial repaint adds to it; going over
+    // there adds a diagnostic, which makes the partial repaint give way to a full one.
+    private int _tileFills;
     private double _vh;
     private int _vpSource = -1;
     private ScrollRange _vpRange;
@@ -431,9 +438,6 @@ public sealed partial class Painter
         }
     }
 
-    // Where the last full paint spent its time, for measurements.
-    internal double LastPrepassMs, LastExecuteMs, LastRunMs;
-
     // The classification a paint of the same tree can start from (see Run). Set only by the paint that follows a scroll past the cull margin.
     private bool _reuseNext, _prepassNoPatch, _prepassElAny, _prepassClean, _prepassTags;
     private int _prepassVersion, _prepassCount, _prepassElLine;
@@ -444,7 +448,6 @@ public sealed partial class Painter
 
     private void Run(in PaintOptions options, CancellationToken ct)
     {
-        long tRun = System.Diagnostics.Stopwatch.GetTimestamp();
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
@@ -508,6 +511,7 @@ public sealed partial class Painter
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _scopeLimitReported = false;
+        _tileFills = 0;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -523,13 +527,11 @@ public sealed partial class Painter
         _cullOn = !DisableCulling && !options.Tags && Observer is null && _hostEdit is null && !_tree.HasTableBorders && !_tree.HasGapRules;
         _cullUsed = false;
         _cullEditFirst = -2;
-        long tPre = System.Diagnostics.Stopwatch.GetTimestamp();
         if (!reuse)
         {
             Prepass(n, ct);
         }
 
-        LastPrepassMs = System.Diagnostics.Stopwatch.GetElapsedTime(tPre).TotalMilliseconds;
         _canvasStart = _list.Count;
         _canvasInRoot = RootGroupsCanvas();
         if (_canvasInRoot)
@@ -556,8 +558,14 @@ public sealed partial class Painter
         _prepassElLine = _elLine;
         _prepassTags = options.Tags;
         _prepassClean = Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
-        long tEx = System.Diagnostics.Stopwatch.GetTimestamp();
         _running = true;
+        _pageOf = null;
+        if (options.PageTags)
+        {
+            _list.TrackPages();
+            _pageOf = PagesOfFragments();
+        }
+
         try
         {
             Execute(ct);
@@ -567,7 +575,12 @@ public sealed partial class Painter
             _running = false;
         }
 
-        LastExecuteMs = System.Diagnostics.Stopwatch.GetElapsedTime(tEx).TotalMilliseconds;
+        if (_pageOf is not null)
+        {
+            _list.Page = -1;
+            _pageOf = null;
+        }
+
         while (_list.TopIsTag)
         {
             _list.EndTag();
@@ -580,7 +593,6 @@ public sealed partial class Painter
         _vbEntries = _patchCount - _vbEntry;
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
-        LastRunMs = System.Diagnostics.Stopwatch.GetElapsedTime(tRun).TotalMilliseconds;
     }
 
     private void EnsureCapacity(int n)
@@ -1176,6 +1188,18 @@ public sealed partial class Painter
     private void LinkSorted()
     {
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
+
+        // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
+        // mostly made in tree order, so ordering each run by index first leaves the insertion sort below almost nothing to move.
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                Array.Sort(_sortFrags, start, end - start);
+                start = end;
+            }
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
@@ -1449,6 +1473,47 @@ public sealed partial class Painter
 
     // ------------------------------------------------------------------ execution
 
+    private int[]? _pageOf;
+
+    // The pages are the columns that are children of the root; everything below one belongs to it.
+    private int[] PagesOfFragments()
+    {
+        var pages = new int[_tree.Count];
+        Array.Fill(pages, -1);
+        var open = new Stack<int>();
+        int page = 0;
+        for (int column = _tree.FirstChildOf(0); column >= 0; column = _tree.NextSiblingOf(column))
+        {
+            if ((FragmentKind)_tree.KindOf(column) != FragmentKind.Column)
+            {
+                continue;
+            }
+
+            open.Push(column);
+            while (open.Count > 0)
+            {
+                int f = open.Pop();
+                pages[f] = page;
+                for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+                {
+                    open.Push(c);
+                }
+            }
+
+            page++;
+        }
+
+        return pages;
+    }
+
+    private void OnPageOf(int fragment)
+    {
+        if (_pageOf is { } pages)
+        {
+            _list.Page = (uint)fragment < (uint)pages.Length ? pages[fragment] : -1;
+        }
+    }
+
     private void Execute(CancellationToken ct, int root = 0)
     {
         int sp = 0;
@@ -1466,6 +1531,7 @@ public sealed partial class Painter
             {
                 int enterStart = _list.Count;
                 int entries = _patchCount;
+                OnPageOf(_stack[top].Fragment);
                 Enter(top);
                 RecordEnter(top, enterStart, entries);
                 _stack[top].Phase = 0;
@@ -1476,6 +1542,7 @@ public sealed partial class Painter
             if (_stack[top].Phase >= PhaseCount)
             {
                 int unit = _stack[top].Fragment;
+                OnPageOf(unit);
                 Exit(top);
                 _unitEnd[unit] = _list.Count;
                 sp--;
@@ -1517,14 +1584,17 @@ public sealed partial class Painter
             }
             else if (entry >= 2 * _n)
             {
+                OnPageOf(entry - (2 * _n));
                 PaintDeferredContent(entry - (2 * _n));
             }
             else if ((_flags[entry] & FlagAnchor) != 0)
             {
+                OnPageOf(entry - _n);
                 PaintAnchor(entry - _n);
             }
             else if ((_flags[entry] & FlagIsText) != 0)
             {
+                OnPageOf(entry);
                 SyncTags(entry, true);
                 int start = _list.Count;
                 if (!(_cullOn && !_elAny && TryCullText(entry, top)))
@@ -1537,6 +1607,7 @@ public sealed partial class Painter
             }
             else
             {
+                OnPageOf(entry);
                 SyncTags(entry, false);
                 int start = _list.Count;
                 if (!(_cullOn && !_elAny && TryCullBox(entry, top)))

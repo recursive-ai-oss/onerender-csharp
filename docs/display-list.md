@@ -206,7 +206,7 @@ Every effect scope is a push and a pop on the shared stack; the 256-level nestin
 - **Projection** (`PushTransform3D`) is described under [Clips, transforms, groups, tags](#clips-transforms-groups-tags). `PatchTransform3D(id, matrix)` replaces the matrix in place (0 B) like `PatchTransform`.
 - **Scope order** the painter uses for one element: transform, then the opacity/blend group, then the mask, then the clip-path, then the filter, then the element (Filter Effects 1 §3, Masking 1 §5: filter, clip, mask, opacity).
 - **PDF.** `DisplayItem.PdfNative` says whether a PDF writer can express an item: opacity and blend groups, masks (soft masks) and an opacity-only filter chain are native; other filters, backdrop filters, projections and SVG images are drawn as rasterized islands with a diagnostic.
-- **Limits.** 32 filter operations, blur 4096 px, 16 mask layers, 1,048,576 SVG characters, 256 scopes; each is checked before the item is added. The painter stops opening scopes before the nesting limit and records `LimitExceeded`.
+- **Limits.** 32 filter operations, blur 4096 px, 16 mask layers, 8,388,608 SVG characters, 256 scopes; each is checked before the item is added. The painter stops opening scopes before the nesting limit and records `LimitExceeded`.
 
 ### Host scopes (1.3)
 
@@ -295,6 +295,9 @@ A `DisplayList` pools all of its storage: items, numbers, paths, gradient stops,
 | distinct faces per list | 4,096 | `DisplayListLimitException` |
 | strings per list | 1,048,576 | `DisplayListLimitException` |
 | damage rectangles | 16 | merged into one |
+| gradient tiles and repeated `border-image` edge pieces a painter draws one by one | 196,608 per paint, the whole document in PDF (a gradient piece of an edge with more than 128 counts as 32) | the gradient layer is filled with its average colour, the edge is stretched; diagnostic |
+
+A gradient layer that repeats more than 4,096 times with tiles under a device pixel is filled with the average of its stop colours.
 | coordinates | finite, within ±1e9 | `ArgumentOutOfRangeException` |
 
 All checks run **before** the add changes any state, so a refused add leaves the list as it was. Unbalanced pops, a pop of the wrong family, duplicate or zero ids and unclosed scopes throw `DisplayListException`. Nothing in the list recurses on nesting depth; every traversal uses the item indices and the explicit stacks.

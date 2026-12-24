@@ -1,3 +1,4 @@
+using System.Runtime;
 using OneImage;
 using OneRender.Painting;
 
@@ -23,16 +24,120 @@ public sealed partial class ImageStore
     private readonly HashSet<int> _drawnNow = [];
     private long _maxDecodedBytes = DefaultMaxDecodedBytes;
     private long _decodedBytes;
-    private long _releasedBytes; // left for the collector since the last collection
+    private long _droppedBytes; // not yet reported (a host's store) or not yet collected (a private one)
 
-    // Dropped pixels are still allocated until the collector runs, and it lets large objects pile up to many times what is live.
-    internal void NoteReleased(long bytes)
+    // A private store's buffers that hold nothing now, kept to decode the next images into.
+    private readonly List<byte[]> _spare = [];
+    private long _spareBytes;
+    private Rgba32[] _rows = []; // what a decoder's rows are read into, kept for the next image
+
+    /// <summary>
+    /// True for a store that one of the one-call renders made for itself: it is used by one thread, and pixels leave it only as copies or
+    /// are finished with before the next are asked for. Only such a store may decode into the buffer of an image it dropped, and ask for a
+    /// collection. A host may still hold what its store handed out, and its process is its own.
+    /// </summary>
+    internal bool Private { get; init; }
+
+    /// <summary>
+    /// Told how many bytes of pixel memory the store has just left for the garbage collector, so that a host can collect when it chooses:
+    /// the runtime may keep large arrays for a long while, and the store never collects for a host. The count is the images dropped for
+    /// <see cref="MaxDecodedBytes"/> or <see cref="Forget"/>, and for each newly decoded picture its size again, for what decoding it left
+    /// behind. Called on the thread whose call did it, after the store is done with that call's work. Null (the default) tells nobody.
+    /// </summary>
+    public Action<long>? PixelsDropped { get; set; }
+
+    // Asks for a collection that runs beside the program. Where the runtime could only do it by stopping every thread (concurrent
+    // collection switched off, or a browser), none is asked for: a full collection of a large heap can take many seconds.
+    internal static void CollectInBackground()
     {
-        if (Interlocked.Add(ref _releasedBytes, bytes) >= Math.Max(_maxDecodedBytes / 2, 32L << 20))
+        if (GCSettings.LatencyMode != GCLatencyMode.Batch && !OperatingSystem.IsBrowser())
         {
-            Interlocked.Exchange(ref _releasedBytes, 0);
-            GC.Collect();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
         }
+    }
+
+    // Called outside the lock, so that what a host does in its callback holds up no other drawing thread.
+    private void Report()
+    {
+        if (Private)
+        {
+            if (Volatile.Read(ref _droppedBytes) >= Math.Max(_maxDecodedBytes / 2, 32L << 20))
+            {
+                Interlocked.Exchange(ref _droppedBytes, 0);
+                CollectInBackground();
+            }
+        }
+        else if (Volatile.Read(ref _droppedBytes) != 0 && Interlocked.Exchange(ref _droppedBytes, 0) is var bytes and > 0)
+        {
+            PixelsDropped?.Invoke(bytes);
+        }
+    }
+
+    // A buffer that holds nothing any more: a private store keeps it for the next image while it fits the limit.
+    private void Keep(byte[] pixels)
+    {
+        if (Private && _decodedBytes + _spareBytes + pixels.Length <= _maxDecodedBytes)
+        {
+            _spare.Add(pixels);
+            _spareBytes += pixels.Length;
+        }
+        else
+        {
+            _droppedBytes += pixels.Length;
+        }
+    }
+
+    // The rasterizer's own pictures of vector images come from the same buffers and go back to them.
+    internal void GiveBack(IEnumerable<RgbaImage?> pictures)
+    {
+        lock (_gate)
+        {
+            foreach (RgbaImage? picture in pictures)
+            {
+                if (picture is not null)
+                {
+                    Keep(picture.Pixels);
+                }
+            }
+        }
+
+        Report();
+    }
+
+    // Drops pixels until the coming ones fit, and hands back a buffer of exactly their size if one of the dropped ones is.
+    internal byte[] Rent(int length)
+    {
+        using Lock.Scope scope = _gate.EnterScope();
+        if (!Private)
+        {
+            return new byte[length];
+        }
+
+        while (_decodedBytes + length > _maxDecodedBytes && _used.Count > 0)
+        {
+            Uncache(_used.First!.Value);
+        }
+
+        byte[]? found = null;
+        for (int i = _spare.Count - 1; i >= 0 && found is null; i--)
+        {
+            if (_spare[i].Length == length)
+            {
+                found = _spare[i];
+                _spare.RemoveAt(i);
+                _spareBytes -= length;
+            }
+        }
+
+        // Kept buffers count against the limit too.
+        while (_spare.Count > 0 && _decodedBytes + _spareBytes + length > _maxDecodedBytes)
+        {
+            _spareBytes -= _spare[0].Length;
+            _droppedBytes += _spare[0].Length;
+            _spare.RemoveAt(0);
+        }
+
+        return found ?? new byte[length];
     }
 
     /// <summary>
@@ -56,6 +161,8 @@ public sealed partial class ImageStore
                 _maxDecodedBytes = value;
                 Trim(0);
             }
+
+            Report();
         }
     }
 
@@ -84,20 +191,25 @@ public sealed partial class ImageStore
     public RgbaImage? Resolve(ImageHandle handle, out float scaleX, out float scaleY, CancellationToken cancellationToken = default)
     {
         RgbaImage? image = Resolve(handle, cancellationToken, out DrawnImage drawn);
-        (scaleX, scaleY) = (drawn.ScaleX, drawn.ScaleY);
+        (scaleX, scaleY) = image is null ? drawn.Refused ? (0f, 0f) : (1f, 1f)
+            : ((float)image.Width / image.NaturalWidth, (float)image.Height / image.NaturalHeight);
         return image;
     }
 
     /// <summary>
-    /// The pixels to draw for a handle. <paramref name="info"/> says how much smaller than the image they are and how many bytes this call
-    /// had to decode (0 when they were held).
+    /// The pixels to draw for a handle. <paramref name="info"/> says how many bytes of picture this call had to decode (0 when they were
+    /// held) and whether the image is too large to decode.
     /// </summary>
     internal RgbaImage? Resolve(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
     {
+        RgbaImage? image;
         lock (_gate)
         {
-            return ResolveLocked(handle, cancellationToken, out info);
+            image = ResolveLocked(handle, cancellationToken, out info);
         }
+
+        Report();
+        return image;
     }
 
     /// <summary>The bytes of picture a call to <see cref="Resolve(ImageHandle, CancellationToken, out DrawnImage)"/> would have to decode now.</summary>
@@ -116,7 +228,7 @@ public sealed partial class ImageStore
 
     private RgbaImage? ResolveLocked(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
     {
-        info = new DrawnImage(1f, 1f, 0);
+        info = new DrawnImage(0);
         int index = handle.Value;
         if ((uint)index >= (uint)_images.Count)
         {
@@ -127,7 +239,7 @@ public sealed partial class ImageStore
         {
             if (source.Refused)
             {
-                info = new DrawnImage(0f, 0f, 0, true);
+                info = new DrawnImage(0, true);
                 return null;
             }
 
@@ -159,7 +271,7 @@ public sealed partial class ImageStore
                 _decodedBytes += held.Pixels.Length;
                 _used.AddLast(source.Node);
                 Trim(1);
-                NoteReleased(held.Pixels.Length); // decoding leaves about as much behind as it makes
+                _droppedBytes += held.Pixels.Length; // decoding leaves about as much behind as it makes
             }
             else if (source.Node.List is not null)
             {
@@ -167,10 +279,7 @@ public sealed partial class ImageStore
                 _used.AddLast(source.Node);
             }
 
-            // A rendered vector image is drawn at the size it came out at, as its source rectangles are counted.
-            info = source.Vector is null
-                ? new DrawnImage((float)held.Width / source.Width, (float)held.Height / source.Height, decoded)
-                : new DrawnImage(1f, 1f, decoded);
+            info = new DrawnImage(decoded);
             return held;
         }
 
@@ -198,7 +307,7 @@ public sealed partial class ImageStore
         {
             _decodedBytes -= held.Pixels.Length;
             _images[source.Handle] = null;
-            NoteReleased(held.Pixels.Length);
+            Keep(held.Pixels);
         }
     }
 
@@ -230,6 +339,8 @@ public sealed partial class ImageStore
                 node = next;
             }
         }
+
+        Report();
     }
 
     // The size an image is decoded at: its own, or divided by the smallest whole number that lets it fit what one image may take.
@@ -259,7 +370,8 @@ public sealed partial class ImageStore
         {
             // A vector image has pixels only for consumers that cannot draw vectors: its natural size, or 300 by 150 without one.
             double w = vector.Width > 0 ? vector.Width : 300, h = vector.Height > 0 ? vector.Height : 150;
-            return SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f, cancellationToken);
+            // It is drawn at the size it came out at, as its source rectangles are counted.
+            return Made(SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f, cancellationToken, this));
         }
 
         (int width, int height) = DecodedSize(source.Width, source.Height);
@@ -269,13 +381,14 @@ public sealed partial class ImageStore
             image ??= source.Frame!.ToImage();
             if (width == source.Width && height == source.Height)
             {
-                return Read(image, source.ByBands, cancellationToken);
+                return Made(Read(image, source.ByBands, cancellationToken));
             }
 
             // Reduced as stored, row by row, then turned: turning first would need the whole picture.
             bool turned = source.Orientation >= 5;
             RgbaImage small = ReadReduced(image, turned ? height : width, turned ? width : height, cancellationToken);
-            return Turn(small, source.Orientation);
+            RgbaImage upright = Turn(small, source.Orientation);
+            return Made(new RgbaImage(upright.Width, upright.Height, upright.Pixels) { NaturalWidth = source.Width, NaturalHeight = source.Height });
         }
         catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
         {
@@ -288,24 +401,43 @@ public sealed partial class ImageStore
         }
     }
 
-    private static RgbaImage Read(OneImage.Image image, bool banded, CancellationToken cancellationToken)
+    private RgbaImage? Made(RgbaImage? picture)
+    {
+        if (picture is not null)
+        {
+            picture.StoreLimit = _maxDecodedBytes;
+        }
+
+        return picture;
+    }
+
+    private RgbaImage Read(OneImage.Image image, bool banded, CancellationToken cancellationToken)
     {
         int width = image.Width, height = image.Height;
-        byte[] raw = new byte[checked(width * height * 4)];
+        byte[] raw = Rent(checked(width * height * 4));
         if (!banded || (long)width * height < BandedPixels)
         {
-            Unpack(image.ToArray<Rgba32>(0, cancellationToken), raw);
+            if ((long)width * height <= BandedPixels)
+            {
+                Span<Rgba32> whole = Rows(width * height);
+                image.CopyPixelsTo<Rgba32>(whole, new ImageRect(0, 0, width, height), 0, cancellationToken);
+                Unpack(whole, raw);
+            }
+            else
+            {
+                Unpack(image.ToArray<Rgba32>(0, cancellationToken), raw);
+            }
         }
         else
         {
             int rows = Math.Max(1, BandPixels / width);
-            var band = new Rgba32[width * Math.Min(rows, height)];
+            Span<Rgba32> band = Rows(width * Math.Min(rows, height));
             for (int y = 0; y < height; y += rows)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int n = Math.Min(rows, height - y);
-                image.CopyPixelsTo<Rgba32>(band.AsSpan(0, width * n), new ImageRect(0, y, width, n), false, 0, cancellationToken);
-                Unpack(band.AsSpan(0, width * n), raw.AsSpan(y * width * 4));
+                image.CopyPixelsTo<Rgba32>(band[..(width * n)], new ImageRect(0, y, width, n), false, 0, cancellationToken);
+                Unpack(band[..(width * n)], raw.AsSpan(y * width * 4));
             }
         }
 
@@ -313,12 +445,13 @@ public sealed partial class ImageStore
     }
 
     // Averages the source pixels under each output pixel, colour weighted by alpha, from one band of the source at a time.
-    private static RgbaImage ReadReduced(OneImage.Image image, int width, int height, CancellationToken cancellationToken)
+    private RgbaImage ReadReduced(OneImage.Image image, int width, int height, CancellationToken cancellationToken)
     {
         int sourceWidth = image.Width, sourceHeight = image.Height;
-        byte[] raw = new byte[checked(width * height * 4)];
+        byte[] raw = Rent(checked(width * height * 4));
+        raw.AsSpan().Clear(); // transparent pixels are left unwritten below
         int rows = Math.Min(Math.Max(1, BandPixels / sourceWidth), sourceHeight);
-        var band = new Rgba32[sourceWidth * rows];
+        Span<Rgba32> band = Rows(sourceWidth * rows);
         var sums = new long[width * 4];
         int first = 0, n = 0; // the band holds source rows first .. first + n
         for (int y = 0; y < height; y++)
@@ -332,10 +465,10 @@ public sealed partial class ImageStore
                     cancellationToken.ThrowIfCancellationRequested();
                     first = sy;
                     n = Math.Min(rows, sourceHeight - sy);
-                    image.CopyPixelsTo<Rgba32>(band.AsSpan(0, sourceWidth * n), new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
+                    image.CopyPixelsTo<Rgba32>(band[..(sourceWidth * n)], new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
                 }
 
-                ReadOnlySpan<Rgba32> row = band.AsSpan((sy - first) * sourceWidth, sourceWidth);
+                ReadOnlySpan<Rgba32> row = band.Slice((sy - first) * sourceWidth, sourceWidth);
                 for (int x = 0, sx = 0; x < width; x++)
                 {
                     int right = (int)((long)(x + 1) * sourceWidth / width);
@@ -406,6 +539,22 @@ public sealed partial class ImageStore
         }
 
         return new RgbaImage(width, height, to);
+    }
+
+    // A private store keeps one buffer for the rows it reads; a host's store does not hold on to it.
+    internal Span<Rgba32> Rows(int count)
+    {
+        if (!Private)
+        {
+            return new Rgba32[count];
+        }
+
+        if (_rows.Length < count)
+        {
+            _rows = new Rgba32[count];
+        }
+
+        return _rows.AsSpan(0, count);
     }
 
     private static void Unpack(ReadOnlySpan<Rgba32> pixels, Span<byte> raw)
@@ -524,5 +673,5 @@ public sealed partial class ImageStore
     }
 }
 
-/// <summary>How the pixels a store handed out relate to the image: their scale in each direction and the bytes decoded to get them.</summary>
-internal readonly record struct DrawnImage(float ScaleX, float ScaleY, long DecodedBytes, bool Refused = false);
+/// <summary>What getting a picture out of a store took.</summary>
+internal readonly record struct DrawnImage(long DecodedBytes, bool Refused = false);

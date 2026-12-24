@@ -18,7 +18,11 @@ limit, and treat its death as a refused page**. A cancellation token alone is no
    throws `PdfRenderException`. A low value also stops the layout early.
 7. **`MaxDecodedImageBytes`** (`HtmlRenderOptions`, `PdfOutputOptions`; `ImageStore.MaxDecodedBytes`) where 384 MiB of
    decoded image pixels is more than the process has to spare. A lower value draws large images at a lower resolution.
-8. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
+8. **`MaxEffectWork`** (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) bounds the work of filters, shadows,
+   masks, layers and deeply stacked fills (below). The default ends hostile pages in seconds; lower it where renders must
+   be quicker still.
+9. **`MaxSvgPathWork`** (`HtmlRenderOptions`, `PdfOutputOptions`, `RasterOptions`; default 16,000,000) if your pages need little SVG.
+10. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
    image and font it reads beyond `data:` addresses comes from your code, so limit their number and size there.
 
 ```csharp
@@ -31,8 +35,7 @@ HtmlPdf.ToPdf(html, output, options, deadline.Token);
 
 Every call that parses, lays out, paints, rasterizes or writes takes a `CancellationToken`, and ends with
 `OperationCanceledException`. It is checked between elements, boxes, lines, pages and drawn items, so it is usually seen
-within a second. It is not seen inside one call into an image library: filling one very complex inline SVG path can take
-many seconds.
+within a second. Inside an SVG picture it is checked between bands of 128 pixel rows.
 
 Some calls can do a lot of work and take no token. A layout query on an `InteractivePage` (`Layout.GetBoundingClientRect`
 and the like) first brings the page up to date if the document has changed; call `Flush(token)` yourself after changes and
@@ -48,8 +51,42 @@ before queries. A token given to an update of a page already shown does not inte
 | Decoded image pixels held | `MaxDecodedImageBytes`, 384 MiB by default | an image over two thirds of it is reduced, others are dropped and decoded again (`guide.md`, "Image memory") |
 | One image | 2^28 pixels; 2^27 if it can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) | not drawn |
 | Decoding in one drawing to pixels | 8 times `MaxDecodedImageBytes`, counting images at full size | further images are not drawn, with a `LimitExceeded` diagnostic |
+| Effect work | `MaxEffectWork`, 2,147,483,648 by default, for one picture or one PDF document (more for large pictures and long documents) | the effect is not applied or its content left out, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
-| One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` |
+| Font size | 10,000 px | larger sizes are used as 10,000 px |
+| Copies of fixed boxes on later pages | 200,000 layout fragments a document (a header of 200 on 1,000 pages) | later pages lack some fixed boxes, with a `LimitExceeded` diagnostic |
+| Layers when drawing to pixels | 32 nested groups, filters and masks; 2^27 px of layers at once | the effect is not applied, with a `LimitExceeded` diagnostic |
+| Dashes or dots round one box | 100,000 when drawing to pixels | the border is drawn solid, with a `LimitExceeded` diagnostic |
+| One SVG document | 8,388,608 characters | not drawn, with a `LimitExceeded` diagnostic |
+| SVG paths in one picture or PDF | `MaxSvgPathWork`: an estimate from the markup, one for each pixel row a path segment crosses, eight in a document that strokes, sixteen a dash, in CSS px; documents of at most 20,000 are not counted; in a PDF every page has the whole allowance and an SVG that repeats is drawn once | the SVG that does not fit is drawn without dashes, else without strokes, else not at all, with a `LimitExceeded` diagnostic |
+| Background and `border-image` tiles | 196,608 gradient fills a paint; 262,144 image tiles and 1,024 a page in a PDF | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
+| One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` from the low-level API; `RasterizationException` from `HtmlRender`, `PdfRenderException` from `HtmlPdf` |
+
+## Effect work
+
+`MaxEffectWork` counts work, not time, so a page draws the same on every run. The unit is about one device pixel through
+one simple pass. An effect costs the pixels it processes times a weight, plus 4,096:
+
+| Effect | Weight per pixel |
+|---|---|
+| Opacity or blend layer | 4 |
+| Filter layer | 8, plus 12 for each blur, 16 for each drop shadow, 2 for each color function, 16 for each primitive of an SVG filter |
+| Mask | 8, plus 8 for each mask layer |
+| Blurred box or text shadow (its margin included) | 12 |
+| Projected or separately transformed layer | 16 |
+| Inline SVG with a filter | 16 for each filter primitive |
+| Backdrop filter | 8 for each pixel and each layer flattened under it, 12 for each blurred pixel (the blur's reach included), 2 or 12 for each color function or drop shadow |
+| Large fills and images beyond 64 layers of the picture | 1 (fills of up to a 64th of the picture never count) |
+| PDF: a picture made for a filter or mask | 8, in addition to the effect |
+
+Groups and masks that PDF expresses as vectors cost nothing. A picture of more than 33,554,432 pixels is allowed in
+proportion to its size. A PDF document starts with the limit and gets a 128th of it back at each page, never holding more
+than the limit. An effect that does not fit in what is left is not applied, though a smaller one later may still be:
+filtered and masked content is drawn plain, content that is nearly invisible (opacity below 0.5) is left out, and
+shadows, backdrop filters and 3D-projected content are left out. One `LimitExceeded` diagnostic says so.
+
+Drawing a region of a picture again counts only the work of that region, so past the limit a partial redraw can apply an
+effect that the full drawing left out.
 
 `TreeLimits` applies to trees built with `StyledTree`; `HtmlRender` and `HtmlPdf` use its defaults.
 

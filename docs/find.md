@@ -5,7 +5,7 @@
 ## What is searched
 
 - The text nodes that have boxes, in tree order. Hidden text (`display: none`, `hidden`, what `content-visibility: hidden` skips), `script`, `style`, `template`, `noscript`, `head`, `select` and `option` are skipped.
-- Text in `hidden="until-found"` content is searched. A match there reveals it when it becomes the active one: `beforematch` fires and the attribute is removed (`RevealHiddenUntilFound`).
+- Text in `hidden="until-found"` content is searched. A match there reveals it when it becomes the active one: `beforematch` fires and the attribute is removed (`RevealHiddenUntilFound`). A listener may change the document: the page is searched again and the same match stays active; when the listener took it away, the one in its place is revealed instead.
 - A run of white space in the page or the query matches one space. A match can span inline elements (`hel<b>lo</b>`) but not blocks (the nearest ancestor that is not inline-level) or a `br`.
 - The values of `input` fields of the text types (not `password`) and of `textarea`, as separate runs. Their matches have `FindMatch.InControl` set; the offsets are into the value.
 - Case is ignored unless `FindOptions.MatchCase`; `FindOptions.WholeWord` rejects a match that touches a letter or digit. Accents are not folded.

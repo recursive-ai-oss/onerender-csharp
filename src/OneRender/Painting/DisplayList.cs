@@ -39,6 +39,17 @@ public sealed partial class DisplayList
     internal bool ReadsAroundRegion { get; private set; }
     private int _count;
 
+    // A list of a paged document's content records which page each item belongs to: the pages lie side by side, and what is wider than
+    // its page reaches into the regions of others, where it must not be drawn again.
+    private int[]? _itemPages;
+
+    // The page of the items added from now on, -1 for none.
+    internal int Page { get; set; } = -1;
+
+    internal void TrackPages() => _itemPages ??= new int[64];
+
+    internal int PageOf(int index) => _itemPages is null ? -1 : _itemPages[index];
+
     internal float[] _num = new float[512];
     internal int _numCount;
 
@@ -53,6 +64,10 @@ public sealed partial class DisplayList
     private int _gradientCount;
     internal float[] _stops = new float[64];
     private int _stopCount;
+
+    // Whether another tiled gradient of this many stops leaves the list room for the gradients of the rest of the page.
+    internal bool HasGradientRoom(int stops) =>
+        _gradientCount < DisplayListLimits.MaxGradients / 4 * 3 && _stopCount + (Math.Min(stops + 1, DisplayListLimits.MaxStopsPerGradient) * 10) <= DisplayListLimits.MaxGradients * 15;
 
     internal int[] _glyphIds = new int[256];
     internal float[] _glyphX = new float[256];
@@ -112,6 +127,8 @@ public sealed partial class DisplayList
     public void Clear()
     {
         _count = 0;
+        _itemPages = null;
+        Page = -1;
         _numCount = 0;
         _verbCount = 0;
         _coordCount = 0;

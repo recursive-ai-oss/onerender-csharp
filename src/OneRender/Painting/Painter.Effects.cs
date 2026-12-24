@@ -456,6 +456,11 @@ public sealed partial class Painter
         }
 
         string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
+        if (!SvgFits(markup))
+        {
+            return false;
+        }
+
         var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
         reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
         return true;
@@ -1101,9 +1106,12 @@ public sealed partial class Painter
             }
 
             float m = (float)margin;
-            _list.SvgImage(Id2(f, PartSvg, 0), new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+            if (SvgFits(wrapped))
+            {
+                _list.SvgImage(Id2(f, PartSvg, 0), new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+            }
         }
-        else
+        else if (SvgFits(markup))
         {
             _list.SvgImage(Id2(f, PartSvg, 0), cr, markup, cur);
         }
@@ -1113,6 +1121,18 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+    }
+
+    // A display list holds at most DisplayList.MaxSvgChars of one document; a larger one is left out rather than failing the render.
+    private bool SvgFits(string markup)
+    {
+        if (markup.Length <= DisplayList.MaxSvgChars)
+        {
+            return true;
+        }
+
+        Diagnostics.Add(DiagnosticKind.LimitExceeded, "an SVG document over " + DisplayList.MaxSvgChars + " characters is not drawn");
+        return false;
     }
 
     // SVG 2 §13.5: the part of an svg's drawing that comes after a foreignObject is drawn over it, in the svg's content box.
@@ -1126,7 +1146,7 @@ public sealed partial class Painter
 
         ref readonly ComputedValues hv = ref _boxes.Make(_tree.BoxOf(host)).Values;
         BoxGeometry hg = GeometryOf(host, in hv);
-        if (hg.Content.IsEmpty)
+        if (hg.Content.IsEmpty || !SvgFits(markup))
         {
             return;
         }
