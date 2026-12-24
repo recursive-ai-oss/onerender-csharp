@@ -13,6 +13,10 @@ public readonly record struct ImageInfo(ImageHandle Handle, double Width, double
 /// loads, decodes or fetches anything: the host answers from what it has. Lookups happen on every paint, so an implementation should
 /// answer from a table without allocating.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IImageSource
 {
     /// <summary>Looks up an image.</summary>
@@ -47,7 +51,7 @@ public interface IImageSource
     /// </summary>
     /// <param name="element">The <c>img</c> element of the document.</param>
     /// <param name="address">The address to look up through <see cref="TryGetImage(string, out ImageInfo)"/> instead of the <c>src</c> attribute. The <see cref="ImageInfo.Width"/> and <see cref="ImageInfo.Height"/> that lookup returns are the natural size, so a host that chose a <c>2x</c> candidate returns the density-corrected size (HTML §4.8.4.3, "density-corrected natural width").</param>
-    /// <returns>False (the default) to read the <c>src</c> attribute. True with an empty <paramref name="address"/> says the element shows no image yet, such as a lazy image not fetched: it has no natural size (0 by 0, or what its style and size attributes say) and paints nothing. A size of 0 by 0 from <see cref="TryGetImage(string, out ImageInfo)"/> or the resource resolver instead means a loaded image with no size of its own, which is 300 by 150.</returns>
+    /// <returns>False (the default) to read the <c>src</c> attribute. True with an empty <paramref name="address"/> says the element shows no image yet, such as a lazy image not fetched or one still loading: it has no natural size (0 by 0, or what its style and size attributes say) and paints nothing. A size of 0 by 0 from <see cref="TryGetImage(string, out ImageInfo)"/> or the resource resolver instead means a loaded image with no size of its own, which is 300 by 150. Answer this way while an image is on its way (HTML rendering §15.4.2): when it arrives, an element whose size is given is only painted again, whereas one first shown as missing, with its alt text, has to be laid out.</returns>
     bool TryGetElementSource(Node element, out string address)
     {
         address = string.Empty;

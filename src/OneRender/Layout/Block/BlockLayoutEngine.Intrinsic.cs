@@ -361,6 +361,35 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
+        _relay.Enter();
+        try
+        {
+            if (StackRelay.HasRoom)
+            {
+                ComputeIntrinsicHere(root);
+            }
+            else
+            {
+                ComputeIntrinsicFurther(root);
+            }
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    private void ComputeIntrinsicFurther(Box root)
+    {
+        if (!_relay.TryRun(() => ComputeIntrinsicHere(root)))
+        {
+            _minContent[root.Index] = _maxContent[root.Index] = 0;
+            ReportStackLimit();
+        }
+    }
+
+    private void ComputeIntrinsicHere(Box root)
+    {
         if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && root.Index != _innerOrthogonal && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
         {
             // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.

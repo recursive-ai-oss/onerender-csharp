@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -247,10 +248,22 @@ internal static class SvgNonScalingStroke
     // Content that is not drawn where it is written: it is drawn through use, pattern, marker, clip-path and mask, in spaces of their own.
     private static bool IsDefinition(string name) => name is "defs" or "symbol" or "pattern" or "marker" or "clipPath" or "mask" or "style" or "script" or "title" or "desc" or "metadata" or "linearGradient" or "radialGradient" or "filter" or "text" or "foreignObject" or "image" or "use";
 
-    private static void Walk(XElement parent, Matrix toViewport, ref bool changed)
+    private static void Push(Stack<(XElement, Matrix)> pending, XElement parent, Matrix toViewport)
     {
-        foreach (XElement child in parent.Elements().ToList())
+        foreach (XElement child in parent.Elements().Reverse().ToList())
         {
+            pending.Push((child, toViewport));
+        }
+    }
+
+    private static void Walk(XElement root, Matrix toViewport, ref bool changed)
+    {
+        // A stack of its own, in document order: groups can nest as deep as the document.
+        var pending = new Stack<(XElement Element, Matrix ParentToViewport)>();
+        Push(pending, root, toViewport);
+        while (pending.Count > 0)
+        {
+            (XElement child, Matrix parentMatrix) = pending.Pop();
             string name = child.Name.LocalName;
             if (IsDefinition(name) || child.Name.NamespaceName is not (Svg or ""))
             {
@@ -268,10 +281,10 @@ internal static class SvgNonScalingStroke
                 continue;
             }
 
-            Matrix m = toViewport.Times(own);
+            Matrix m = parentMatrix.Times(own);
             if (!IsShape(name))
             {
-                Walk(child, m, ref changed);
+                Push(pending, child, m);
                 continue;
             }
 
@@ -285,7 +298,7 @@ internal static class SvgNonScalingStroke
                 ScaleStroke(child, 1 / scale);
                 changed = true;
             }
-            else if (HasUserSpacePaint(child) || !toViewport.TryInvert(out Matrix back) || !TryRedraw(child, name, own, toViewport, back))
+            else if (HasUserSpacePaint(child) || !parentMatrix.TryInvert(out Matrix back) || !TryRedraw(child, name, own, parentMatrix, back))
             {
                 // A stretch that cannot be carried into the viewport (a clip or a paint in user space, a shape with units): the stroke gets
                 // the mean scale, which is right for a line along either axis of an even-handed stretch and close for the rest.

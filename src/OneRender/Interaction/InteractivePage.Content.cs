@@ -775,9 +775,11 @@ public sealed partial class InteractivePage
     /// Tells the page that an image it could not show before is available now, or that the host chose another image, canvas bitmap or video frame for
     /// an element (<see cref="Painting.IImageSource.TryGetElementSource"/>, <see cref="Painting.IImageSource.TryGetCanvas"/>): the host's
     /// image source is asked again for every image and canvas, so a late image gets its natural size, a broken-image box with alt text
-    /// becomes the image (HTML §4.8.4.3, §15.4.3), and the boxes of the images whose answer changed are
-    /// made and laid out again (the whole page when a style uses images). The result equals a fresh page; scroll positions, focus and form
-    /// state are kept. When only the pixels behind a handle changed, repaint instead and
+    /// becomes the image (HTML §4.8.4.3, §15.4.3). An img whose used size does not depend on the file (width and height given by style or
+    /// attributes) is only painted again: nothing is laid out. Other images whose answer changed are made and laid out again, and the whole
+    /// page only when an image a style uses (<c>list-style-image</c>, <c>content</c>) changed, or it holds image shapes, objects, embeds or
+    /// image buttons. One call takes every image that has arrived, so call it once for many. The result equals a fresh page; scroll
+    /// positions, focus and form state are kept. When only the pixels behind a handle changed, repaint instead and
     /// use <see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/> or the damage of your display list: nothing is laid out.
     /// </summary>
     /// <param name="cancellationToken">Cancels the relayout.</param>
@@ -787,11 +789,16 @@ public sealed partial class InteractivePage
     {
         InputOutcome outcome = FlushStates(cancellationToken);
         HtmlPage before = _page;
-        if (!DisableInPlaceRestyle && before.TryImagesAvailable(new StyleSource(CurrentView()), cancellationToken))
+        if (!DisableInPlaceRestyle && before.TryImagesAvailable(new StyleSource(CurrentView()), cancellationToken, out bool relaid))
         {
-            _hits.Rebuild();
             _generation++;
-            _repaintList = null; // an image may have new pixels behind an unchanged box, so the next paint is a full one
+            _imagesArrived = true;
+            if (!relaid)
+            {
+                return outcome | InputOutcome.Relaid;
+            }
+
+            _hits.Rebuild();
             SettleContainers(cancellationToken);
             return outcome | InputOutcome.Relaid | ClampScrollPositions();
         }

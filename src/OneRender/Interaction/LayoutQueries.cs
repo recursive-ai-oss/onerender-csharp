@@ -197,7 +197,9 @@ public sealed partial class LayoutQueries
 
     private bool LeafRects(Fragment f, Span<Rect> rects, ref int n)
     {
-        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        // By the fragments' own links, not by recursion: culled inline boxes can nest as deep as the document.
+        Fragment c = f.FirstChild;
+        while (!c.IsNull)
         {
             if (c.Kind == FragmentKind.Text)
             {
@@ -205,34 +207,45 @@ public sealed partial class LayoutQueries
                 {
                     rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
                 }
-
-                continue;
             }
-
-            if (c.Kind != FragmentKind.Box)
+            else if (c.Kind != FragmentKind.Box)
             {
                 return false;
             }
-
-            BoxKind kind = c.Box.Kind;
-            if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+            else
             {
-                if (!LeafRects(c, rects, ref n))
+                BoxKind kind = c.Box.Kind;
+                if (kind == BoxKind.Inline && (c.Box.Flags & BoxTraits.Wbr) == 0 && IsCulledInline(c))
+                {
+                    if (!c.FirstChild.IsNull)
+                    {
+                        c = c.FirstChild;
+                        continue;
+                    }
+                }
+                else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+                {
+                    if (n < rects.Length)
+                    {
+                        rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                    }
+                }
+                else
                 {
                     return false;
                 }
             }
-            else if (kind is BoxKind.Inline or BoxKind.LineBreak)
+
+            while (c.NextSibling.IsNull)
             {
-                if (n < rects.Length)
+                c = c.Parent;
+                if (c.Index == f.Index)
                 {
-                    rects[n++] = _hits.ToViewport(c, _hits.AbsoluteBox(c.Index));
+                    return true;
                 }
             }
-            else
-            {
-                return false;
-            }
+
+            c = c.NextSibling;
         }
 
         return true;

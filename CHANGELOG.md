@@ -4,40 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. `ImageStore.PixelsDropped` tells a host how many bytes its store left for the garbage collector; the store never collects for a host. `RgbaImage.NaturalWidth` and `NaturalHeight` say what size a smaller picture stands for, so a resolver of a host's own that hands on a store's pictures draws them rightly and keeps to the limit. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
-- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is drawn solid, without strokes, or left out, with a diagnostic, instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
-- `MaxEffectWork` (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) limits the work one render spends on filters, shadows, masks, opacity and blend layers and deeply stacked fills, so a small hostile page ends quickly. Effects beyond it are not applied and a diagnostic says so.
+- Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
+- An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
 
 ### Fixed
 
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - A page with a `::first-letter` or `::first-line` rule is no longer built again as a whole at every script change: only the element that has the rule is, and only when the change reaches into it. On a page of 1,500 styles a change elsewhere allocated 30 MB and now allocates what it does without the rule.
-- Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
-- A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
-- Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
-- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
-- A PDF no longer draws what is wider than its page again on later pages.
-- `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
-- The engine no longer reads the machine's clock.
-- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
-- Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
-- PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
-- Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
-- Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
-- `RevealHiddenUntilFound` and fragment navigation no longer throw when a `beforematch` or `toggle` listener changes the document. As HTML's ancestor revealing algorithm says, what hides an element is now revealed from the target outward (before, from the outermost in), revealing stops at one that a listener removed or showed itself, and a `details` element that is itself the target stays closed.
-- `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
-- What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
-- Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
-- Blur filters are faster, and a cancelled token is noticed inside a single large blur.
-- Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
-- Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
-- A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
-- Painting a long table with collapsed borders takes time in proportion to its rows: a 20,000-row table paints about seven times faster.
-- Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
-- A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
-- A documentation page on rendering pages from strangers (docs/untrusted-input.md).
+- Emoji and other colour glyphs under two or more text shadows no longer make the paint throw "Item id ... is used twice in one list". The engine's own paints no longer throw for a duplicate id at all: the later item takes a free one, and the list is painted in full again next time.
+- An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
+- Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
+- An image that was not yet fetched and turns out missing shows as a broken image, and a broken image whose address changes no longer paints the picture at the old one.
 
 ## [1.13.0] - 2026-12-24
 
@@ -51,9 +30,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
 - `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
 - `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
+- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. `ImageStore.PixelsDropped` tells a host how many bytes its store left for the garbage collector; the store never collects for a host. `RgbaImage.NaturalWidth` and `NaturalHeight` say what size a smaller picture stands for, so a resolver of a host's own that hands on a store's pictures draws them rightly and keeps to the limit. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
+- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is drawn solid, without strokes, or left out, with a diagnostic, instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
+- `MaxEffectWork` (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) limits the work one render spends on filters, shadows, masks, opacity and blend layers and deeply stacked fills, so a small hostile page ends quickly. Effects beyond it are not applied and a diagnostic says so.
 
 ### Fixed
 
+- Deeply nested content no longer ends the process with a stack overflow on a thread with little stack left: layout carries on on a further thread (host callbacks may then run there; see docs/untrusted-input.md), and walks that followed the depth of the document, in layout checks, editing, box queries, focus in canvas fallback and SVG strokes, are loops.
 - A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
 - Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
 - When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
@@ -96,13 +79,39 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+- A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
+- Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
+- A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
+- Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
+- A PDF no longer draws what is wider than its page again on later pages.
+- `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
+- The engine no longer reads the machine's clock.
+- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
+- Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
+- PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
+- Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
+- Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
+- `RevealHiddenUntilFound` and fragment navigation no longer throw when a `beforematch` or `toggle` listener changes the document. As HTML's ancestor revealing algorithm says, what hides an element is now revealed from the target outward (before, from the outermost in), revealing stops at one that a listener removed or showed itself, and a `details` element that is itself the target stays closed.
+- `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
+- What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
+- Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
+- Blur filters are faster, and a cancelled token is noticed inside a single large blur.
+- Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
+- Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
+- A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
+- Painting a long table with collapsed borders takes time in proportion to its rows: a 20,000-row table paints about seven times faster.
+- Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
+- A PDF page that lies inside a box far wider than the page no longer carries that box's borders: a 10-million px dashed box writes in seconds instead of minutes, and its file is a small fraction of the size.
+- A documentation page on rendering pages from strangers (docs/untrusted-input.md).
 
 ### Changed
 
 - A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
 - Uses OnePdf 1.28.3. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
-- Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
+- Uses OneHtml 1.14.1, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
+- Uses OneFont 1.10.1: small hostile fonts no longer take minutes or gigabytes, and keycap sequences with a variation selector form their glyph.
 - A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
 
 ## [1.12.1] - 2026-12-24

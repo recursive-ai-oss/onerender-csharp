@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Layout;
 using OneRender.Tree;
 
@@ -177,6 +178,31 @@ internal sealed class PipelineUpdater
         // The one point where no style id is in flight: rows nothing refers to any more are freed for reuse.
         Styled.Styles.ReclaimIfNeeded();
         return work;
+    }
+
+    /// <summary>
+    /// Finishes an update in which images arrived and no box can have moved: the boxes take their new styles and are noted for paint, and
+    /// nothing is laid out. False, having done nothing, when the boxes have to be made again.
+    /// </summary>
+    internal bool TryUpdatePaintOnly(List<int>? images, List<int>? repainted)
+    {
+        if (_boxesStale)
+        {
+            return false;
+        }
+
+        Boxes.PatchImages(images, repainted);
+        LastWork = FlushWork.Restyled | FlushWork.BoxesPatched;
+        Styled.ClearPending();
+        Styled.Styles.ReclaimIfNeeded();
+        return true;
+    }
+
+    /// <summary>Whether a box whose natural size changed still counts the same towards the content sizes around it.</summary>
+    internal bool KeepsIntrinsicSizes(int node)
+    {
+        int box = Boxes.BoxOfNode(node);
+        return box >= 0 && !_boxesStale && _engine.KeepsIntrinsicSizes(Boxes, box);
     }
 
     public void LayoutAll(CancellationToken cancellationToken)

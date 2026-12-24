@@ -75,7 +75,7 @@ A backend walks the items once in order, keeping its own stacks (see [Writing a 
 
 Every item except a pop has an `ItemId` (a `ulong`, zero reserved) chosen by **whoever paints the item**. The contract:
 
-- Ids are unique within one list; adding a duplicate or zero id throws `DisplayListException`.
+- Ids are unique within one list; adding a duplicate or zero id throws `DisplayListException`. A paint by the engine never fails for a duplicate: the later item takes a free id, and the next paint of that list is a full one.
 - Repainting an unchanged box emits the **same id**. That is what lets damage tell "unchanged" from "removed and added", and lets a backend keep a resource (a GPU texture, a PDF XObject) per id.
 - Ids carry no order and no meaning to the list. `ItemId.Of(owner, part, sub)` packs `owner << 32 | part << 16 | sub` as a convention: one owner number per box or text run, one part per thing it paints (background layers, border, shadow, text fragments), one sub-index per repeat.
 - A push item has an id of its own and so does a tag; patching addresses a transform or group by its id.
@@ -350,6 +350,7 @@ DisplayListRasterizer.RenderRegion(list, surface, damage.ToDevicePixels(2f), opt
   ```
 
   Its pixels equal those of the same area of a full render of the list patched with those matrices. The part may lie outside the viewport. With a backdrop filter or 3D transform in the part, the drawing also covers that item's box (there is no right or bottom surface edge, so a box cut by the edge of a full render can differ there).
+- **What changed, without patching.** A host that draws with overrides compares the two lists the same way: `DisplayList.ComputeDamage(previous, previousTransforms, next, nextTransforms, damage)` gives the rectangles that `ComputeDamage` would give after `PatchTransform` of a copy of each list, and `list.InvalidateImage(handle, transforms, damage)` where the image shows under those matrices. Neither writes to a list, so it may run while other threads draw both lists. (The two-list `ComputeDamage` without overrides keeps working memory in `previous`; run only one of those on a list at a time.)
 - **Threads.** `RenderWindow` only reads the list, so several threads may draw one list at once, each into its own image. Until the calls return the list must not be painted into, patched, cleared or swapped out as a back list. Font faces and glyph outlines are shared and thread-safe. `ImageStore` is shared too (it decodes each image once, under a lock) and may go on loading; any other `IImageResolver` has to allow concurrent calls. SVG tiles are made per call. `RasterOptions.Diagnostics` and `SvgFontCatalog` are not thread-safe: one per thread, or none.
 - **Blending** is on encoded sRGB values. **Determinism:** the same list, options and resolver give the same bytes on every run (tested); the golden images tolerate 2 levels per channel for floating point differences between CPUs.
 - **Groups** are layers of the full surface size: at most 16 open at once and 128 Mpixel of live layers, else `RasterizationException`. **Blur** deviations are limited to 256 device pixels.
