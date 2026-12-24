@@ -801,6 +801,15 @@ public sealed partial class BlockLayoutEngine
         bool scroll = pv.IsScrollContainer || bars != 0;
         // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
         // CSS2 section 10.7: the height stays content plus the change only where the content, not the minimum height, gives it before and after.
+        // Quirks sections 3.6 and 3.7: the root and body boxes may be taller than their content, so their heights do not follow from it.
+        if (_quirks && pNewH != pOldH && (t.BoxOf(p) == 0 || boxes.ParentOf(t.BoxOf(p)) == 0))
+        {
+            newOv = default;
+            newBase = 0;
+            why = "outer size: the root or body of a quirks page may fill the viewport";
+            return false;
+        }
+
         if (pNewH != pOldH && HasMinHeight(in pv))
         {
             double least = LeastHeight(boxes, t, p, in pv);

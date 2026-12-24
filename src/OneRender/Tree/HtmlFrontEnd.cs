@@ -95,6 +95,7 @@ public sealed partial class HtmlFrontEnd
     private void BuildOnce(DocumentStyles styles, Document identity, CancellationToken cancellationToken)
     {
         Document doc = styles.Document;
+        _tree.Styles.QuirkyLengths = doc.Mode == QuirksMode.Quirks;
         _inSubtree = false;
         _counted.Clear();
         _tree.Clear();
@@ -2072,6 +2073,8 @@ public sealed partial class HtmlFrontEnd
         {
             return;
         }
+
+        ApplyQuirkyMargins(element, idx, tag);
 
         // align on a div places its block children too. The cascade's hint for it only carries the plain keyword, above any user sheet,
         // so it is completed here; descendants inherit from this style.

@@ -329,13 +329,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Transforms 1 §2: a transformed ancestor is the containing block of fixed boxes too, so they scroll with it.
-        bool fixedBox = c.Values.Position == PositionKind.Fixed && f.TfFrag < 0;
+        // CSS Position 4, top layer: nothing above an element in it is its containing block.
+        bool topLayer = c.Values.TopLayerOrder > 0;
+        bool fixedBox = c.Values.Position == PositionKind.Fixed && (f.TfFrag < 0 || topLayer);
         _abs[_absCount++] = new AbsEntry
         {
             Box = c.Index,
             Parent = f.Frag,
             Frag = placeholder.Index,
-            Cb = fixedBox ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
+            Cb = fixedBox || topLayer ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
             Fixed = fixedBox,
             ParentRtl = (f.Flags & FrameFlags.Rtl) != 0,
             StaticStart = staticStart,

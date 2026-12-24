@@ -60,6 +60,8 @@ internal sealed partial class InlineWorker
     {
         public int Stamp;
         public int Parent;
+        public bool Bare;      // quirks mode: an inline box with no left or right border or padding
+        public bool Texty;     // quirks mode: it holds text of its own on this line
         public byte Mode;      // 0 aligned to the baseline chain, 1 top, 2 bottom
         public bool ExclHard;  // as Excl, but not for an outside marker
         public bool Excl;      // inside a top- or bottom-aligned subtree: does not stretch the line

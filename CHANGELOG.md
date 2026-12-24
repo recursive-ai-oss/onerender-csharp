@@ -4,8 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
+- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
+
 ### Added
 
+- Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
 - `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
 - `ImageStore` can be used by several drawing threads while the page loads images.
@@ -18,6 +22,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
 - An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
+- Enter in a form without a submit button submits it, with no submitter, when at most one field blocks implicit submission; it did nothing. The default button is now also found outside the form (`form=`). Enter on a checkbox, radio button, range, listbox or date field presses the default button, a read-only field fires no `beforeinput`, and a dialog form keeps its return value when the submit button has no `value`.
+- A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
+- A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
+- `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
+- A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
+- An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers.
 - In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.

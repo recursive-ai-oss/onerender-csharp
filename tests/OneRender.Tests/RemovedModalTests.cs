@@ -117,11 +117,8 @@ public class RemovedModalTests
         }
 
         p.Flush();
-        if (how != "move")
-        {
-            // Focus that was inside goes to the body. An element that only moved keeps it, here as for any moved element.
-            Assert.True(p.FocusedMutableNode.IsNull);
-        }
+        // Focus that was inside goes to the body.
+        Assert.True(p.FocusedMutableNode.IsNull || how == "move" && p.FocusedMutableNode == Find(md, "b"));
 
         AssertPageIsLive(p, md);
         if (how == "move")

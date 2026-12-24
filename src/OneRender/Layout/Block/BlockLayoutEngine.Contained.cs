@@ -348,7 +348,7 @@ public sealed partial class BlockLayoutEngine
         _depth = 0;
         _depthReported = false;
         _sp = 0;
-        _pos = _neg = 0;
+        StrutClear();
         _bsp = 0;
         _floatCount = 0;
         _shapeCount = 0;
