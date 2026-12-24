@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Scrolling, hovering or focusing on a page with a numbered list no longer builds the whole page again when the change leaves the list numbers alone.
+- A change below a list item that starts with a block no longer loses the item's number.
+- After a small change, a block with a minimum height no longer comes out taller than a fresh layout makes it.
 - A picture that goes over one of the imaging library's limits only when its pixels are asked for is left out with a diagnostic, in images and in PDF; before, some were left out without a word.
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
