@@ -206,6 +206,32 @@ public readonly struct Box : IEquatable<Box>
     /// <summary>The parent, or the null handle for the root.</summary>
     public Box Parent => Tree!.Make(Tree.ParentOf(Index));
 
+    // Whether this box is positioned against a box outside the given ancestor (CSS Position 3 §2.1).
+    internal bool IsPositionedOutside(Box ancestor)
+    {
+        PositionKind position = Values.Position;
+        if (position is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            return false;
+        }
+
+        for (Box p = Parent; !p.IsNull; p = p.Parent)
+        {
+            ref readonly ComputedValues v = ref p.Values;
+            if ((position == PositionKind.Absolute && (v.Position != PositionKind.Static || v.WillChangePosition)) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            if (p.Index == ancestor.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The first child, or the null handle.</summary>
     public Box FirstChild => Tree!.Make(Tree.FirstChildOf(Index));
 

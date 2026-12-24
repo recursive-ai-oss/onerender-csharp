@@ -69,6 +69,38 @@ public class ActivationRemovedTargetTests
         MutableDocument.Parse(Ix.Head + Body + "</body></html>"),
         new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 600 });
 
+    [Theory]
+    [InlineData("a", false)]
+    [InlineData("nothing", false)]
+    [InlineData("a", true)]
+    public void TheControlALabelNamesAfterItsListenersIsFocusedAndClicked(string named, bool pressed)
+    {
+        InteractivePage p = InteractivePage.Create(
+            MutableDocument.Parse(Ix.Head + "<label id=l for=" + named + ">l</label><input type=checkbox id=a><input type=checkbox id=b></body></html>"),
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        Node label = Ix.Id(p, "l");
+        Node b = Ix.Id(p, "b");
+        MutableNode renamed = p.MutableNodeOf(label);
+        p.Events.AddEventListener(EventTarget.Of(label), "click", _ => renamed.SetAttribute("for", "b"));
+
+        if (pressed)
+        {
+            // With a page selection, which the press places and the focusing then shows.
+            p.PointerSelectsText = true;
+            var at = p.Layout.GetBoundingClientRect(label);
+            p.HandlePointer(Ix.Down(at.X + 2, at.Y + 2));
+            p.HandlePointer(Ix.Up(at.X + 2, at.Y + 2, 10));
+        }
+        else
+        {
+            p.Click(label, 0);
+        }
+
+        Assert.Equal("b", Ix.IdOf(p.FocusedElement));
+        Assert.True(p.IsChecked(Ix.Id(p, "b")));
+        Assert.False(p.IsChecked(Ix.Id(p, "a")));
+    }
+
     [Fact]
     public void ALabelThatNamesNoControlTakesAClick()
     {
