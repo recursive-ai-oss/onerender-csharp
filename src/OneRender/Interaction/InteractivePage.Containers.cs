@@ -59,7 +59,7 @@ public sealed partial class InteractivePage
             _view = styles;
             _live = null;
             _viewStale = false;
-            if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyle(new StyleSource(styles), ChangedWithContainers(styles), false, ct, _motionNow))
+            if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct))
             {
                 _hits.Rebuild();
                 continue;
@@ -72,15 +72,6 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
             return;
         }
-    }
-
-    // The elements the new cascade changed, plus the containers that were resized: a container's own style is the cascade's, but what its
-    // descendants read from it (the size cq units resolve against) is not.
-    private int[] ChangedWithContainers(DocumentStyles styles)
-    {
-        var all = new List<int>(styles.ChangedElements);
-        all.AddRange(_page.ChangedContainers);
-        return [.. all];
     }
 }
 
