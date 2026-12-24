@@ -299,177 +299,190 @@ internal sealed partial class Rasterizer : IDisposable
             _ct.ThrowIfCancellationRequested();
             DisplayItem it = _list[i];
             _next = -1;
-            switch (it.Kind)
+            try
             {
-                case ItemKind.FillRect:
-                    if (Visible(it) && PayForPaint(it))
-                    {
-                        RectF r = it.Rect;
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.FillRoundedRect:
-                    if (Visible(it) && PayForPaint(it))
-                    {
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.FillPath:
-                    if (Visible(it) && PayForPaint(it))
-                    {
-                        Brush b = MakeBrush(it);
-                        DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
-                    }
-
-                    break;
-                case ItemKind.Border:
-                    if (Visible(it))
-                    {
-                        DrawBorder(it);
-                    }
-
-                    break;
-                case ItemKind.BoxShadow:
-                    if (Visible(it))
-                    {
-                        DrawShadow(it);
-                    }
-
-                    break;
-                case ItemKind.Image:
-                    if (Visible(it) && PayForPaint(it))
-                    {
-                        DrawImage(it);
-                    }
-
-                    break;
-                case ItemKind.GlyphRun:
-                    if (Visible(it))
-                    {
-                        DrawGlyphs(it);
-                    }
-
-                    break;
-                case ItemKind.PushClipRect:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
-                    }
-
-                    break;
-                case ItemKind.PushClipRoundedRect:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
-                    }
-
-                    break;
-                case ItemKind.PushClipPath:
-                    if (!SkipClipped(it))
-                    {
-                        PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
-                    }
-
-                    break;
-                case ItemKind.PopClip:
-                    Restore();
-                    break;
-                case ItemKind.PopTransform:
-                    if (_sp > 0 && _stack[_sp - 1].Kind == ItemKind.PushTransform3D)
-                    {
-                        PopProjection();
-                    }
-                    else
-                    {
-                        Restore();
-                    }
-
-                    break;
-                case ItemKind.PushTransform:
-                    {
-                        if (NeedsLocalPlane(i, it))
-                        {
-                            PushLocalPlane(i, it);
-                            break;
-                        }
-
-                        Save(ItemKind.PushTransform);
-                        Matrix3x2 matrix = MatrixOf(it);
-                        _ctm = matrix * _ctm;
-                        if (matrix.M11 == 0f && matrix.M22 == 0f)
-                        {
-                            _turns++;
-                        }
-
-                        // A transform that cannot be inverted flattens its content to nothing, so nothing inside it is drawn. The same holds
-                        // for one that is singular up to rounding: its shapes are lines, and the geometry code spends all its time on slivers
-                        // thousands of pixels long and a fraction of a nanometre wide.
-                        if (!Matrix3x2.Invert(_ctm, out _) || IsFlattening(_ctm))
-                        {
-                            _clip = EmptyClip;
-                        }
-
-                        break;
-                    }
-
-                case ItemKind.PushGroup:
-                    PushGroup(i, it);
-                    break;
-                case ItemKind.PopGroup:
-                    PopGroup();
-                    break;
-                case ItemKind.PushFilter:
-                    PushFilter(i, it);
-                    break;
-                case ItemKind.PopFilter:
-                    PopFilter();
-                    break;
-                case ItemKind.PushMask:
-                    PushMask(i, it);
-                    break;
-                case ItemKind.PopMask:
-                    PopMask();
-                    break;
-                case ItemKind.PushMaskLayer:
-                    PushMaskLayer(i, it);
-                    break;
-                case ItemKind.PopMaskLayer:
-                    PopMaskLayer();
-                    break;
-                case ItemKind.PushTransform3D:
-                    PushProjection(i, it);
-                    break;
-                case ItemKind.BackdropFilter:
-                    if (Visible(it))
-                    {
-                        BackdropFilter(it);
-                    }
-
-                    break;
-                case ItemKind.SvgImage:
-                    if (Visible(it) && PayForPaint(it))
-                    {
-                        DrawSvg(it);
-                    }
-
-                    break;
-                case ItemKind.PushHostScope:
-                case ItemKind.PopHostScope:
-                    // A host scope names a pass for a host that draws the list itself; the reference rasterizer draws the content as it is.
-                    break;
-                default:
-                    // Tags carry structure for other backends; they have no pixels.
-                    break;
+                DrawItem(i, in it);
+            }
+            catch (OneImage.ImageException) when (it.Kind is ItemKind.FillRect or ItemKind.FillRoundedRect or ItemKind.FillPath or ItemKind.Border or ItemKind.BoxShadow or ItemKind.Image or ItemKind.GlyphRun or ItemKind.SvgImage)
+            {
+                // Geometry beyond what the imaging library can draw: this one item is left out and the rest of the picture is drawn.
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "a shape is too large or too detailed to draw and is left out");
             }
 
             if (_next >= 0)
             {
                 i = _next;
             }
+        }
+    }
+
+    private void DrawItem(int i, in DisplayItem it)
+    {
+        switch (it.Kind)
+        {
+            case ItemKind.FillRect:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    RectF r = it.Rect;
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Path.Rectangle(r.X, r.Y, r.Width, r.Height), IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.FillRoundedRect:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Shapes.RoundedRect(it.Rect, it.Radii), IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.FillPath:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    Brush b = MakeBrush(it);
+                    DrawPath(b, Shapes.FromItem(it), it.FillRule == FillRule.EvenOdd ? IntersectionRule.EvenOdd : IntersectionRule.NonZero);
+                }
+
+                break;
+            case ItemKind.Border:
+                if (Visible(it))
+                {
+                    DrawBorder(it);
+                }
+
+                break;
+            case ItemKind.BoxShadow:
+                if (Visible(it))
+                {
+                    DrawShadow(it);
+                }
+
+                break;
+            case ItemKind.Image:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    DrawImage(it);
+                }
+
+                break;
+            case ItemKind.GlyphRun:
+                if (Visible(it))
+                {
+                    DrawGlyphs(it);
+                }
+
+                break;
+            case ItemKind.PushClipRect:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
+                }
+
+                break;
+            case ItemKind.PushClipRoundedRect:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.RoundedRect(it.Rect, it.Radii), false, default);
+                }
+
+                break;
+            case ItemKind.PushClipPath:
+                if (!SkipClipped(it))
+                {
+                    PushClip(it, Shapes.FromItem(it), false, default, it.FillRule == FillRule.EvenOdd);
+                }
+
+                break;
+            case ItemKind.PopClip:
+                Restore();
+                break;
+            case ItemKind.PopTransform:
+                if (_sp > 0 && _stack[_sp - 1].Kind == ItemKind.PushTransform3D)
+                {
+                    PopProjection();
+                }
+                else
+                {
+                    Restore();
+                }
+
+                break;
+            case ItemKind.PushTransform:
+                {
+                    if (NeedsLocalPlane(i, it))
+                    {
+                        PushLocalPlane(i, it);
+                        break;
+                    }
+
+                    Save(ItemKind.PushTransform);
+                    Matrix3x2 matrix = MatrixOf(it);
+                    _ctm = matrix * _ctm;
+                    if (matrix.M11 == 0f && matrix.M22 == 0f)
+                    {
+                        _turns++;
+                    }
+
+                    // A transform that cannot be inverted flattens its content to nothing, so nothing inside it is drawn. The same holds
+                    // for one that is singular up to rounding: its shapes are lines, and the geometry code spends all its time on slivers
+                    // thousands of pixels long and a fraction of a nanometre wide.
+                    if (!Matrix3x2.Invert(_ctm, out _) || IsFlattening(_ctm))
+                    {
+                        _clip = EmptyClip;
+                    }
+
+                    break;
+                }
+
+            case ItemKind.PushGroup:
+                PushGroup(i, it);
+                break;
+            case ItemKind.PopGroup:
+                PopGroup();
+                break;
+            case ItemKind.PushFilter:
+                PushFilter(i, it);
+                break;
+            case ItemKind.PopFilter:
+                PopFilter();
+                break;
+            case ItemKind.PushMask:
+                PushMask(i, it);
+                break;
+            case ItemKind.PopMask:
+                PopMask();
+                break;
+            case ItemKind.PushMaskLayer:
+                PushMaskLayer(i, it);
+                break;
+            case ItemKind.PopMaskLayer:
+                PopMaskLayer();
+                break;
+            case ItemKind.PushTransform3D:
+                PushProjection(i, it);
+                break;
+            case ItemKind.BackdropFilter:
+                if (Visible(it))
+                {
+                    BackdropFilter(it);
+                }
+
+                break;
+            case ItemKind.SvgImage:
+                if (Visible(it) && PayForPaint(it))
+                {
+                    DrawSvg(it);
+                }
+
+                break;
+            case ItemKind.PushHostScope:
+            case ItemKind.PopHostScope:
+                // A host scope names a pass for a host that draws the list itself; the reference rasterizer draws the content as it is.
+                break;
+            default:
+                // Tags carry structure for other backends; they have no pixels.
+                break;
         }
     }
 

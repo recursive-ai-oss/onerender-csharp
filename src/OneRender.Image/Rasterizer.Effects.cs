@@ -35,14 +35,15 @@ internal sealed partial class Rasterizer
     private LayerStart BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, long weight, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
     {
         skipTo = it.MatchIndex;
-        if (_clip.IsEmpty || _groups >= MaxOpenGroups)
+        if (_clip.IsEmpty)
         {
-            if (_groups >= MaxOpenGroups && !_clip.IsEmpty)
-            {
-                throw new RasterizationException("Groups, filters and masks are nested more than " + MaxOpenGroups + " deep.");
-            }
-
             return LayerStart.Nothing;
+        }
+
+        if (_groups >= MaxOpenGroups)
+        {
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "groups, filters and masks nested more than " + MaxOpenGroups + " deep are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         float outerDpr = _dpr;
@@ -66,7 +67,8 @@ internal sealed partial class Rasterizer
 
         if (_layerPixels + px > MaxLayerPixels)
         {
-            throw new RasterizationException("Layers would use more than " + MaxLayerPixels + " pixels.");
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, "layers that would use more than " + MaxLayerPixels + " pixels are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         Save(kind);

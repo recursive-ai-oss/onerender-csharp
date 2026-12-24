@@ -196,7 +196,8 @@ internal sealed partial class Rasterizer
 
         if ((x1 - x0) * (y1 - y0) > MaxPixels)
         {
-            throw new RasterizationException("A shadow layer would be larger than " + MaxPixels + " pixels.");
+            // Too large a layer: the shadow is left out.
+            return default;
         }
 
         return new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
