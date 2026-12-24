@@ -354,6 +354,11 @@ public sealed class DisplayListPdfWriter : IDisposable
                 continue;
             }
 
+            if (it.Kind == ItemKind.Border && LiesInsideBorders(list, it, r))
+            {
+                continue;
+            }
+
             _mark[i] = true;
             int p = it.ParentIndex;
             while (p >= 0 && !_mark[p])
@@ -364,6 +369,37 @@ public sealed class DisplayListPdfWriter : IDisposable
                 p = push.ParentIndex;
             }
         }
+    }
+
+    // A border paints only its ring. A region wholly inside the ring, as most pages are inside a box far wider than the page, gets
+    // nothing from it, and writing its four sides on each of those pages makes a file grow with the square of the box's size.
+    private static bool LiesInsideBorders(DisplayList list, in DisplayItem it, in RectF region)
+    {
+        RectF b = it.RootBounds;
+        CornerRadii c = it.Radii;
+        float round = Math.Max(Math.Max(Math.Max(c.TopLeftX, c.TopLeftY), Math.Max(c.TopRightX, c.TopRightY)),
+            Math.Max(Math.Max(c.BottomRightX, c.BottomRightY), Math.Max(c.BottomLeftX, c.BottomLeftY)));
+        const float Slack = 0.01f;
+        if (region.X < b.X + Ink(it.BorderLeft) + round - Slack || region.Right > b.Right - Ink(it.BorderRight) - round + Slack
+            || region.Y < b.Y + Ink(it.BorderTop) + round - Slack || region.Bottom > b.Bottom - Ink(it.BorderBottom) - round + Slack)
+        {
+            return false;
+        }
+
+        // Under more than a move the sides are not where their names say.
+        for (int p = it.ParentIndex; p >= 0; p = list[p].ParentIndex)
+        {
+            DisplayItem push = list[p];
+            Matrix3x2 m = push.Matrix;
+            if (push.Kind == ItemKind.PushTransform3D || m.M11 != 1 || m.M22 != 1 || m.M12 != 0 || m.M21 != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+
+        static float Ink(in BorderSide side) => side.Style is BorderStyle.None or BorderStyle.Hidden ? 0 : side.Width;
     }
 
     /// <summary>

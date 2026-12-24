@@ -37,6 +37,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
 | [pdf.md](pdf.md) | PDF output: pages, vector or raster islands, tags, limits, known limitations, how it is validated. |
 | [razor.md](razor.md) | Rendering a Razor component to a PDF or an image. |
+| [untrusted-input.md](untrusted-input.md) | Rendering pages from strangers: process limits, options to set, the limits that always apply. |
 | [accessibility-facts.md](accessibility-facts.md) | The rendered page facts produced for accessibility checks. |
 | [geometry-differential.md](geometry-differential.md) | How layout is compared with Chrome, element by element: formats, tolerance, corpus sets. |
 | [pixel-similarity.md](pixel-similarity.md) | Pixel comparison with Chrome screenshots (information only). |
