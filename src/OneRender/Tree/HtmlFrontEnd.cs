@@ -471,9 +471,6 @@ public sealed partial class HtmlFrontEnd
     // Set when something numbers or names through the whole document: counters, string-set, targets or quotes.
     private bool _numbers;
 
-    /// <summary>True when a style (not an img element) has asked the host for an image, found or not.</summary>
-    internal bool UsesStyleImages { get; private set; }
-
     /// <summary>
     /// True when an img element's box has to be made again for what the host now answers. A new address whose picture has the size of the
     /// old one is taken into the box as it stands, and only painting changes.
@@ -495,7 +492,15 @@ public sealed partial class HtmlFrontEnd
         bool broken = _tree.Styles[_tree.StyleOf(idx)].BrokenImage != 0;
         if (!found)
         {
-            return !broken && (_tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0);
+            if (_tree.Styles[_tree.StyleOf(idx)].BrokenImage is 1 or 2)
+            {
+                // Still missing, perhaps under another address now: the box paints whatever its address gives, so it must name the new one.
+                _tree.SetReplacedSource(idx, src);
+                return false;
+            }
+
+            // An image that was not yet asked for and now names a file that is missing gets the box of a broken one.
+            return broken ? NamesAnImage(element) : _tree.NaturalWidthOf(idx) > 0 || _tree.NaturalHeightOf(idx) > 0;
         }
 
         double ratio = resolver.TryGetNaturalRatio(ReplacedKind.Image, src, out double r) && r > 0 && double.IsFinite(r) ? r : 0;
@@ -534,9 +539,16 @@ public sealed partial class HtmlFrontEnd
             : resolver.TryGetNaturalSize(ReplacedKind.Image, chosen, out _, out _);
     }
 
-    /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes.</summary>
-    internal void RefreshCanvas(Node element, int idx) =>
-        _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
+    /// <summary>Asks the host again for the bitmap of a canvas; only what is painted changes. True when it is another one.</summary>
+    internal bool RefreshCanvas(Node element, int idx) =>
+        TakeHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
+
+    private bool TakeHandle(int idx, Painting.ImageHandle? now)
+    {
+        bool had = _tree.TryGetCanvasHandle(idx, out Painting.ImageHandle was);
+        _tree.SetCanvasHandle(idx, now);
+        return had != now.HasValue || (had && !was.Equals(now!.Value));
+    }
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
@@ -780,7 +792,11 @@ public sealed partial class HtmlFrontEnd
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
-        UsesStyleImages |= contentImage.Kind == ImageSourceKind.Url;
+        if (contentImage.Kind == ImageSourceKind.Url)
+        {
+            NoteStyleImage(contentImage.Url!);
+        }
+
         if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video or ReplacedKind.Canvas)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
@@ -846,6 +862,11 @@ public sealed partial class HtmlFrontEnd
             {
                 _tree.SetText(at, alt);
             }
+        }
+
+        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && _tree.Styles[_tree.StyleOf(idx)].BrokenImage is 1 or 2)
+        {
+            _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
         }
 
         if (replaced != ReplacedKind.None)
@@ -1324,7 +1345,11 @@ public sealed partial class HtmlFrontEnd
         bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase) || IsDisclosureShape(type0));
         rich |= !symbol;
-        UsesStyleImages |= li.ListStyleImage.Kind == ImageSourceKind.Url;
+        if (li.ListStyleImage.Kind == ImageSourceKind.Url)
+        {
+            NoteStyleImage(li.ListStyleImage.Url!);
+        }
+
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
         // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
         bool contentGiven = marker is not null && marker.IsDeclared("content");
@@ -1582,7 +1607,11 @@ public sealed partial class HtmlFrontEnd
 
     private void AddContentImage(int boxIdx, ImageSpec image)
     {
-        UsesStyleImages = true;
+        if (image.Kind == ImageSourceKind.Url)
+        {
+            NoteStyleImage(image.Url!);
+        }
+
         // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
         if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
         {
@@ -2277,21 +2306,6 @@ public sealed partial class HtmlFrontEnd
         return player;
     }
 
-    /// <summary>
-    /// Asks the host again for the frame of a video. True when only what is painted changes: there is a frame and the picture keeps its size.
-    /// </summary>
-    internal bool RefreshVideoFrame(Node element, int idx)
-    {
-        if (_tree.ReplacedOf(idx) != ReplacedKind.Video || !TryVideoFrame(element, out Painting.ImageInfo frame)
-            || !TryVideoSize(element, true, in frame, out double width, out double height)
-            || !_tree.NaturalWidthOf(idx).Equals(width) || !_tree.NaturalHeightOf(idx).Equals(height))
-        {
-            return false;
-        }
-
-        _tree.SetCanvasHandle(idx, frame.Handle);
-        return true;
-    }
 
     private static bool TryParseDimension(ReadOnlySpan<char> text, out double value)
     {

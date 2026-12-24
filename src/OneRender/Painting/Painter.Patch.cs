@@ -878,7 +878,20 @@ public sealed partial class Painter
             Enter(0);
             ref Frame fr = ref _stack[0];
             bool ok = !(fr.Group || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
-            return _list.EndRewrite() && ok;
+            if (_list.EndRewrite() && ok)
+            {
+                return true;
+            }
+
+            // Replaced content with nothing under it is painted whole by entering it, so it may change its number of items: a broken image
+            // that arrives trades its border and icon for the picture.
+            if (!ok || _tree.FirstChildOf(x) >= 0 || _boxes.Make(_tree.BoxOf(x)).Kind != BoxKind.Replaced || PaintsEditingState(x))
+            {
+                return false;
+            }
+
+            _list.TruncateTo(tail);
+            return RepaintLeaf(x, start, oldCount, damage);
         }
 
         if ((_flags[x] & FlagIsText) != 0)
@@ -908,6 +921,43 @@ public sealed partial class Painter
         if (spliced)
         {
             AfterSplice(x, start, newCount);
+        }
+
+        return true;
+    }
+
+    // Paints a childless replaced fragment again at the end of the list and moves the result over its old items.
+    private bool RepaintLeaf(int x, int start, int oldCount, DamageRegion damage)
+    {
+        // Entering it opens the clip its children would be in; the item that closes it follows the fragment's own and is replaced with them.
+        int closing = start + oldCount < _list.Count && _list[start + oldCount].Kind == ItemKind.PopClip
+            && oldCount > 0 && _list[start + oldCount - 1].Kind is ItemKind.PushClipRect or ItemKind.PushClipRoundedRect ? 1 : 0;
+        int end = start + oldCount + closing, unit = _unitEnd[x], first = _list.Count, entries = _patchCount;
+        _list.RetireRange(start, end);
+        _list.BeginStage(start);
+        _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
+        Enter(0);
+        ref Frame fr = ref _stack[0];
+        bool plain = !(fr.Group || fr.Outer || fr.Host || fr.ClipProp || fr.ClampClip || fr.Scroll || fr.Bars || fr.Gutter || fr.FxOuter != 0 || fr.FxInner != 0 || fr.PreClips != 0)
+            && fr.Clip == (closing == 1) && _patchCount == entries;
+        if (plain && closing == 1)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
+        if (!_list.EndStage() || !plain)
+        {
+            _list.AbortStage(first);
+            return false;
+        }
+
+        int added = _list.Count - first;
+        _list.ReplaceRange(start, end, first, damage);
+        AfterSplice(x, start, added - closing);
+        if (unit >= end)
+        {
+            _unitEnd[x] = unit - end + start + added;
         }
 
         return true;

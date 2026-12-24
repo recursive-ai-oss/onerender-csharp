@@ -488,6 +488,7 @@ public sealed partial class Painter
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
+        ForgetAsked();
         _form = options.Form;
         _fonts = options.Fonts;
         _frames = options.Frames;

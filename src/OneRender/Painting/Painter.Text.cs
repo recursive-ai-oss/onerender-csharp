@@ -1876,7 +1876,9 @@ public sealed partial class Painter
             info = new ImageInfo(picture, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
             hostFrame = true;
         }
-        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
+        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !(v.BrokenImage is 1 or 2
+            ? TryBrokenImage(src, out info, v.ImageOrientationNone, v.Zoom)
+            : TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom)))
         {
             if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
             {

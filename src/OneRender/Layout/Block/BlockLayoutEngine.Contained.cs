@@ -372,6 +372,21 @@ public sealed partial class BlockLayoutEngine
         return _mini;
     }
 
+    /// <summary>
+    /// True when a replaced box whose natural size changed since the last layout has the content sizes it was measured with, or was never
+    /// measured.
+    /// </summary>
+    internal bool KeepsIntrinsicSizes(BoxTree boxes, int box)
+    {
+        if (!_memoValid || !ReferenceEquals(_memoBoxes, boxes) || _memoEpoch != boxes.Epoch || box >= _minContent.Length)
+        {
+            return false;
+        }
+
+        return SameIntrinsicSizes(boxes.Make(box), _minContent[box], _maxContent[box],
+            box < _minInner.Length ? _minInner[box] : double.NaN, box < _maxInner.Length ? _maxInner[box] : double.NaN);
+    }
+
     // Measures the box again where something had measured it before, and says whether it came out the same.
     private bool SameIntrinsicSizes(Box b, double oldMin, double oldMax, double oldInnerMin, double oldInnerMax)
     {
