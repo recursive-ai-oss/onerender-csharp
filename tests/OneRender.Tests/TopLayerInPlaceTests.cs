@@ -120,6 +120,20 @@ public class TopLayerInPlaceTests
         p.Same("popover hidden");
     }
 
+    [Fact]
+    public void ChangesUnderAnOpenModalAllocateNothingInSteadyState()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><style>body{margin:0;font:14px Liberation Sans}dialog::backdrop{background:#0003}" +
+            "input:checked+span{color:red}</style><body><p>behind</p><dialog id=d><input id=c type=checkbox><span>label</span></dialog>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        Node Id(string id) => p.NodeOf(md.GetElementById(id));
+        p.ShowModal(Id("d"));
+        p.Flush();
+        Node box = Id("c");
+        int n = 0;
+        OneRender.TestSupport.Allocation.AssertZero(() => p.SetChecked(box, (n++ & 1) == 0), "a state change in an open modal dialog", warmup: 300, iterations: 100);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

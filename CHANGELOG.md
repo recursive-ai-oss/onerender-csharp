@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Opening, closing and removing a dialog, a popover or a full screen element no longer builds the whole page again: only the element, its `::backdrop` and what a modal blocks are brought up to date. Pages with `::backdrop` rules, and full restyles under an open dialog, stay in place too.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
 - Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.

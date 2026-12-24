@@ -428,8 +428,8 @@ public sealed partial class HtmlPage
                     return Fail("flat change in special content");
                 }
 
-                int next = st.NextSiblingOf(sn.Index);
                 ForgetDetails(st, sn.Index);
+                int next = st.NextSiblingOf(sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
