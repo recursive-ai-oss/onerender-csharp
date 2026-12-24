@@ -94,8 +94,7 @@ public sealed partial class InteractivePage
 
     private readonly List<MutableNode> _leftTopLayer = [];
 
-    // Set when a removal took an element out of the top layer and the page still shows it there: what a modal made inert and the backdrop
-    // are decided while boxes are generated, so the page is built again.
+    // Set when a removal or a move changed what the top layer holds or blocks and the page does not show that yet.
     private bool _topLayerLeft;
 
     // Takes out of the top layer what the document's removals took out of it.
@@ -125,6 +124,25 @@ public sealed partial class InteractivePage
         _leftTopLayer.Clear();
         _page.Form.TopLayerCount = _topLayer.Count;
         HookTopLayer();
+    }
+
+    private readonly List<int> _memberSources = [];
+
+    // Tells the page which of its elements are in the top layer now.
+    private void NoteTopLayerMembers()
+    {
+        _memberSources.Clear();
+        WorkingSnapshot snap = _bridge.Snap;
+        foreach (MutableNode m in _topLayer)
+        {
+            Node n = snap.ToNode(m);
+            if (!n.IsNull)
+            {
+                _memberSources.Add(n.Index);
+            }
+        }
+
+        _page.NoteTopLayerChange(_memberSources);
     }
 
     private void HookTopLayer()
@@ -515,7 +533,6 @@ public sealed partial class InteractivePage
 
         if (topLayerChanged)
         {
-            // The top layer adds and removes boxes (a ::backdrop) and moves elements out of their ancestors' clips, so the page is built again.
             _page.Form.TopLayerCount = _topLayer.Count;
             HookTopLayer();
         }
@@ -536,7 +553,14 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
+        if (topLayerChanged)
+        {
+            NoteTopLayerMembers();
+            EnsureLive();
+        }
+
+        rebuild |= DisableInPlaceRestyle;
+        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, rebuild);
         if (topLayerChanged)
         {
             outcome |= SettleFullscreen();

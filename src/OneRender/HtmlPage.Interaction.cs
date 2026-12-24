@@ -627,6 +627,7 @@ public sealed partial class HtmlPage
             _front.RefreshContent(control, n.Index);
         }
 
+        MarkTopLayerDirty();
         List<int>? stale = null;
         if (comparePseudo)
         {
@@ -641,6 +642,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.Restyle();
+        SyncTopLayer(styles);
         for (int k = 0; k < st.PendingCount; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
@@ -662,6 +664,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
+        SettleTopLayer(styles);
         return true;
     }
 
