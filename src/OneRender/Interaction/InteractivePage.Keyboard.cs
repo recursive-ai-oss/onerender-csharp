@@ -237,6 +237,10 @@ public sealed partial class InteractivePage
         {
             outcome |= Activate(_focused, input.Time);
         }
+        else if (input.Down && plain && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
+        {
+            outcome |= PressDefaultButton(_focused, input.Time);
+        }
         else if (input.Down && plain && !(!_focused.IsNull && FocusRules.IsTextEntry(_focused)))
         {
             outcome |= ScrollByKey(key, shift);

@@ -409,7 +409,8 @@ public sealed partial class InteractivePage
         {
             if (FocusRules.IsHtml(a, "dialog"))
             {
-                string result = submitter.IsNull ? string.Empty : submitter.GetAttribute("value") ?? string.Empty;
+                // As Chrome does: a submission with no submitter empties the return value, a button without a value leaves it.
+                string? result = submitter.IsNull ? string.Empty : submitter.GetAttribute("value");
                 _dcOutcome |= CloseDialogCore(_bridge.ToMutable(a), result, _dcToken, fromSubmission: true);
                 break;
             }

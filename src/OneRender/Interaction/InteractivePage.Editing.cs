@@ -3,6 +3,7 @@ using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Selectors;
 using RecursiveAI.OneHtml.Css;
 
@@ -867,11 +868,12 @@ public sealed partial class InteractivePage
             handled = true;
 
             // Input Events 2 §5: Enter in a single-line field is an insertLineBreak request, which the field does not act on; a listener that
-            // cancels it also stops the change event and the implicit submission (HTML §4.10.21.2). Chrome's order, probed: beforeinput, change, submit.
-            if (_editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
+            // cancels it also stops the change event and the implicit submission (HTML §4.10.21.2). Chrome's order, probed: beforeinput, change,
+            // submit, and no beforeinput in a read-only field.
+            if (FocusRules.HasAttribute(_editElement, "readonly") || _editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
             {
                 FireChangeIfNeeded(s, input.Time);
-                outcome |= ImplicitSubmit(input.Time, ct);
+                outcome |= _edit is null ? InputOutcome.None : ImplicitSubmit(input.Time, ct);
             }
         }
 
@@ -892,7 +894,8 @@ public sealed partial class InteractivePage
         return handled;
     }
 
-    // HTML §4.10.21.2: Enter in a text field presses the form's default button (its first submit button).
+    // HTML §4.10.21.2 implicit submission: Enter in a text field presses the form's default button. A form with no submit button is
+    // submitted from the form element itself, with no submitter, when at most one of its fields blocks that.
     private InputOutcome ImplicitSubmit(double time, CancellationToken ct)
     {
         Node form = FormOwner(_editElement);
@@ -901,15 +904,100 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        foreach (Node n in form.Descendants)
+        Node button = DefaultButton(form, out int blocking);
+        if (!button.IsNull)
         {
-            if (n.IsElement && IsSubmitter(n) && FormOwner(n).Equals(form))
+            return IsDisabledControl(button) ? InputOutcome.None : Activate(button, time);
+        }
+
+        return blocking > 1 ? InputOutcome.None : SubmitFromForm(form, time, ct);
+    }
+
+    // Controls that are not text fields press the default button on Enter and do nothing in a form without one, as Chrome does.
+    private InputOutcome PressDefaultButton(Node control, double time)
+    {
+        Node form = FormOwner(control);
+        Node button = form.IsNull ? default : DefaultButton(form, out _);
+        return button.IsNull || IsDisabledControl(button) ? InputOutcome.None : Activate(button, time);
+    }
+
+    private static bool PressesDefaultButtonOnEnter(Node n)
+    {
+        if (n.IsNull || IsDisabledControl(n))
+        {
+            return false;
+        }
+
+        if (IsCheckable(n) || IsRange(n) || (FocusRules.IsHtml(n, "select") && IsMultipleOrList(n)))
+        {
+            return true;
+        }
+
+        return FocusRules.IsHtml(n, "input") && FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> t) && TemporalValues.TypeOf(t) != TemporalType.None;
+    }
+
+    // The first submit button in tree order whose form owner is the form, which may stand outside it (the form attribute). When there
+    // is none, the number of the form's fields that block implicit submission: the inputs that take typed text, a date or a number.
+    private Node DefaultButton(Node form, out int blocking)
+    {
+        blocking = 0;
+        Node root = form;
+        while (!root.Parent.IsNull)
+        {
+            root = root.Parent;
+        }
+
+        foreach (Node n in root.Descendants)
+        {
+            if (!n.IsElement || _page.IsRemoved(n))
             {
-                return IsDisabledControl(n) ? InputOutcome.None : Activate(n, time);
+                continue;
+            }
+
+            bool submit = IsSubmitter(n);
+            if ((submit || (FocusRules.IsHtml(n, "input") && FocusRules.IsTextEntry(n))) && FormOwner(n).Equals(form))
+            {
+                if (submit)
+                {
+                    return n;
+                }
+
+                blocking++;
             }
         }
 
-        return InputOutcome.None;
+        return default;
+    }
+
+    // HTML §4.10.21.3 "submit" with the form as its own submitter, the steps requestSubmit() takes: validation, a submit event with
+    // no submitter, then the entry list or the dialog.
+    private InputOutcome SubmitFromForm(Node form, double time, CancellationToken ct)
+    {
+        MutableNode target = _bridge.ToMutable(form);
+        if (target.IsNull || !target.IsConnected)
+        {
+            return InputOutcome.None;
+        }
+
+        _dcOutcome = InputOutcome.None;
+        _dcToken = ct;
+        InputOutcome outcome = InputOutcome.None;
+        if (ValidateBeforeSubmit(target, default))
+        {
+            var submit = new SubmitEvent(default) { IsTrusted = true, TimeStamp = time };
+            if (!_events.Dispatch(submit, TargetOf(_bridge.ToNode(target))))
+            {
+                outcome = InputOutcome.DefaultPrevented;
+            }
+            else if (target.IsConnected)
+            {
+                SubmitEntries(target, default);
+            }
+        }
+
+        outcome |= _dcOutcome;
+        _dcOutcome = InputOutcome.None;
+        return outcome;
     }
 
     private bool EditDocPoint(in PointerInput p, out double x, out double y)

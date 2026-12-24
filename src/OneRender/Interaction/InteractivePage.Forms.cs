@@ -740,7 +740,7 @@ public sealed partial class InteractivePage
     {
         Node form = _bridge.ToNode(formNode);
         Node submitter = _bridge.ToNode(submitterNode);
-        if (form.IsNull || submitter.IsNull || FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
+        if (form.IsNull || FocusRules.HasAttribute(form, "novalidate") || (!submitter.IsNull && FocusRules.HasAttribute(submitter, "formnovalidate")))
         {
             return true;
         }
