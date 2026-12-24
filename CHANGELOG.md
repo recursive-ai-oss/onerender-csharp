@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.
 - A `position: fixed` box inside a stacking context that lies in a clipping ancestor is no longer painted and hit under that context's own background: a consent dialog stood behind its own backdrop. It keeps the z-order of the context it is in.
