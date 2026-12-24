@@ -307,32 +307,46 @@ public sealed partial class BlockLayoutEngine
     // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).
     private bool BlockMarginsZero(BoxTree boxes, int box, ref int budget)
     {
-        for (int ch = boxes.FirstChildOf(box); ch >= 0; ch = boxes.NextSiblingOf(ch))
+        // A walk by the tree's own links: the chain of blocks can be as deep as the document.
+        int up = box, ch = boxes.FirstChildOf(box);
+        while (true)
         {
+            if (ch < 0)
+            {
+                if (up == box)
+                {
+                    return true;
+                }
+
+                ch = boxes.NextSiblingOf(up);
+                up = boxes.ParentOf(up);
+                continue;
+            }
+
             if (--budget < 0)
             {
                 return false;
             }
 
             Box cb = boxes.Make(ch);
-            if ((cb.Flags & BoxTraits.OutOfFlow) != 0 || cb.Level != BoxLevel.Block || cb.Kind is not (BoxKind.Container or BoxKind.Replaced))
+            if ((cb.Flags & BoxTraits.OutOfFlow) == 0 && cb.Level == BoxLevel.Block && cb.Kind is BoxKind.Container or BoxKind.Replaced)
             {
-                continue;
+                ref readonly ComputedValues cv = ref cb.Values;
+                if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
+                {
+                    return false;
+                }
+
+                if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false))
+                {
+                    up = ch;
+                    ch = boxes.FirstChildOf(ch);
+                    continue;
+                }
             }
 
-            ref readonly ComputedValues cv = ref cb.Values;
-            if (cv.MarginTop.Kind != LengthKind.Px || cv.MarginTop.Value != 0 || cv.MarginBottom.Kind != LengthKind.Px || cv.MarginBottom.Value != 0)
-            {
-                return false;
-            }
-
-            if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false) && !BlockMarginsZero(boxes, ch, ref budget))
-            {
-                return false;
-            }
+            ch = boxes.NextSiblingOf(ch);
         }
-
-        return true;
     }
 
     // An ancestor whose height, overflow and baseline follow its children in a way this layout can reproduce.

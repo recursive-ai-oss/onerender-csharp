@@ -205,6 +205,33 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
     private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary = false, double pctBasis = double.NaN)
     {
+        // Absolute boxes are placed after their own nested run has returned, and may be flow roots with absolute boxes again.
+        _relay.Enter();
+        try
+        {
+            return StackRelay.HasRoom
+                ? RunFlowRootHere(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis)
+                : RunFlowRootFurther(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis);
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    private Fragment RunFlowRootFurther(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary, double pctBasis)
+    {
+        Fragment result = default;
+        if (!_relay.TryRun(() => result = RunFlowRootHere(c, parent, lineBorder, blockContent, containingLine, containingBlock, resolve, ordinary, pctBasis)))
+        {
+            ReportStackLimit();
+        }
+
+        return result;
+    }
+
+    private Fragment RunFlowRootHere(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary, double pctBasis)
+    {
         int absBefore = _absCount, fragBefore = _out.Count;
         Fragment savedParent = _rootParent;
         Fragment savedLast = _lastFragment;
