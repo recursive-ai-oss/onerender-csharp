@@ -57,7 +57,7 @@ public sealed class HtmlRenderOptions
     /// </summary>
     public bool PrefersDarkColorScheme { get; init; }
 
-    /// <summary>The work one picture may spend on the paths of its SVG: see <see cref="RasterOptions.MaxSvgPathWork"/>. Default 8,000,000.</summary>
+    /// <summary>The work one picture may spend on the paths of its SVG: see <see cref="RasterOptions.MaxSvgPathWork"/>. Default 16,000,000.</summary>
     public long MaxSvgPathWork { get; init; } = SvgWork.Default;
 
     /// <summary>The values the host gives <c>env()</c> (CSS Environment Variables 1), such as the safe-area insets. The default is the engine's own.</summary>

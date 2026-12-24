@@ -286,6 +286,7 @@ public sealed class DisplayListPdfWriter : IDisposable
         _shared.Tags.Start();
         PdfStreamPageBuilder page = _writer.BeginPage(setup.Width * K, setup.Height * K, setup.Rotation is 90 or 180 or 270 ? setup.Rotation : 0);
         _shared.Pages++;
+        _shared.SvgWork.NextPage();
         if (layer is not null)
         {
             // The page layer is in page coordinates: its origin is the page's top-left corner, with no margins.

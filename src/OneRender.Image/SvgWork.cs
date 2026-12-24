@@ -12,20 +12,51 @@ namespace OneRender.Image;
 internal sealed class SvgWork(long max)
 {
     /// <summary>The default for the public <c>MaxSvgPathWork</c> options.</summary>
-    public const long Default = 8_000_000;
+    public const long Default = 16_000_000;
 
     private const int StrokedRow = 8;
     private const int Dash = 16;
 
-    // A document this cheap (a logo, an icon) is not counted, so one that repeats on every page of a long document is never refused.
+    // A document this cheap (a logo, an icon) is not counted, so one that repeats many times is never refused.
     private const long Small = 20_000;
 
     private long _used;
 
-    /// <summary>Adds the cost of drawing <paramref name="markup"/> at the given device size; false, adding nothing, when it does not fit.</summary>
-    public bool TryTake(string markup, double width, double height, double deviceScale)
+    /// <summary>A new page of a paged document has its own allowance.</summary>
+    public void NextPage() => _used = 0;
+
+    /// <summary>
+    /// The markup to draw in what is left of the allowance: the document itself, else the document with its dash patterns off, else with
+    /// its strokes off, else null. The width and height are the drawn size in CSS px, so every resolution treats a page alike.
+    /// </summary>
+    public string? Fit(string markup, double width, double height, DiagnosticBag? diagnostics)
     {
-        long cost = Estimate(markup, width, height, deviceScale);
+        (double rows, double dashes, bool stroked) = Estimate(markup, width, height);
+        double plain = rows * (stroked ? StrokedRow : 1);
+        if (TryTake(plain + (dashes * Dash)))
+        {
+            return markup;
+        }
+
+        // Renaming a property turns it off wherever it is set, as an attribute or in a style rule.
+        if (dashes > 0 && TryTake(plain))
+        {
+            diagnostics?.Add(DiagnosticKind.LimitExceeded, "svg: drawing its dashes takes more work than the limit (MaxSvgPathWork), so its lines are drawn solid");
+            return markup.Replace("stroke-dasharray", "x-dasharray", StringComparison.Ordinal);
+        }
+
+        if (stroked && TryTake(rows))
+        {
+            diagnostics?.Add(DiagnosticKind.LimitExceeded, "svg: drawing its strokes takes more work than the limit (MaxSvgPathWork), so only its fills are drawn");
+            return markup.Replace("stroke", "x-stroke", StringComparison.Ordinal);
+        }
+
+        diagnostics?.Add(DiagnosticKind.LimitExceeded, "svg: drawing its paths takes more work than the limit (MaxSvgPathWork), so it is not drawn");
+        return null;
+    }
+
+    private bool TryTake(double cost)
+    {
         if (cost <= Small)
         {
             return true;
@@ -36,14 +67,14 @@ internal sealed class SvgWork(long max)
             return false;
         }
 
-        _used += cost;
+        _used += (long)cost;
         return true;
     }
 
-    internal static long Estimate(string markup, double width, double height, double deviceScale)
+    // The pixel rows the path segments cross, the number of dashes, and whether anything may be stroked.
+    private static (double Rows, double Dashes, bool Stroked) Estimate(string markup, double width, double height)
     {
-        double scale = UserScale(markup, width, height) * Math.Max(1, LargestTransformScale(markup)) * deviceScale;
-        double deviceHeight = height * deviceScale;
+        double scale = UserScale(markup, width, height) * LargestTransformScale(markup);
         double rows = 0, length = 0;
         PathBuffer? path = null;
         for (int at = 0; (at = markup.IndexOf("d=", at, StringComparison.Ordinal)) >= 0; at += 2)
@@ -53,7 +84,7 @@ internal sealed class SvgWork(long max)
                 path ??= new PathBuffer();
                 path.Clear();
                 PathDataParser.Parse(data, path, 0, 0, 1 << 18, out _); // what was read before an error is drawn too
-                Measure(path, scale, deviceHeight, ref rows, ref length);
+                Measure(path, scale, height, ref rows, ref length);
             }
         }
 
@@ -64,23 +95,17 @@ internal sealed class SvgWork(long max)
                 path ??= new PathBuffer();
                 path.Clear();
                 PathDataParser.Parse("M" + points, path, 0, 0, 1 << 18, out _);
-                Measure(path, scale, deviceHeight, ref rows, ref length);
+                Measure(path, scale, height, ref rows, ref length);
             }
         }
 
         bool stroked = markup.Contains("stroke", StringComparison.Ordinal);
-        double cost = rows * (stroked ? StrokedRow : 1);
         double period = stroked ? DashPeriod(markup) : 0;
-        if (period > 0)
-        {
-            cost += length / period * Dash;
-        }
-
-        return cost < long.MaxValue / 2 ? (long)cost : long.MaxValue / 2;
+        return (rows, period > 0 ? length / period : 0, stroked);
     }
 
     // Rows each segment crosses (its control polygon's, for a curve), no more than the drawing has, and the path's length in user units.
-    private static void Measure(PathBuffer path, double scale, double deviceHeight, ref double rows, ref double length)
+    private static void Measure(PathBuffer path, double scale, double height, ref double rows, ref double length)
     {
         ReadOnlySpan<byte> verbs = path.Verbs;
         ReadOnlySpan<float> c = path.Coords;
@@ -109,7 +134,7 @@ internal sealed class SvgWork(long max)
                 }
 
                 double dx = nx - x, dy = ny - y;
-                rows += Math.Min(Math.Abs(dy) * scale, deviceHeight);
+                rows += Math.Min(Math.Abs(dy) * scale, height);
                 length += Math.Sqrt((dx * dx) + (dy * dy));
                 x = nx;
                 y = ny;

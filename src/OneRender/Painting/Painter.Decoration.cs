@@ -1273,7 +1273,7 @@ public sealed partial class Painter
             // More tiles than are drawn one by one, each under a device pixel, show as one flat colour, and most of them would
             // snap to nothing; so would the tiles of a later box once the paint has used up its tiles.
             bool fine = (long)nx * ny > MaxTiles && (tw * _dpr < 1 || th * _dpr < 1);
-            if (fine || _tileFills >= DisplayListLimits.MaxTileFills)
+            if (fine || _tileFills >= DisplayListLimits.MaxTileFills || !_list.HasGradientRoom(gs.Stops.Length))
             {
                 Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many background tiles; a layer is filled with its average colour");
                 RectF cover = RectF.Intersect(area, new RectF(C(repX ? area.X : firstX), C(repY ? area.Y : firstY), C(repX ? area.Width : tw), C(repY ? area.Height : th)));

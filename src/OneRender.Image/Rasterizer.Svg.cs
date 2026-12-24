@@ -37,8 +37,6 @@ internal sealed partial class Rasterizer
         MaxTextCharacters = 20_000,
     };
 
-    internal const string SvgTooMuchWork = "svg: drawing its paths takes more work than the limit (MaxSvgPathWork), so it is not drawn";
-
     private static readonly Lock s_svgLock = new();
     private static OneImage.LoadOptions? s_svgLoad;
     private static int s_svgLoadVersion = -1;
@@ -282,13 +280,12 @@ internal sealed partial class Rasterizer
 
         try
         {
-            if (!_svgWork.TryTake(markup, dst.Width, dst.Height, s))
+            if (_svgWork.Fit(markup, dst.Width, dst.Height, _diagnostics) is not { } fitted)
             {
-                _diagnostics?.Add(DiagnosticKind.LimitExceeded, SvgTooMuchWork);
                 return;
             }
 
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
@@ -330,15 +327,14 @@ internal static class SvgRaster
             return null;
         }
 
-        if (!work.TryTake(markup, width, height, scale))
+        if (work.Fit(markup, width, height, diagnostics) is not { } fitted)
         {
-            diagnostics?.Add(DiagnosticKind.LimitExceeded, Rasterizer.SvgTooMuchWork);
             return null;
         }
 
         try
         {
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>(0, ct);

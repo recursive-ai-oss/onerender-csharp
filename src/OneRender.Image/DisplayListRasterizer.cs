@@ -44,8 +44,8 @@ public sealed class RasterOptions
 
     /// <summary>
     /// The work one rendering may spend on the paths of its SVG documents, estimated from their markup: one for each pixel row a segment
-    /// of a path crosses, eight in a document that strokes, and sixteen for each dash. A document that does not fit in what is left is not
-    /// drawn, with a <see cref="DiagnosticKind.LimitExceeded"/> diagnostic. Default 8,000,000, some seconds of drawing.
+    /// of a path crosses, eight in a document that strokes, and sixteen for each dash. It counts in CSS px, whatever the resolution. A
+    /// document that does not fit in what is left is drawn without dashes, else without strokes, else left out, with a <see cref="DiagnosticKind.LimitExceeded"/> diagnostic. Default 16,000,000, some seconds of drawing.
     /// </summary>
     public long MaxSvgPathWork { get; set; } = SvgWork.Default;
 

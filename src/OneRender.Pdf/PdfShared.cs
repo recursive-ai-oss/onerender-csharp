@@ -31,7 +31,7 @@ internal sealed class PdfShared
 
     public PdfOutputOptions Options { get; }
 
-    // One budget for the SVG of the whole document.
+    // The allowance for SVG paths, renewed on every page.
     public SvgWork SvgWork { get; }
 
     public IImageResolver? Images { get; }
@@ -62,6 +62,9 @@ internal sealed class PdfShared
 
     // Image tiles drawn one by one, over all pages.
     public int ImageTileDraws { get; set; }
+
+    // Pictures of SVG items by what they depend on, so one that stands on every page is drawn once.
+    public Dictionary<(string Markup, PaintColor Color, RectF Rect, int Width, int Height), PdfCreatedImage> SvgImages { get; } = [];
 
     /// <summary>Total number of embedded raster-island pixels, to bound a hostile document that is all filters.</summary>
     public long IslandPixels { get; set; }

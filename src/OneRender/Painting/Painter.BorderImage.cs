@@ -176,8 +176,9 @@ public sealed partial class Painter
         }
 
         count = Math.Min(count, MaxEdgeTiles);
-        // A gradient piece costs a transform, a clip and a gradient of its own, so it counts as eight fills.
-        long cost = (long)Math.Max(0, count) * (image.Kind == ImageSourceKind.Url ? 1 : 8);
+        // A gradient piece has a transform, a clip and a gradient of its own, and hundreds of them along one edge are far more expensive to
+        // write than as many tiles, so those count as thirty-two fills each.
+        long cost = (long)Math.Max(0, count) * (image.Kind != ImageSourceKind.Url && count > 128 ? 32 : 1);
         if (count > 1 && _tileFills + cost > DisplayListLimits.MaxTileFills)
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many border-image tiles; an edge is stretched");

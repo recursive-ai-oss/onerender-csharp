@@ -18,14 +18,38 @@ public class SvgWorkTests
     }
 
     [Theory]
-    [InlineData(4000, 700, "", true)]
-    [InlineData(1500, 700, "stroke-dasharray=\"1\"", true)]
-    [InlineData(4000, 20, "", false)]
-    public void WorkOverTheLimitLeavesTheSvgOut(int segments, int height, string attributes, bool leftOut)
+    [InlineData(8000, 700, "", "only its fills")]
+    [InlineData(3000, 700, "stroke-dasharray=\"1\"", "drawn solid")]
+    [InlineData(8000, 20, "", null)]
+    public void WorkOverTheLimitSimplifiesTheSvg(int segments, int height, string attributes, string? said)
     {
         using var output = new MemoryStream();
         HtmlPdfResult result = HtmlPdf.ToPdf(Zigzag(segments, height, attributes), output, null, TestContext.Current.CancellationToken);
-        Assert.Equal(leftOut, result.Diagnostics.Any(d => d.Message.Contains("MaxSvgPathWork", StringComparison.Ordinal)));
+        string[] limits = [.. result.Diagnostics.Select(d => d.Message).Where(m => m.Contains("MaxSvgPathWork", StringComparison.Ordinal))];
+        if (said is null)
+        {
+            Assert.Empty(limits);
+        }
+        else
+        {
+            Assert.Contains(said, Assert.Single(limits), StringComparison.Ordinal);
+        }
+    }
+
+    // A chart on each page fits on each page, and one that stands on every page is drawn once.
+    [Fact]
+    public void EveryPageHasTheAllowanceAndARepeatedSvgIsDrawnOnce()
+    {
+        string charts = string.Concat(Enumerable.Range(0, 4).Select(i => "<div style='break-after:page'>" + Zigzag(300 + i, 100, string.Empty) + "</div>"));
+        var options = new HtmlPdfOptions { Output = new PdfOutputOptions { MaxSvgPathWork = 200_000 } };
+        using var output = new MemoryStream();
+        HtmlPdfResult result = HtmlPdf.ToPdf(charts, output, options, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Message.Contains("MaxSvgPathWork", StringComparison.Ordinal));
+
+        string header = "<div style='position:fixed;top:0'>" + Zigzag(300, 100, string.Empty) + "</div><div style='height:5000px'></div>";
+        byte[] repeated = HtmlPdf.ToPdf(header, cancellationToken: TestContext.Current.CancellationToken);
+        byte[] once = HtmlPdf.ToPdf(header.Replace("5000px", "10px", StringComparison.Ordinal), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(repeated.Length < once.Length * 2, $"{repeated.Length} against {once.Length}");
     }
 
     [Fact]

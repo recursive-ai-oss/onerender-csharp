@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is left out with a diagnostic instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
+- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is drawn solid, without strokes, or left out, with a diagnostic, instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
 
 ### Fixed
 

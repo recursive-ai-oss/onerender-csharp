@@ -16,6 +16,7 @@ internal sealed partial class PageEmitter
     private const int MaxScopeDepth = 21;
     private const int MaxFormDepth = 6;
     private const int MaxImageTileDraws = 1 << 18;
+    private const int MaxImageTileDrawsPerPage = 1024; // so that a patterned header stays on every page of a long document
 
     private enum Closer : byte
     {

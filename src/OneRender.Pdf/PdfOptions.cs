@@ -168,10 +168,10 @@ public sealed class PdfOutputOptions
     public int MaxPages { get; init; } = 100_000;
 
     /// <summary>
-    /// The work one document may spend on the paths of its SVG pictures: see <c>RasterOptions.MaxSvgPathWork</c>. An SVG that does not fit
-    /// in what is left is not drawn, with a diagnostic. Default 8,000,000.
+    /// The work one page may spend on the paths of its SVG pictures: see <c>RasterOptions.MaxSvgPathWork</c>. A picture that repeats at
+    /// the same size is drawn once. Default 16,000,000.
     /// </summary>
-    public long MaxSvgPathWork { get; init; } = 8_000_000;
+    public long MaxSvgPathWork { get; init; } = 16_000_000;
 
     /// <summary>Which hyperlinks become link annotations. Default <see cref="PdfLinkPolicy.All"/>.</summary>
     public PdfLinkPolicy Links { get; init; }
