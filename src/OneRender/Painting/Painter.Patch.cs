@@ -288,9 +288,10 @@ public sealed partial class Painter
         _tree = fragments;
         _boxes = boxes;
         _list = list;
+        _list.RemapClashes = true;
         try
         {
-            bool ok = Patch(retained, delta, layoutRan, in options, mapped);
+            bool ok = Patch(retained, delta, layoutRan, in options, mapped) && list.Clashes == 0;
             if (!ok)
             {
                 // Items were rewritten in their own slots, so the list is as sound as before; only the record of what each fragment painted can no longer be
@@ -333,6 +334,7 @@ public sealed partial class Painter
         {
             _tree = null!;
             _boxes = null!;
+            list.RemapClashes = false;
             _list = null!;
         }
     }

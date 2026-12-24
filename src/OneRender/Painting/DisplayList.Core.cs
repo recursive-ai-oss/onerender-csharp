@@ -70,7 +70,12 @@ public sealed partial class DisplayList
 
         if (Find(id.Value) >= 0)
         {
-            throw new DisplayListException("Item id " + id.Value + " is used twice in one list.");
+            if (!RemapClashes)
+            {
+                throw new DisplayListException("Item id " + id.Value + " is used twice in one list.");
+            }
+
+            id = Unclashed(id);
         }
 
         ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
