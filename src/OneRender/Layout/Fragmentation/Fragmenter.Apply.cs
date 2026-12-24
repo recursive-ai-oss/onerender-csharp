@@ -275,6 +275,64 @@ internal sealed partial class Fragmenter
         {
             ApplyRepeats(tree);
         }
+
+        FitRowGroups(tree);
+    }
+
+    // CSS Tables 3 §9 with CSS Break 3 §5.4: on each page of a broken table the box of a row group goes from its first row there to its
+    // last. The cut gives it the whole height of the page's content, with the room below the last row and any kept for repeated groups.
+    private void FitRowGroups(FragmentTree tree)
+    {
+        foreach (int table in _pageTables)
+        {
+            Fragment first = tree.FragmentOf(_boxes.Make(table));
+            if (first.IsNull || first.NextOfBox.IsNull)
+            {
+                continue;
+            }
+
+            int pieces = 0;
+            for (Fragment f = first; !f.IsNull && pieces < MaxFragmentainers; f = f.NextOfBox, pieces++)
+            {
+                for (int g = tree.FirstChildOf(f.Index); g >= 0; g = tree.NextSiblingOf(g))
+                {
+                    FitRowGroup(tree, g);
+                }
+            }
+        }
+    }
+
+    private void FitRowGroup(FragmentTree tree, int group)
+    {
+        if ((FragmentKind)tree.KindOf(group) != FragmentKind.Box || (tree.TraitsOf(group) & (byte)FragmentTraits.Repeated) != 0
+            || _boxes.Make(tree.BoxOf(group)).Context is not (FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup))
+        {
+            return;
+        }
+
+        double top = double.PositiveInfinity, bottom = double.NegativeInfinity;
+        for (int row = tree.FirstChildOf(group); row >= 0; row = tree.NextSiblingOf(row))
+        {
+            Rect r = tree.BorderBoxOf(row);
+            top = Math.Min(top, r.Y);
+            bottom = Math.Max(bottom, r.Bottom);
+        }
+
+        Rect box = tree.BorderBoxOf(group);
+        top = Math.Max(0, top);
+        bottom = Math.Min(box.Height, bottom);
+        if (!(bottom > top) || (top <= Eps && bottom >= box.Height - Eps))
+        {
+            return;
+        }
+
+        for (int row = tree.FirstChildOf(group); row >= 0; row = tree.NextSiblingOf(row))
+        {
+            Rect r = tree.BorderBoxOf(row);
+            tree.SetBorderBox(new Fragment(tree, row), new Rect(r.X, r.Y - top, r.Width, r.Height));
+        }
+
+        tree.SetBorderBox(new Fragment(tree, group), new Rect(box.X, box.Y + top, box.Width, bottom - top));
     }
 
     /// <summary>

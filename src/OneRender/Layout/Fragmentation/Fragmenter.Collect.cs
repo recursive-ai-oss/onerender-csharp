@@ -165,6 +165,9 @@ internal sealed partial class Fragmenter
 
     private readonly List<RepeatRecord> _repeats = [];
 
+    // The tables of a paged cut, whose row groups are sized to their rows after it (see FitRowGroups).
+    private readonly List<int> _pageTables = [];
+
     // CSS Tables 3 §9.1: a group repeats only when it avoids breaks inside and is at most a quarter of the page or column high, which leaves at least half of
     // each to the rows. For pages the limit is only known once the page sizes are, so the collection remembers the tallest group it repeats and the
     // shortest it leaves alone, and PlanPages collects again when the limit falls on the other side of either.
@@ -200,6 +203,7 @@ internal sealed partial class Fragmenter
         _floatReach.Clear();
         _spanTmpN = 0;
         _repeats.Clear();
+        _pageTables.Clear();
         _tallestRepeated = 0;
         _shortestNotRepeated = double.PositiveInfinity;
         _spannersOn = spanners;
@@ -543,6 +547,10 @@ internal sealed partial class Fragmenter
         if (!isRoot && box.Context == FormattingContext.Table && !v.IsScrollContainer && !v.IsMulticol && (_kind == FragmentationKind.Page || (!w.InClipOrMulticol && !_collectNested)))
         {
             NoteRepeats(frag, box, ref w);
+            if (_kind == FragmentationKind.Page)
+            {
+                _pageTables.Add(box.Index);
+            }
         }
 
         _walk[_wsp++] = w;
