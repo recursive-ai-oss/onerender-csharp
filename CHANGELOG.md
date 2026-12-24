@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-24
+
 ### Added
 
 - A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
