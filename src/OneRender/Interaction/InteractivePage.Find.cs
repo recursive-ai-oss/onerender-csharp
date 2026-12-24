@@ -266,7 +266,7 @@ public sealed partial class InteractivePage
                     continue;
                 }
             }
-            else if (n.Kind == NodeKind.Text && n.Data.Length > 0 && _queries.GetRangeClientRects(n, 0, n, n.Data.Length, probe) > 0)
+            else if (n.Kind == NodeKind.Text && n.Data.Length > 0 && !IsSkippedFromFind(n) && _queries.GetRangeClientRects(n, 0, n, n.Data.Length, probe) > 0)
             {
                 Node block = FindBlockOf(n);
                 if (!block.Equals(lastBlock))
@@ -314,6 +314,22 @@ public sealed partial class InteractivePage
 
             f.Matches.Add(new FindMatch(sn, mapOffset[at], en, mapOffset[end - 1] + 1, mapControl[at]));
         }
+    }
+
+    // CSS Containment 2 §4: find in page does not look into skipped contents, except those of hidden=until-found (HTML, the hidden
+    // attribute), which a match reveals.
+    private bool IsSkippedFromFind(Node text)
+    {
+        for (Node p = text.Parent; !p.IsNull && p.IsElement; p = p.Parent)
+        {
+            Tree.StyledNode s = _page.Styled.FindBySource(p.Index);
+            if (!s.IsNull && s.Values.SkipsContents && !string.Equals(p.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The block a text node flows in: its nearest ancestor that is not inline-level. Text of different blocks never forms one match.
@@ -371,6 +387,24 @@ public sealed partial class InteractivePage
     {
         if (f.Active >= 0 && f.Active < f.Matches.Count)
         {
+            // HTML, the ancestor revealing algorithm: a match in hidden=until-found content shows it. The page is searched again after that,
+            // since the nodes the matches name belong to the document as it was.
+            if (RevealHiddenUntilFound(f.Matches[f.Active].StartNode))
+            {
+                FlushPending();
+                if (!ReferenceEquals(_find, f))
+                {
+                    return;
+                }
+
+                RefreshFindIfStale(f);
+                if (f.Active < 0)
+                {
+                    RefreshSpellingView();
+                    return;
+                }
+            }
+
             FindMatch m = f.Matches[f.Active];
             if (!m.InControl)
             {
