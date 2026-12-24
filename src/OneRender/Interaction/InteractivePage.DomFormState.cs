@@ -78,6 +78,41 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private readonly List<MutableNode> _leftTopLayer = [];
+
+    // Set when a removal took an element out of the top layer and the page still shows it there: what a modal made inert and the backdrop
+    // are decided while boxes are generated, so the page is built again.
+    private bool _topLayerLeft;
+
+    // Takes out of the top layer what the document's removals took out of it.
+    private void ForgetRemovedFromTopLayer()
+    {
+        if (_feed is null)
+        {
+            return;
+        }
+
+        _feed.TakeLeft(this, _leftTopLayer);
+        if (_leftTopLayer.Count == 0)
+        {
+            return;
+        }
+
+        foreach (MutableNode m in _leftTopLayer)
+        {
+            // Not ||: both lists let go of the element.
+            bool wasModal = _modals.Remove(m);
+            _topLayerLeft |= _topLayer.Remove(m) | wasModal;
+
+            // A dialog that was removed gives focus back to nobody when it is closed later.
+            _previousFocus.Remove(m);
+        }
+
+        _leftTopLayer.Clear();
+        _page.Form.TopLayerCount = _topLayer.Count;
+        HookTopLayer();
+    }
+
     private void HookTopLayer()
     {
         _page.Form.TopLayerOrderOf = TopLayerOrderOf;
@@ -236,13 +271,16 @@ public sealed partial class InteractivePage
         }
 
         _domForm.Clear();
-        if (Feed.Drain(this, _bridge.Doc, _bridge.Snap, _domForm) == 0)
+        FormStateFeed feed = Feed;
+        ForgetRemovedFromTopLayer();
+        if (feed.Drain(this, _bridge.Doc, _bridge.Snap, _domForm) == 0 && !_topLayerLeft)
         {
             return InputOutcome.None;
         }
 
         int scratch = 0, apply = 0;
-        bool topLayerChanged = false, rebuild = false, onlyRemovals = true;
+        bool topLayerChanged = _topLayerLeft, rebuild = false, onlyRemovals = true;
+        _topLayerLeft = false;
         for (int i = 0; i < _domForm.Count; i++)
         {
             FormStateChange c = _domForm[i];
@@ -310,7 +348,9 @@ public sealed partial class InteractivePage
                         topLayerChanged |= NoteTopLayer(c.Element, InTopLayer(c.Element));
                         if (c.Kind == FormStateKind.Modal)
                         {
-                            topLayerChanged |= NoteModal(c.Element, c.Value == true);
+                            // What the document says now: a change taken before the element was removed is out of date.
+                            topLayerChanged |= NoteModal(c.Element, _bridge.Snap.ToMutable(c.Element) is { IsNull: false } held
+                                && _bridge.Doc.GetFormState(held, FormStateKind.Modal) == true);
                         }
                     }
 
@@ -334,7 +374,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (scratch == 0 && apply == 0 && !rebuild)
+        if (scratch == 0 && apply == 0 && !rebuild && !topLayerChanged)
         {
             return InputOutcome.None;
         }

@@ -21,7 +21,74 @@ internal sealed class FormStateFeed
     private readonly ConditionalWeakTable<InteractivePage, List<Entry>> _inboxes = new();
     private readonly List<FormStateChange> _taken = [];
 
-    private static FormStateFeed Make(MutableDocument doc) => new();
+    // What a removal took out of the top layer since each page last looked.
+    private readonly ConditionalWeakTable<InteractivePage, List<MutableNode>> _left = new();
+
+    private static FormStateFeed Make(MutableDocument doc)
+    {
+        var feed = new FormStateFeed();
+        doc.AddMutationHooks(new TopLayerRemoval(doc, feed));
+        return feed;
+    }
+
+    // HTML, the removing steps of dialog and of popover: an element that leaves its parent, itself or inside the subtree that is removed,
+    // leaves the top layer, its modal flag is cleared and a showing popover hides. They run in the middle of the edit, so an element put
+    // back in the same batch, or elsewhere, comes back as neither, while a state-preserving move runs no removing steps.
+    private sealed class TopLayerRemoval(MutableDocument doc, FormStateFeed feed) : MutationHooks
+    {
+        public override void RemovingSteps(MutableNode removed, MutableNode oldParent)
+        {
+            if (removed.Kind != NodeKind.Element)
+            {
+                return;
+            }
+
+            bool modal = doc.GetFormState(removed, FormStateKind.Modal) is not null;
+            bool popover = doc.GetFormState(removed, FormStateKind.PopoverOpen) is not null;
+            if (modal)
+            {
+                doc.SetFormState(removed, FormStateKind.Modal, null);
+            }
+
+            if (popover)
+            {
+                doc.SetFormState(removed, FormStateKind.PopoverOpen, null);
+            }
+
+            // The document hands out changes only for elements of the snapshot, so the pages are told here.
+            if (modal || popover)
+            {
+                feed.NoteLeft(removed);
+            }
+        }
+    }
+
+    private void NoteLeft(MutableNode element)
+    {
+        lock (this)
+        {
+            foreach (WeakReference<InteractivePage> w in _pages)
+            {
+                if (w.TryGetTarget(out InteractivePage? p) && _left.TryGetValue(p, out List<MutableNode>? left))
+                {
+                    left.Add(element);
+                }
+            }
+        }
+    }
+
+    /// <summary>Moves the elements removals took out of the top layer since the page's last call into <paramref name="into"/>.</summary>
+    internal void TakeLeft(InteractivePage page, List<MutableNode> into)
+    {
+        lock (this)
+        {
+            if (_left.TryGetValue(page, out List<MutableNode>? left) && left.Count > 0)
+            {
+                into.AddRange(left);
+                left.Clear();
+            }
+        }
+    }
 
     /// <summary>The feed of a document, made on first use. It lives as long as the document.</summary>
     internal static FormStateFeed For(MutableDocument doc) => Feeds.GetValue(doc, static d => Make(d));
@@ -38,6 +105,7 @@ internal sealed class FormStateFeed
             _pages.Add(new WeakReference<InteractivePage>(page));
             var box = new List<Entry>();
             _inboxes.AddOrUpdate(page, box);
+            _left.AddOrUpdate(page, []);
             FormStateOverrides held = doc.GetFormStateOverrides(snapshot);
             if (held.IsEmpty)
             {
@@ -83,6 +151,7 @@ internal sealed class FormStateFeed
         lock (this)
         {
             _inboxes.Remove(page);
+            _left.Remove(page);
             for (int i = _pages.Count - 1; i >= 0; i--)
             {
                 if (!_pages[i].TryGetTarget(out InteractivePage? p) || ReferenceEquals(p, page))
