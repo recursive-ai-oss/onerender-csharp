@@ -8,6 +8,10 @@ namespace OneRender.Text;
 /// hyphenators for American and British English and two dozen other languages (<see cref="PatternHyphenator.BuiltIn"/>); a host supplies
 /// others through <see cref="TextFontProvider.Hyphenator"/>.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IHyphenator
 {
     /// <summary>Finds the hyphenation points of one word.</summary>

@@ -184,6 +184,10 @@ public readonly struct InlineLayoutResult
 /// Block layout owns everything outside: the container's own size and position, margin collapsing, and the stack of block
 /// siblings. Implementations must not allocate on the steady-state path and must be deterministic.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IInlineLayout
 {
     /// <summary>

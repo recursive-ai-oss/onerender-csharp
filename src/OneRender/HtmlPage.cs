@@ -193,6 +193,9 @@ public sealed class HtmlPageOptions
     /// </summary>
     public double? AnimationTime { get; init; }
 
+    // Tests lower it: reaching the real limit takes hundreds of megabytes.
+    internal int KeyframeBlockLimit { get; init; } = Animation.AnimationController.MaxKeyframeBlocksHeld;
+
     // The same options with the document's own base address (HTML Standard, the base element) and image lookups that resolve against it.
     internal HtmlPageOptions WithBase(string baseUrl, IImageSource? images, IResourceResolver? replaced) => new(Fonts)
     {
@@ -679,7 +682,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             Animation.AnimationController? motion = null;
             if (animate || options.AnimationTime.HasValue)
             {
-                motion = new Animation.AnimationController();
+                motion = new Animation.AnimationController { KeyframeBlockLimit = options.KeyframeBlockLimit };
             }
 
             // Animations and transitions begin at the clock's start; a page rendered once at a later time is that far into them.

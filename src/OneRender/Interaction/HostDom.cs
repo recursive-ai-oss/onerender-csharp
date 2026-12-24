@@ -687,48 +687,96 @@ internal sealed class HostDom
 
     private MutableNode FirstTextIn(MutableNode n)
     {
-        for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+        // A loop, not recursion: inline elements can nest as deep as the document.
+        MutableNode up = n, c = n.FirstChild;
+        while (true)
         {
+            if (c.IsNull)
+            {
+                if (up.Equals(n))
+                {
+                    return default;
+                }
+
+                c = up.NextSibling;
+                up = up.Parent;
+                continue;
+            }
+
             if (IsText(c) && c.Data.Length > 0)
             {
                 return c;
             }
 
-            if (IsElement(c) && !IsBlock(c) && !IsBr(c) && FirstTextIn(c) is { IsNull: false } t)
-            {
-                return t;
-            }
-
             if (IsBr(c) || IsBlock(c))
             {
-                return default;
-            }
-        }
+                // Ends the search of this element only; the search goes on after it.
+                if (up.Equals(n))
+                {
+                    return default;
+                }
 
-        return default;
+                c = up.NextSibling;
+                up = up.Parent;
+                continue;
+            }
+
+            if (IsElement(c))
+            {
+                up = c;
+                c = c.FirstChild;
+                continue;
+            }
+
+            c = c.NextSibling;
+        }
     }
 
     private MutableNode LastTextIn(MutableNode n)
     {
-        for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+        // A loop, not recursion: inline elements can nest as deep as the document.
+        MutableNode up = n, c = n.LastChild;
+        while (true)
         {
+            if (c.IsNull)
+            {
+                if (up.Equals(n))
+                {
+                    return default;
+                }
+
+                c = up.PreviousSibling;
+                up = up.Parent;
+                continue;
+            }
+
             if (IsText(c) && c.Data.Length > 0)
             {
                 return c;
             }
 
-            if (IsElement(c) && !IsBlock(c) && !IsBr(c) && LastTextIn(c) is { IsNull: false } t)
-            {
-                return t;
-            }
-
             if (IsBr(c) || IsBlock(c))
             {
-                return default;
-            }
-        }
+                // Ends the search of this element only; the search goes on after it.
+                if (up.Equals(n))
+                {
+                    return default;
+                }
 
-        return default;
+                c = up.PreviousSibling;
+                up = up.Parent;
+                continue;
+            }
+
+            if (IsElement(c))
+            {
+                up = c;
+                c = c.LastChild;
+                continue;
+            }
+
+            c = c.PreviousSibling;
+        }
     }
 
     private static bool IsSpace(char c) => c is ' ' or '\u00A0';
@@ -1001,8 +1049,21 @@ internal sealed class HostDom
 
     private static bool HasContent(MutableNode n)
     {
-        for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+        MutableNode up = n, c = n.FirstChild;
+        while (true)
         {
+            if (c.IsNull)
+            {
+                if (up.Equals(n))
+                {
+                    return false;
+                }
+
+                c = up.NextSibling;
+                up = up.Parent;
+                continue;
+            }
+
             if (IsText(c))
             {
                 if (c.Data.Length > 0)
@@ -1010,13 +1071,20 @@ internal sealed class HostDom
                     return true;
                 }
             }
-            else if (IsElement(c) && (IsBr(c) || IsAtomic(c) || HasContent(c)))
+            else if (IsElement(c))
             {
-                return true;
-            }
-        }
+                if (IsBr(c) || IsAtomic(c))
+                {
+                    return true;
+                }
 
-        return false;
+                up = c;
+                c = c.FirstChild;
+                continue;
+            }
+
+            c = c.NextSibling;
+        }
     }
 
     // ------------------------------------------------------------------ deleting
