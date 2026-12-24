@@ -1263,6 +1263,34 @@ public sealed partial class StyledTree
         return Styles.Derive(style, in v);
     }
 
+    // Whether the builder's declarations in force for the node give the property a value of its own.
+    internal bool BuilderDeclares(int n, PropertyId id)
+    {
+        byte st = _states[n];
+        ValueOrigin origin = ValueOrigin.Unset;
+        if ((st & (byte)ElementStates.Active) != 0 && _activeDecl?[n] is { } active)
+        {
+            origin = active.Get(id, out _);
+        }
+
+        if (origin == ValueOrigin.Unset && (st & (byte)ElementStates.Hover) != 0 && _hoverDecl?[n] is { } hover)
+        {
+            origin = hover.Get(id, out _);
+        }
+
+        if (origin == ValueOrigin.Unset && (st & (byte)ElementStates.Focus) != 0 && _focusDecl?[n] is { } focus)
+        {
+            origin = focus.Get(id, out _);
+        }
+
+        if (origin == ValueOrigin.Unset && _decl[n] is { } decl)
+        {
+            origin = decl.Get(id, out _);
+        }
+
+        return origin is ValueOrigin.Specified or ValueOrigin.Initial;
+    }
+
     private StyleId ComputeBuilderLayers(int n, StyleId parentStyle)
     {
         int p = _parent[n];

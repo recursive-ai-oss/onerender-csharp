@@ -1036,6 +1036,7 @@ public sealed partial class HtmlFrontEnd
         if (box >= 0)
         {
             _backdropOwners[box] = idx;
+            _tree.SetComputedSource(box, new StyleSource(styles).GetPseudoStyle(element, PseudoElementKind.Backdrop)); // what it declares itself
         }
     }
 
