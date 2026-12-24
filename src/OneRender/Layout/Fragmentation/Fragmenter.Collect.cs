@@ -56,6 +56,9 @@ internal sealed partial class Fragmenter
         /// <summary>Inside a table row whose cells hold nothing but blocks and lines that grow with their content (see <see cref="PlainContent"/>).</summary>
         public bool PlainRow;
 
+        /// <summary>In a table or row group: how far down the cells of the rows walked so far reach.</summary>
+        public double SpanReach;
+
         /// <summary>The strip offset of the bottom of the table row this walk is inside (see <see cref="RowUp"/>).</summary>
         public double RowBottom;
 
@@ -541,7 +544,7 @@ internal sealed partial class Fragmenter
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
             w.AvoidUp = parent.AvoidUp || AvoidInside(v.BreakInside);
             w.RowUp = parent.RowUp || box.Context == FormattingContext.TableRow;
-            w.PlainRow = box.Context == FormattingContext.TableRow ? PlainContent(frag) : parent.PlainRow;
+            w.PlainRow = box.Context == FormattingContext.TableRow ? PlainContent(frag) && !SpannedFromAbove(frag) : parent.PlainRow;
             w.RowBottom = box.Context == FormattingContext.TableRow ? top + bb.Height : parent.RowBottom;
             w.RowH = box.Context == FormattingContext.TableRow ? bb.Height : parent.RowH;
             w.CloneTop = parent.CloneTop + (clone ? border.Top + pad.Top : 0);
@@ -689,6 +692,21 @@ internal sealed partial class Fragmenter
     }
 
     private readonly List<int> _plainStack = [];
+
+    // Whether a cell of an earlier row reaches into this one, and notes how far this row's own cells reach for the rows after it.
+    // The row's parent is the walk on top of the stack. A cell spans rows of its own group only.
+    private bool SpannedFromAbove(int row)
+    {
+        ref Walk group = ref _walk[_wsp - 1];
+        double top = _t.BorderBoxOf(row).Y;
+        bool spanned = group.SpanReach > top + Eps;
+        for (int cell = _t.FirstChildOf(row); cell >= 0; cell = _t.NextSiblingOf(cell))
+        {
+            group.SpanReach = Math.Max(group.SpanReach, top + _t.BorderBoxOf(cell).Bottom);
+        }
+
+        return spanned;
+    }
 
     // Whether every break inside the row can be found among its lines and blocks. Only then may a cut be refused because a
     // neighbouring cell has content there: a float, a positioned or clipped box, a replaced element or a box of a set height may be
