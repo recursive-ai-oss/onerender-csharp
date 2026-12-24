@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.
 - A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
 - A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
 - `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
