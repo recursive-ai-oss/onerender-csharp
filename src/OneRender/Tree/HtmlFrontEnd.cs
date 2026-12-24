@@ -848,6 +848,12 @@ public sealed partial class HtmlFrontEnd
 
         if (replaced != ReplacedKind.None)
         {
+            // CSS Position 4 §3: a replaced element in the top layer (a full screen video, a modal image) has a ::backdrop like any other.
+            if (!_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+            {
+                AddBackdrop(styles, element, idx, parentIdx);
+            }
+
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
             {
                 _ = NextListOrdinal(element, parentIdx); // a replaced list item has no marker but still counts (CSS Lists 3 section 4.4.1)

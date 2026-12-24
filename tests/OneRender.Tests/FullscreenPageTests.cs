@@ -190,6 +190,38 @@ public class FullscreenPageTests
         Assert.True(CanFocus(md, p, "mi"));
     }
 
+    [Theory]
+    [InlineData("<div id=v></div>")]
+    [InlineData("<canvas id=v></canvas>")]
+    [InlineData("<video id=v></video>")]
+    [InlineData("<img id=v>")]
+    [InlineData("<input id=v type=image>")]
+    [InlineData("<iframe id=v></iframe>")]
+    [InlineData("<object id=v></object>")]
+    [InlineData("<embed id=v src=movie.bin type=video/x-none>")]
+    [InlineData("<svg id=v></svg>")]
+    public void TheBackdropOfAnyFullscreenElementHidesThePage(string element)
+    {
+        (MutableDocument md, InteractivePage p) = Open("<!DOCTYPE html><html><body style='margin:0;background:red'>" + element +
+            "<div style='width:400px;height:400px;background:lime'></div></body></html>");
+
+        Enter(md, p, "v");
+        Assert.Equal(((byte)0, (byte)0, (byte)0), At(Pixels(p), 20, 299));
+
+        Leave(md, p, "v");
+        Assert.Equal(((byte)0, (byte)255, (byte)0), At(Pixels(p), 20, 299));
+    }
+
+    [Fact]
+    public void TheBackdropOfAModalDialogCoversReplacedContent()
+    {
+        (MutableDocument md, InteractivePage p) = Open("<!DOCTYPE html><html><head><style>::backdrop{background:black}</style></head><body style='margin:0'>" +
+            "<canvas style='width:300px;height:300px;background:lime'></canvas><dialog id=m>d</dialog></body></html>");
+
+        p.ShowModal(p.NodeOf(Find(md, "m")));
+        Assert.Equal(((byte)0, (byte)0, (byte)0), At(Pixels(p), 20, 20));
+    }
+
     [Fact]
     public void TheRootElementMatchesAndBlocksNothing()
     {
