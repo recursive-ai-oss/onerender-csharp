@@ -506,6 +506,26 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Reads the rules again, keeping the faces of those that did not change, and returns the families whose faces did.
+    private HashSet<string> ReplaceFontFaces(DocumentStyles after, CancellationToken cancellationToken)
+    {
+        FontCatalog catalog = Options.Fonts.Catalog;
+        IFontResourceResolver? saved = catalog.Resolver;
+        if (Options.StylesheetBytes is { } bytes)
+        {
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+        }
+
+        try
+        {
+            return catalog.ReplaceFontFaces(c => AddFontFaces(after, c, after.Context.Media, cancellationToken));
+        }
+        finally
+        {
+            catalog.Resolver = saved;
+        }
+    }
+
     private void ReloadFontFaces(DocumentStyles after, CancellationToken cancellationToken)
     {
         Func<string, byte[]?>? bytes = Options.StylesheetBytes;
@@ -514,7 +534,7 @@ public sealed partial class HtmlPage
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl);
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
         }
 
         try

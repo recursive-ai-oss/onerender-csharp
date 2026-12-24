@@ -59,8 +59,8 @@ The style computer asks the font provider for that face's metrics once per compu
 `font-weight`, `font-style` and `font-stretch` are known, and resolves `ex` (x-height), `ch` (advance of "0") and `ic` (advance of
 U+6C34) from them (CSS Values 4 §6.1.1). Where the face lacks the measure, the spec's fallbacks apply: 0.5 em for `ex` and `ch`, 1 em
 for `ic`. `font-size` itself is computed in the parent's font, so its `ex` and `ch` use the parent's face. The font set must be
-complete before styles are computed (the page registers `@font-face` rules first); cached styles keep the numbers they were
-computed with. A page built without a font provider uses the fallbacks.
+complete before styles are computed (the page registers `@font-face` rules first); when faces change later, every style is
+computed again. A page built without a font provider uses the fallbacks.
 
 `rex`, `rcap`, `rch` and `ric` (CSS Values 4 §6.1.2) use the root element's font, not the element's: after the root's style is computed
 its face gives the four ratios, which every later style receives (`LengthContext.RootExRatio`, `RootCapRatio`, `RootChRatio`,
@@ -98,6 +98,10 @@ character needs them. A face outside its `unicode-range` is skipped for that cha
 exceptions.
 
 **In a document.** `HtmlPage.Create` removes the `@font-face` faces left by an earlier document from the provider's catalog, then walks the document's style sheets (top level, `@media`, `@supports` and `@layer` blocks that apply) and adds every rule. Font files are fetched through the page's `StylesheetBytes` lookup, the same host callback as style sheets, so a relative `src` resolves against the sheet's address. `HtmlRender`, `HtmlRenderSeam` and the WPT runner get this through `HtmlPage`. Faces load lazily during layout, so a font that first appears in a later incremental change is not loaded by it.
+
+**A change to the rules.** When a script adds, edits or removes rules, the faces of the rules that did not change are kept, loaded files and all. The text set in a family whose faces changed is laid out and painted again; other layout is kept. A family that stands behind every list (a registered family or a generic default) reaches all text.
+
+**A file that is not there yet.** When the lookup returns null, the host may answer true from `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`): the face then has the status loading, its remaining sources wait with it, and text is set in the next family of the list. `InteractivePage.FontArrived` asks every waiting face again.
 
 `FontLoader.Load(bytes, limits)` reads TrueType/OpenType, WOFF (zlib) and WOFF2 (Brotli, with the glyf/loca and hmtx
 transforms). `FontLimits` bounds input size (32 MiB), decoded size (64 MiB) and table count (256) before anything is

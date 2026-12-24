@@ -13,6 +13,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An `@font-face` rule that comes, changes or goes for a family in use no longer builds the page again: only the text set in that family is laid out and painted again, and faces whose rules did not change keep their loaded files. An inline SVG without text of its own no longer forces a build.
 - A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
 - The bubble of an invalid field and `GetValidationMessage` say what is wrong, as Chrome words it (the fault in an e-mail address, date and time limits, the nearest valid values of a step), and a host can give its own text with `IFormHost.ValidationMessage`. `validationMessage` no longer appends the `title` to a pattern mismatch; the bubble shows it on a second line.
 - A date, month, week or date-and-time popup of an empty field opens on today (the host's `IFormHost.Now`) instead of January 1970, stays inside `min` and `max`, greys what they exclude, and Enter takes the highlighted entry; time popups mark the current time.
@@ -30,6 +31,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
 - Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
 - An image that was not yet fetched and turns out missing shows as a broken image, and a broken image whose address changes no longer paints the picture at the old one.
+
+### Added
+
+- A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
 ## [1.13.0] - 2026-12-24
 

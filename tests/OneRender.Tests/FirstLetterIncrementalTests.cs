@@ -150,7 +150,7 @@ public class FirstLetterIncrementalTests
         Add("@font-face{font-family:Nobody;src:local('Liberation Mono')}");
         Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         Add("#tail{font-family:Other}@font-face{font-family:Other;src:local('Liberation Mono')}");
-        Assert.Equal("font rules", p.LastMutationRebuildReason);
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
         Add("#f{color:#00c}");
         Add("#tail::first-letter{font-size:40px}");
         Assert.Equal("first line or letter", p.LastMutationRebuildReason);

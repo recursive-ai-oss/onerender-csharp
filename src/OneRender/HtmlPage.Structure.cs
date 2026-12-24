@@ -609,10 +609,33 @@ public sealed partial class HtmlPage
         if (_changedFontRules is { } fontRules)
         {
             _changedFontRules = null;
-            if (UsesChangedFont(st, fontRules))
+            if (UsesChangedFont(st, fontRules) || HasSvgText(st))
             {
                 return Fail("font rules");
             }
+        }
+
+        if (_fontChange is { } fonts)
+        {
+            _fontChange = null;
+            if (fonts.Families.Count > 0)
+            {
+                if (HasSvgText(st))
+                {
+                    return Fail("font rules");
+                }
+
+                // Split text is not patched: the blocks that have a first line or letter are made again.
+                for (int i = 0; st.HasLineSplit && i < st.Capacity; i++)
+                {
+                    if (!st.IsFreeSlot(i) && Options.Fonts.Catalog.MayUse(st.Styles[st.StyleOf(i)].FontFamily, fonts.Families))
+                    {
+                        AddLineRoot(st, i, lineRoots);
+                    }
+                }
+            }
+
+            _updater.ChangeFonts(fonts.Families, fonts.VersionBefore);
         }
 
         if (_front.TakeGeneratedStale())
