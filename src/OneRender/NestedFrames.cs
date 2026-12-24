@@ -445,6 +445,7 @@ internal sealed class NestedFrames
             AnimationTime = parent.AnimationTime,
             SvgGeometry = parent.SvgGeometry,
             FrameDepth = _depth + 1,
+            HostRunsFrames = parent.HostRunsFrames,
         };
         if (!string.IsNullOrEmpty(fragment))
         {

@@ -82,6 +82,13 @@ public sealed class HtmlPageOptions
     /// <c>IResourceResolver.TryGetDocument</c>; null (the default) for none. Nested documents the engine makes itself do not ask it.</summary>
     public IFrameHost? FrameHost { get; init; }
 
+    // True with a frame host, and in the documents the engine makes inside such a page, which do not ask the frame host themselves.
+    internal bool HostRunsFrames
+    {
+        get => field || FrameHost is not null;
+        init;
+    }
+
     internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
 
     /// <summary>
@@ -230,6 +237,16 @@ public sealed class HtmlPageOptions
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
         FormTheme = FormTheme,
+        FrameDepth = FrameDepth,
+        FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
+        ScriptingEnabled = ScriptingEnabled,
+        HostRunsScripts = HostRunsScripts,
+        MediaWidth = MediaWidth,
+        MediaHeight = MediaHeight,
+        BuildAgainForContainers = BuildAgainForContainers,
+        ResizeHandles = ResizeHandles,
+        KeyframeBlockLimit = KeyframeBlockLimit,
     };
 
     // The same options with other env() values.
@@ -261,6 +278,7 @@ public sealed class HtmlPageOptions
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -293,6 +311,7 @@ public sealed class HtmlPageOptions
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
     };
 }
 
@@ -770,7 +789,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.ForcedColors = options.ForcedColors;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
-        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), DocumentAddress = options.BaseUrl, PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
+        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), DocumentAddress = options.BaseUrl, HostRunsFrames = options.HostRunsFrames, PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
         var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, HostRunsScripts = options.HostRunsScripts, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
         front.BuildFor(styles, document, cancellationToken);
 

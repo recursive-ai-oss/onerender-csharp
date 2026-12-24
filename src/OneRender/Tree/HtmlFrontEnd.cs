@@ -831,10 +831,11 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        bool refused = replaced == ReplacedKind.Embedded && contentImage.Kind == ImageSourceKind.None && IsRefused(element, tag);
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 } && (HasFallbackContent(element) || HasScrollButtonRule(styles, element)))
+            && (refused || element.GetAttribute("data") is not { Length: > 0 }) && (HasFallbackContent(element) || HasScrollButtonRule(styles, element)))
         {
-            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
+            // HTML Standard section 4.8.7: an object with no resource, or one the host refuses, shows its fallback content, as an element of its own. With no fallback
             // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
@@ -893,8 +894,11 @@ public sealed partial class HtmlFrontEnd
                 return idx;
             }
 
-            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
-            _tree.SetDefaultNaturalSize(idx, replaced, src);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default)
+                : refused ? default : ImageSourceOf(element, replaced);
+            // The address of a frame the host runs stays on the node, for a document the frame host leaves to the engine, but no lookup is made.
+            bool hostsDocument = _tree.HostRunsFrames && contentImage.Kind == ImageSourceKind.None && tag.Equals("iframe", StringComparison.Ordinal);
+            _tree.SetDefaultNaturalSize(idx, replaced, src, askHost: !refused && !hostsDocument);
             if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
             {
                 // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
@@ -1688,6 +1692,21 @@ public sealed partial class HtmlFrontEnd
 
         _source.Reset(cs, inheritUndeclared);
         return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
+    }
+
+    // Whether the host forbids what an iframe, object or embed element names (AllowsEmbeddedResource). Nothing is looked up for a refused
+    // address. An image source that is also the resolver is asked once.
+    private bool IsRefused(Node element, string tag)
+    {
+        IResourceResolver? resolver = _tree.Resolver;
+        if ((Images is null && resolver is null) || element.Namespace != ElementNamespace.Html
+            || element.GetAttribute(tag.Equals("object", StringComparison.Ordinal) ? "data" : "src") is not { Length: > 0 } address)
+        {
+            return false;
+        }
+
+        return (Images is not null && !Images.AllowsEmbeddedResource(element, address))
+            || (resolver is not null && !ReferenceEquals(resolver, Images) && !resolver.AllowsEmbeddedResource(element, address));
     }
 
     private static ReadOnlySpan<char> SourceAttribute(Node element, ReplacedKind kind)

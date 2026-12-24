@@ -45,6 +45,13 @@ internal sealed class DocumentHostLookups(string? baseUrl, IImageSource? images,
         return true;
     }
 
+    public bool AllowsEmbeddedResource(Node element, string address)
+    {
+        string absolute = Resolve(address);
+        return (images is null || images.AllowsEmbeddedResource(element, absolute))
+            && (resolver is null || ReferenceEquals(resolver, images) || resolver.AllowsEmbeddedResource(element, absolute));
+    }
+
     public bool TryGetCanvas(Node element, out ImageInfo image)
     {
         image = default;

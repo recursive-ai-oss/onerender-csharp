@@ -59,6 +59,24 @@ public interface IImageSource
     }
 
     /// <summary>
+    /// Asks whether an <c>iframe</c>, <c>object</c> or <c>embed</c> element may use the resource it names, so that a host can apply its own
+    /// rules (a content security policy, a sandbox). Asked when the element's box is made with a non-empty <c>src</c> (<c>data</c> for an
+    /// <c>object</c>), and again when the address changes or the box is made again, not at every paint; an <c>iframe</c>'s <c>srcdoc</c>
+    /// has no address and is not asked about. The same member of <see cref="Tree.IResourceResolver"/> is asked too, and either can refuse.
+    /// When refused, the engine makes no image or document lookup with that address for the element and shows nothing of it; an
+    /// <c>object</c> shows its fallback content. A host's frame host (<see cref="HtmlPageOptions.FrameHost"/>) is still asked for the
+    /// element. With a frame host set, the address of an <c>iframe</c> is never looked up as a picture, whatever the answer.
+    /// </summary>
+    /// <remarks>
+    /// Called while the page is built or restyled: it must answer at once and must not run script or change the document. A class that
+    /// wraps another image source must forward this member; the default would answer true in its place.
+    /// </remarks>
+    /// <param name="element">The element, of the page's document or of a document nested in it.</param>
+    /// <param name="address">The attribute's value; made absolute in a nested document or one with a <c>base</c> element.</param>
+    /// <returns>True (the default) to let the element use the address.</returns>
+    bool AllowsEmbeddedResource(Node element, string address) => true;
+
+    /// <summary>
     /// Supplies the bitmap of a <c>canvas</c> element (HTML §4.12.5) or the current frame of a <c>video</c> element (HTML §4.8.9). Asked when the
     /// page is built; for a canvas only while scripting is enabled. A video's frame is drawn instead of its poster, with the element's
     /// <c>object-fit</c> (<c>contain</c> by default) and <c>object-position</c>, and the <see cref="ImageInfo.Width"/> and
