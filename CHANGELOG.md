@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
 - A `position: fixed` box inside a stacking context that lies in a clipping ancestor is no longer painted and hit under that context's own background: a consent dialog stood behind its own backdrop. It keeps the z-order of the context it is in.
 - Emoji and other colour glyphs under two or more text shadows no longer make the paint throw "Item id ... is used twice in one list". The engine's own paints no longer throw for a duplicate id at all: the later item takes a free one, and the list is painted in full again next time.
 - An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
