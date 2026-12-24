@@ -563,7 +563,10 @@ public sealed partial class InteractivePage
             _submitInvalid = false;
         }
 
-        _labelFocus = label ? control : default;
+        // The control the label names when the click has been through its listeners, which may change it, is known only when OneHtml forwards
+        // the click (FocusLabeledControl).
+        _labelClicked = label ? _bridge.ToMutable(activation) : default;
+        _labelForwarded = default;
         bool notCanceled;
         try
         {
@@ -571,7 +574,7 @@ public sealed partial class InteractivePage
         }
         finally
         {
-            _labelFocus = default;
+            _labelClicked = default;
             _clickBlocked = default;
         }
 
@@ -582,10 +585,12 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if (label && !control.IsNull)
+        MutableNode labeled = _labelForwarded;
+        _labelForwarded = default;
+        if (label && !labeled.IsNull)
         {
             // The click a label forwards opens what a click on a file or color input opens.
-            Node forwarded = Renode(control);
+            Node forwarded = _bridge.Snap.Contains(labeled) ? _bridge.ToNode(labeled) : default;
             if (!forwarded.IsNull && (IsFileInput(forwarded) || IsColorInput(forwarded)))
             {
                 outcome |= PickerActivation(forwarded, click, ct);
@@ -608,13 +613,39 @@ public sealed partial class InteractivePage
 
     private InputOutcome _dcOutcome;
     private CancellationToken _dcToken;
-    private Node _labelFocus;
+    private MutableNode _labelClicked;
+    private MutableNode _labelForwarded;
     private bool _submitRequested;
     private bool _submitInvalid;
     private bool _clickGuardAdded;
     private RecursiveAI.OneHtml.Events.ListenerToken _clickGuard;
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
+
+    // HTML §4.10.4: a click on a label focuses its labeled control, when that is focusable, before the control is clicked. OneHtml says which
+    // control that is once the label's listeners have run.
+    internal void FocusLabeledControl(MutableNode label, MutableNode control)
+    {
+        if (_labelClicked.IsNull || label != _labelClicked)
+        {
+            return;
+        }
+
+        _labelClicked = default;
+        _labelForwarded = control;
+        Node n = _bridge.ToNode(control);
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        // A control the listeners have just named has not been made ready for the click yet.
+        PrepareActivation(n, isLabel: true);
+        if (IsFocusableNode(n))
+        {
+            _dcOutcome |= SetFocus(n, FocusReason.PointingDevice, scroll: false);
+        }
+    }
 
     // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
     // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
@@ -692,18 +723,6 @@ public sealed partial class InteractivePage
     {
         public override object? LegacyPreActivation(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e)
         {
-            Node n = page._bridge.ToNode(element);
-            if (!n.IsNull && !page._labelFocus.IsNull && n.Equals(page._labelFocus))
-            {
-                // HTML §4.10.4: activating a label focuses a focusable control before it is clicked.
-                if (page.IsFocusableNode(n))
-                {
-                    page._dcOutcome |= page.SetFocus(n, FocusReason.PointingDevice, scroll: false);
-                }
-
-                page._labelFocus = default;
-            }
-
             page.MirrorChecked(element);
             return null;
         }

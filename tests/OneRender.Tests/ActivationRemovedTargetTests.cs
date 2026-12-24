@@ -69,6 +69,26 @@ public class ActivationRemovedTargetTests
         MutableDocument.Parse(Ix.Head + Body + "</body></html>"),
         new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 600 });
 
+    [Theory]
+    [InlineData("a")]
+    [InlineData("nothing")]
+    public void TheControlALabelNamesAfterItsListenersIsFocusedAndClicked(string named)
+    {
+        InteractivePage p = InteractivePage.Create(
+            MutableDocument.Parse(Ix.Head + "<label id=l for=" + named + ">l</label><input type=checkbox id=a><input type=checkbox id=b></body></html>"),
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        Node label = Ix.Id(p, "l");
+        Node b = Ix.Id(p, "b");
+        MutableNode renamed = p.MutableNodeOf(label);
+        p.Events.AddEventListener(EventTarget.Of(label), "click", _ => renamed.SetAttribute("for", "b"));
+
+        p.Click(label, 0);
+
+        Assert.Equal("b", Ix.IdOf(p.FocusedElement));
+        Assert.True(p.IsChecked(Ix.Id(p, "b")));
+        Assert.False(p.IsChecked(Ix.Id(p, "a")));
+    }
+
     [Fact]
     public void ALabelThatNamesNoControlTakesAClick()
     {
