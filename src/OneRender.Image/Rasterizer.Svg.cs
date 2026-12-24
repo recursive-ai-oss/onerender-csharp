@@ -1,5 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Text;
 using OneImage.Svg;
 using RecursiveAI.OneHtml.Css;
@@ -291,20 +293,32 @@ internal sealed partial class Rasterizer
                 return;
             }
 
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
-            byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
-            byte[] raw = new byte[px.Length * 4];
-            for (int i = 0; i < px.Length; i++)
+            // An icon is drawn again for every strip of a scroll and every repaint: its pixels are kept. They follow from the markup, the size
+            // and the colour alone, except for text (the fonts are the call's) and for what was cut down to fit the work allowed.
+            bool keep = pw * ph <= SvgTiles.MaxPixels && ReferenceEquals(fitted, markup) && !markup.Contains("<text", StringComparison.Ordinal);
+            var key = new SvgTiles.Key(dst.Width, dst.Height, (int)pw, (int)ph, it.SvgColor);
+            if (!keep || !SvgTiles.TryGet(markup, key, out RgbaImage? img))
             {
-                raw[i * 4] = px[i].R;
-                raw[(i * 4) + 1] = px[i].G;
-                raw[(i * 4) + 2] = px[i].B;
-                raw[(i * 4) + 3] = px[i].A;
+                string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
+                byte[] bytes = Encoding.UTF8.GetBytes(sized);
+                OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+                Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
+                byte[] raw = new byte[px.Length * 4];
+                for (int i = 0; i < px.Length; i++)
+                {
+                    raw[i * 4] = px[i].R;
+                    raw[(i * 4) + 1] = px[i].G;
+                    raw[(i * 4) + 2] = px[i].B;
+                    raw[(i * 4) + 3] = px[i].A;
+                }
+
+                img = new RgbaImage((int)pw, (int)ph, raw);
+                if (keep)
+                {
+                    SvgTiles.Add(markup, key, img);
+                }
             }
 
-            var img = new RgbaImage((int)pw, (int)ph, raw);
             float kx = dst.Width / pw, ky = dst.Height / ph;
             var toLocal = new Matrix3x2(kx, 0, 0, ky, dst.X, dst.Y);
             OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, toLocal * _ctm, true);
@@ -317,6 +331,61 @@ internal sealed partial class Rasterizer
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
         {
             _diagnostics?.Add(DiagnosticKind.InvalidValue, "inline svg: the document could not be rendered (" + ex.GetType().Name + ")");
+        }
+    }
+}
+
+// The pixels of small inline SVG images, shared by all drawings and threads. An entry goes with the markup string it was drawn from (the list
+// or document holding it); past the budget everything is dropped and drawn again when next needed.
+internal static class SvgTiles
+{
+    public const int MaxPixels = 128 * 128;
+    private const long Budget = 8 << 20;
+    private const int PerMarkup = 8;
+
+    public readonly record struct Key(float Width, float Height, int PixelWidth, int PixelHeight, PaintColor Color);
+
+    private static readonly ConditionalWeakTable<string, List<(Key Key, RgbaImage Image)>> s_tiles = [];
+    private static readonly Lock s_gate = new();
+    private static long s_bytes;
+
+    public static bool TryGet(string markup, in Key key, [NotNullWhen(true)] out RgbaImage? image)
+    {
+        lock (s_gate)
+        {
+            if (s_tiles.TryGetValue(markup, out var list))
+            {
+                foreach ((Key k, RgbaImage kept) in list)
+                {
+                    if (k == key)
+                    {
+                        image = kept;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        image = null;
+        return false;
+    }
+
+    public static void Add(string markup, in Key key, RgbaImage image)
+    {
+        lock (s_gate)
+        {
+            if (s_bytes + image.Pixels.Length > Budget)
+            {
+                s_tiles.Clear();
+                s_bytes = 0;
+            }
+
+            var list = s_tiles.GetValue(markup, static _ => []);
+            if (list.Count < PerMarkup)
+            {
+                list.Add((key, image));
+                s_bytes += image.Pixels.Length;
+            }
         }
     }
 }

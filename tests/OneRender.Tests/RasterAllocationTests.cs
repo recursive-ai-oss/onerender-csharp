@@ -48,4 +48,44 @@ public class RasterAllocationTests
         // The surface is 7.7 MB and the region 600 KB; what is left is the small objects of drawing the items.
         Assert.True(least < 400_000, $"{least} B");
     }
+
+    [Theory]
+    [InlineData("filter:blur(3px);background:#fc0")]
+    [InlineData("filter:drop-shadow(3px 4px 12px #000a);background:#fc0")]
+    [InlineData("backdrop-filter:blur(6px);background:#fff8")]
+    [InlineData("box-shadow:0 2px 8px #0008, inset 0 0 6px #f00;margin:8px")]
+    [InlineData("mask-image:linear-gradient(90deg,#000,transparent);background:#9cf")]
+    public void EffectsDrawnAgainUseTheSameBuffersAndDrawTheSame(string style)
+    {
+        var body = new StringBuilder();
+        for (int i = 0; i < 20; i++)
+        {
+            body.Append($"<div style='height:30px;{style}'>words</div>");
+        }
+
+        var fonts = FontProviders.CreateDefault();
+        var page = InteractivePage.Create(ScrollCostTests.Doc(body.ToString()), new HtmlPageOptions(fonts) { ViewportWidth = 800, ViewportHeight = 600 });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(800, 600) { Fonts = fonts, Scroll = page.Page.Scroll };
+        page.Repaint(painter, list, in options);
+
+        var strip = new RgbaImage(800, 128, new byte[800 * 128 * 4]);
+        DisplayListRasterizer.RenderWindow(list.Current, strip, 0, 64);
+        byte[] first = [.. strip.Pixels];
+        long least = long.MaxValue;
+        for (int i = 0; i < 12; i++)
+        {
+            // Another part in between, so that the buffers come back holding other pixels.
+            DisplayListRasterizer.RenderWindow(list.Current, strip, 0, 200);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            DisplayListRasterizer.RenderWindow(list.Current, strip, 0, 64);
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - start);
+        }
+
+        Assert.Equal(first, strip.Pixels);
+
+        // The layers of these effects take megabytes of working arrays when they are made anew.
+        Assert.True(least < 6_000_000, $"{least} B");
+    }
 }

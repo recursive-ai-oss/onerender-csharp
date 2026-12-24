@@ -105,6 +105,21 @@ public sealed partial class HtmlPage
     /// <summary>How many times new container sizes were taken without building the page again.</summary>
     internal int ContainerPassesInPlace { get; private set; }
 
+    // Whether an element among those changed takes another part in list numbering or counters than the page shows.
+    private static bool NumberingChanged(StyledTree st, StyleSource styles, ReadOnlySpan<int> changed)
+    {
+        foreach (int source in changed)
+        {
+            StyledNode n = st.FindBySource(source);
+            if (!n.IsNull && st.ComputedSourceOf(n.Index) is { } then && Differ(then, styles.GetStyle(styles.Document.GetNode(source)), s_numbering))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool Differ(ComputedStyle then, ComputedStyle next, string[] names)
     {
         if (ReferenceEquals(then, next))

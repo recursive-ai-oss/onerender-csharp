@@ -332,8 +332,12 @@ public sealed partial class BoxTree
         return qk == StyledNodeKind.Element && qv.Display.IsNone;
     }
 
-    // The allowed new row: its whole subtree is plain flow (blocks, inlines, text, table parts), with no float, position, transform, effect, overflow clip,
-    // list item, form control, replaced content, contents or multi-column box. Then the boxes it makes depend on nothing outside it and its paint is its own.
+    // The controls that are drawn from their own box alone: no drop-down, list, gauge or slider with parts kept beside the box.
+    private static bool PlainControl(Forms.ControlKind kind) => kind is Forms.ControlKind.None or Forms.ControlKind.TextField or Forms.ControlKind.Password
+        or Forms.ControlKind.ButtonInput or Forms.ControlKind.Checkbox or Forms.ControlKind.Radio or Forms.ControlKind.Button;
+
+    // The allowed new row: its whole subtree is plain flow (blocks, inlines, text, table parts) or laid out on its own (flex, grid, flow-root), with no float, position, transform, effect, overflow clip,
+    // list item, drop-down or gauge, replaced content, contents or multi-column box. Then the boxes it makes depend on nothing outside it and its paint is its own.
     private bool PlainSubtree(int root)
     {
         StyledTree st = Styled;
@@ -352,10 +356,11 @@ public sealed partial class BoxTree
                 DisplayType d = v.Display;
                 if (!d.IsNone)
                 {
-                    bool flow = d.Inside == InnerDisplay.Flow || d.Outside == OuterDisplay.TableInternal;
+                    // A flex, grid or flow-root box lays its content out on its own, so what it holds stays inside it as plain flow does.
+                    bool flow = d.Inside is InnerDisplay.Flow or InnerDisplay.FlowRoot or InnerDisplay.Flex or InnerDisplay.Grid || d.Outside == OuterDisplay.TableInternal;
                     if (!flow || d.IsContents || d.IsRunIn || d.IsListItem || v.IsOutOfFlow || v.Floating != FloatKind.None || v.Position != PositionKind.Static || v.HasTransform
                         || v.CreatesEffectContext || v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment || v.IsMulticol
-                        || v.Control != Forms.ControlKind.None || st.ReplacedOf(a) != ReplacedKind.None || v.WritingMode != WritingModeKind.HorizontalTb || v.TextDecorationLine != TextDecorationLines.None
+                        || !PlainControl(v.Control) || st.ReplacedOf(a) != ReplacedKind.None || v.WritingMode != WritingModeKind.HorizontalTb || v.TextDecorationLine != TextDecorationLines.None
                         || v.HasOutline || v.TextCombineUpright != TextCombineKind.None || v.Contain != ContainParts.None)
                     {
                         return false;

@@ -289,7 +289,8 @@ public sealed partial class BlockLayoutEngine
                 return EdgeKind.Stop;
             }
 
-            if (cv.Height.Kind != LengthKind.Auto || !(cv.MinHeight.Kind == LengthKind.Auto || (cv.MinHeight.Kind == LengthKind.Px && cv.MinHeight.Value == 0)))
+            // A minimum height does not stop them: a block whose content is taller than it lets its last child's margin through, as layout does.
+            if (cv.Height.Kind != LengthKind.Auto)
             {
                 return EdgeKind.Stop;
             }

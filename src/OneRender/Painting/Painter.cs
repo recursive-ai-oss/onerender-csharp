@@ -1117,6 +1117,11 @@ public sealed partial class Painter
         }
 
         int rank = TopLayerRankOf(fragment);
+        if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
+        {
+            z = (int)(uint)_phaseOf[escape];
+        }
+
         if (rank > 0)
         {
             // The top layer sorts after every z-index, by its own ranking and then tree order.
@@ -1216,7 +1221,8 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int context = IsTopLayer(f) || EscapesClippedContext(f) ? 0 : ContextOf(f);
+            int escape = IsTopLayer(f) ? -1 : ClipEscape(f);
+            int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? f : escape);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
@@ -1238,21 +1244,23 @@ public sealed partial class Painter
     }
 
     // CSS Position 3 §3: a fixed box's containing block is the viewport, so the overflow clip of a scroller above its stacking context does not
-    // clip it. Such a box inside a clipped, effect-free stacking context is painted in the root context instead, at its own z-order.
-    private bool EscapesClippedContext(int f)
+    // clip it. A clip is one scope around everything its stacking context paints, so such a box is painted outside it: beside the outermost
+    // stacking context that is clipped, at that context's z-order and after it in tree order, which keeps it above the context it is in
+    // (CSS2 Appendix E: nothing of a stacking context is painted under its background). Returns that context, or -1 for a box that stays.
+    private int ClipEscape(int f)
     {
         if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(f)).Values.Position != PositionKind.Fixed)
         {
-            return false;
+            return -1;
         }
 
         int context = ContextOf(f);
         if (context <= 0 || HasTransformedAncestor(f))
         {
-            return false;
+            return -1;
         }
 
-        bool clipped = false;
+        int below = context, target = -1;
         for (int a = context, steps = 0; a > 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
         {
             if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
@@ -1263,13 +1271,21 @@ public sealed partial class Painter
             ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
             if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
             {
-                return false;
+                return -1;
             }
 
-            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+            if ((_flags[a] & FlagStackingContext) != 0)
+            {
+                below = a;
+            }
+
+            if ((_flags[a] & (FlagClips | FlagScroller)) != 0)
+            {
+                target = below;
+            }
         }
 
-        return clipped;
+        return target;
     }
 
     // The stacking context a deferred fragment paints in: its parent's context.

@@ -22,11 +22,31 @@ public sealed partial class HtmlPage
         element.Namespace == ElementNamespace.Html && element.LocalName.Contains('-', StringComparison.Ordinal)
         && name is not ("dir" or "popover" or "contenteditable" or "slot" or "draggable" or "is");
 
-    // Attributes of an HTML element that change no box outside the cascade although they are not on the list above: a hyphenated name is
-    // never one the boxes read, popover matters only for an element in the top layer, and value only for the elements that show it.
+    // The attributes of HTML elements that something besides the cascade may read (boxes, images, controls, tables, lists, media, legacy
+    // presentation). Any other name (ping, a framework's own jsaction) reaches the page only through rules and attr(), which the restyle follows.
+    private static readonly System.Collections.Frozen.FrozenSet<string> s_readAttributes = System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+    {
+        "abbr", "accept", "accesskey", "align", "alink", "allow", "allowfullscreen", "alt", "as", "autocapitalize", "autocomplete", "autocorrect",
+        "autofocus", "autoplay", "background", "bgcolor", "border", "bordercolor", "capture", "cellpadding", "cellspacing", "char", "charoff",
+        "charset", "checked", "class", "clear", "closedby", "color", "cols", "colspan", "command", "commandfor", "compact", "content",
+        "contenteditable", "controls", "controlslist", "coords", "crossorigin", "data", "decoding", "default", "dir", "dirname", "disabled",
+        "draggable", "enctype", "exportparts", "face", "fetchpriority", "for", "form", "formaction", "formenctype", "formmethod", "formnovalidate",
+        "formtarget", "frame", "frameborder", "headers", "height", "hidden", "high", "href", "hreflang", "hspace", "http-equiv", "id", "inert",
+        "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
+        "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
+        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
+        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "rel", "required", "reversed", "role", "rows", "rowspan",
+        "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
+        "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
+        "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
+    }, StringComparer.Ordinal);
+
+    // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
+    // nothing reads, popover while no element is in the top layer, and value for the elements that do not show it.
     private bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
+            || !s_readAttributes.Contains(name)
             || (name == "popover" && Form.TopLayerCount == 0)
             || (name == "value" && ValueIsNotShown(element)));
 
@@ -215,7 +235,7 @@ public sealed partial class HtmlPage
 
         if (_front.HasShadowContent || again.Count > 0)
         {
-            AddHostsAboveChanges(again, changes, from, to, oldToNew);
+            AddHostsAboveChanges(again, st, changes, from, to, oldToNew);
         }
 
         // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
@@ -496,8 +516,8 @@ public sealed partial class HtmlPage
             }
             else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
             {
-                // In a shadow tree or under a host, text that gets its first characters has no neighbours to be placed by.
-                if (_front.HasShadowContent && !InLightTree(n.Parent))
+                // Where the flat tree rearranges children, text that gets its first characters has no neighbours to be placed by.
+                if (_front.HasShadowContent && RearrangesChildren(st, n.Parent))
                 {
                     return Fail("text placed in shadow content");
                 }
@@ -1332,19 +1352,24 @@ public sealed partial class HtmlPage
         return found;
     }
 
+    // Whether the flat tree shows the children of a node otherwise than the document has them (CSS Scoping 2.2): a host, a slot, a shadow root, or
+    // content that no flat tree places (a child of a host that no slot takes). Every other element in a shadow tree has its own children, in order.
+    private static bool RearrangesChildren(StyledTree st, Node parent) =>
+        parent.IsShadowRoot || parent.IsShadowHost || parent.IsSlot || (st.FindBySource(parent.Index).IsNull && !InLightTree(parent));
+
     // Where a node came, went or moved somewhere the flat tree differs from the light tree (CSS Scoping 2.2), the host above is built again.
-    private static void AddHostsAboveChanges(SortedSet<int> set, DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+    private static void AddHostsAboveChanges(SortedSet<int> set, StyledTree st, DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
     {
-        static void AddNew(SortedSet<int> set, Node parent)
+        static void AddNew(SortedSet<int> set, StyledTree st, Node parent)
         {
-            if (!parent.IsNull && !InLightTree(parent) && OutermostHost(parent) is { IsNull: false } host)
+            if (!parent.IsNull && RearrangesChildren(st, parent) && OutermostHost(parent) is { IsNull: false } host)
             {
                 set.Add(host.Index);
             }
         }
 
         // A place in the old tree: the host above it, or what became of one of that host's ancestors.
-        static void AddOld(SortedSet<int> set, Node parent, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+        static void AddOld(SortedSet<int> set, StyledTree st, Node parent, WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
         {
             if (parent.IsNull || InLightTree(parent))
             {
@@ -1355,7 +1380,7 @@ public sealed partial class HtmlPage
             {
                 if (oldToNew[a.Index] >= 0)
                 {
-                    AddNew(set, to.Document.GetNode(oldToNew[a.Index]));
+                    AddNew(set, st, to.Document.GetNode(oldToNew[a.Index]));
                     return;
                 }
             }
@@ -1366,7 +1391,7 @@ public sealed partial class HtmlPage
             Node now = to.ToNode(n.Node);
             if (!now.IsNull)
             {
-                AddNew(set, now.Parent);
+                AddNew(set, st, now.Parent);
             }
         }
 
@@ -1374,7 +1399,7 @@ public sealed partial class HtmlPage
         {
             if (from.Contains(n.Node))
             {
-                AddOld(set, from.ToNode(n.Node).Parent, to, oldToNew);
+                AddOld(set, st, from.ToNode(n.Node).Parent, to, oldToNew);
             }
         }
 
@@ -1383,12 +1408,12 @@ public sealed partial class HtmlPage
             Node was = from.ToNode(n.Node), now = to.ToNode(n.Node);
             if (!was.IsNull)
             {
-                AddOld(set, was.Parent, to, oldToNew);
+                AddOld(set, st, was.Parent, to, oldToNew);
             }
 
             if (!now.IsNull)
             {
-                AddNew(set, now.Parent);
+                AddNew(set, st, now.Parent);
             }
         }
     }
@@ -1414,7 +1439,13 @@ public sealed partial class HtmlPage
 
         foreach (int index in flatChanged)
         {
+            // What changed inside a node that is new (a component that brings its shadow tree) is built with it, whatever hosts lie above.
             Node node = to.Document.GetNode(index);
+            if (inserted.Contains(index) || InsideInserted(node, inserted))
+            {
+                continue;
+            }
+
             Node host = OutermostHost(node);
             if (!host.IsNull)
             {
