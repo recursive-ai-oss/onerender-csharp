@@ -557,8 +557,9 @@ public sealed partial class BlockLayoutEngine
 
         if (pick < 0)
         {
-            // A column's startmost item is the one at its top: the last in order when the main axis is reversed.
-            bool fromEnd = !fx.Row && fx.MainRev;
+            // A column's startmost item is the one at its top: the last in order when the main axis is reversed. Browsers take the last in
+            // order for a reversed row too (observed in Chrome 156), although its startmost item is the first.
+            bool fromEnd = fx.MainRev;
             pick = fromEnd ? line.First + line.Count - 1 : line.First;
             for (int k = 0; k < line.Count; k++)
             {

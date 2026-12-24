@@ -389,7 +389,6 @@ public sealed partial class LayoutQueries
         Rect nonEmpty = default;
         FragmentTree tree = _fragments;
         Box principal = BoxOf(s);
-        bool split = !principal.IsNull && !principal.NextPiece.IsNull;
         for (Box box = principal; !box.IsNull; box = box.NextPiece)
         {
             for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
@@ -405,8 +404,8 @@ public sealed partial class LayoutQueries
             }
         }
 
-        // An empty piece beside the block that split the inline box does not stretch it, as in getBoundingClientRect.
-        if (split && anyNonEmpty)
+        // Every line piece counts, and an empty one does not stretch the box, as in getBoundingClientRect.
+        if (anyNonEmpty)
         {
             union = nonEmpty;
         }
@@ -747,7 +746,8 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        // CSSOM View: an inline box has no scrolling area, whatever it holds.
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
@@ -810,7 +810,7 @@ public sealed partial class LayoutQueries
     {
         StyledNode s = StyledOf(element);
         Fragment f = FirstFragment(s);
-        if (f.IsNull)
+        if (f.IsNull || f.Box.Kind == BoxKind.Inline)
         {
             return 0;
         }
