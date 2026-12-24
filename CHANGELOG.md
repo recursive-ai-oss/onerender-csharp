@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
 - A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
 - Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
@@ -19,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
+- When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
 - With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
 - A repeated table header or footer leaves out the boxes positioned against something outside its table.
 - A table header or footer repeats on the following pages and columns also when the content between them is in no row.

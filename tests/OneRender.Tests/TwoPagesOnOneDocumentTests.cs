@@ -4,6 +4,7 @@ using OneRender.Layout;
 using OneRender.Painting;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -194,6 +195,114 @@ public class TwoPagesOnOneDocumentTests
         Assert.Equal(77, Box(second, i).Width, 3);
         Assert.Equal(55, Box(second, c).Width, 3);
         Assert.Equal(77, Box(first, i).Width, 3);
+    }
+
+    [Fact]
+    public void ARemovedModalLeavesTheTopLayerOfEveryPage()
+    {
+        MutableDocument doc = MutableDocument.Parse(
+            "<!DOCTYPE html><html><head><style>html,body{margin:0}dialog{border:0;padding:0;margin:0;width:50px;height:50px;position:fixed;left:100px;top:100px}" +
+            "#i{width:400px;height:300px}</style></head><body><div id=i></div><dialog id=a></dialog></body></html>");
+        InteractivePage first = Open(doc, 400);
+        InteractivePage second = Open(doc, 400);
+        MutableNode dialog = Find(doc, "a"), i = Find(doc, "i");
+        dialog.SetAttribute("open", "");
+        doc.SetFormState(dialog, FormStateKind.Modal, true);
+
+        // The modal makes what is outside it inert in both pages.
+        Assert.NotEqual(first.NodeOf(i), first.ElementFromPoint(20, 20));
+        Assert.NotEqual(second.NodeOf(i), second.ElementFromPoint(20, 20));
+
+        dialog.Remove();
+        Assert.Equal(second.NodeOf(i), second.ElementFromPoint(20, 20));
+        Assert.Equal(first.NodeOf(i), first.ElementFromPoint(20, 20));
+    }
+
+    [Theory]
+    [InlineData("a-disabled", "b-checked")]
+    [InlineData("a-checked", "b-disabled")]
+    public void ACheckednessAndAHostStateSetTogetherBothShow(string first, string second)
+    {
+        MutableDocument doc = MutableDocument.Parse(
+            "<!DOCTYPE html><html><head><style>html,body{margin:0}input{appearance:none;margin:0;display:block;width:10px;height:10px;border:0;padding:0}" +
+            "input:checked{width:77px}input:disabled{height:22px}</style></head><body><input type=checkbox id=a><input type=checkbox id=b></body></html>");
+        InteractivePage page = Open(doc, 400);
+        Box(page, Find(doc, "a"));
+        foreach (string change in new[] { first, second })
+        {
+            MutableNode box = Find(doc, change[..1]);
+            if (change.EndsWith("checked", StringComparison.Ordinal))
+            {
+                doc.SetCheckedOverride(box, true);
+            }
+            else
+            {
+                doc.SetFormState(box, FormStateKind.Disabled, true);
+            }
+        }
+
+        InteractivePage fresh = Open(doc, 400);
+        foreach (string id in new[] { "a", "b" })
+        {
+            Assert.Equal(Box(fresh, Find(doc, id)), Box(page, Find(doc, id)));
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RandomFormStateAndModalEditsGiveBothPagesWhatANewPageShows(int seed)
+    {
+        MutableDocument doc = MutableDocument.Parse(
+            "<!DOCTYPE html><html><head><style>html,body{margin:0}input{appearance:none;margin:0;display:block;width:10px;height:10px;background:#111}" +
+            "input:checked{width:77px}input:disabled{height:22px}dialog{border:0;padding:0;margin:0;width:50px;height:50px;background:#0f0}" +
+            "dialog:modal{width:90px}</style></head><body><div id=w><input type=checkbox id=a><input type=checkbox id=b></div><dialog id=d></dialog></body></html>");
+        var pages = new List<InteractivePage> { Open(doc, 400), Open(doc, 400) };
+        MutableNode a = Find(doc, "a"), b = Find(doc, "b"), d = Find(doc, "d"), body = d.Parent;
+        d.SetAttribute("open", "");
+        var random = new Random(seed);
+        for (int step = 0; step < 60; step++)
+        {
+            MutableNode box = random.Next(2) == 0 ? a : b;
+            switch (random.Next(6))
+            {
+                case 0:
+                    doc.SetCheckedOverride(box, random.Next(2) == 0);
+                    break;
+                case 1:
+                    doc.SetFormState(box, FormStateKind.Disabled, random.Next(2) == 0 ? true : null);
+                    break;
+                case 2 when !d.Parent.IsNull:
+                    doc.SetFormState(d, FormStateKind.Modal, random.Next(2) == 0 ? true : null);
+                    break;
+                case 3 when !d.Parent.IsNull:
+                    d.Remove();
+                    break;
+                case 4 when d.Parent.IsNull:
+                    body.AppendChild(d);
+                    break;
+            }
+
+            // One page looks now and then, so each falls behind the other by several edits.
+            if (random.Next(3) == 0)
+            {
+                Box(pages[random.Next(2)], a);
+            }
+
+            if (step % 7 == 6)
+            {
+                InteractivePage fresh = Open(doc, 400);
+                Box(fresh, a);
+                foreach (InteractivePage page in pages)
+                {
+                    Box(page, a);
+                    Assert.Equal(Paint(fresh), Paint(page));
+                }
+
+                fresh.Dispose();
+            }
+        }
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
