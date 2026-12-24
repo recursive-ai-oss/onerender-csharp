@@ -361,6 +361,25 @@ public sealed partial class FragmentTree
         }
     }
 
+    /// <summary>Moves the child fragment <paramref name="frag"/> to sit just after its sibling <paramref name="after"/>.</summary>
+    internal void MoveAfter(int frag, int after)
+    {
+        if (frag == after || _parent[frag] != _parent[after] || _next[after] == frag)
+        {
+            return;
+        }
+
+        if (_next[after] >= 0)
+        {
+            MoveBefore(frag, _next[after]);
+            return;
+        }
+
+        // Nothing follows: stand before it, then move it in front.
+        MoveBefore(frag, after);
+        MoveBefore(after, frag);
+    }
+
     /// <summary>
     /// Takes a fragment and its subtree out of the tree, as if their boxes had produced none (the boxes' fragment lists forget them). Inline
     /// layout lays atomic inline-level boxes out before it knows where the lines end; those after a line-clamp container's clamp point
