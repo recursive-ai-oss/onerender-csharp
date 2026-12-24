@@ -183,6 +183,40 @@ public sealed partial class BlockLayoutEngine
 
     private int _acctMarked, _acctDirty, _acctBox;
 
+    private const string MostOfThePage = "outer size: the block is most of the page";
+    private const int SmallSubtree = 512;
+
+    // A box laid out alone takes nothing from the layout before, while a layout of the page copies every clean formatting context and paragraph.
+    // So when the box holds most of a page of some size, laying it out alone costs more than laying out the page, and twice as much where the
+    // result then cannot be written over the old one. The walk stops at the limit.
+    private static bool IsMostOfThePage(BoxTree boxes, int root)
+    {
+        int limit = Math.Max(SmallSubtree, boxes.Count / 2);
+        if (boxes.Count <= limit)
+        {
+            return false;
+        }
+
+        for (int b = boxes.FirstChildOf(root), seen = 1; b >= 0;)
+        {
+            if (++seen > limit)
+            {
+                return true;
+            }
+
+            int next = boxes.FirstChildOf(b);
+            while (next < 0 && b != root)
+            {
+                next = boxes.NextSiblingOf(b);
+                b = next < 0 ? boxes.ParentOf(b) : b;
+            }
+
+            b = next;
+        }
+
+        return false;
+    }
+
     internal string AccountDetail => "marked " + _acctMarked + " of " + _acctDirty + ", box " + _acctBox;
 
     private bool LayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
@@ -252,6 +286,11 @@ public sealed partial class BlockLayoutEngine
         if (!SubtreeAllowsContainment(boxes, b))
         {
             return Refuse("the boundary holds an anchor name or a long paragraph record");
+        }
+
+        if (IsMostOfThePage(boxes, b.Index))
+        {
+            return Refuse(MostOfThePage);
         }
 
         FragmentTree mini = BeginMiniRun(boxes, in input, b.Index);

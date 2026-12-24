@@ -548,6 +548,11 @@ public sealed partial class BlockLayoutEngine
             return ShiftRefuse("outer size: anchors or paragraph records below the block");
         }
 
+        if (IsMostOfThePage(boxes, b.Index))
+        {
+            return ShiftRefuse(MostOfThePage);
+        }
+
         // The allowed edit: a block of plain flow (no float, positioned or out-of-flow box, column or table inside it) whose box, and every box above it up to the
         // root, has no scrollable overflow beyond its own border box. Then the figures of the boxes above follow from the block's size alone (a height that
         // moves what lies below it), and nothing that sticks out can be what a figure was made from. Anything else is laid out whole.
