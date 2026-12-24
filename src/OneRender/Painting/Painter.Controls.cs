@@ -600,11 +600,16 @@ public sealed partial class Painter
 
     // An arrow of the picker's header: 14 px wide and 16 px tall, centred in its cell. Measured on Chrome's date picker.
     // The month arrows of the date picker have no text: they are drawn (Chrome's are thin and wide, a 2 px grey stem under a darker open head).
-    private void PaintPickerArrow(int f, in ComputedValues v, in RectF box, bool up)
+    private void PaintPickerArrow(int f, in ComputedValues v, in RectF box, bool up, bool disabled)
     {
         float cx = box.X + (box.Width / 2), cy = box.Y + (box.Height / 2);
         PaintColor stem = v.DarkScheme ? Rgb(190, 190, 190) : Rgb(136, 136, 136);
         PaintColor head = v.DarkScheme ? Rgb(235, 235, 235) : Rgb(52, 52, 52);
+        if (disabled)
+        {
+            stem = head = v.DarkScheme ? Rgb(95, 95, 95) : Rgb(198, 198, 198);
+        }
+
         float tip = up ? cy - 8 : cy + 8, dir = up ? 1 : -1;
         _list.FillRect(ControlId(f, 0), new RectF(cx - 1, up ? tip : cy - 8, 2, 16), stem);
         // Each arm of the head is a 1.4 px stroke at 45 degrees, 7 px long.

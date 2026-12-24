@@ -442,7 +442,10 @@ public sealed partial class InteractivePage
     // A time popup opens with the chosen hour and minute in view, centred as far as the lists allow, so a long list does not show only its first rows.
     private void ScrollTimeColumns(Node input, TemporalEditor ed)
     {
-        TemporalEditor.PickerTimeParts(ed, _page.Form.Picker?.NowSeconds ?? -1, out int hour12, out int minute, out _);
+        int now = _page.Form.Picker?.NowSeconds ?? -1;
+        TemporalEditor.PickerTimeParts(ed, now, out int hour12, out int minute, out _);
+        int second = ed.FieldValue(TemporalField.Second), millisecond = ed.FieldValue(TemporalField.Millisecond);
+        second = second < 0 && now >= 0 ? now % 60 : second;
         StyledNode owner = _page.Styled.FindBySource(input.Index);
         int column = 0;
         var stack = new Stack<StyledNode>();
@@ -452,7 +455,7 @@ public sealed partial class InteractivePage
         }
 
         var found = new List<StyledNode>();
-        while (stack.Count > 0 && found.Count < 3)
+        while (stack.Count > 0 && found.Count < 5)
         {
             StyledNode n = stack.Pop();
             if (n.Kind == StyledNodeKind.Element && n.Values.Control == ControlKind.PickerColumn)
@@ -476,7 +479,15 @@ public sealed partial class InteractivePage
         foreach (StyledNode col in found)
         {
             // Hours are 1 to 12 and minutes 0 to 59; the AM/PM list is shorter than its column.
-            double row = column switch { 0 => hour12 > 0 ? hour12 - 1 : 0, 1 => minute > 0 ? minute : 0, _ => 0 };
+            // The columns in order: hours, minutes, seconds and milliseconds where shown, AM/PM.
+            double row = column switch
+            {
+                0 => hour12 - 1,
+                1 => minute,
+                2 when ed.HasField(TemporalField.Second) => second,
+                3 when ed.HasField(TemporalField.Millisecond) => millisecond / 100,
+                _ => 0,
+            };
             column++;
             Box box = _page.Boxes.PrincipalBox(col);
             if (!box.IsNull && row > 0)
