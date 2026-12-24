@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-24
+
+### Fixed
+
+- A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers. Versions 1.8.0 to 1.12.0 have the fault.
+- In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.
+
 ## [1.12.0] - 2026-12-23
 
 - Moves to OneHtml 1.13.0.

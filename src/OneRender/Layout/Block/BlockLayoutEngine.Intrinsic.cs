@@ -516,7 +516,7 @@ public sealed partial class BlockLayoutEngine
 
             ref readonly ComputedValues pv = ref p.Values;
             bool blockContainer = p.Context is FormattingContext.Block or FormattingContext.FlowRoot;
-            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer)
+            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer || KeepsPercentagesInside(in pv))
             {
                 return p;
             }
@@ -526,6 +526,11 @@ public sealed partial class BlockLayoutEngine
 
         return p;
     }
+
+    // The parts of a range input sit inside it, out of the page's sight: a percentage height among them resolves against the parts around it
+    // and ends at the input, even one with an auto height (measured from Chrome 156). Passing the input would make its own track, and so
+    // the input, as high as the viewport.
+    private static bool KeepsPercentagesInside(in ComputedValues v) => v.Control == OneRender.Forms.ControlKind.Range;
 
     private bool QuirkAppliesTo(in ComputedValues v) =>
         _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
