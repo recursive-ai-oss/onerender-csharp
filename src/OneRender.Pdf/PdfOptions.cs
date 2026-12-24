@@ -170,6 +170,17 @@ public sealed class PdfOutputOptions
     public int MaxPages { get; init; } = 100_000;
 
     /// <summary>
+    /// The most work one document may spend on effects that are computed here rather than written as PDF vectors: blurred shadows, and
+    /// the pictures that stand in for filters, backdrop filters and masks. The unit is as for
+    /// <see cref="OneRender.Image.RasterOptions.MaxEffectWork"/>. Beyond it filtered and masked content is written without the effect,
+    /// shadows and backdrop filters are left out, and one diagnostic says so; the write does not fail. Every page after the first gives
+    /// back a 128th of the limit, so a long document keeps its effects; what is unused never adds up to more than the limit.
+    /// Default <see cref="OneRender.Image.RasterOptions.DefaultMaxEffectWork"/>; 0 applies none; <see cref="long.MaxValue"/> removes the limit.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative (when the options are used).</exception>
+    public long MaxEffectWork { get; init; } = OneRender.Image.RasterOptions.DefaultMaxEffectWork;
+
+    /// <summary>
     /// The most bytes of decoded image pixels <see cref="HtmlPdf"/> holds, as <see cref="ImageStore.MaxDecodedBytes"/>: an image too large
     /// for it is embedded at a lower resolution, with a diagnostic. A writer given its own resolver uses that resolver's limit. Default
     /// <see cref="ImageStore.DefaultMaxDecodedBytes"/> (384 MiB). Must be positive.
@@ -197,6 +208,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxEffectWork = MaxEffectWork,
         MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
         LeaveOpen = LeaveOpen,
@@ -217,6 +229,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxEffectWork = MaxEffectWork,
         MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
         LeaveOpen = true,
@@ -234,6 +247,8 @@ public sealed class PdfOutputOptions
         {
             throw new ArgumentOutOfRangeException(nameof(MaxPages));
         }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(MaxEffectWork);
 
         if (DocumentId is { Length: not 16 })
         {

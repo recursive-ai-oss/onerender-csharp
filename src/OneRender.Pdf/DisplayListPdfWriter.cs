@@ -265,6 +265,8 @@ public sealed class DisplayListPdfWriter : IDisposable
             throw new PdfRenderException("The document would have more than " + _options.MaxPages + " pages.");
         }
 
+        _shared.Effects.NextPage();
+
         cancellationToken.ThrowIfCancellationRequested();
         try
         {

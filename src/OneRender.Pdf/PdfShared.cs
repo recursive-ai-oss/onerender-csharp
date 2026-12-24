@@ -22,6 +22,7 @@ internal sealed class PdfShared
 
     public PdfShared(PdfDocumentWriter writer, PdfOutputOptions options, IImageResolver? images, DiagnosticBag diagnostics)
     {
+        Effects = new OneRender.Image.EffectBudget(options.MaxEffectWork);
         Writer = writer;
         Options = options;
         Images = images;
@@ -61,6 +62,9 @@ internal sealed class PdfShared
 
     /// <summary>Total number of embedded raster-island pixels, to bound a hostile document that is all filters.</summary>
     public long IslandPixels { get; set; }
+
+    /// <summary>The work the document may still spend on effects computed as pictures.</summary>
+    public OneRender.Image.EffectBudget Effects { get; }
 
     public const long MaxIslandPixels = 400_000_000;
 

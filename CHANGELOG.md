@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. `ImageStore.PixelsDropped` tells a host how many bytes its store left for the garbage collector; the store never collects for a host. `RgbaImage.NaturalWidth` and `NaturalHeight` say what size a smaller picture stands for, so a resolver of a host's own that hands on a store's pictures draws them rightly and keeps to the limit. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
+- `MaxEffectWork` (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) limits the work one render spends on filters, shadows, masks, opacity and blend layers and deeply stacked fills, so a small hostile page ends quickly. Effects beyond it are not applied and a diagnostic says so.
 
 ### Fixed
 
@@ -16,6 +17,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
 - What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
 - Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
+- Blur filters are faster, and a cancelled token is noticed inside a single large blur.
+- Painting a box split over thousands of pages no longer takes time quadratic in the number of pieces.
+- Writing a PDF no longer throws `ArgumentOutOfRangeException` for a filtered or masked area too large to make a picture of; a diagnostic says it was left out.
 - A cancelled token is noticed while animations are worked out for a page being built, while nested documents and collapsed table borders are painted, and between the pictures and inline SVG the rasterizer draws.
 - Painting a long table with collapsed borders takes time in proportion to its rows: a 20,000-row table paints about seven times faster.
 - Cutting a long document into pages takes time in proportion to its length: finding the named page of each page resumes where the page before stopped, and the token is seen between pages.
