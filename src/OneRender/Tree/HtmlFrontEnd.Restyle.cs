@@ -50,6 +50,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         if (source < 0 && !styles.IsNull && _backdropOwners.TryGetValue(node, out int top) && tree.SourceIndexOf(top) >= 0
             && BackdropStyle(styles, styles.Document.GetNode(tree.SourceIndexOf(top)), top) is { } behind)
         {
+            tree.SetComputedSource(node, styles.GetPseudoStyle(styles.Document.GetNode(tree.SourceIndexOf(top)), PseudoElementKind.Backdrop));
             return behind;
         }
 

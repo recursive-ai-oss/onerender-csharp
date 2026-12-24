@@ -18,6 +18,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An animation or transition no longer changes a property that a descendant or generated box declares itself, also when the declared value equals the animated element's: a hidden `::after` overlay became visible and took every click.
 - A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
 - After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.
 - Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
