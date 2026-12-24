@@ -4,8 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token.
+
 ### Fixed
 
+- Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
 - Hit tests follow transitions and animations: an element whose transform ends at `none` can be hit again, and a stacking order, clip path or filter that a running or ending animation changes is seen without waiting for a repaint.
 
 ## [1.13.0] - 2026-12-24
