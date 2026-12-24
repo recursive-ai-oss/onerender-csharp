@@ -195,6 +195,9 @@ public sealed partial class Painter
         }
     }
 
+    private bool IsRowWithCells(int f) =>
+        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.TableRow && _tree.FirstChildOf(f) >= 0;
+
     // The nearest table fragment above a cell, row group, row or the table itself; -1 when none within the table structure.
     private int? BorderTableOf(int f)
     {
@@ -213,8 +216,14 @@ public sealed partial class Painter
     private void PaintCollapsedBorders(int table)
     {
         int f = table;
+        int visited = 0;
         while (f >= 0)
         {
+            if ((++visited & 511) == 0)
+            {
+                _token.ThrowIfCancellationRequested();
+            }
+
             if ((FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _hid[f] == 0 && (f == table || (!IsNestedTable(f) && _ownerFor[f] == _ownerFor[table])) && _tree.TryGetTableBorders(f, out _))
             {
                 int box = _tree.BoxOf(f);
