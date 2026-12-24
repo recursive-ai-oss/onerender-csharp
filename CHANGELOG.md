@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is left out with a diagnostic instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
+
 ### Fixed
 
 - Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).

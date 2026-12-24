@@ -41,6 +41,16 @@ public sealed class RasterOptions
 
     /// <summary>Receives a diagnostic for content the rasterizer could not draw (an inline SVG that failed to render or is too large). Null drops them.</summary>
     public DiagnosticBag? Diagnostics { get; set; }
+
+    /// <summary>
+    /// The work one rendering may spend on the paths of its SVG documents, estimated from their markup: one for each pixel row a segment
+    /// of a path crosses, eight in a document that strokes, and sixteen for each dash. A document that does not fit in what is left is not
+    /// drawn, with a <see cref="DiagnosticKind.LimitExceeded"/> diagnostic. Default 8,000,000, some seconds of drawing.
+    /// </summary>
+    public long MaxSvgPathWork { get; set; } = SvgWork.Default;
+
+    // A budget shared by several rasterizations of one document, such as the pictures of a PDF.
+    internal SvgWork? SvgWork { get; set; }
 }
 
 /// <summary>Rasterizing a display list failed for a reason in the list or the surface size, not in the caller's arguments.</summary>

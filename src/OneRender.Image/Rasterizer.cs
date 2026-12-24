@@ -25,6 +25,7 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
     private readonly CancellationToken _ct;
+    private readonly SvgWork _svgWork;
     private readonly int _surfaceW;
     private readonly int _surfaceH;
     private int _width;
@@ -113,6 +114,7 @@ internal sealed partial class Rasterizer : IDisposable
         _options = options;
         _diagnostics = options.Diagnostics;
         _ct = ct;
+        _svgWork = options.SvgWork ?? new SvgWork(options.MaxSvgPathWork);
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
@@ -645,7 +647,7 @@ internal sealed partial class Rasterizer : IDisposable
             long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling((dst.Width * ScaleOf(_ctm)) - 1e-3) << 20) ^ (long)Math.Ceiling((dst.Height * ScaleOf(_ctm)) - 1e-3);
             if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
             {
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm));
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct);
                 _svgTiles[key] = tile;
             }
 

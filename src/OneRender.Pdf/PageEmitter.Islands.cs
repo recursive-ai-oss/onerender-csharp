@@ -188,7 +188,7 @@ internal sealed partial class PageEmitter
                         sub,
                         pw,
                         ph,
-                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics },
+                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics, SvgWork = _s.SvgWork },
                         _token);
                     image = _s.Embed(pixels);
                 }

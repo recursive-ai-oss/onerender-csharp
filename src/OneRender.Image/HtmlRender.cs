@@ -57,6 +57,9 @@ public sealed class HtmlRenderOptions
     /// </summary>
     public bool PrefersDarkColorScheme { get; init; }
 
+    /// <summary>The work one picture may spend on the paths of its SVG: see <see cref="RasterOptions.MaxSvgPathWork"/>. Default 8,000,000.</summary>
+    public long MaxSvgPathWork { get; init; } = SvgWork.Default;
+
     /// <summary>The values the host gives <c>env()</c> (CSS Environment Variables 1), such as the safe-area insets. The default is the engine's own.</summary>
     public RecursiveAI.OneHtml.Css.EnvironmentValues Environment { get; init; } = RecursiveAI.OneHtml.Css.EnvironmentValues.Default;
 
@@ -123,6 +126,6 @@ public static class HtmlRender
         page.Paint(list, null, cancellationToken);
         int w = (int)Math.Ceiling(options.Width * options.DevicePixelRatio);
         int h = (int)Math.Ceiling(options.Height * options.DevicePixelRatio);
-        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog }, cancellationToken);
+        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog, MaxSvgPathWork = options.MaxSvgPathWork }, cancellationToken);
     }
 }

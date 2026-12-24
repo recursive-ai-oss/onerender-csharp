@@ -267,7 +267,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         if (_images[handle.Value] is null && _svg[handle.Value] is { } vector)
         {
             double w = vector.Width > 0 ? vector.Width : 300, h = vector.Height > 0 ? vector.Height : 150;
-            _images[handle.Value] = SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f);
+            _images[handle.Value] = SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f, new SvgWork(SvgWork.Default), null, default);
         }
 
         return _images[handle.Value];

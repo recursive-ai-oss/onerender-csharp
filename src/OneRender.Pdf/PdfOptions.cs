@@ -167,6 +167,12 @@ public sealed class PdfOutputOptions
     /// <summary>The most pages one document may have. Default 100,000; the write fails with <see cref="PdfRenderException"/> beyond it.</summary>
     public int MaxPages { get; init; } = 100_000;
 
+    /// <summary>
+    /// The work one document may spend on the paths of its SVG pictures: see <c>RasterOptions.MaxSvgPathWork</c>. An SVG that does not fit
+    /// in what is left is not drawn, with a diagnostic. Default 8,000,000.
+    /// </summary>
+    public long MaxSvgPathWork { get; init; } = 8_000_000;
+
     /// <summary>Which hyperlinks become link annotations. Default <see cref="PdfLinkPolicy.All"/>.</summary>
     public PdfLinkPolicy Links { get; init; }
 
@@ -188,6 +194,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxSvgPathWork = MaxSvgPathWork,
         Links = Links,
         LeaveOpen = LeaveOpen,
     };
@@ -207,6 +214,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxSvgPathWork = MaxSvgPathWork,
         Links = Links,
         LeaveOpen = true,
     };
@@ -221,6 +229,11 @@ public sealed class PdfOutputOptions
         if (MaxPages < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(MaxPages));
+        }
+
+        if (MaxSvgPathWork < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaxSvgPathWork));
         }
 
         if (DocumentId is { Length: not 16 })

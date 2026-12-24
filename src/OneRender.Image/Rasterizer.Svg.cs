@@ -37,6 +37,8 @@ internal sealed partial class Rasterizer
         MaxTextCharacters = 20_000,
     };
 
+    internal const string SvgTooMuchWork = "svg: drawing its paths takes more work than the limit (MaxSvgPathWork), so it is not drawn";
+
     private static readonly Lock s_svgLock = new();
     private static OneImage.LoadOptions? s_svgLoad;
     private static int s_svgLoadVersion = -1;
@@ -280,10 +282,16 @@ internal sealed partial class Rasterizer
 
         try
         {
+            if (!_svgWork.TryTake(markup, dst.Width, dst.Height, s))
+            {
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, SvgTooMuchWork);
+                return;
+            }
+
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
+            Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
             {
@@ -314,7 +322,7 @@ internal static class SvgRaster
     /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
-    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -322,12 +330,18 @@ internal static class SvgRaster
             return null;
         }
 
+        if (!work.TryTake(markup, width, height, scale))
+        {
+            diagnostics?.Add(DiagnosticKind.LimitExceeded, Rasterizer.SvgTooMuchWork);
+            return null;
+        }
+
         try
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            Rgba32[] px = image.ToArray<Rgba32>(0, ct);
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
             {

@@ -22,7 +22,10 @@ internal static class PathDataParser
     /// <param name="oy">Y shift.</param>
     /// <param name="segments">How many segments were read.</param>
     /// <returns>False when the data has a syntax error or too many segments; <paramref name="dst"/> then holds what was read before it.</returns>
-    public static bool Parse(string data, PathBuffer? dst, float ox, float oy, out int segments)
+    public static bool Parse(string data, PathBuffer? dst, float ox, float oy, out int segments) => Parse(data, dst, ox, oy, MaxSegments, out segments);
+
+    /// <summary>The same, reading up to <paramref name="maxSegments"/> segments, for measuring what a path costs.</summary>
+    public static bool Parse(string data, PathBuffer? dst, float ox, float oy, int maxSegments, out int segments)
     {
         segments = 0;
         int i = 0, n = data.Length;
@@ -64,7 +67,7 @@ internal static class PathDataParser
                     cy = sy;
                     prev = 'Z';
                     first = false;
-                    if (++segments > MaxSegments)
+                    if (++segments > maxSegments)
                     {
                         return false;
                     }
@@ -81,7 +84,7 @@ internal static class PathDataParser
                 return false;
             }
 
-            if (++segments > MaxSegments)
+            if (++segments > maxSegments)
             {
                 return false;
             }

@@ -21,6 +21,7 @@ internal sealed class PdfShared
     {
         Writer = writer;
         Options = options;
+        SvgWork = new SvgWork(options.MaxSvgPathWork);
         Images = images;
         Diagnostics = diagnostics;
         Tags = new TagWriter(writer, options.Tagged) { Links = options.Links };
@@ -29,6 +30,9 @@ internal sealed class PdfShared
     public PdfDocumentWriter Writer { get; }
 
     public PdfOutputOptions Options { get; }
+
+    // One budget for the SVG of the whole document.
+    public SvgWork SvgWork { get; }
 
     public IImageResolver? Images { get; }
 

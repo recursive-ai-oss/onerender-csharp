@@ -16,7 +16,8 @@ limit, and treat its death as a refused page**. A cancellation token alone is no
    far smaller.
 6. **`PdfOutputOptions.MaxPages`** as low as your documents allow (default and ceiling 100,000). A document that needs more
    throws `PdfRenderException`. A low value also stops the layout early.
-7. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
+7. **`MaxSvgPathWork`** (`HtmlRenderOptions`, `PdfOutputOptions`, `RasterOptions`; default 8,000,000) if your pages need little SVG.
+8. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
    image and font it reads beyond `data:` addresses comes from your code, so limit their number and size there.
 
 ```csharp
@@ -29,8 +30,7 @@ HtmlPdf.ToPdf(html, output, options, deadline.Token);
 
 Every call that parses, lays out, paints, rasterizes or writes takes a `CancellationToken`, and ends with
 `OperationCanceledException`. It is checked between elements, boxes, lines, pages and drawn items, so it is usually seen
-within a second. It is not seen inside one call into an image library: filling one very complex inline SVG path can take
-many seconds.
+within a second. Inside an SVG picture it is checked between bands of 128 pixel rows.
 
 Some calls can do a lot of work and take no token. A layout query on an `InteractivePage` (`Layout.GetBoundingClientRect`
 and the like) first brings the page up to date if the document has changed; call `Flush(token)` yourself after changes and
@@ -44,6 +44,8 @@ before queries. A token given to an update of a page already shown does not inte
 | Styled nodes | 2,000,000 | the rest are dropped, with a `LimitExceeded` diagnostic |
 | Image output | 16,384 px a side, 67,108,864 px in all | `SurfaceTooLargeException` |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
+| SVG paths in one picture or PDF | `MaxSvgPathWork`: an estimate from the markup, one for each pixel row a path segment crosses, eight in a document that strokes, sixteen a dash; documents of at most 20,000 are not counted | the SVG that does not fit is not drawn, with a `LimitExceeded` diagnostic |
+| Background and `border-image` tiles | 65,536 gradient fills a paint, 262,144 image tiles a PDF | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
 | One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` |
 
 `TreeLimits` applies to trees built with `StyledTree`; `HtmlRender` and `HtmlPdf` use its defaults.
