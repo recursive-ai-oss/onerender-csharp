@@ -1123,6 +1123,30 @@ public sealed partial class Painter
         }
     }
 
+    // Whether the document of a hidden svg element can still draw something: it refers to a filter, or it gives visibility a value
+    // that can show something somewhere (a property, an attribute or an animation of either). Under a hidden root, inherit and unset
+    // only lead back to another value in the document. It errs towards true: any other wording counts. A missing document is passed on so that it is reported.
+    private static bool MayShowWhenHidden(string? markup)
+    {
+        if (markup is null || markup.Contains("filter:", StringComparison.Ordinal) || markup.Contains("filter=", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        const string Name = "visibility";
+        for (int at = markup.IndexOf(Name, StringComparison.Ordinal); at >= 0; at = markup.IndexOf(Name, at + Name.Length, StringComparison.Ordinal))
+        {
+            ReadOnlySpan<char> value = markup.AsSpan(at + Name.Length).TrimStart(" \t\r\n:=\"'");
+            if (!value.StartsWith("hidden", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("collapse", StringComparison.OrdinalIgnoreCase)
+                && !value.StartsWith("inherit", StringComparison.OrdinalIgnoreCase) && !value.StartsWith("unset", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A display list holds at most DisplayList.MaxSvgChars of one document; a larger one is left out rather than failing the render.
     private bool SvgFits(string markup)
     {
@@ -1146,7 +1170,7 @@ public sealed partial class Painter
 
         ref readonly ComputedValues hv = ref _boxes.Make(_tree.BoxOf(host)).Values;
         BoxGeometry hg = GeometryOf(host, in hv);
-        if (hg.Content.IsEmpty || !SvgFits(markup))
+        if (hg.Content.IsEmpty || (hv.Visibility != VisibilityKind.Visible && hv.Filter.IsNone && !MayShowWhenHidden(markup)) || !SvgFits(markup))
         {
             return;
         }

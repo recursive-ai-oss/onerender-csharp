@@ -267,13 +267,10 @@ public sealed partial class InteractivePage
                 _pointerFrame = null;
             }
 
-            if (input.Action == PointerAction.Down)
+            // A finger moves no focus until it has tapped (see PointerUp).
+            if (input.Action == PointerAction.Down && !IsTouch(in input))
             {
-                // This window gets its focus back when the press has been dispatched, with the focusing that follows it.
-                bool away = _windowLeftForFrame;
-                _windowLeftForFrame = false;
-                outcome |= LeaveFrameFocus(ct);
-                _windowLeftForFrame = away;
+                outcome |= LeaveFrameFocusForPress(ct);
             }
 
             return false;
@@ -305,7 +302,9 @@ public sealed partial class InteractivePage
             outcome |= SetHovered(holder, in input);
         }
 
-        if (input.Action == PointerAction.Down)
+        PointerInput inner = input with { X = input.X - ox, Y = input.Y - oy };
+        // A mouse or a pen gives the frame the focus with its press, a finger with the release that makes a tap.
+        if (IsTouch(in input) ? input.Action == PointerAction.Up && frame!.TapPending(in inner) : input.Action == PointerAction.Down)
         {
             if (!ReferenceEquals(_focusFrame, frame))
             {
@@ -321,10 +320,22 @@ public sealed partial class InteractivePage
             }
         }
 
-        PointerInput inner = input with { X = input.X - ox, Y = input.Y - oy };
         outcome |= FromFrame(frame!.HandlePointer(in inner, ct));
         return true;
     }
+
+    // This window gets its focus back when the press has been dispatched, with the focusing that follows it.
+    private InputOutcome LeaveFrameFocusForPress(CancellationToken ct)
+    {
+        bool away = _windowLeftForFrame;
+        _windowLeftForFrame = false;
+        InputOutcome outcome = LeaveFrameFocus(ct);
+        _windowLeftForFrame = away;
+        return outcome;
+    }
+
+    // Whether releasing this contact now would be a tap, followed by the legacy mouse events.
+    private bool TapPending(in PointerInput p) => _touchMouse && FindSlot(EffectivePointerId(in p)) is { Moved: false, Panning: false };
 
     // A wheel turn over a frame goes to it first; what it cannot scroll (it is at its end) scrolls this document, which gets no wheel event.
     private bool TryRouteWheelToFrame(in WheelInput input, CancellationToken ct, out InputOutcome outcome)
