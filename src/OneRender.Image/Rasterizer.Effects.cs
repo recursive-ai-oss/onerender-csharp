@@ -30,19 +30,30 @@ internal sealed partial class Rasterizer
         TooMuchWork,
     }
 
+    // Once a drawing: an effect past a layer limit is left out the way one past the work budget is.
+    private void ReportLayerLimit(string message)
+    {
+        if (!_layerLimitReported)
+        {
+            _layerLimitReported = true;
+            _diagnostics?.Add(DiagnosticKind.LimitExceeded, message);
+        }
+    }
+
     // Fills in the layer part of the saved frame and swaps in a fresh canvas. Nothing: the content has no pixels to show.
     // TooMuchWork: the render's effect budget cannot pay the layer's pixels at the given weight; no frame is saved.
     private LayerStart BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, long weight, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
     {
         skipTo = it.MatchIndex;
-        if (_clip.IsEmpty || _groups >= MaxOpenGroups)
+        if (_clip.IsEmpty)
         {
-            if (_groups >= MaxOpenGroups && !_clip.IsEmpty)
-            {
-                throw new RasterizationException("Groups, filters and masks are nested more than " + MaxOpenGroups + " deep.");
-            }
-
             return LayerStart.Nothing;
+        }
+
+        if (_groups >= MaxOpenGroups)
+        {
+            ReportLayerLimit("groups, filters and masks nested more than " + MaxOpenGroups + " deep are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         float outerDpr = _dpr;
@@ -66,7 +77,8 @@ internal sealed partial class Rasterizer
 
         if (_layerPixels + px > MaxLayerPixels)
         {
-            throw new RasterizationException("Layers would use more than " + MaxLayerPixels + " pixels.");
+            ReportLayerLimit("layers open at once would use more than " + MaxLayerPixels + " pixels; the effects over that are not applied");
+            return LayerStart.TooMuchWork;
         }
 
         Save(kind);

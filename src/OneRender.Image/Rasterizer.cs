@@ -68,6 +68,7 @@ internal sealed partial class Rasterizer : IDisposable
     private ClipState _clip;
     private int _sp;
     private int _groups;
+    private bool _layerLimitReported;
     private long _layerPixels;
     private RectF _visible;
     private readonly TransformOverrides? _overrides;
