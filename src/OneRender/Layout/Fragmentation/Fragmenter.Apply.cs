@@ -269,7 +269,8 @@ internal sealed partial class Fragmenter
             bb = Math.Max(bb, r.Y + o.Bottom);
         }
 
-        tree.SetOverflowRaw(root, new Rect(l, t, rr - l, bb - t));
+        bool skipped = _boxes.Make(tree.BoxOf(root)).Values.SkipsContents;
+        tree.SetOverflowRaw(root, skipped ? new Rect(0, 0, tree.BorderBoxOf(root).Width, tree.BorderBoxOf(root).Height) : new Rect(l, t, rr - l, bb - t));
         RecordMulticolGaps(tree, plan, root);
         if (_repeats.Count > 0)
         {

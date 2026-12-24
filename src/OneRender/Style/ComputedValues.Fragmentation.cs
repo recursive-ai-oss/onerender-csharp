@@ -16,12 +16,13 @@ public partial struct ComputedValues
     }
 
     /// <summary>
-    /// True when <c>contain</c> includes size containment and it applies: not to table boxes or internal table boxes other than captions,
-    /// cells included (Containment 2 §3.1). Non-atomic inlines are not told apart here: a replaced element is also <c>display: inline</c>.
+    /// True when the box is sized as if it were empty. <c>contain</c> with <c>size</c> does not apply to table boxes or internal table boxes other
+    /// than captions, cells included (Containment 2 §3.1); a box that skips its contents is sized as empty when it is a cell too, as browsers size
+    /// it. Non-atomic inlines are not told apart here: a replaced element is also <c>display: inline</c>.
     /// </summary>
-    public readonly bool HasSizeContainment => ((Contain & ContainParts.Size) != 0 || SkipsContents)
-        && Display.Inside != InnerDisplay.Table
-        && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption);
+    public readonly bool HasSizeContainment => Display.Inside != InnerDisplay.Table
+        && (SkipsContents
+            || ((Contain & ContainParts.Size) != 0 && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption)));
 
     // CSS Containment 3 §4: inline-size containment (and size containment, which includes it) sizes the box's inline axis as if it had no content.
     internal readonly bool HasInlineSizeContainment => HasSizeContainment || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);

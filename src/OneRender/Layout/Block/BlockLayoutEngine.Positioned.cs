@@ -1445,6 +1445,12 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (_boxes.Make(_out.BoxOf(target)).Values.SkipsContents)
+            {
+                // CSS Containment 2 §4: skipped contents, positioned boxes included, add nothing to the box's own scrollable overflow.
+                continue;
+            }
+
             Rect t = _out.OverflowOf(target);
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
