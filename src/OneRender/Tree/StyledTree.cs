@@ -50,6 +50,11 @@ public sealed partial class StyledTree : IStyleHolder
     private int _deadCount;
     private int _count;
     private int _textCount;
+
+    // What each node's generated text counts towards Limits.MaxGeneratedTextLength, and the sum.
+    private int[] _generatedLength;
+    private int _generatedCount;
+    private bool _generatedLimitReported;
     private bool _limitReported;
     private bool _textLimitReported;
     private Document? _document;
@@ -77,6 +82,7 @@ public sealed partial class StyledTree : IStyleHolder
         _tag = new int[64];
         _textStart = new int[64];
         _textLength = new int[64];
+        _generatedLength = new int[64];
         _replaced = new byte[64];
         _naturalW = new double[64];
         _naturalH = new double[64];
@@ -202,6 +208,9 @@ public sealed partial class StyledTree : IStyleHolder
         _textCount = 0;
         _limitReported = false;
         _textLimitReported = false;
+        Array.Clear(_generatedLength);
+        _generatedCount = 0;
+        _generatedLimitReported = false;
         _document = null;
         _cleared |= _tracking; // a live page must restyle and lay out the tree that is built next
         _tracking = false;
@@ -1050,6 +1059,24 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal void SetText(int idx, ReadOnlySpan<char> text)
     {
+        if (IsGeneratedText(idx))
+        {
+            int held = _generatedCount - _generatedLength[idx];
+            if (text.Length > Limits.MaxGeneratedTextLength - held)
+            {
+                if (!_generatedLimitReported)
+                {
+                    _generatedLimitReported = true;
+                    Styles.Diagnostics.Add(DiagnosticKind.LimitExceeded, "generated text limit of " + Limits.MaxGeneratedTextLength.ToString(System.Globalization.CultureInfo.InvariantCulture) + " characters reached; further generated text is left out");
+                }
+
+                text = default;
+            }
+
+            _generatedCount = held + text.Length;
+            _generatedLength[idx] = text.Length;
+        }
+
         if (_textCount + text.Length > _text.Length)
         {
             CompactText(text.Length);
@@ -1066,6 +1093,12 @@ public sealed partial class StyledTree : IStyleHolder
         _textCap[idx] = text.Length;
         _textCount += text.Length;
     }
+
+    private bool IsGeneratedText(int i) =>
+        IsPseudoKind(_kind[i]) || (_parent[i] >= 0 && IsPseudoKind(_kind[_parent[i]]));
+
+    private static bool IsPseudoKind(byte kind) =>
+        kind is (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After or (byte)StyledNodeKind.Marker;
 
     internal void SetElementInfo(int idx, string tag, ReplacedKind replaced)
     {
@@ -1194,6 +1227,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
         Array.Resize(ref _textLength, n);
+        Array.Resize(ref _generatedLength, n);
         Array.Resize(ref _replaced, n);
         Array.Resize(ref _naturalW, n);
         Array.Resize(ref _span, n);

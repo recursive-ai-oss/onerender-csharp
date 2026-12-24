@@ -125,6 +125,9 @@ internal sealed class AnimationInstance : TimedAnimation
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
 
+    /// <summary>What this animation counts towards <see cref="AnimationController.MaxKeyframeBlocksHeld"/>.</summary>
+    public int KeyframeBlocks;
+
     /// <summary>The custom properties the keyframes set (CSS Properties and Values API 1 §5), in name order; empty when none.</summary>
     public CustomTrack[] CustomTracks = [];
     public double Delay;

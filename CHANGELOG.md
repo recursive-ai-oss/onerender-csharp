@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
+- A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
+- Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
 - Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
 - A PDF no longer draws what is wider than its page again on later pages.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.

@@ -223,6 +223,7 @@ internal sealed class EventBridge : H.EventHostHooks
         if (Page is { } p)
         {
             p._focusLeaving = newFocus.IsNull && !oldFocus.IsNull;
+            p._focusPending &= newFocus.IsNull;
         }
     }
 

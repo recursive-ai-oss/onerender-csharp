@@ -116,6 +116,18 @@ internal sealed partial class AnimationController : IStyleHolder
     // Keyframes one animation keeps; OneHtml merges blocks of the same offset, so only a hostile rule gets near this.
     private const int MaxKeyframes = 1024;
 
+    /// <summary>
+    /// The keyframe blocks the page's CSS animations hold at once, counted for each element that runs them: every element computes its
+    /// own values for every block, so one long rule on many elements would take gigabytes.
+    /// </summary>
+    public const int MaxKeyframeBlocksHeld = 200_000;
+
+    private int _keyframeBlocks;
+
+    internal int KeyframeBlockLimit { get; init; } = MaxKeyframeBlocksHeld;
+
+    private DiagnosticBag? _keyframeBlocksReported;
+
     /// <summary>Elements that currently have a transition or animation (including finished ones holding a fill).</summary>
     public int ElementCount => _effects.Count;
 
@@ -159,6 +171,11 @@ internal sealed partial class AnimationController : IStyleHolder
                 int n = AnimationKeys.Remap(e.Key, oldToNew);
                 if (n == -1 && e.Key != -1)
                 {
+                    foreach (AnimationInstance a in e.Animations)
+                    {
+                        _keyframeBlocks -= a.KeyframeBlocks;
+                    }
+
                     _active.Remove(e);
                     _pendingRemoval.Remove(e);
                     continue;
