@@ -20,6 +20,9 @@ public sealed partial class InteractivePage
     private Node _pointerHolder;
     private Node _focusHolder;
 
+    // Set while focus is in a frame: this document's window has had its blur and gets focus again when focus comes back to it.
+    private bool _windowLeftForFrame;
+
     // Set on a frame's page while its embedder moves focus with Tab: navigation then leaves the document instead of wrapping.
     private bool _inFrameTab;
     private bool _leftByTab;
@@ -136,7 +139,15 @@ public sealed partial class InteractivePage
         outcome = SetFocus(default, FocusReason.Keyboard, scroll: false) | ScrollIntoViewCore(holder) | InputOutcome.FocusChanged;
         _focusFrame = frame;
         _focusHolder = holder;
-        frame!.Blur(ct);
+        LeaveWindowForFrame();
+        if (!ReferenceEquals(_focusFrame, frame))
+        {
+            // A listener of the window took the focus elsewhere.
+            return true;
+        }
+
+        frame!._windowLeftForFrame = false;
+        frame.Blur(ct);
         frame._navigationStart = default;
         frame._pageBlurred = false;
         frame._inFrameTab = true;
@@ -258,7 +269,11 @@ public sealed partial class InteractivePage
 
             if (input.Action == PointerAction.Down)
             {
+                // This window gets its focus back when the press has been dispatched, with the focusing that follows it.
+                bool away = _windowLeftForFrame;
+                _windowLeftForFrame = false;
                 outcome |= LeaveFrameFocus(ct);
+                _windowLeftForFrame = away;
             }
 
             return false;
@@ -295,9 +310,14 @@ public sealed partial class InteractivePage
             if (!ReferenceEquals(_focusFrame, frame))
             {
                 // Focus moves into the frame: nothing in this document keeps it.
+                // Coming from another frame, this window stays without focus.
+                bool away = _windowLeftForFrame;
+                _windowLeftForFrame = false;
                 outcome |= Focus(default(Node), FocusReason.PointingDevice, false, ct);
                 _focusFrame = frame;
                 _focusHolder = _pointerHolder;
+                _windowLeftForFrame = away;
+                LeaveWindowForFrame();
             }
         }
 
@@ -377,13 +397,38 @@ public sealed partial class InteractivePage
     // Focus given to an element of this document takes it from a frame.
     private InputOutcome LeaveFrameFocus(CancellationToken ct)
     {
-        if (FocusedFrame() is not { } frame)
+        InputOutcome outcome = InputOutcome.None;
+        if (FocusedFrame() is { } frame)
         {
-            return InputOutcome.None;
+            _focusFrame = null;
+
+            // The frame's own window is left with the frame, whatever had the focus inside it.
+            frame._windowLeftForFrame = false;
+            outcome = FromFrame(frame.Blur(ct));
         }
 
-        _focusFrame = null;
-        return FromFrame(frame.Blur(ct));
+        ReturnToWindow();
+        return outcome;
+    }
+
+    // HTML §6.6.4 focus update steps: the focus chain of an element in a frame runs through the frame's document, not this window, so this
+    // window loses focus when focus moves into a frame and takes it back when focus returns.
+    private void LeaveWindowForFrame()
+    {
+        if (!_windowLeftForFrame)
+        {
+            _windowLeftForFrame = true;
+            FireWindowFocus("blur", _lastTime);
+        }
+    }
+
+    private void ReturnToWindow()
+    {
+        if (_windowLeftForFrame)
+        {
+            _windowLeftForFrame = false;
+            FireWindowFocus("focus", _lastTime);
+        }
     }
 
     private InputOutcome AdvanceFrames(double nowMs, CancellationToken ct)

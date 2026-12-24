@@ -702,6 +702,8 @@ public sealed partial class InteractivePage
             FlushPending();
         }
 
+        // A press that took the focus from a frame gives it to this window again.
+        ReturnToWindow();
         target = Renode(target);
 
         // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.

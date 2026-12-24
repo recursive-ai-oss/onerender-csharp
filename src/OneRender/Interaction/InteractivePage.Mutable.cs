@@ -920,7 +920,6 @@ public sealed partial class InteractivePage
         _dragRange = Re(_dragRange);
         RemapPointers(Re);
         RemapPendingScroll(Re);
-        _labelFocus = Re(_labelFocus);
         _deferredChange = Re(_deferredChange);
         _deferredSelect = Re(_deferredSelect);
         for (int i = 0; i < _downTarget.Length; i++)

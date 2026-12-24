@@ -911,7 +911,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind is BoxKind.Inline or BoxKind.Text && HasOnlyPhantomLines(c))
+        if (c.ChildLayout == ChildLayout.Inline && StartsWithInlineContent(c) && HasOnlyPhantomLines(c))
         {
             // CSS Inline 3 §2.2 (phantom line boxes): a line with no text, no atomic inline and no inline box whose margins, borders or
             // padding take up inline-axis room is treated as if it were not there, so the container is empty and its margins collapse through.
@@ -1075,6 +1075,18 @@ public sealed partial class BlockLayoutEngine
                 t.OvB = Math.Max(t.OvB, r.OverflowBottom);
             }
         }
+    }
+
+    // Whether the first thing in the container, absolutely positioned boxes aside, is an inline box or text.
+    private static bool StartsWithInlineContent(Box c)
+    {
+        Box first = c.FirstChild;
+        for (int i = 0; i < 256 && !first.IsNull && first.Values.Position is PositionKind.Absolute or PositionKind.Fixed; i++)
+        {
+            first = first.NextSibling;
+        }
+
+        return !first.IsNull && first.Kind is BoxKind.Inline or BoxKind.Text;
     }
 
     // True when everything inline in the container is a chain of empty inline boxes with no inline-axis margin, border or padding, beside
