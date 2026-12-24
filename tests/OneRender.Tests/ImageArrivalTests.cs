@@ -53,9 +53,9 @@ public class ImageArrivalTests
         private readonly TextFontProvider _fonts;
         private PaintOptions _options;
 
-        public Surface(string html, Dictionary<string, byte[]> bytes, double width = W, Dictionary<string, string>? chosen = null)
+        public Surface(string html, Dictionary<string, byte[]> bytes, double width = W, Dictionary<string, string>? chosen = null, long decodedLimit = ImageStore.DefaultMaxDecodedBytes)
         {
-            Store = new Host(new ImageStore(a => bytes.GetValueOrDefault(a)), chosen ?? []);
+            Store = new Host(new ImageStore(a => bytes.GetValueOrDefault(a)) { MaxDecodedBytes = decodedLimit }, chosen ?? []);
             var fonts = FontProviders.CreateDefault();
             Page = InteractivePage.Create(html, new HtmlPageOptions(fonts) { Images = Store, Replaced = Store, ViewportWidth = width, ViewportHeight = H, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
             _fonts = fonts;
@@ -190,7 +190,9 @@ public class ImageArrivalTests
             string html = Random(r, addresses);
             var bytes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var chosen = new Dictionary<string, string>(StringComparer.Ordinal);
-            var page = new Surface(html, bytes, W, chosen);
+            // Every other run holds so few decoded pixels that pictures are dropped, decoded again and drawn smaller.
+            long limit = seed % 2 == 0 ? ImageStore.DefaultMaxDecodedBytes : 20_000;
+            var page = new Surface(html, bytes, W, chosen, limit);
             for (int wave = 0; wave < 4; wave++)
             {
                 // Some arrive together, some are replaced by a picture of another size, some go away, some never come.
@@ -217,14 +219,14 @@ public class ImageArrivalTests
                 }
 
                 page.Page.ImageAvailable();
-                Same(page, new Surface(html, bytes, W, chosen), seed, wave, html);
+                Same(page, new Surface(html, bytes, W, chosen, limit), seed, wave, html);
             }
 
             // What layout recorded before an arrival must not be copied into a later layout.
             foreach (double width in (double[])[180, 80, W])
             {
                 page.Resize(width);
-                Same(page, new Surface(html, bytes, width, chosen), seed, (int)width, html);
+                Same(page, new Surface(html, bytes, width, chosen, limit), seed, (int)width, html);
             }
         }
     }
@@ -280,5 +282,49 @@ public class ImageArrivalTests
             RectF rect = page.Damage[i];
             Assert.True(rect.Height <= 90, "damage past the image: " + rect);
         }
+    }
+
+    [Theory]
+    [InlineData("<div><img src=a.png alt=pic width=60 height=30 style='display:block'></div>")]
+    [InlineData("<p>words <img src=a.png alt=pic width=60 height=30> words</p>")]
+    [InlineData("<div style='display:flex'><img src=a.png alt=pic width=60 height=30></div>")]
+    [InlineData("<div style='display:flex;flex-direction:column'><img src=a.png alt=pic style='width:60px;height:30px'></div>")]
+    [InlineData("<div style='display:grid;grid-template-columns:repeat(2,1fr)'><img src=a.png alt=pic width=60 height=30></div>")]
+    [InlineData("<img src=a.png alt=pic style='display:block;width:100%;height:40px;object-fit:cover'>")]
+    public void AnImageStillLoadingWhoseSizeIsGivenIsOnlyPainted(string body)
+    {
+        string html = "<!DOCTYPE html><style>body{margin:0}</style><body><p>before</p>" + body + "<p>after</p>";
+        var bytes = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var chosen = new Dictionary<string, string>(StringComparer.Ordinal) { ["a.png"] = string.Empty };
+        var page = new Surface(html, bytes, W, chosen);
+        int layout = page.Page.Page.Fragments.Version, patched = page.Patched;
+        bytes["a.png"] = Png(200, 100, 2);
+        page.Store.Forget("a.png");
+        chosen.Clear();
+        page.Page.ImageAvailable();
+        byte[] painted = page.Paint();
+
+        Assert.Equal(layout, page.Page.Page.Fragments.Version);
+        Assert.Equal(patched + 1, page.Patched);
+        var fresh = new Surface(html, bytes, W, chosen);
+        Assert.Equal(fresh.Describe(), page.Describe());
+        Assert.Equal(fresh.Paint(), painted);
+    }
+
+    // The picture is larger than the store holds, so it is drawn from a smaller decoding; its size, and so the layout, is the file's.
+    [Fact]
+    public void AnImageOverTheDecodedPixelLimitIsStillOnlyPainted()
+    {
+        const string html = "<!DOCTYPE html><style>body{margin:0}</style><body><img src=a.png width=60 height=30><img src=b.png width=60 height=30><p>after</p>";
+        var bytes = new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["b.png"] = Png(200, 100, 1) };
+        var page = new Surface(html, bytes, decodedLimit: 20_000);
+        int layout = page.Page.Page.Fragments.Version;
+        bytes["a.png"] = Png(200, 100, 2);
+        page.Store.Forget("a.png");
+        page.Page.ImageAvailable();
+        byte[] painted = page.Paint();
+
+        Assert.Equal(layout, page.Page.Page.Fragments.Version);
+        Assert.Equal(new Surface(html, bytes, decodedLimit: 20_000).Paint(), painted);
     }
 }
