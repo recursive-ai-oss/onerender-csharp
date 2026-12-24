@@ -480,7 +480,7 @@ public sealed partial class HtmlPage
         // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
-        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges / 2;
+        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges;
         if (!everyNode)
         {
             foreach (int index in restyled)
