@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token.
+- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
 
 ### Fixed
 
