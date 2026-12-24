@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.
 - Long documents no longer stop the whole process while `HtmlPdf` collects garbage between its phases: the collection runs in the background.
 - Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
 - `RevealHiddenUntilFound` and fragment navigation no longer throw when a `beforematch` or `toggle` listener changes the document. As HTML's ancestor revealing algorithm says, what hides an element is now revealed from the target outward (before, from the outermost in), revealing stops at one that a listener removed or showed itself, and a `details` element that is itself the target stays closed.
