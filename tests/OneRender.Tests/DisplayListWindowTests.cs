@@ -26,7 +26,7 @@ public class DisplayListWindowTests
 
     public static TheoryData<string> Scenes() => new()
     {
-        "document", "sticky-and-fixed", "scroller", "effects", "backdrop", "projection",
+        "document", "sticky-and-fixed", "scroller", "effects", "backdrop", "projection", "masks-and-shadows",
     };
 
     private static string Html(string scene) => ScrollCostTests.Doc(scene switch
@@ -37,6 +37,9 @@ public class DisplayListWindowTests
         "effects" => "<div style='transform:rotate(3deg);width:300px;margin:20px;background:#eef;opacity:.8'><img src=\"" + Picture + "\"> turned text<div style='filter:blur(2px);background:#fc0;height:30px'>soft</div></div>"
             + "<div style='overflow:hidden;border-radius:30px;background:#dfd;box-shadow:0 2px 8px #0008;mix-blend-mode:multiply'>" + Rows(6) + "</div>" + Rows(60),
         "backdrop" => "<div style='position:sticky;top:0;height:40px;backdrop-filter:blur(6px);background:#fff8'>Frosted</div>" + Rows(100),
+        "masks-and-shadows" => "<div style='position:fixed;left:200px;top:30px;width:200px;height:60px;background:#fcc;filter:drop-shadow(12px 30px 9px #000a)'>Shadow</div>"
+            + "<div style='mask-image:linear-gradient(90deg,#000,transparent),radial-gradient(circle,#000 40%,#0002);mask-size:100% 60px,90px 90px;background:#9cf'>" + Rows(12) + "</div>"
+            + "<div style='isolation:isolate;background:#fd8'><div style='mix-blend-mode:difference;color:#fff;transform:translateX(3.5px)'>" + Rows(8) + "</div></div>" + Rows(60),
         _ => Rows(3) + "<div style='perspective:300px'><div style='transform:rotateY(30deg);background:#cdf;width:200px'>" + Rows(4) + "</div></div>" + Rows(60),
     });
 
