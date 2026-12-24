@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Deeply nested content no longer ends the process with a stack overflow on a thread with little stack left: layout carries on on a further thread (host callbacks may then run there; see docs/untrusted-input.md), and walks that followed the depth of the document, in layout checks, editing, box queries, focus in canvas fallback and SVG strokes, are loops.
 - A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
 - Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
 - When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.

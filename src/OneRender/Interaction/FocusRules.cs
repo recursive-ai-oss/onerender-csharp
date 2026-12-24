@@ -228,6 +228,11 @@ internal static class FocusRules
             return InCanvasFallback(n, styled, fallbackHidden);
         }
 
+        return IsShown(s);
+    }
+
+    private static bool IsShown(StyledNode s)
+    {
         ref readonly ComputedValues v = ref s.Values;
         if (v.Display.IsNone || v.Visibility != VisibilityKind.Visible)
         {
@@ -262,7 +267,13 @@ internal static class FocusRules
             if (p.IsElement && IsHtml(p, "canvas"))
             {
                 StyledNode canvas = styled.FindBySource(p.Index);
-                return !canvas.IsNull && canvas.Replaced == ReplacedKind.Canvas && IsRendered(p, styled);
+                if (!canvas.IsNull)
+                {
+                    return canvas.Replaced == ReplacedKind.Canvas && IsShown(canvas);
+                }
+
+                // A canvas in another's fallback has no box of its own: go on up to the one that has, in this loop, as deep as they nest.
+                hidden = null;
             }
         }
 
