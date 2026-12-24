@@ -1033,6 +1033,7 @@ public sealed partial class HtmlPage
             }
         }
 
+        List<(int Source, double X, double Y)>? held = null;
         foreach (int node in outer)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1065,6 +1066,7 @@ public sealed partial class HtmlPage
             }
 
             int next = st.NextSiblingOf(node);
+            Scroll.Hold(st, node, held ??= []);
             ForgetDetails(st, node);
             st.Remove(st.Make(node));
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
@@ -1082,6 +1084,11 @@ public sealed partial class HtmlPage
             {
                 Motion?.RecalcRebuilt(st, made);
             }
+        }
+
+        if (held is not null)
+        {
+            Scroll.Restore(st, held);
         }
 
         return !_front.NeedsCounters || Fail("counters");
@@ -1280,6 +1287,20 @@ public sealed partial class HtmlPage
         foreach (int index in changed)
         {
             int nearest = NearestStyled(Styled, document.GetNode(index));
+            if (nearest >= 0 && Styled.OutermostLineOwner(nearest) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AnyInsideLineOwner(ReadOnlySpan<Node> nodes)
+    {
+        foreach (Node node in nodes)
+        {
+            int nearest = NearestStyled(Styled, node);
             if (nearest >= 0 && Styled.OutermostLineOwner(nearest) >= 0)
             {
                 return true;
