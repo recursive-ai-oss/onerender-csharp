@@ -64,7 +64,8 @@ An encoded image of a few kilobytes can decode to a gigabyte, so decoded pixels 
 
 - One image may take two thirds of the limit (64 million pixels by default). A larger one is decoded at a half, a third (and so on) of its size in each direction, averaging the pixels; layout keeps its real size and a `LimitExceeded` diagnostic says so.
 - When the images together are over the limit, the pixels used least recently are dropped and decoded again when next drawn. This never changes what is drawn. Pixels of images the newest display list no longer draws are dropped too. After dropping much, the store runs the garbage collector, so the memory is really free.
-- One drawing decodes at most 32 times the limit; images beyond that are left out, with a diagnostic.
+- One drawing decodes at most 8 times the limit (3 GiB by default, counting every picture at its full size); images beyond that are left out, with a diagnostic.
+- An image of more than 2^28 pixels is not read. One of more than 2^27 (134 million) that can only be decoded whole, as interlaced PNG, progressive JPEG, GIF, WebP and animations are, is not drawn.
 
 Pixels a host registers with `ImageStore.Add`, or serves through its own resolver, are the host's and are not counted. Images inside an SVG file are decoded by the SVG renderer and are bounded by its own limits, not by this one. SVG tiles drawn on screen have a separate cap of 128 MiB. The limit does not cover the surface drawn on, layout or the output file.
 

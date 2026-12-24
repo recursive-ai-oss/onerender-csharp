@@ -22,7 +22,7 @@ internal sealed partial class Rasterizer : IDisposable
     private const int MaxOpenGroups = 32;
     private const long MaxLayerPixels = 1L << 27;
     private const long MaxSvgTileBytes = 128L << 20;
-    private const int DecodeWorkPerLimit = 32;
+    private const int DecodeWorkPerLimit = 8;
 
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
@@ -49,6 +49,7 @@ internal sealed partial class Rasterizer : IDisposable
     private long _svgTileBytes;
     private long _decodedBytes; // pixels decoded or drawn from vectors for this drawing
     private bool _saidReduced;
+    private bool _saidRefused;
     private bool _saidTooMuch;
 
     private Canvas _target;
@@ -709,6 +710,12 @@ internal sealed partial class Rasterizer : IDisposable
             img = held.Resolve(h, _ct, out DrawnImage drawn);
             _decodedBytes += drawn.DecodedBytes;
             (scaleX, scaleY) = (drawn.ScaleX, drawn.ScaleY);
+            if (drawn.Refused && !_saidRefused)
+            {
+                _saidRefused = true;
+                _diagnostics?.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
+            }
+
             if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
             {
                 _saidReduced = true;

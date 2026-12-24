@@ -484,7 +484,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
 
             if (still is not null)
             {
-                _sources[index] = new Source(index, still.Width, still.Height) { Still = still, Upright = IsUpright(bytes!, storedOrientation) };
+                _sources[index] = StillSource(index, still, bytes!, storedOrientation);
             }
 
             if (animation is not null)
@@ -492,14 +492,15 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
                 // The first frame keeps the handle the lookup made; every frame is decoded when first drawn.
                 animation.Handles[0] = index;
                 _owner[index] = animation;
-                _sources[index] = new Source(index, animation.Width, animation.Height) { Frame = animation.Frames[0], Owner = animation };
+                bool refused = (long)animation.Width * animation.Height > MaxWholePixels;
+                _sources[index] = new Source(index, animation.Width, animation.Height) { Frame = animation.Frames[0], Owner = animation, Refused = refused };
                 for (int i = 1; i < animation.Handles.Length; i++)
                 {
                     animation.Handles[i] = _images.Count;
                     _images.Add(null);
                     _svg.Add(null);
                     _owner.Add(animation);
-                    _sources[animation.Handles[i]] = new Source(animation.Handles[i], animation.Width, animation.Height) { Frame = animation.Frames[i], Owner = animation };
+                    _sources[animation.Handles[i]] = new Source(animation.Handles[i], animation.Width, animation.Height) { Frame = animation.Frames[i], Owner = animation, Refused = refused };
                 }
 
                 _animations.Add(animation);

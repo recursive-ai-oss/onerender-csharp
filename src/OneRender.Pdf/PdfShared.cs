@@ -144,9 +144,11 @@ internal sealed class PdfShared
         cancellationToken.ThrowIfCancellationRequested();
         RgbaImage? pixels;
         float scaleX = 1f, scaleY = 1f;
+        bool refused = false;
         if (Images is ImageStore store)
         {
             pixels = store.Resolve(handle, out scaleX, out scaleY, cancellationToken);
+            refused = pixels is null && scaleX == 0f;
             if ((scaleX < 1f || scaleY < 1f) && !_saidReduced)
             {
                 _saidReduced = true;
@@ -160,7 +162,11 @@ internal sealed class PdfShared
 
         cancellationToken.ThrowIfCancellationRequested();
         PdfCreatedImage? image = pixels is null ? null : Embed(pixels);
-        if (image is null)
+        if (refused)
+        {
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "an image is too large to decode and is not drawn");
+        }
+        else if (image is null)
         {
             Diagnostics.Add(DiagnosticKind.MissingResource, "image " + handle.Value + " was not supplied; it is not drawn");
         }

@@ -15,6 +15,10 @@ public sealed partial class ImageStore
     private const long BandedPixels = 1L << 23;
     private const int BandPixels = 1 << 20;
 
+    // The most pixels of a picture its decoder has to hold whole while reading it (interlaced PNG, progressive JPEG, GIF, WebP and
+    // anything animated): 4 to 6 bytes each. Pictures read row by row go up to the decoder's own limit of 2^28.
+    private const long MaxWholePixels = 1L << 27;
+
     private readonly LinkedList<Source> _used = [];
     private readonly HashSet<int> _drawnNow = [];
     private long _maxDecodedBytes = DefaultMaxDecodedBytes;
@@ -36,7 +40,9 @@ public sealed partial class ImageStore
     /// <see cref="DefaultMaxDecodedBytes"/>. Past it, the pixels used least recently are dropped and decoded again when next drawn, which
     /// changes nothing on screen. One image may take two thirds of the limit (64 million pixels by default); a larger one is decoded at a
     /// half, a third, a quarter (and so on) of its size in each direction, while layout keeps its real size. Pixels registered with
-    /// <see cref="Add"/> belong to the host and are neither counted nor reduced.
+    /// <see cref="Add"/> belong to the host and are neither counted nor reduced. Whatever this limit, an image of more than 2^28 pixels
+    /// is not read, and one of more than 2^27 that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations)
+    /// is not drawn.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
     public long MaxDecodedBytes
@@ -73,7 +79,7 @@ public sealed partial class ImageStore
     /// <param name="scaleX">The width of the pixels over the image's width: 1, or less when it was decoded smaller for <see cref="MaxDecodedBytes"/>.</param>
     /// <param name="scaleY">The same for the height.</param>
     /// <param name="cancellationToken">Cancels the decoding.</param>
-    /// <returns>The pixels, or null when the handle has none.</returns>
+    /// <returns>The pixels, or null when the handle has none; both scales are 0 when the image is too large to decode.</returns>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public RgbaImage? Resolve(ImageHandle handle, out float scaleX, out float scaleY, CancellationToken cancellationToken = default)
     {
@@ -99,7 +105,7 @@ public sealed partial class ImageStore
     {
         lock (_gate)
         {
-            if (!_sources.TryGetValue(handle.Value, out Source? s) || s.Failed || _images[handle.Value] is not null)
+            if (!_sources.TryGetValue(handle.Value, out Source? s) || s.Failed || s.Refused || _images[handle.Value] is not null)
             {
                 return 0;
             }
@@ -119,6 +125,12 @@ public sealed partial class ImageStore
 
         if (_sources.TryGetValue(index, out Source? source))
         {
+            if (source.Refused)
+            {
+                info = new DrawnImage(0f, 0f, 0, true);
+                return null;
+            }
+
             long decoded = 0;
             RgbaImage? held = _images[index];
             if (held is null)
@@ -255,26 +267,15 @@ public sealed partial class ImageStore
         try
         {
             image ??= source.Frame!.ToImage();
-            if (width != source.Width || height != source.Height)
+            if (width == source.Width && height == source.Height)
             {
-                if (source.Upright)
-                {
-                    return ReadReduced(image, width, height, cancellationToken);
-                }
-
-                // A rotated picture cannot be read in bands; the resize holds it whole while it works.
-                OneImage.Image small = image.Resize(width, height, Fit.Stretch);
-                try
-                {
-                    return Read(small, source.Upright, cancellationToken);
-                }
-                finally
-                {
-                    small.ReleaseDecodedPixels();
-                }
+                return Read(image, source.ByBands, cancellationToken);
             }
 
-            return Read(image, source.Upright, cancellationToken);
+            // Reduced as stored, row by row, then turned: turning first would need the whole picture.
+            bool turned = source.Orientation >= 5;
+            RgbaImage small = ReadReduced(image, turned ? height : width, turned ? width : height, cancellationToken);
+            return Turn(small, source.Orientation);
         }
         catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
         {
@@ -375,6 +376,38 @@ public sealed partial class ImageStore
         return new RgbaImage(width, height, raw);
     }
 
+    // The stored picture brought upright, by the EXIF orientation 1 to 8 (CSS Images 3 section 6.2, image-orientation: from-image).
+    private static RgbaImage Turn(RgbaImage stored, int orientation)
+    {
+        if (orientation is < 2 or > 8)
+        {
+            return stored;
+        }
+
+        int w = stored.Width, h = stored.Height;
+        int width = orientation >= 5 ? h : w, height = orientation >= 5 ? w : h;
+        byte[] from = stored.Pixels, to = new byte[from.Length];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                (int sx, int sy) = orientation switch
+                {
+                    2 => (w - 1 - x, y),
+                    3 => (w - 1 - x, h - 1 - y),
+                    4 => (x, h - 1 - y),
+                    5 => (y, x),
+                    6 => (y, h - 1 - x),
+                    7 => (w - 1 - y, h - 1 - x),
+                    _ => (w - 1 - y, x),
+                };
+                from.AsSpan(((sy * w) + sx) * 4, 4).CopyTo(to.AsSpan(((y * width) + x) * 4));
+            }
+        }
+
+        return new RgbaImage(width, height, to);
+    }
+
     private static void Unpack(ReadOnlySpan<Rgba32> pixels, Span<byte> raw)
     {
         for (int i = 0; i < pixels.Length; i++)
@@ -386,24 +419,69 @@ public sealed partial class ImageStore
         }
     }
 
-    // A rotated picture read in bands would be decoded once for every band. The orientation is the one loading applies: the decoder's
-    // own, or the one in the EXIF block.
-    private static bool IsUpright(byte[] bytes, bool storedOrientation)
+    // What loading the bytes finds out without decoding them: the orientation loading applies (the decoder's own, or the one in the EXIF
+    // block) and whether the picture can be read row by row.
+    private static (int Orientation, bool ByRows) Describe(byte[] bytes)
     {
-        if (storedOrientation)
-        {
-            return true;
-        }
-
         if (!OneImage.Image.TryIdentify(bytes, out OneImage.ImageInfo? info))
         {
-            return false;
+            return (1, false);
         }
 
         int orientation = info.Metadata.Orientation > 1
             ? info.Metadata.Orientation
             : info.Metadata.TryReadExif(out ExifData? exif) && exif?.Orientation is { } stored ? (int)stored : 1;
-        return orientation <= 1;
+        bool byRows = info.Frames.Count == 1 && bytes.Length > 30
+            && ((bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[28] == 0) // IHDR: interlace method 0
+                || (bytes[0] == (byte)'B' && bytes[1] == (byte)'M')
+                || (bytes[0] == 0xFF && bytes[1] == 0xD8 && IsSequentialJpeg(bytes)));
+        return (orientation is >= 1 and <= 8 ? orientation : 1, byRows);
+    }
+
+    // ITU-T T.81 table B.1: the first frame header is SOF0 or SOF1 in a sequential JPEG.
+    private static bool IsSequentialJpeg(ReadOnlySpan<byte> jpeg)
+    {
+        int i = 2;
+        while (i + 4 <= jpeg.Length && jpeg[i] == 0xFF)
+        {
+            byte marker = jpeg[i + 1];
+            if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
+            {
+                return marker is 0xC0 or 0xC1;
+            }
+
+            if (marker == 0xFF)
+            {
+                i++; // fill byte
+                continue;
+            }
+
+            i += 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
+        }
+
+        return false;
+    }
+
+    // A still image over the size one may take is reduced as its file stores it, so one that carries an orientation is loaded without it.
+    private Source StillSource(int handle, OneImage.Image still, byte[] bytes, bool storedOrientation)
+    {
+        (int orientation, bool byRows) = Describe(bytes);
+        long pixels = (long)still.Width * still.Height;
+        bool refused = !byRows && pixels > MaxWholePixels;
+        int turn = 1;
+        if (!storedOrientation && orientation > 1 && !refused && DecodedSize(still.Width, still.Height) != (still.Width, still.Height))
+        {
+            turn = orientation;
+        }
+
+        // Turned or not as it is read, the size is the upright one.
+        return new Source(handle, still.Width, still.Height)
+        {
+            Still = turn == 1 ? still : OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }),
+            Orientation = turn,
+            ByBands = storedOrientation || orientation == 1 || turn != 1,
+            Refused = refused,
+        };
     }
 
     // What a handle decodes from: a still image or one frame of an animation. Width and height are the image's own.
@@ -433,11 +511,18 @@ public sealed partial class ImageStore
 
         public SvgImage? Vector { get; init; }
 
-        public bool Upright { get; init; } = true;
+        /// <summary>The EXIF orientation still to apply to <see cref="Still"/>, for one too large to be turned before it is reduced.</summary>
+        public int Orientation { get; init; } = 1;
+
+        /// <summary>No rotation lies between <see cref="Still"/> and its decoder, so reading it in bands decodes it once.</summary>
+        public bool ByBands { get; init; } = true;
+
+        /// <summary>Too large to decode.</summary>
+        public bool Refused { get; init; }
 
         public bool Failed { get; set; }
     }
 }
 
 /// <summary>How the pixels a store handed out relate to the image: their scale in each direction and the bytes decoded to get them.</summary>
-internal readonly record struct DrawnImage(float ScaleX, float ScaleY, long DecodedBytes);
+internal readonly record struct DrawnImage(float ScaleX, float ScaleY, long DecodedBytes, bool Refused = false);

@@ -70,6 +70,36 @@ public class ImageMemoryTests
     }
 
     [Fact]
+    public void ATurnedPictureIsReducedAsStoredThenTurned()
+    {
+        // EXIF orientation 6: the file's left edge is the top of the picture.
+        byte[] jpeg = TwoColours(200, 100, JpegFormat.Instance);
+        byte[] exif =
+        [
+            0xFF, 0xE1, 0, 34, (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0,
+            (byte)'M', (byte)'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0,
+        ];
+        byte[] turned = [.. jpeg.AsSpan(0, 2), .. exif, .. jpeg.AsSpan(2)];
+        var store = new ImageStore(_ => turned) { MaxDecodedBytes = 60_000 };
+        Assert.True(store.TryGetImage("a", out var info));
+        Assert.Equal((100, 200), ((int)info.Width, (int)info.Height));
+        RgbaImage pixels = store.Resolve(info.Handle)!;
+        Assert.Equal((50, 100), (pixels.Width, pixels.Height));
+        Assert.True(At(pixels, 25, 10).R > 200 && At(pixels, 25, 90).B > 200);
+    }
+
+    [Fact]
+    public void APictureTooLargeToDecodeWholeIsLeftOutAndSaidSo()
+    {
+        // A GIF header alone states the size; nothing of the picture is ever allocated.
+        byte[] gif = [(byte)'G', (byte)'I', (byte)'F', (byte)'8', (byte)'9', (byte)'a', 0xE0, 0x2E, 0xE0, 0x2E, 0, 0, 0, 0x2C, 0, 0, 0, 0, 0xE0, 0x2E, 0xE0, 0x2E, 0, 2, 2, 0x4C, 0x01, 0, 0x3B];
+        var output = new MemoryStream();
+        var options = new HtmlPdfOptions { Resources = _ => gif, Output = new PdfOutputOptions { LeaveOpen = true } };
+        HtmlPdfResult result = HtmlPdf.ToPdf("<img src=a alt=a>", output, options, TestContext.Current.CancellationToken);
+        Assert.Single(result.Diagnostics, d => d.Message.Contains("too large to decode", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void PdfSaysOnceThatImagesAreEmbeddedSmaller()
     {
         byte[] png = TwoColours(200, 100);
