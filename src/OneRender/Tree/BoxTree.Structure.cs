@@ -112,7 +112,7 @@ public sealed partial class BoxTree
         }
     }
 
-    private void ReleaseOne(int b)
+    private void NoteReleasedMargin(int b)
     {
         if (_level[b] == (byte)BoxLevel.Block && (BoxKind)_kind[b] is BoxKind.Container or BoxKind.Replaced && _node[b] >= 0)
         {
@@ -122,7 +122,29 @@ public sealed partial class BoxTree
                 BlockMarginReleased = true;
             }
         }
+    }
 
+    // The same for a child that was taken out of its parent and is released only after the layout: the layout has to know now.
+    private void NoteDroppedMargins(int root)
+    {
+        int sp = 0;
+        Ensure(ref _rel, 1);
+        _rel[sp++] = root;
+        while (sp > 0 && !BlockMarginReleased)
+        {
+            int b = _rel[--sp];
+            NoteReleasedMargin(b);
+            for (int c = _first[b]; c >= 0; c = _next[c])
+            {
+                Ensure(ref _rel, sp + 1);
+                _rel[sp++] = c;
+            }
+        }
+    }
+
+    private void ReleaseOne(int b)
+    {
+        NoteReleasedMargin(b);
         int node = _node[b];
         if (node >= 0 && node < _nodeBox.Length && _nodeBox[node] == b)
         {
