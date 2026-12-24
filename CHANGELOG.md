@@ -19,6 +19,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Touch: a finger that scrolls a page no longer focuses the link, button or field it started on. Focus, `blur`, caret placement and `:focus` change with a tap, when the tap's `mousedown` fires, as in browsers, and not when the page cancels it. A tap on a slider sets its value without focusing it.
+- A hidden inline `<svg>` with nothing visible inside it no longer puts an item into the display list, so a host no longer finds something lying over what is behind it.
+- A character whose default presentation is text (Unicode UTS #51), such as `U+2714`, is drawn as a text glyph in the text colour, as in Chrome, where a fallback font has one, and no longer as a colour emoji. `U+FE0F`, `font-variant-emoji: emoji` and a colour font named in `font-family` still give the emoji.
+- An animation or transition no longer changes a property that a descendant or generated box declares itself, also when the declared value equals the animated element's: a hidden `::after` overlay became visible and took every click.
 - A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
 - After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.
 - Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
