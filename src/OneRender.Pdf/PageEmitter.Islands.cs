@@ -17,13 +17,13 @@ internal sealed partial class PageEmitter
         int i = from;
         while (i < to && n < limit)
         {
-            DisplayItem it = _list[i];
             if (!_mark[i])
             {
-                i = IsPush(it.Kind) ? it.MatchIndex + 1 : i + 1;
+                i = NextMarked(i, to);
                 continue;
             }
 
+            DisplayItem it = _list[i];
             if (IsLeaf(it.Kind))
             {
                 n++;
