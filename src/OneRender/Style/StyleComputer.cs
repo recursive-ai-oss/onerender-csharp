@@ -57,6 +57,7 @@ internal sealed partial class StyleComputer
     /// <summary>Longest value text, in UTF-16 units, the builder accepts for one declaration.</summary>
     public const int MaxValueLength = 1 << 16;
 
+    private const double MaxFontSize = 10_000;
     private readonly ComponentValue[] _parts = new ComponentValue[MaxParts];
     private readonly double[] _rawBorderWidth = new double[4];
     private ComputedValues _r;
@@ -231,7 +232,8 @@ internal sealed partial class StyleComputer
         Step(PropertyId.MathDepth, hasParent);
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
-        _r.FontSize = Math.Max(0, _r.FontSize);
+        // The largest size that is used, as browsers cap it: beyond it a few words make tens of thousands of pages.
+        _r.FontSize = Math.Clamp(_r.FontSize, 0, MaxFontSize);
         // Absolute units (in, cm, mm, pt, pc) reach a whole size only up to the rounding of the conversion factor (0.625in is 60.00000000000001px);
         // the used line height and glyph positions are laid out on a 1/64 px grid, where that residue would shift whole lines by a step.
         double snapped = Math.Round(_r.FontSize * 64) / 64;

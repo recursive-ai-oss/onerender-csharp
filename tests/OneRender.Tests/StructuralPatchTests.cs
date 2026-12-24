@@ -378,9 +378,6 @@ public class StructuralPatchTests
         int n = 0, mapped0 = painter.MappedPaints, patched0 = painter.PatchedPaints;
         var times = new List<double>();
         var paints = new List<double>();
-        var cascades = new List<double>();
-        var applies = new List<double>();
-        var hits = new List<double>();
         var commits = new List<double>();
         double area = 0;
         int moves = 0;
@@ -463,9 +460,6 @@ public class StructuralPatchTests
                 area += drawn;
                 times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
                 paints.Add(Stopwatch.GetElapsedTime(s1).TotalMilliseconds);
-                cascades.Add(page.LastCascadeMs + page.LastRebaseMs);
-                applies.Add(page.LastApplyMs);
-                hits.Add(page.LastHitsMs);
             }
 
             list.ClearDamage();
@@ -473,12 +467,9 @@ public class StructuralPatchTests
 
         times.Sort();
         paints.Sort();
-        cascades.Sort();
-        applies.Sort();
-        hits.Sort();
         commits.Sort();
-        string parts = $"onehtml commit+snapshot {commits[commits.Count / 2]:F2}; prepare {page.Page.LastPrepareMs:F2} place {page.Page.LastPlaceMs:F2} styled {page.Page.LastStyledMs:F2} display {page.Page.LastDisplayCheckMs:F2} boxes+layout {page.Page.LastBoxesLayoutMs:F2} rebase {page.LastRebaseMs:F2}; restyle {cascades[cascades.Count / 2]:F2} apply (boxes+layout) {applies[applies.Count / 2]:F2} hit index {hits[hits.Count / 2]:F2} ms; ";
-        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; {parts}patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}; records {painter.LastMapFragmentsMs:F2} ms shift {painter.LastShiftMs:F2} ms items {painter.LastMapItemsMs:F2} ms";
+        string parts = $"onehtml commit+snapshot {commits[commits.Count / 2]:F2}; ";
+        return $"{edit} rows={rows} follow={follow}: flush+repaint median {times[times.Count / 2]:F2} ms (repaint alone {paints[paints.Count / 2]:F2}); to draw {area / 13:F0} px2 per step, {moves} moves; patched {painter.PatchedPaints - patched0} mapped {painter.MappedPaints - mapped0} of 16; {parts}patch '{painter.LastPatchDecline}' mapped decline {painter.LastMappedDecline}";
     }
 
     /// <summary>A pointer moving over the rows of a long list gives each row a hover background: its range of items changes length. Runs only when ONERENDER_TIMING is set.</summary>
@@ -508,8 +499,6 @@ public class StructuralPatchTests
         page.Repaint(painter, list, in options);
         list.ClearDamage();
         var times = new List<double>();
-        var splices = new List<double>();
-        var replaces = new List<double>();
         double t = 1000;
         int patched0 = painter.PatchedPaints;
         for (int i = 0; i < 18; i++)
@@ -521,17 +510,13 @@ public class StructuralPatchTests
             if (i >= 3)
             {
                 times.Add(Stopwatch.GetElapsedTime(s0).TotalMilliseconds);
-                splices.Add(painter.LastSpliceMs);
-                replaces.Add(list.Current.LastReplaceMs);
             }
 
             list.ClearDamage();
         }
 
         times.Sort();
-        splices.Sort();
-        replaces.Sort();
-        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", $"hover rows={rows}: flush+repaint median {times[times.Count / 2]:F2} ms; records after splice {splices[splices.Count / 2]:F2} ms; replace range {replaces[replaces.Count / 2]:F2} ms; patched {painter.PatchedPaints - patched0} of 18\n");
+        File.AppendAllText(Environment.GetEnvironmentVariable("ONERENDER_TIMING_OUT") ?? "timing-structural.txt", $"hover rows={rows}: flush+repaint median {times[times.Count / 2]:F2} ms; patched {painter.PatchedPaints - patched0} of 18\n");
     }
 
     /// <summary>

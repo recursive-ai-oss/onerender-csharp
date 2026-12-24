@@ -30,31 +30,15 @@ public sealed partial class Painter
         return Math.Abs(device - Math.Round(device)) <= 1e-9 && Math.Abs(device) < 1e7;
     }
 
+    /// <summary>Why the last move of a fragment was refused (a diagnostic for tests).</summary>
+    internal string LastMoveRefusal { get; private set; } = "";
+
     /// <summary>
     /// Moves the items and the record of every fragment the layout shifted. False when something below a moved box paints from outside its own items
     /// (effects, scrolling, sticky, outlines, decorations that reach other boxes, kinds this does not move) or the shift is not a whole number of device pixels:
     /// the caller paints in full.
     /// </summary>
     private bool ShiftItems(LayoutDelta delta, DamageRegion damage)
-    {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
-        {
-            return ShiftItemsCore(delta, damage);
-        }
-        finally
-        {
-            LastShiftMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-        }
-    }
-
-    /// <summary>How long the last move of shifted siblings took, in ms (a diagnostic for tests and benchmarks).</summary>
-    internal double LastShiftMs { get; private set; }
-
-    /// <summary>Why the last move of a fragment was refused (a diagnostic for tests).</summary>
-    internal string LastMoveRefusal { get; private set; } = "";
-
-    private bool ShiftItemsCore(LayoutDelta delta, DamageRegion damage)
     {
         if (!ShiftPaintEnabled || _boxes.Styled.Styles.HasVertical || _tree.HasGapRules || _tree.HasTableBorders)
         {

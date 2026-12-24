@@ -110,7 +110,13 @@ public sealed partial class Painter
         sb.Append("\"><rect x=\"").Append(N((float)((region.X - box.X) / z))).Append("\" y=\"")
             .Append(N((float)((region.Y - box.Y) / z))).Append("\" width=\"").Append(N((float)(region.Width / z))).Append("\" height=\"").Append(N((float)(region.Height / z))).Append("\" fill=\"")
             .Append(clip ? "#000" : "#fff").Append("\" ").Append(clip ? "clip-path" : "mask").Append("=\"url(#").Append(target.Id).Append(")\"/></g></svg>");
-        _list.SvgImage(id, region, sb.ToString(), new PaintColor(0, 0, 0, 1));
+        string document = sb.ToString();
+        if (!SvgFits(document))
+        {
+            return false;
+        }
+
+        _list.SvgImage(id, region, document, new PaintColor(0, 0, 0, 1));
         return true;
     }
 

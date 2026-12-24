@@ -89,6 +89,12 @@ public sealed partial class DisplayList
             Match = -1,
             State = -1,
         };
+        if (_itemPages is not null)
+        {
+            Grow(ref _itemPages, _count + 1);
+            _itemPages[_count] = Page;
+        }
+
         _count++;
     }
 
@@ -568,24 +574,14 @@ public sealed partial class DisplayList
         return ok;
     }
 
-    /// <summary>How long the last replacement of a range of items took, in ms (a diagnostic for timings).</summary>
-    internal double LastReplaceMs;
+    private static bool IsSameItem(ref ItemRecord o, ref ItemRecord n) =>
+        o.Kind == n.Kind && o.ContentHash == n.ContentHash && o.CtxHash == n.CtxHash && o.Device == n.Device;
 
     /// <summary>
     /// Replaces the items from <paramref name="start"/> to <paramref name="oldEnd"/> (exclusive) by the ones built at the tail since <paramref name="newFirst"/>.
     /// The damage of the old and the new items is added to <paramref name="damage"/>.
     /// </summary>
     internal void ReplaceRange(int start, int oldEnd, int newFirst, DamageRegion damage)
-    {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        ReplaceRangeCore(start, oldEnd, newFirst, damage);
-        LastReplaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-    }
-
-    private static bool IsSameItem(ref ItemRecord o, ref ItemRecord n) =>
-        o.Kind == n.Kind && o.ContentHash == n.ContentHash && o.CtxHash == n.CtxHash && o.Device == n.Device;
-
-    private void ReplaceRangeCore(int start, int oldEnd, int newFirst, DamageRegion damage)
     {
         int newCount = _count - newFirst;
         int oldCount = oldEnd - start;

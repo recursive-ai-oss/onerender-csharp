@@ -442,6 +442,7 @@ public sealed partial class PagedDocument
 
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw, strideWidth);
         result._rootHidden = rootHidden;
+        result._fragmentsLimited = pr.Limited;
         if (!root.IsNull)
         {
             foreach (KeyValuePair<string, int> kv in ParseRootCounters(styles.GetStyle(root).GetPropertyValue("counter-reset")))
@@ -457,6 +458,7 @@ public sealed partial class PagedDocument
     // Paged Media 3 section 3.2 with CSS Display 3 section 2.5: a root element with display: none leaves nothing to print, so the page
     // boxes paint no background, border or margin content either.
     private bool _rootHidden;
+    private bool _fragmentsLimited;
 
     // The counters the root element resets (the document's counters when the pages begin); names alone start at 0.
     private static Dictionary<string, int> ParseRootCounters(string raw)
@@ -604,6 +606,11 @@ public sealed partial class PagedDocument
         if (Truncated)
         {
             _diagnostics.Add(new Diagnostic(DiagnosticKind.LimitExceeded, "the document needs more than " + _options.MaxPages + " pages; the rest of the content is on the last page"));
+        }
+
+        if (_fragmentsLimited)
+        {
+            _diagnostics.Add(new Diagnostic(DiagnosticKind.LimitExceeded, "too many page fragments; some boxes are not cut or are not repeated on every page"));
         }
 
         if (unstable)
@@ -788,6 +795,7 @@ public sealed partial class PagedDocument
             {
                 OriginX = originX,
                 OriginY = originY,
+                PageTags = true,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,
