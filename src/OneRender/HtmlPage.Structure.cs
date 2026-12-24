@@ -477,8 +477,11 @@ public sealed partial class HtmlPage
 
         LastPlaceMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
-        // With fullRestyle every computed style may differ, and every node is computed again below.
-        if (!fullRestyle)
+        // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
+        // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
+        // custom property names every element and moves hardly any.
+        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges / 2;
+        if (!everyNode)
         {
             foreach (int index in restyled)
             {
@@ -532,12 +535,14 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (fullRestyle)
+        st.CustomOnlyIsQuiet = Motion is null || (Motion.ElementCount == 0 && !AnyMotionConfigured(st));
+        if (everyNode)
         {
             st.RestyleEvery();
         }
 
         _updater.Restyle();
+        st.CustomOnlyIsQuiet = false;
         if (_front.TakeGeneratedStale())
         {
             return Fail("generated content");

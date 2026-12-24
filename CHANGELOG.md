@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
 - An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
 - A style sheet that changes while a modal dialog or popover is open no longer builds the whole page again.
 - The caret of an empty field is drawn over its placeholder, not under it.

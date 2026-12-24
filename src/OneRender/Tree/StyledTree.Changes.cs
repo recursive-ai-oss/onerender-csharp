@@ -177,7 +177,19 @@ public sealed partial class StyledTree
     internal void RestyleCustom(int node, Dictionary<string, string>? values)
     {
         Dictionary<string, string>? current = _custom[node];
-        if (ReferenceEquals(current, values) || SameCustom(current, values))
+        if (ReferenceEquals(current, values))
+        {
+            return;
+        }
+
+        // Elements that declare no custom property share their parent's map, so a restyle asks about the same pair thousands of times
+        // and a map can hold thousands of entries. The maps are not changed once the cascade has made them.
+        if (!ReferenceEquals(current, _comparedWas) || !ReferenceEquals(values, _comparedNow))
+        {
+            (_comparedWas, _comparedNow, _comparedSame) = (current, values, SameCustom(current, values));
+        }
+
+        if (_comparedSame)
         {
             return;
         }
@@ -186,6 +198,15 @@ public sealed partial class StyledTree
         _customDirty = true;
         _custom[node] = values;
     }
+
+    private Dictionary<string, string>? _comparedWas, _comparedNow;
+    private bool _comparedSame;
+
+    /// <summary>
+    /// Set by a restyle on a page with no transition or animation: a node whose custom properties moved and whose style did not is then
+    /// not recorded as changed (nothing reads the old values), though its descendants are still computed again.
+    /// </summary>
+    internal bool CustomOnlyIsQuiet { get; set; }
 
     private static bool SameCustom(Dictionary<string, string>? a, Dictionary<string, string>? b)
     {
@@ -231,6 +252,7 @@ public sealed partial class StyledTree
         }
 
         _chgCount = 0;
+        (_comparedWas, _comparedNow) = (null, null);
         ReclaimRemoved();
     }
 
@@ -1108,9 +1130,17 @@ public sealed partial class StyledTree
 
         bool customChanged = _customDirty;
         _customDirty = false;
-        if (next.Index == _style[n] && !_forceRestyle && !customChanged)
+        if (next.Index == _style[n] && !_forceRestyle)
         {
-            return false;
+            if (!customChanged)
+            {
+                return false;
+            }
+
+            if (CustomOnlyIsQuiet)
+            {
+                return true;
+            }
         }
 
         if ((_chg[n] & (byte)NodeChanges.Style) == 0)

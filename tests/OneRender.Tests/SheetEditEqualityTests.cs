@@ -204,6 +204,29 @@ public class SheetEditEqualityTests
     }
 
     [Fact]
+    public void AnInheritedCustomPropertyFewElementsUseDoesNotLayThePageOutAgain()
+    {
+        var rows = new StringBuilder();
+        for (int i = 0; i < 2100; i++)
+        {
+            rows.Append("<div><span>r</span></div>");
+        }
+
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html data-m=a><head><style>:root{--c:#000;--w:40px}[data-m=b]{--c:#000;--w:40px;--other:1}[data-m=c]{--c:#a00;--w:40px}[data-m=d]{--c:#a00;--w:90px}"
+            + "#u{color:var(--c);width:var(--w)}</style></head><body><div id=u>used</div>" + rows + "</body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        foreach ((string mode, bool laidOut) in new[] { ("b", false), ("c", false), ("d", true), ("a", true) })
+        {
+            md.DocumentElement.SetAttribute("data-m", mode);
+            Same(p, md, mode);
+            Assert.True(p.Page.LastRestyleRelaid == laidOut, mode + " relaid " + p.Page.LastRestyleRelaid);
+            Assert.Equal(mode == "a" ? "#000" : mode == "d" ? "90px" : mode == "b" ? "1" : "#a00", p.GetResolvedValue(Ix.Id(p, "u"), mode == "d" ? "--w" : mode == "b" ? "--other" : "--c"));
+        }
+
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
     public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
     {
         (MutableDocument md, InteractivePage p) = Make();
