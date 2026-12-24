@@ -6,11 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
 - An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
 
 ### Fixed
 
+- The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.
 - A `position: fixed` box inside a stacking context that lies in a clipping ancestor is no longer painted and hit under that context's own background: a consent dialog stood behind its own backdrop. It keeps the z-order of the context it is in.
 - Scrolling, hovering or focusing on a page with a numbered list no longer builds the whole page again when the change leaves the list numbers alone.
 - A change below a list item that starts with a block no longer loses the item's number.
