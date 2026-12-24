@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using OneRender.Style;
 using OneRender.Tree;
@@ -17,17 +18,29 @@ public sealed partial class HtmlPage
     // The names of the @keyframes rules the last sheet change added, removed or edited.
     private HashSet<string>? _changedKeyframes;
 
+    // The font rules the last sheet change added, removed or edited, while no family they name is known to be in use.
+    private List<string>? _changedFontRules;
+
     /// <summary>Takes a new set of style sheets. Returns why the page has to be built again, or null when it can be restyled in place.</summary>
     internal string? TakeSheets(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
     {
         SheetRules was = SheetRules.Read(before, cancellationToken), now = SheetRules.Read(after, cancellationToken);
         _changedKeyframes = SheetRules.ChangedNames(was.Keyframes, now.Keyframes);
 
-        // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs.
-        if (!was.Fonts.Equals(now.Fonts, StringComparison.Ordinal))
+        // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs. Only text set in
+        // its family shows it: that is asked once the styles are computed. A name written with escapes cannot be looked for.
+        _changedFontRules = null;
+        if (!was.Fonts.SequenceEqual(now.Fonts, StringComparer.Ordinal))
         {
             ReloadFontFaces(after, cancellationToken);
-            return "font rules";
+            var moved = new HashSet<string>(was.Fonts, StringComparer.Ordinal);
+            moved.SymmetricExceptWith(now.Fonts);
+            if (moved.Count == 0 || moved.Any(rule => rule.Contains('\\', StringComparison.Ordinal)))
+            {
+                return "font rules";
+            }
+
+            _changedFontRules = [.. moved];
         }
 
         if (!was.CounterStyles.Equals(now.CounterStyles, StringComparison.Ordinal))
@@ -97,6 +110,40 @@ public sealed partial class HtmlPage
 
     // An element that names a keyframes rule which came, went or changed is looked at again although its style is the same: it may start
     // an animation now (CSS Animations 1 section 3). Running ones keep their keyframes, as they do when the page is built again.
+    // Whether text on the page may be set in a family that changed font rules name; an svg picture takes its fonts from its own markup.
+    private static bool UsesChangedFont(StyledTree st, List<string> rules)
+    {
+        var seen = new HashSet<FontFamilyList>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i))
+            {
+                continue;
+            }
+
+            if (st.ReplacedOf(i) == ReplacedKind.Svg)
+            {
+                return true;
+            }
+
+            FontFamilyList families = st.Styles[st.StyleOf(i)].FontFamily;
+            if (!seen.Add(families))
+            {
+                continue;
+            }
+
+            for (int k = 0; k < families.Count; k++)
+            {
+                if (!families.IsGeneric(k) && rules.Exists(rule => rule.Contains(families[k], StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private bool RevisitChangedKeyframes(StyledTree st, Animation.AnimationController motion, double now)
     {
         if (_changedKeyframes is not { Count: > 0 } changed)
@@ -125,13 +172,13 @@ public sealed partial class HtmlPage
         return named is not null && motion.Revisit(st, named, now);
     }
 
-    private readonly record struct SheetRules(string Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
+    private readonly record struct SheetRules(List<string> Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
     {
         private static readonly string[] s_words = ["@font-", "@counter-style", "@property", "keyframes"];
 
         public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
         {
-            var fonts = new StringBuilder();
+            var fonts = new List<string>();
             var counters = new StringBuilder();
             var properties = new StringBuilder();
             var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -176,7 +223,7 @@ public sealed partial class HtmlPage
                     }
                     else if (node.NameEqualsIgnoreCase("font-face") || node.NameEqualsIgnoreCase("font-feature-values") || node.NameEqualsIgnoreCase("font-palette-values"))
                     {
-                        fonts.Append(conditions).Append(node.Raw);
+                        fonts.Add(string.Concat(conditions, node.Raw));
                     }
                     else if (node.NameEqualsIgnoreCase("counter-style"))
                     {
@@ -193,7 +240,7 @@ public sealed partial class HtmlPage
                 }
             }
 
-            return new SheetRules(fonts.ToString(), counters.ToString(), properties.ToString(), keyframes);
+            return new SheetRules(fonts, counters.ToString(), properties.ToString(), keyframes);
         }
 
         public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)
