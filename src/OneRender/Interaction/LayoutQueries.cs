@@ -894,7 +894,7 @@ public sealed partial class LayoutQueries
                 continue;
             }
 
-            if (box && Escapes(c.Box, element))
+            if (box && c.Box.IsPositionedOutside(element))
             {
                 escaped = true;
                 continue;
@@ -918,32 +918,6 @@ public sealed partial class LayoutQueries
         }
 
         return reach;
-    }
-
-    // Whether a box is positioned against a box outside the element (CSS Position 3 §2.1).
-    private static bool Escapes(Box box, Box element)
-    {
-        PositionKind position = box.Values.Position;
-        if (position is not (PositionKind.Absolute or PositionKind.Fixed))
-        {
-            return false;
-        }
-
-        for (Box p = box.Parent; !p.IsNull; p = p.Parent)
-        {
-            ref readonly ComputedValues v = ref p.Values;
-            if ((position == PositionKind.Absolute && (v.Position != PositionKind.Static || v.WillChangePosition)) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
-            {
-                return false;
-            }
-
-            if (p.Index == element.Index)
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <summary><c>scrollLeft</c>: the horizontal scroll offset of a scroll container, or of the viewport for the root element; 0 otherwise.</summary>

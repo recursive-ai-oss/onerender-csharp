@@ -2,6 +2,7 @@ using System.Linq;
 using OneRender.Image;
 using OneRender.Layout;
 using OneRender.Paged;
+using OneRender.Style;
 using OneRender.TestSupport;
 using OneRender.Tree;
 using Xunit;
@@ -50,6 +51,58 @@ public sealed class PagedRowGroupTests
 
         Assert.Equal([301, 299, 200], groups.Select(g => Math.Round(g.Height)));
         Assert.All(groups, g => Assert.Equal(top, g.Top, 0.5));
+    }
+
+    // Content of a table that is in no row is in an anonymous row group, and its header repeats over it like over rows.
+    [Fact]
+    public void AHeaderRepeatsOverContentThatIsInNoRow()
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!doctype html><div style='columns:4;column-fill:auto;gap:0;width:100px;height:100px'><div style='display:table'>" +
+            "<div style='display:table-header-group;break-inside:avoid'><div style='height:20px'></div></div><div style='width:25px;height:320px'></div></div></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()));
+
+        Assert.Equal(3, Repeated(page.Fragments.Root));
+    }
+
+    [Fact]
+    public void ARepeatedHeaderLeavesOutWhatIsPositionedAgainstABoxOutsideItsTable()
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!doctype html><div style='columns:4;column-fill:auto;gap:0;width:100px;height:100px'><div style='display:table'>" +
+            "<div style='display:table-header-group;break-inside:avoid'><div style='height:20px'><div id=a style='position:absolute'>PASS</div></div></div>" +
+            "<div style='width:25px;height:320px'></div></div></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()));
+
+        Assert.Equal(3, Repeated(page.Fragments.Root));
+        Assert.Equal(1, Absolute(page.Fragments.Root));
+    }
+
+    private static int Absolute(Fragment f)
+    {
+        int count = f.Kind == FragmentKind.Box && f.Box.Values.Position == PositionKind.Absolute ? 1 : 0;
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            count += Absolute(c);
+        }
+
+        return count;
+    }
+
+    private static int Repeated(Fragment f)
+    {
+        if ((f.Traits & FragmentTraits.Repeated) != 0 && f.Kind == FragmentKind.Box && f.Box.Context == FormattingContext.TableHeaderGroup)
+        {
+            return 1;
+        }
+
+        int count = 0;
+        for (Fragment c = f.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            count += Repeated(c);
+        }
+
+        return count;
     }
 
     private static void Collect(Fragment f, List<(double, double, double)> groups)
