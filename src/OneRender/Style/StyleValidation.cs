@@ -16,7 +16,8 @@ namespace OneRender.Style;
 /// </remarks>
 public static class StyleValidation
 {
-    private static readonly Checker Shared = new();
+    private static readonly Checker Shared = new(quirks: false);
+    private static readonly Checker SharedQuirks = new(quirks: true);
 
     /// <summary>
     /// A deterministic, thread-safe <c>StyleSourceOptions.DeclarationValidator</c> that accepts exactly the values the engine
@@ -24,10 +25,13 @@ public static class StyleValidation
     /// </summary>
     public static DeclarationValidator Validator => Shared.Validate;
 
-    private sealed class Checker
+    // The validator of a document in quirks mode, which also takes a unitless length (CSS Values 4 appendix C).
+    internal static DeclarationValidator QuirksValidator => SharedQuirks.Validate;
+
+    private sealed class Checker(bool quirks)
     {
         private readonly object _gate = new();
-        private readonly StyleComputer _computer = new();
+        private readonly StyleComputer _computer = new() { QuirkyLengths = quirks };
         private readonly List<(PropertyId Id, ComponentValueList Value)> _scratch = new(8);
 
         public bool Validate(string property, TokenRange value, StyleOrigin origin)

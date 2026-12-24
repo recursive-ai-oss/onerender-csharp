@@ -420,6 +420,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
+    private const string QuirksSupplement = "input:not([type=image i]), textarea { box-sizing: border-box; }";
+
     internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
 
     // HTML §15.3.8 keeps a hidden row, row group or column as a collapsed table part; the reference browser does not render it at all,
@@ -564,6 +566,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 sheets.Add(Stylesheet.Parse(HiddenElementsSheet, null, null, cancellationToken));
             }
 
+            if (options.UserAgentStyles && document.Mode == QuirksMode.Quirks)
+            {
+                // HTML rendering section, quirks mode: text fields are sized by their border boxes.
+                sheets.Add(Stylesheet.Parse(QuirksSupplement, null, null, cancellationToken));
+            }
+
             if (registered is not null)
             {
                 sheets.Add(Stylesheet.Parse(registered, null, null, cancellationToken));
@@ -580,7 +588,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 IncludeUserAgentSheet = options.UserAgentStyles,
                 UserSheets = sheets.Count > 0 ? sheets : null,
                 BaseUrl = options.BaseUrl,
-                DeclarationValidator = StyleValidation.Validator,
+                DeclarationValidator = document.Mode == QuirksMode.Quirks ? StyleValidation.QuirksValidator : StyleValidation.Validator,
                 Resolver = bytes is null ? null : url =>
                 {
                     byte[]? b = bytes(url);

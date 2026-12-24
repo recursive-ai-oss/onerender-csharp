@@ -4,6 +4,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
+- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
+
 ### Added
 
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.

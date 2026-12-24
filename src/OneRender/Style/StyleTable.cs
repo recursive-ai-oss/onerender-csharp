@@ -59,6 +59,12 @@ public sealed class StyleTable
     internal int Resets { get; private set; }
 
     private readonly StyleComputer _computer = new();
+
+    // Whether the document the styles are computed for is in quirks mode (CSS Values 4 appendix C).
+    internal bool QuirkyLengths
+    {
+        set => _computer.QuirkyLengths = value;
+    }
     private readonly Dictionary<StyleKey, int> _intern = new(256);
     private readonly Dictionary<long, int> _anonymous = new(16);
     private readonly Dictionary<int, int> _byHash = new(256);

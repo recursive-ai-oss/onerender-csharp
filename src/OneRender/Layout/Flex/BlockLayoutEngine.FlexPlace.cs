@@ -522,6 +522,12 @@ public sealed partial class BlockLayoutEngine
         int pick = FlexBaselineItem(fi);
         ref FlexItem it = ref _items[pick];
         double b = fx.Trial || double.IsNaN(it.FinalBase) ? it.TrialBase : it.FinalBase;
+        if (fx.Row && (it.Flags & LastBaselineFlag) != 0)
+        {
+            // An item aligned on its last baseline gives the container that one (Chrome 156).
+            double last = fx.Trial || double.IsNaN(it.FinalLastBase) ? it.TrialBaseLast : it.FinalLastBase;
+            b = double.IsNaN(last) ? b : last;
+        }
         if (double.IsNaN(b))
         {
             // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
@@ -539,7 +545,8 @@ public sealed partial class BlockLayoutEngine
     private int FlexBaselineItem(int fi)
     {
         ref readonly FlexFrame fx = ref _fx[fi];
-        // Flexbox 1 §8.5: the baseline of the items that share one on the first line, else that of the startmost item. With wrap-reverse the
+        // Flexbox 1 §8.5: the baseline of the items that share one on the first line, those aligned on their first baselines before those
+        // aligned on their last ones, else that of the startmost item. With wrap-reverse the
         // first line is the one at the physical start of the cross axis, the last in order (observed in Chrome 156).
         ref readonly FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
         int pick = -1;
@@ -547,10 +554,20 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = line.First; i < line.First + line.Count; i++)
             {
-                if ((_items[i].Flags & BaselineFlag) != 0)
+                if ((_items[i].Flags & BaselineFlag) == 0)
+                {
+                    continue;
+                }
+
+                if ((_items[i].Flags & LastBaselineFlag) == 0)
                 {
                     pick = i;
                     break;
+                }
+
+                if (pick < 0)
+                {
+                    pick = i;
                 }
             }
         }
