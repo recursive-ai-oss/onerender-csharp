@@ -52,6 +52,8 @@ before queries. A token given to an update of a page already shown does not inte
 | One image | 2^28 pixels; 2^27 if it can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) | not drawn |
 | Decoding in one drawing to pixels | 8 times `MaxDecodedImageBytes`, counting images at full size | further images are not drawn, with a `LimitExceeded` diagnostic |
 | Effect work | `MaxEffectWork`, 2,147,483,648 by default, for one picture or one PDF document (more for large pictures and long documents) | the effect is not applied or its content left out, with a `LimitExceeded` diagnostic |
+| Keyframe blocks on animated elements | 200,000, counted for each element that runs them (a missing `from` or `to` counts as a block) | further CSS animations do not run, with a `LimitExceeded` diagnostic |
+| Generated text (`::before`, `::after`, `::marker`) | 4,194,304 characters (`TreeLimits.MaxGeneratedTextLength`) | further generated text is left out, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
 | Font size | 10,000 px | larger sizes are used as 10,000 px |
 | Copies of fixed boxes on later pages | 200,000 layout fragments a document (a header of 200 on 1,000 pages) | later pages lack some fixed boxes, with a `LimitExceeded` diagnostic |

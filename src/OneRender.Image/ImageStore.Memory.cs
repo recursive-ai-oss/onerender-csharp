@@ -262,6 +262,12 @@ public sealed partial class ImageStore
                     }
 
                     source.Failed = true;
+                    if (source.OverLimit)
+                    {
+                        source.Refused = true;
+                        info = new DrawnImage(0, true);
+                    }
+
                     return null;
                 }
 
@@ -389,6 +395,12 @@ public sealed partial class ImageStore
             RgbaImage small = ReadReduced(image, turned ? height : width, turned ? width : height, cancellationToken);
             RgbaImage upright = Turn(small, source.Orientation);
             return Made(new RgbaImage(upright.Width, upright.Height, upright.Pixels) { NaturalWidth = source.Width, NaturalHeight = source.Height });
+        }
+        catch (ImageLimitException)
+        {
+            // Some limits are only found when the pixels are asked for, after the picture loaded and reported its size.
+            source.OverLimit = true;
+            return null;
         }
         catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
         {
@@ -667,9 +679,12 @@ public sealed partial class ImageStore
         public bool ByBands { get; init; } = true;
 
         /// <summary>Too large to decode.</summary>
-        public bool Refused { get; init; }
+        /// <summary>Too large, or over one of the decoder's limits: it is not tried again.</summary>
+        public bool Refused { get; set; }
 
         public bool Failed { get; set; }
+
+        public bool OverLimit { get; set; }
     }
 }
 
