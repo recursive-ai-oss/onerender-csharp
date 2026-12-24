@@ -29,7 +29,7 @@ public sealed partial class InteractivePage
 
         _disposed = true;
         DisposeMedia();
-        _feed?.Leave(this);
+        _feed?.Leave();
         _feed = null;
         _events.RemoveAllListeners();
         _clickGuard.Remove();
