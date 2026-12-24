@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - A page with a `::first-letter` or `::first-line` rule is no longer built again as a whole at every script change: only the element that has the rule is, and only when the change reaches into it. On a page of 1,500 styles a change elsewhere allocated 30 MB and now allocates what it does without the rule.
 - Emoji and other colour glyphs under two or more text shadows no longer make the paint throw "Item id ... is used twice in one list". The engine's own paints no longer throw for a duplicate id at all: the later item takes a free one, and the list is painted in full again next time.

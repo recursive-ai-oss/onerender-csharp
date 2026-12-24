@@ -194,8 +194,8 @@ public sealed partial class HtmlPage
 
         // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
         var lineRoots = new HashSet<int>();
-        if (!fullRestyle && (_lineRules || st.HasLineSplit)
-            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, restyled, pseudoMayDiffer, lineRoots))
+        if ((_lineRules || st.HasLineSplit)
+            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle, lineRoots))
         {
             return Fail("first line or letter");
         }
@@ -590,7 +590,7 @@ public sealed partial class HtmlPage
         st.CustomOnlyIsQuiet = false;
         st.CustomReaders = null;
         // An inherited value can reach into such an element from an ancestor without the cascade naming anything inside.
-        if (!fullRestyle && st.HasLineSplit)
+        if (st.HasLineSplit)
         {
             if (st.PendingOverflowed)
             {
@@ -603,6 +603,15 @@ public sealed partial class HtmlPage
                 {
                     AddLineRoot(st, st.PendingNode(k), lineRoots);
                 }
+            }
+        }
+
+        if (_changedFontRules is { } fontRules)
+        {
+            _changedFontRules = null;
+            if (UsesChangedFont(st, fontRules))
+            {
+                return Fail("font rules");
             }
         }
 
@@ -1040,7 +1049,7 @@ public sealed partial class HtmlPage
     // the page has to be built again: an element outside those built here starts to ask for such a rule, or what changed is not placed by
     // walking up the tree.
     private bool LineRulesStayOutside(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, List<int> removedStyled, int[] movedStyled,
-        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, HashSet<int> roots)
+        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, HashSet<int> roots)
     {
         if (st.HasLineSplit)
         {
@@ -1114,7 +1123,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (st.HasLineSplit && changes.ChildListChanged.Count > 0)
+        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0))
         {
             for (int i = 0; i < styles.Document.NodeCount; i++)
             {
