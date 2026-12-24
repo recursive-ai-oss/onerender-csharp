@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false)
     {
         if (all || edit)
         {
@@ -50,7 +50,7 @@ public sealed partial class HtmlPage
         }
 
         bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || Styled.HasUntrackedText || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
+        if (_updater is null || _front is null || Styled.HasSplitText || (Styled.HasMarkerText && !containerPass) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
         {
             return false;
         }
@@ -107,6 +107,18 @@ public sealed partial class HtmlPage
         {
             ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
         }
+        else if (containerPass)
+        {
+            // A custom property or a list property a query changed can reach a pseudo-element's content without any rule for it changing.
+            foreach (int index in changed)
+            {
+                StyledNode n = st.FindBySource(index);
+                if (!n.IsNull && ComparePseudoBoxes(st, styles, n.Index, false) == PseudoChange.Rebuild)
+                {
+                    (stale ??= []).Add(n.Index);
+                }
+            }
+        }
 
         _updater.Restyle();
         if (_front.TakeGeneratedStale())
@@ -146,7 +158,8 @@ public sealed partial class HtmlPage
             }
 
             // A box that comes, goes or is made differently changes which nodes exist: the element alone is built again.
-            if (BoxesMadeAnew(st, node))
+            // The text boxes of an element that goes or comes are built again with it.
+            if (BoxesMadeAnew(st, node) && !(containerPass && st.KindOf(node) == (byte)StyledNodeKind.Text && DisplayCameOrWent(st, st.ParentOf(node))))
             {
                 if (all || edit || st.KindOf(node) != (byte)StyledNodeKind.Element || Motion?.NeedsRebuildToToggle(st, node) == true)
                 {
@@ -162,6 +175,18 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        // An element built again in a page that numbers things must not move any number after it.
+        if (stale is not null && containerPass && (st.HasMarkerText || _sheetsCount))
+        {
+            foreach (int node in stale)
+            {
+                if (!CountsNothing(st, styles.ToSnapshot(), node))
+                {
+                    return false;
+                }
+            }
+        }
+
         if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
         {
             _front.CurrentStyles = styles;
@@ -173,6 +198,9 @@ public sealed partial class HtmlPage
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
     }
+
+    private static bool DisplayCameOrWent(StyledTree st, int node) =>
+        node >= 0 && st.Styles[st.OldStyleOf(node)].Display.IsNone != st.Styles[st.StyleOf(node)].Display.IsNone;
 
     /// <summary>
     /// Restyles only the given scroll parts (buttons, groups, markers) in place after their state (<c>:disabled</c>, <c>:target-current</c>) changed:

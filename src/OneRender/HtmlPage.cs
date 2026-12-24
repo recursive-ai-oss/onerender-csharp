@@ -680,8 +680,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    // Builds the page, and lays it out again under the container sizes it measured until the container queries settle (CSS Conditional 5
-    // section 5: the cascade has no layout, so the page hands it the sizes). A page with no query container is built once.
+    // Builds the page, and styles it again under the container sizes it measured until the container queries settle (CSS Conditional 5
+    // section 5: the cascade has no layout, so the page hands it the sizes): in place where it can, else by building it again. A page with no
+    // query container is built once.
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
@@ -698,7 +699,14 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            page.AddUnmatchedContainers(styles.Context.ContainerSizes);
             styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
+            if (page.CanSettleContainersInPlace(motion) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken))
+            {
+                page.ContainerStyles = styles;
+                continue;
+            }
+
             HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
             next._cqNode = page._cqNode;
             next._cqW = page._cqW;
