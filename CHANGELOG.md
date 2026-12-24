@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.
 - `Painter.GetScrollTransforms`, `ScrollTransformCount` and `ScrollCovers` say what a scroll moves and by how much, without patching the list; `ScrollState.CopyFrom` copies positions into a scratch state.
 - `ImageStore` can be used by several drawing threads while the page loads images.
@@ -16,6 +17,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
+- A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers.
 - In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.
