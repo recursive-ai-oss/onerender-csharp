@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A date, month, week or date-and-time popup of an empty field opens on today (the host's `IFormHost.Now`) instead of January 1970, stays inside `min` and `max`, greys what they exclude, and Enter takes the highlighted entry; time popups mark the current time.
 - `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.

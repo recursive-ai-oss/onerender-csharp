@@ -37,8 +37,11 @@ internal sealed class PickerState
     /// <summary>The value the input had when the popup opened; Escape goes back to it.</summary>
     public string Original { get; set; } = string.Empty;
 
-    /// <summary>Today as days since 1970-01-01 when the host gave a clock, else <see cref="long.MinValue"/> (the popup then has no Today button).</summary>
-    public long TodayDays { get; set; } = long.MinValue;
+    /// <summary>Today in the units of <see cref="Cursor"/> when the host gave a clock, else <see cref="long.MinValue"/> (the popup then has no Today button).</summary>
+    public long Today { get; set; } = long.MinValue;
+
+    /// <summary>The host's time of day in seconds when it gave a clock, else -1.</summary>
+    public int NowSeconds { get; set; } = -1;
 
     /// <summary>The year of the month the calendar shows.</summary>
     public int ViewYear { get; set; }
@@ -46,7 +49,7 @@ internal sealed class PickerState
     /// <summary>The month (1 to 12) the calendar shows.</summary>
     public int ViewMonth { get; set; }
 
-    /// <summary>The day, as days since 1970-01-01 (month: months since 1970), that has the keyboard cursor; the value the popup would pick.</summary>
+    /// <summary>The day, as days since 1970-01-01 (week: its Monday; month: months since 1970), that has the keyboard cursor; the value the popup would pick.</summary>
     public long Cursor { get; set; }
 
     /// <summary>The highlighted entry of a datalist list or time list, or -1.</summary>
