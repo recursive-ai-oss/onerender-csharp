@@ -334,7 +334,7 @@ public sealed partial class InteractivePage
     }
 
     // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1).
-    private static bool ActivationKey(string key, bool down, Node focused)
+    private bool ActivationKey(string key, bool down, Node focused)
     {
         if (focused.IsNull)
         {
@@ -348,7 +348,8 @@ public sealed partial class InteractivePage
             return link || button;
         }
 
-        return key == " " && !down && (button || IsCheckable(focused));
+        // Space on a radio button that is already checked does nothing, not even a click, as in Chrome.
+        return key == " " && !down && (button || (IsCheckable(focused) && !(IsRadio(focused) && IsChecked(focused))));
     }
 
     private static bool IsButtonInput(Node n)
