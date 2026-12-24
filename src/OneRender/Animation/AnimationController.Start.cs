@@ -50,6 +50,12 @@ internal sealed partial class AnimationController
 
             if (inst is null)
             {
+                if (_keyframeBlocks >= KeyframeBlockLimit)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
                 ComputedStyle? cascade = e.Animations.Count >= MaxAnimationsPerElement ? null : CascadeStyleOf(tree, node);
                 IReadOnlyList<ResolvedKeyframes?>? lists = cascade is null ? null : _styles.GetAnimationKeyframes(cascade);
                 if (lists is null || i >= lists.Count || lists[i] is not { Keyframes.Count: > 0 } resolved)
@@ -57,7 +63,15 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
+                int blocks = Math.Min(resolved.Keyframes.Count, MaxKeyframes);
+                if (blocks > KeyframeBlockLimit - _keyframeBlocks)
+                {
+                    ReportKeyframeBlocks(tree);
+                    continue;
+                }
+
+                _keyframeBlocks += blocks;
+                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
                 ResolveCustomKeyframes(inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
@@ -71,6 +85,10 @@ internal sealed partial class AnimationController
                 && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
             {
                 // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
+                // The same rule with other values: the count may differ only when the style now names another set of keyframes.
+                int changed = Math.Min(substituted.Keyframes.Count, MaxKeyframes) - inst.KeyframeBlocks;
+                _keyframeBlocks += changed;
+                inst.KeyframeBlocks += changed;
                 inst.CssKeyframes = substituted;
                 ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
                 ResolveCustomKeyframes(inst, substituted);
@@ -140,6 +158,16 @@ internal sealed partial class AnimationController
 
         // Composite order among animations is the order of animation-name (later wins), so keep them in list order.
         e.Animations.Sort(CompositeOrder);
+    }
+
+    private void ReportKeyframeBlocks(StyledTree tree)
+    {
+        // Once for each tree: the elements past the limit are as many as the page likes.
+        if (_keyframeBlocksReported != tree.Diagnostics)
+        {
+            _keyframeBlocksReported = tree.Diagnostics;
+            tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "more than 200,000 keyframe blocks on animated elements; further animations do not run");
+        }
     }
 
     /// <summary>The ListIndex of every script animation: after any CSS animation, which the list order of animation-name sorts below it.</summary>
