@@ -2167,13 +2167,10 @@ public sealed partial class Painter
 
             // Where the outline's items stand, so a change that leaves the box where it is can write them again in place.
             int at = _list.Count;
-            OnPageOf(e);
             PaintOutline(e);
             _olStart[e] = at;
             _olCount[e] = _list.Count - at;
         }
-
-        OnPageOf(owner);
     }
 
     private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;

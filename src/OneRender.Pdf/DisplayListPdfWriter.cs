@@ -360,7 +360,7 @@ public sealed class DisplayListPdfWriter : IDisposable
             }
 
             RectF b = it.RootBounds;
-            if (!Meets(b, r) || (PageIndex >= 0 && list.PageOf(i) is int owner && owner >= 0 && owner != PageIndex && ReferenceEquals(list, UnchangingList)))
+            if (!Meets(b, r))
             {
                 continue;
             }
@@ -387,9 +387,6 @@ public sealed class DisplayListPdfWriter : IDisposable
 
     // Set by a caller that adds every page from one list it does not touch in between.
     internal DisplayList? UnchangingList { get; set; }
-
-    // Set by such a caller before each page of a paged document: items of other pages are not drawn, however far they reach.
-    internal int PageIndex { get; set; } = -1;
 
     private static bool Meets(in RectF b, in RectF r) => !b.IsEmpty && b.X < r.Right && b.Right > r.X && b.Y < r.Bottom && b.Bottom > r.Y;
 
