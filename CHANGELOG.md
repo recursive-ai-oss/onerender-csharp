@@ -18,6 +18,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- With `PointerSelectsText`, focus is no longer lost when a `label` click listener edits the document.
+- With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
 - A repeated table header or footer leaves out the boxes positioned against something outside its table.
 - A table header or footer repeats on the following pages and columns also when the content between them is in no row.
 - In print, a table row cut by the end of a page no longer extends into the room kept for the repeated header or footer.

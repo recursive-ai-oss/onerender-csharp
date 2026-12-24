@@ -633,6 +633,14 @@ public sealed partial class InteractivePage
 
         _labelClicked = default;
         _labelForwarded = control;
+
+        // What the label's listeners edited is shown first. Left pending it would be applied half way through the focusing below, whose focus
+        // fixup would take the focus away before the document has been told of it.
+        if (_mutable is not null && HasPendingChanges)
+        {
+            FlushPending();
+        }
+
         Node n = _bridge.ToNode(control);
         if (n.IsNull)
         {
