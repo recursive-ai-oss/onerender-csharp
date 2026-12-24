@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
 - An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
 
