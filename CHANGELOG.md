@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones. An image with alt text is shown as missing until it arrives, so it is laid out then; a host that chooses the empty source for it while it loads (`IImageSource.TryGetElementSource`) gets it painted only.
 
 ### Fixed

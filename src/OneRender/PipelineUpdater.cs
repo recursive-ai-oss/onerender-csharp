@@ -47,6 +47,9 @@ internal sealed class PipelineUpdater
     /// <summary>How many of those gave their box another outer size, with the boxes around it moved and resized without a layout of their own.</summary>
     internal int ShiftedLayouts => _engine.ShiftedLayouts;
 
+    /// <summary>How many layouts added or dropped rows of a container in place.</summary>
+    internal int StructuralLayouts => _engine.StructuralLayouts;
+
     /// <summary>Why the last table laid out was not remembered for row edits.</summary>
 
     /// <summary>Where the last windowed regeneration of boxes gave up.</summary>
