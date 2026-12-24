@@ -29,7 +29,6 @@ public sealed partial class ImageStore
     // A private store's buffers that hold nothing now, kept to decode the next images into.
     private readonly List<byte[]> _spare = [];
     private long _spareBytes;
-    private Rgba32[] _rows = []; // what a decoder's rows are read into, kept for the next image
 
     /// <summary>
     /// True for a store that one of the one-call renders made for itself: it is used by one thread, and pixels leave it only as copies or
@@ -429,27 +428,16 @@ public sealed partial class ImageStore
         byte[] raw = Rent(checked(width * height * 4));
         if (!banded || (long)width * height < BandedPixels)
         {
-            if ((long)width * height <= BandedPixels)
-            {
-                Span<Rgba32> whole = Rows(width * height);
-                image.CopyPixelsTo<Rgba32>(whole, new ImageRect(0, 0, width, height), 0, cancellationToken);
-                Unpack(whole, raw);
-            }
-            else
-            {
-                Unpack(image.ToArray<Rgba32>(0, cancellationToken), raw);
-            }
+            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new ImageRect(0, 0, width, height), 0, cancellationToken);
         }
         else
         {
             int rows = Math.Max(1, BandPixels / width);
-            Span<Rgba32> band = Rows(width * Math.Min(rows, height));
             for (int y = 0; y < height; y += rows)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int n = Math.Min(rows, height - y);
-                image.CopyPixelsTo<Rgba32>(band[..(width * n)], new ImageRect(0, y, width, n), false, 0, cancellationToken);
-                Unpack(band[..(width * n)], raw.AsSpan(y * width * 4));
+                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw.AsSpan(y * width * 4, width * n * 4)), new ImageRect(0, y, width, n), false, 0, cancellationToken);
             }
         }
 
@@ -463,7 +451,7 @@ public sealed partial class ImageStore
         byte[] raw = Rent(checked(width * height * 4));
         raw.AsSpan().Clear(); // transparent pixels are left unwritten below
         int rows = Math.Min(Math.Max(1, BandPixels / sourceWidth), sourceHeight);
-        Span<Rgba32> band = Rows(sourceWidth * rows);
+        var band = new Rgba32[sourceWidth * rows];
         var sums = new long[width * 4];
         int first = 0, n = 0; // the band holds source rows first .. first + n
         for (int y = 0; y < height; y++)
@@ -477,10 +465,10 @@ public sealed partial class ImageStore
                     cancellationToken.ThrowIfCancellationRequested();
                     first = sy;
                     n = Math.Min(rows, sourceHeight - sy);
-                    image.CopyPixelsTo<Rgba32>(band[..(sourceWidth * n)], new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
+                    image.CopyPixelsTo<Rgba32>(band.AsSpan(0, sourceWidth * n), new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
                 }
 
-                ReadOnlySpan<Rgba32> row = band.Slice((sy - first) * sourceWidth, sourceWidth);
+                ReadOnlySpan<Rgba32> row = band.AsSpan((sy - first) * sourceWidth, sourceWidth);
                 for (int x = 0, sx = 0; x < width; x++)
                 {
                     int right = (int)((long)(x + 1) * sourceWidth / width);
@@ -551,33 +539,6 @@ public sealed partial class ImageStore
         }
 
         return new RgbaImage(width, height, to);
-    }
-
-    // A private store keeps one buffer for the rows it reads; a host's store does not hold on to it.
-    internal Span<Rgba32> Rows(int count)
-    {
-        if (!Private)
-        {
-            return new Rgba32[count];
-        }
-
-        if (_rows.Length < count)
-        {
-            _rows = new Rgba32[count];
-        }
-
-        return _rows.AsSpan(0, count);
-    }
-
-    private static void Unpack(ReadOnlySpan<Rgba32> pixels, Span<byte> raw)
-    {
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            raw[i * 4] = pixels[i].R;
-            raw[(i * 4) + 1] = pixels[i].G;
-            raw[(i * 4) + 2] = pixels[i].B;
-            raw[(i * 4) + 3] = pixels[i].A;
-        }
     }
 
     // What loading the bytes finds out without decoding them: the orientation loading applies (the decoder's own, or the one in the EXIF
