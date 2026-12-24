@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A page that follows a changing document now shows what a fresh load shows in these cases: a running animation follows the `var()` and `em` values of its keyframes; an animated element keeps its values when the root font size changes; an inline `<svg>` is written again when only its own attributes changed; `::before` and `::after` of form controls come and go with their rules.
 - A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
 - Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
 - `DisplayListRasterizer.RenderWindow` draws part of a display list into an image of that part's size, optionally with other transform matrices (`TransformOverride`) for that drawing only. It only reads the list, so several threads can draw one list at once.

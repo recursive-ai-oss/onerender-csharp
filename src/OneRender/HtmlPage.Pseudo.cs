@@ -136,7 +136,7 @@ public sealed partial class HtmlPage
 
         Node element = styles.Document.GetNode(st.SourceIndexOf(node));
         ref readonly ComputedValues own = ref st.Styles[st.StyleOf(node)];
-        if (own.Display.IsNone || own.Control is not (ControlKind.None or ControlKind.Button))
+        if (own.Display.IsNone)
         {
             return PseudoChange.None; // no boxes of its own to generate into
         }
@@ -153,6 +153,12 @@ public sealed partial class HtmlPage
 
     private static PseudoChange Compare(StyledTree st, StyleSource styles, Node element, PseudoElementKind kind, int box, bool attributesChanged, bool listStyled = false)
     {
+        // As the build does: without declared content there is no ::before or ::after box, and asking first computes nothing.
+        if (box < 0 && kind is PseudoElementKind.Before or PseudoElementKind.After && !styles.HasGeneratedContent(element, kind))
+        {
+            return PseudoChange.None;
+        }
+
         ComputedStyle? now = styles.GetPseudoStyle(element, kind);
         if (box < 0)
         {

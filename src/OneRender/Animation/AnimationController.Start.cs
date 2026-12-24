@@ -11,7 +11,7 @@ internal sealed partial class AnimationController
     // ------------------------------------------------------------------------------------------------------------ animations
 
     /// <summary>Matches <c>animation-name</c> and its companions against the running animations (CSS Animations 1 §3.2).</summary>
-    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now)
+    private void UpdateAnimations(StyledTree tree, ElementEffects e, int node, in ComputedValues after, double now, bool keyframesMayDiffer = false)
     {
         foreach (AnimationInstance a in e.Animations)
         {
@@ -66,6 +66,14 @@ internal sealed partial class AnimationController
                 }
 
                 e.Animations.Add(inst);
+            }
+            else if (keyframesMayDiffer && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
+                && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
+            {
+                // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
+                inst.CssKeyframes = substituted;
+                ResolveKeyframes(tree, e, node, inst, substituted, current, in after);
+                ResolveCustomKeyframes(inst, substituted);
             }
 
             inst.Seen = true;
