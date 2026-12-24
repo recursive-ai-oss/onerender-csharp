@@ -191,6 +191,19 @@ public class SheetEditEqualityTests
     }
 
     [Fact]
+    public void AClassEditThatMovesOnlyTheBackdropReachesIt()
+    {
+        MutableDocument md = MutableDocument.Parse(Head + "<style>dialog.warn::backdrop{background:green}</style><dialog id=d>x</dialog></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.ShowModal(Ix.Id(p, "d"));
+        SameModal(p, md, "shown");
+        md.GetElementById("d").SetAttribute("class", "warn");
+        SameModal(p, md, "class added");
+        md.GetElementById("d").RemoveAttribute("class");
+        SameModal(p, md, "class removed");
+    }
+
+    [Fact]
     public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
     {
         (MutableDocument md, InteractivePage p) = Make();
