@@ -690,6 +690,8 @@ internal sealed partial class AnimationController
 
     private void CancelAnimation(ElementEffects e, AnimationInstance a, double now)
     {
+        _keyframeBlocks -= a.KeyframeBlocks;
+        a.KeyframeBlocks = 0;
         if (a.LastPhase != EffectPhase.Idle && !a.EndSent)
         {
             double local = a.CurrentTimeAt(now);

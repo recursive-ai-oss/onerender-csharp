@@ -212,6 +212,9 @@ public sealed partial class InteractivePage : IDisposable
     // True from the old element losing the focus until the new one is designated, so listeners of blur and focusout see nothing focused.
     internal bool _focusLeaving;
 
+    // True while the page moves the focus to an element the document has not designated yet.
+    internal bool _focusPending;
+
     /// <summary>The topmost element at a viewport point (<c>document.elementFromPoint</c>).</summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>

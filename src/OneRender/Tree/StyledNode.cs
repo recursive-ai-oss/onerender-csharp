@@ -59,6 +59,13 @@ public sealed class TreeLimits
 
     /// <summary>The most UTF-16 units of text in one tree. Default 33,554,432.</summary>
     public int MaxTextLength { get; init; } = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// The most UTF-16 units of generated text (the text of <c>::before</c>, <c>::after</c> and <c>::marker</c>) a tree built from a
+    /// document holds; a piece that does not fit is left empty, with a diagnostic. One rule on many elements repeats its text for each,
+    /// so this is far below <see cref="MaxTextLength"/>. Text a host sets itself does not count. Default 4,194,304.
+    /// </summary>
+    public int MaxGeneratedTextLength { get; init; } = 4 * 1024 * 1024;
 }
 
 /// <summary>
