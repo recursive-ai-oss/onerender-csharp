@@ -50,7 +50,15 @@ internal sealed partial class Rasterizer : IDisposable
     private bool _plane;
     private Matrix3x2 _planeInv;
     private int[]? _blendPrefix;
-    private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
+    private const int StackSize = DisplayListLimits.MaxNestingDepth + 1;
+
+    // The frame stack of the last drawing on this thread, kept for the next: a viewer draws many small regions, each with its own
+    // rasterizer. Taken while in use, so a drawing started from inside another (by an image resolver) makes its own.
+    [ThreadStatic]
+    private static Frame[]? s_spareStack;
+
+    private Frame[] _stack = [];
+    private int _deepest;
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
     private HashSet<int>? _failedSvg;
@@ -155,6 +163,8 @@ internal sealed partial class Rasterizer : IDisposable
         _clip = default;
         _freePaint = FreePaintLayers * (long)_width * _height;
         _largePaint = (long)_width * _height / 64;
+        _stack = s_spareStack ?? new Frame[StackSize];
+        s_spareStack = null;
     }
 
     public void Dispose()
@@ -170,6 +180,13 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         _root.Dispose();
+        if (_stack.Length > 0)
+        {
+            // The frames hold canvases and clip paths: nothing of this drawing stays reachable from the kept array.
+            Array.Clear(_stack, 0, _deepest);
+            s_spareStack = _stack;
+            _stack = [];
+        }
     }
 
     /// <summary>Copies the whole windowed canvas into the same rectangle of the surface's pixels.</summary>
@@ -625,6 +642,7 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Turns = _turns, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D, Dpr = _dpr, Plane = _plane, PlaneInv = _planeInv };
+        _deepest = Math.Max(_deepest, _sp);
     }
 
     private void Restore()
