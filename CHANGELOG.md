@@ -26,6 +26,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
 
 ## [1.12.0] - 2026-12-23

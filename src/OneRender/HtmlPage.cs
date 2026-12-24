@@ -415,12 +415,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// <para>HTML §15.5.5 (The details and summary elements) is not here: the front end builds the <c>::details-content</c> box itself, with
     /// <c>content-visibility: hidden</c> while the details is closed.</para>
     /// </summary>
-    // A list item keeps the text-align it inherits, so `start` follows the item's own direction and reads back as `start`. The HTML rendering
-    // section asks for `li { text-align: match-parent }`, but the reference browser does not apply it: an item with dir=ltr in a right-to-left
-    // list puts its text on the left, and an item's computed value is its parent's.
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } li { text-align: inherit; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css;
 
     // HTML §15.3.8 keeps a hidden row, row group or column as a collapsed table part; the reference browser does not render it at all,
     // and one that an author gives another display (or hidden=until-found) is visible.
