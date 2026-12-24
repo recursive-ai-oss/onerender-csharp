@@ -605,7 +605,9 @@ internal sealed partial class AnimationController : IStyleHolder
             FinishRecalc(tree, e, i, hadRow, now);
             return;
         }
-        UpdateAnimations(tree, e, i, in baseValues, now);
+        // CSS Variables 1 section 3: var() in a keyframe is resolved against the element's computed values, so a running animation follows them.
+        bool keyframesMayDiffer = hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i)));
+        UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);
     }

@@ -1018,8 +1018,10 @@ public sealed partial class StyledTree
 
         if (Styles.RootEnvironment != rootFont)
         {
-            // rem, rex, rcap, rch and ric lengths everywhere depend on the root's font.
-            RestyleAll();
+            // rem, rex, rcap, rch and ric lengths everywhere depend on the root's font. Every node is computed and laid out again, and the
+            // ones whose style changed stay listed with their old style: transitions start from it, and animated elements take their values again.
+            RestyleEvery();
+            _chgOverflow = true;
             return true;
         }
 
