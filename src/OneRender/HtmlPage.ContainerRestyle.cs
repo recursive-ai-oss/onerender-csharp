@@ -22,6 +22,9 @@ public sealed partial class HtmlPage
 
     private static readonly string[] s_motion = ["animation-name"];
 
+    // The changes a page of any size takes in place.
+    private const int MaxInPlaceChanges = 64;
+
     private IReadOnlyList<StyleSheetInfo>? _containerRuleScan;
     private bool _containerRulesReachPseudos, _sheetsCount;
 
@@ -63,6 +66,14 @@ public sealed partial class HtmlPage
         // its descendants read from it (the size cq units resolve against) is not.
         int[] changed = [.. styles.ChangedElements, .. ChangedContainers];
         StyledTree st = Styled;
+
+        // Where much of the page changes, patching its boxes and laying them out again costs more than building them: in place pays for the
+        // later passes, which move little. A page whose sizes could be taken in place before keeps doing so whatever their number.
+        if ((firstLoad || st.HasMarkerText) && changed.Length > Math.Max(MaxInPlaceChanges, st.Count / 32))
+        {
+            return false;
+        }
+
         bool numbered = st.HasMarkerText || _sheetsCount;
         if (numbered || firstLoad)
         {
