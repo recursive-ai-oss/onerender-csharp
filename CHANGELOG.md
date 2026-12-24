@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- An image that arrives costs what it changes: an `img` whose size is given by style or attributes is only painted again, with no layout; pages with `list-style-image` or `content` images are no longer built again for every image; a broken image that arrives no longer makes the next paints full ones.
+
+### Fixed
+
+- An image that was not yet fetched and turns out missing shows as a broken image, and a broken image whose address changes no longer paints the picture at the old one.
+
 ## [1.13.0] - 2026-12-24
 
 ### Added
