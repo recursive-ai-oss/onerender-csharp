@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
+
 ### Changed
 
 - Pictures appear sooner and take less memory to decode: they are decoded straight into their final buffers, and `ImageStore` no longer holds its lock while it decodes, so threads that resolve different pictures no longer wait for one another.
