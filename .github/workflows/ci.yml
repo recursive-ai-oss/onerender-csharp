@@ -5,10 +5,8 @@ name: ci
 on:
   push:
     branches: [main, 'ci-check/**', 'release/**']
-    paths-ignore: ['**/README.md', 'docs/**']
   pull_request:
     branches: [main, 'release/**']
-    paths-ignore: ['**/README.md', 'docs/**']
   schedule:
     - cron: '53 4 * * 3'
   workflow_dispatch:

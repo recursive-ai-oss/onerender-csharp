@@ -536,6 +536,7 @@ public sealed partial class HtmlPage
         }
 
         st.CustomOnlyIsQuiet = Motion is null || (Motion.ElementCount == 0 && !AnyMotionConfigured(st));
+        st.CustomReaders = fullRestyle ? null : Motion;
         if (everyNode)
         {
             st.RestyleEvery();
@@ -548,6 +549,7 @@ public sealed partial class HtmlPage
         }
 
         st.CustomOnlyIsQuiet = false;
+        st.CustomReaders = null;
         if (_front.TakeGeneratedStale())
         {
             return Fail("generated content");
