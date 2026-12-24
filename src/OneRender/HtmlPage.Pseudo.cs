@@ -66,7 +66,7 @@ public sealed partial class HtmlPage
     // does, the page can be kept although its sheets name one.
     private bool UncomparedPseudoRulesApply(StyleSource styles)
     {
-        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && Styled.HasSplitText))
+        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (_lineRules && (Styled.HasSplitText || Styled.HasLineSplit)))
         {
             return true;
         }
@@ -100,7 +100,7 @@ public sealed partial class HtmlPage
     }
 
     /// <summary>Whether a view in which any style may differ can be shown by computing every styled node again.</summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view));
+    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && !Styled.HasLineSplit && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view));
 
     private enum PseudoChange
     {

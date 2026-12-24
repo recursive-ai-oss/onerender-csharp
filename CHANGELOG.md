@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page with a `::first-letter` or `::first-line` rule is no longer built again as a whole at every script change: only the element that has the rule is, and only when the change reaches into it. On a page of 1,500 styles a change elsewhere allocated 30 MB and now allocates what it does without the rule.
 - Emoji and other colour glyphs under two or more text shadows no longer make the paint throw "Item id ... is used twice in one list". The engine's own paints no longer throw for a duplicate id at all: the later item takes a free one, and the list is painted in full again next time.
 - An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
 - Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.

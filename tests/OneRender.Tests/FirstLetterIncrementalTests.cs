@@ -3,7 +3,9 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
+using static OneRender.Tests.StructuralEditEqualityTests;
 
 namespace OneRender.Tests;
 
@@ -78,6 +80,118 @@ public class FirstLetterIncrementalTests
             fresh.HandlePointer(Ix.Move(20, 10, 2));
             p.HandlePointer(Ix.Move(20, 10, 2));
             Assert.Equal(Describe(fresh), Describe(p));
+        }
+    }
+
+    private const string MutableHead = "<!DOCTYPE html><html><head><style>body{margin:0;font:14px Liberation Sans}p{width:160px;margin:2px}"
+        + "p.cap::first-letter{font-size:200%;color:#c00}.big p.deep::first-letter{color:#00c}p.line::first-line{color:#080;font-weight:bold}"
+        + ".outer::first-letter{font-size:30px;float:left}p:first-child::first-letter{text-transform:uppercase}p.gen::before{content:'go '}"
+        + ".big{font-size:20px}.red{color:#900}.hide{display:none}.fl{float:left}.on{letter-spacing:2px}</style></head><body>";
+
+    private const string MutableBody = "<div id=w1><p id=a class=cap><span id=a1>alpha</span> beta <b id=a2>gamma delta epsilon</b></p>"
+        + "<p id=b class=line>one two three four five six seven eight</p></div><div id=w2><p id=c class=deep>deep text</p>"
+        + "<div id=o class=outer><p id=d class=line><span id=d1>in</span> a nested block of words</p></div></div>"
+        + "<div id=plain><p id=e><span id=e1>no rules</span> here</p><span id=f>x</span></div><p id=tail>tail</p>";
+
+    private static (InteractivePage Page, MutableDocument Document) LoadMutable()
+    {
+        var md = MutableDocument.Parse(MutableHead + MutableBody);
+        InteractivePage p = InteractivePage.Create(md, Options());
+        AssertSameAsFresh(p, md, "load");
+        return (p, md);
+    }
+
+    [Fact]
+    public void ChangesBesideAFirstLetterArePatched()
+    {
+        (InteractivePage p, MutableDocument md) = LoadMutable();
+        Find(md, "f").SetAttribute("class", "red");
+        AssertSameAsFresh(p, md, "class");
+        Find(md, "tail").FirstChild.SetData("other words");
+        AssertSameAsFresh(p, md, "text");
+        MutableNode made = md.CreateElement("p");
+        made.SetAttribute("class", "cap line");
+        made.AppendChild(md.CreateTextNode("inserted with a rule of its own"));
+        Find(md, "plain").AppendChild(made);
+        AssertSameAsFresh(p, md, "insert");
+        Find(md, "plain").RemoveChild(made);
+        AssertSameAsFresh(p, md, "remove");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
+    public void ChangesInsideAFirstLetterBlockBuildThatBlockOnly()
+    {
+        (InteractivePage p, MutableDocument md) = LoadMutable();
+        Find(md, "a1").FirstChild.SetData("\"quoted");
+        AssertSameAsFresh(p, md, "text");
+        Find(md, "a").SetAttribute("class", "cap big");
+        AssertSameAsFresh(p, md, "class");
+        Find(md, "a").RemoveChild(Find(md, "a1"));
+        AssertSameAsFresh(p, md, "remove");
+        Find(md, "d").AppendChild(md.CreateTextNode(" more"));
+        AssertSameAsFresh(p, md, "append");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void RandomEditsOnAMutableFirstLetterPageEqualAFreshPage(int seed)
+    {
+        (InteractivePage p, MutableDocument md) = LoadMutable();
+        var random = new Random(seed);
+        string[] ids = ["w1", "a", "a1", "a2", "b", "w2", "c", "o", "d", "d1", "plain", "e", "e1", "f", "tail"];
+        string[] classes = ["", "cap", "line", "big", "red", "hide", "fl", "on", "cap line", "outer", "deep", "gen cap"];
+        for (int step = 0; step < 60; step++)
+        {
+            string id = ids[random.Next(ids.Length)];
+            MutableNode target = Find(md, id);
+            if (target.IsNull)
+            {
+                continue;
+            }
+
+            int what = random.Next(7);
+            if (what == 0)
+            {
+                MutableNode made = md.CreateElement("span");
+                made.SetAttribute("class", classes[random.Next(classes.Length)]);
+                made.AppendChild(md.CreateTextNode(Words[random.Next(Words.Length)]));
+                target.InsertBefore(made, random.Next(2) == 0 ? target.FirstChild : default);
+            }
+            else if (what == 1 && !target.FirstChild.IsNull && target.FirstChild.GetAttribute("id") is null)
+            {
+                target.RemoveChild(target.FirstChild);
+            }
+            else if (what == 2 && !target.FirstChild.IsNull && target.FirstChild.Kind == NodeKind.Text)
+            {
+                target.FirstChild.SetData(Words[random.Next(Words.Length)]);
+            }
+            else if (what == 3)
+            {
+                target.AppendChild(md.CreateTextNode(Words[random.Next(Words.Length)]));
+            }
+            else if (what == 4 && id is not ("w1" or "w2" or "plain"))
+            {
+                Find(md, "plain").InsertBefore(target, default);
+                if (random.Next(2) == 0 && !Find(md, "w1").IsNull)
+                {
+                    Find(md, "w1").InsertBefore(target, Find(md, "w1").FirstChild);
+                }
+            }
+            else
+            {
+                target.SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step + " " + id + " " + what);
         }
     }
 }
