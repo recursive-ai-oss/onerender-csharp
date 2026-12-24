@@ -559,7 +559,8 @@ internal sealed partial class PageEmitter
             }
 
             int cl = Math.Clamp(clusters[i], 0, source.Length);
-            glyphs[i] = new PdfShapedGlyph(gid, cl, advance, 0, -(ys[i] - baseY) * perEm);
+            // Spacing of millions of px is off the page whatever its exact value; the writer takes less than 1e7.
+            glyphs[i] = new PdfShapedGlyph(gid, cl, Math.Clamp(advance, -MaxShift, MaxShift), 0, Math.Clamp(-(ys[i] - baseY) * perEm, -MaxShift, MaxShift));
         }
 
         if (notdefSeen && spaceGlyph == 0)

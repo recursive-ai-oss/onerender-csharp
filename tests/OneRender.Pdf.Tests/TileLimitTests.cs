@@ -21,4 +21,9 @@ public class TileLimitTests
         HtmlPdfResult result = HtmlPdf.ToPdf(html, output, null, TestContext.Current.CancellationToken);
         Assert.Contains(result.Diagnostics, d => d.Message.Contains(said, StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData("<style>@page{size:1px}</style><p>hello")]
+    [InlineData("<style>p{letter-spacing:1e7px}</style><p>hello world</p>")]
+    public void ExtremeValuesDoNotThrow(string html) => Assert.NotEmpty(HtmlPdf.ToPdf(html, cancellationToken: TestContext.Current.CancellationToken));
 }

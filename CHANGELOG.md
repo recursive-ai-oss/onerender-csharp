@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- PDF output of a document of tens of thousands of pages no longer takes time with the square of its length, and an `@page` size under 4 px or letter spacing of millions of px no longer throws `ArgumentOutOfRangeException`.
 - Very small or very many background and `border-image` tiles no longer keep PDF output busy for minutes or fail with `DisplayListLimitException`: gradient tiles under a pixel are filled with their average colour, and the tiles drawn one by one are limited (`DisplayListLimits.MaxTileFills`, and a per-document limit on image tiles in PDF).
 - `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
 - What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.
