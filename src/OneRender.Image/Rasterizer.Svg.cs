@@ -314,7 +314,11 @@ internal static class SvgRaster
     /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
-    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale) =>
+        Render(markup, width, height, color, scale, default);
+
+    // The renderer works when its pixels are asked for, and notices the token then.
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -326,8 +330,8 @@ internal static class SvgRaster
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-            Rgba32[] px = image.ToArray<Rgba32>();
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, cancellationToken).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            Rgba32[] px = image.ToArray<Rgba32>(0, cancellationToken);
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
             {

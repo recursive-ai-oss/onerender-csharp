@@ -4,8 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- A limit on the decoded pixels of a page's images, 384 MiB by default: `ImageStore.MaxDecodedBytes`, `HtmlRenderOptions.MaxDecodedImageBytes` and `PdfOutputOptions.MaxDecodedImageBytes`. An image too large for it is drawn and embedded at a lower resolution, with a diagnostic; `ImageStore.Resolve` has an overload that says how much lower and takes a cancellation token. One drawing decodes at most 8 times the limit, and an image of more than 2^27 pixels that can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) is no longer drawn.
+
 ### Fixed
 
+- Images no longer stay decoded without bound: a page with many large images, animation frames or SVG images used as pictures keeps within the limit, on screen and in PDF, and decodes again what it had to drop.
 - `RevealHiddenUntilFound` and fragment navigation no longer throw when a `beforematch` or `toggle` listener changes the document. As HTML's ancestor revealing algorithm says, what hides an element is now revealed from the target outward (before, from the outermost in), revealing stops at one that a listener removed or showed itself, and a `details` element that is itself the target stays closed.
 - `hidden="until-found"` and `content-visibility: hidden` no longer leave a long blank area to scroll into: the element is sized as empty (table cells too), its `scrollWidth` and `scrollHeight` are its own box, and it has no baseline. `hidden="until-found"` content is still found by find in page, which now reveals it.
 - What overflows a box with paint or layout containment no longer adds to the scroll size of the page or of the boxes around it, also for floats, flex and grid items, positioned boxes and table cells.

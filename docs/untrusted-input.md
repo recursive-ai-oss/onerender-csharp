@@ -16,7 +16,9 @@ limit, and treat its death as a refused page**. A cancellation token alone is no
    far smaller.
 6. **`PdfOutputOptions.MaxPages`** as low as your documents allow (default and ceiling 100,000). A document that needs more
    throws `PdfRenderException`. A low value also stops the layout early.
-7. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
+7. **`MaxDecodedImageBytes`** (`HtmlRenderOptions`, `PdfOutputOptions`; `ImageStore.MaxDecodedBytes`) where 384 MiB of
+   decoded image pixels is more than the process has to spare. A lower value draws large images at a lower resolution.
+8. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
    image and font it reads beyond `data:` addresses comes from your code, so limit their number and size there.
 
 ```csharp
@@ -43,6 +45,9 @@ before queries. A token given to an update of a page already shown does not inte
 | HTML input | 64 MiB, 4,096 open elements, 1,024 attributes on a tag, 4,194,304 nodes | `HtmlLimitExceededException` |
 | Styled nodes | 2,000,000 | the rest are dropped, with a `LimitExceeded` diagnostic |
 | Image output | 16,384 px a side, 67,108,864 px in all | `SurfaceTooLargeException` |
+| Decoded image pixels held | `MaxDecodedImageBytes`, 384 MiB by default | an image over two thirds of it is reduced, others are dropped and decoded again (`guide.md`, "Image memory") |
+| One image | 2^28 pixels; 2^27 if it can only be decoded whole (interlaced PNG, progressive JPEG, GIF, WebP, animations) | not drawn |
+| Decoding in one drawing to pixels | 8 times `MaxDecodedImageBytes`, counting images at full size | further images are not drawn, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
 | One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` |
 
