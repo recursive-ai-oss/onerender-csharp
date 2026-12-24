@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A style sheet that changes while a modal dialog or popover is open no longer builds the whole page again.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
 - In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.

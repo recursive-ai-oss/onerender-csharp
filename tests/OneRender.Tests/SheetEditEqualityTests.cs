@@ -133,6 +133,63 @@ public class SheetEditEqualityTests
         Assert.Equal("position-try rules", p.LastMutationRebuildReason);
     }
 
+    // A page built from the document alone holds no dialog open, so it is shown on that page too.
+    private static void SameModal(InteractivePage p, MutableDocument md, string where) => StructuralEditEqualityTests.AssertSameAsFresh(p, md, where, Options(), x =>
+    {
+        if (!ReferenceEquals(x, p))
+        {
+            x.CloseDialog(Ix.Id(x, "d"));
+            x.ShowModal(Ix.Id(x, "d"));
+            x.Flush();
+        }
+    });
+
+    [Fact]
+    public void SheetAndClassEditsUnderAnOpenModalDialogAreAppliedInPlace()
+    {
+        string[] behind =
+        [
+            "dialog::backdrop{background:rgba(200,0,0,.5)}",
+            "#d{color:#00f}#d::backdrop{background:currentColor;opacity:.3}",
+            ".warn{color:#060}dialog.warn::backdrop{background:green}",
+        ];
+        foreach (string css in (string[])[.. Plain, .. behind])
+        {
+            MutableDocument md = MutableDocument.Parse(Head + Body.Replace("</body>", "<dialog id=d>in <span class=s>dialog</span><button>ok</button></dialog></body>", StringComparison.Ordinal));
+            InteractivePage p = InteractivePage.Create(md, Options());
+            p.ShowModal(Ix.Id(p, "d"));
+            SameModal(p, md, "shown");
+            int rebuilds = p.MutationRebuildCount;
+            MutableNode head = md.DocumentElement.FirstChild;
+            MutableNode style = Sheet(md, css);
+            head.AppendChild(style);
+            SameModal(p, md, "added " + css);
+            MutableNode dialog = md.GetElementById("d");
+            dialog.SetAttribute("class", "warn");
+            SameModal(p, md, "class " + css);
+            dialog.SetAttribute("style", "color:#909");
+            SameModal(p, md, "inline style " + css);
+            head.RemoveChild(style);
+            SameModal(p, md, "removed " + css);
+            Assert.True(p.MutationRebuildCount == rebuilds, css + ": " + p.LastMutationRebuildReason);
+        }
+    }
+
+    [Fact]
+    public void ABackdropThatGoesBuildsThePageAgain()
+    {
+        MutableDocument md = MutableDocument.Parse(Head + "<dialog id=d>x</dialog></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.ShowModal(Ix.Id(p, "d"));
+        MutableNode style = Sheet(md, "#d::backdrop{display:none}");
+        md.DocumentElement.FirstChild.AppendChild(style);
+        SameModal(p, md, "backdrop gone");
+        md.DocumentElement.FirstChild.RemoveChild(style);
+        SameModal(p, md, "backdrop back");
+        md.GetElementById("d").SetAttribute("style", "display:flex");
+        SameModal(p, md, "dialog display");
+    }
+
     [Fact]
     public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
     {

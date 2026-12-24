@@ -363,6 +363,11 @@ public sealed partial class HtmlPage
                     return Fail("flat change of a node that is not an element");
                 }
 
+                if (!sn.IsNull && _front.IsBackdropOwner(sn.Index))
+                {
+                    return Fail("backdrop");
+                }
+
                 if (sn.IsNull || st.KindOf(sn.Index) != (byte)StyledNodeKind.Element)
                 {
                     continue; // not rendered: inside display: none or content built specially
@@ -538,6 +543,16 @@ public sealed partial class HtmlPage
             return Fail("generated content");
         }
 
+        if (Form.TopLayerCount > 0)
+        {
+            if (!_front.TryMarkBackdrops(styles))
+            {
+                return Fail("backdrop");
+            }
+
+            _updater.Restyle();
+        }
+
         LastStyledMs = System.Diagnostics.Stopwatch.GetElapsedTime(phase).TotalMilliseconds;
         phase = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
@@ -598,6 +613,12 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
+        }
+
+        // An element built again, or moved, would leave its ::backdrop box where it was.
+        if (Form.TopLayerCount > 0 && ((again2?.Exists(_front.IsBackdropOwner) ?? false) || Array.Exists(movedStyled, m => m >= 0 && _front.IsBackdropOwner(m))))
+        {
+            return Fail("backdrop");
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
