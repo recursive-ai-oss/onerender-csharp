@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Grid layout: placing items costs what the items are, not the number of rows and columns they span, so a few items across very large grids no longer take seconds. In grids of more than 67 million cells, automatically placed items now go after items that large instead of over them.
 - When form state from the document changed in one step (a checkedness together with a disabled or validity state of another element), the page showed only part of it.
 - With `PointerSelectsText`, focus is no longer lost when a `label`'s click listener edits the document.
 - A repeated table header or footer leaves out the boxes positioned against something outside its table.
