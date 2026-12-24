@@ -55,8 +55,9 @@ public sealed partial class InteractivePage
         return result;
     }
 
-    // HTML §4.10.5.2 queues the select event of a text control that took focus from the keyboard as a task, so it runs after the key's own events
-    // (keyup included), not inside the keydown that moved focus.
+    // HTML §4.10.5.2 queues the select event of a text control that took focus from the keyboard as a task, never inside the keydown that moved
+    // focus. It runs when the host says the input is over (DispatchQueuedEvents), and otherwise at the keyup: a host that sends the two
+    // together, with nothing between them, gets it after the keyup, as a browser does for a key pressed and released at once.
     private Node _deferredSelect;
 
     private void FireDeferredSelect()

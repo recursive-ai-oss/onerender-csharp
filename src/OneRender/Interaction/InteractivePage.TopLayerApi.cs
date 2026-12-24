@@ -38,13 +38,14 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// Runs the events a browser would queue as tasks since the last call: <c>toggle</c> for each popover whose state changed (one event per
-    /// element, from the state it had before the first change to the state it has now) and <c>close</c> for each dialog that closed. A host
+    /// element, from the state it had before the first change to the state it has now), <c>close</c> for each dialog that closed and
+    /// <c>select</c> for a text control that took focus from the keyboard. A host
     /// calls it when it has finished handling an input; <see cref="Advance"/> calls it too.
     /// </summary>
     /// <returns>What changed on the page.</returns>
     public InputOutcome DispatchQueuedEvents()
     {
-        if (_queued.Count == 0 && !_topLayerMoved && !_selectionEventQueued && !_hoverPending)
+        if (_queued.Count == 0 && !_topLayerMoved && !_selectionEventQueued && !_hoverPending && _deferredSelect.IsNull)
         {
             return InputOutcome.None;
         }
@@ -62,6 +63,11 @@ public sealed partial class InteractivePage
         {
             _hoverPending = false;
             moved |= RefreshHover(boundaryOnly: true);
+        }
+
+        if (!_deferredSelect.IsNull)
+        {
+            FireDeferredSelect();
         }
 
         QueuedEvent[] batch = [.. _queued];

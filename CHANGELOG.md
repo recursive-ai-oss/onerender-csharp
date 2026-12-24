@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The `select` event of a text field that Tab moves into runs from `DispatchQueuedEvents` after the key down, when a host calls it there, instead of waiting for the key up.
 - Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.
 - A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
 - A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.

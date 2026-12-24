@@ -209,4 +209,23 @@ public class ContentEditableCaretTests
         Assert.Equal(SelectionType.Range, s.Type);
         Assert.Equal("x", p.GetDocumentSelectionText());
     }
+
+    [Fact]
+    public void TheSelectOfAFocusedTextControlRunsWhenTheHostHasFinishedTheKeyDown()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><body><input id=a value=x></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 100 });
+        var log = new List<string>();
+        foreach (string type in new[] { "keyup", "select" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, _ => log.Add(type), new EventListenerOptions { Capture = true });
+        }
+
+        p.HandleKey(Ix.Key("Tab"));
+        p.DispatchQueuedEvents();
+        Assert.Equal(["select"], log);
+        p.HandleKey(Ix.Key("Tab", down: false));
+        p.DispatchQueuedEvents();
+        Assert.Equal(["select", "keyup"], log);
+    }
 }
