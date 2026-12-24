@@ -1,3 +1,4 @@
+using OneRender.Tree;
 using OneRender.Image;
 using OneRender.Layout;
 using OneRender.Style;
@@ -97,6 +98,23 @@ public class MulticolPaintTests
         Assert.Equal(4, c.Widows);
         Assert.Equal(BreakKind.Auto, c.BreakBefore); // not inherited
         Assert.Equal(BoxDecorationBreakKind.Slice, c.BoxDecorationBreak);
+    }
+
+    // Fragmentation 3 section 3.4: the page-break-* properties are legacy shorthands of break-*, with "always" for "page".
+    [Fact]
+    public void LegacyPageBreakPropertiesSetTheBreakProperties()
+    {
+        var p = Pipeline.FromHtml("<!DOCTYPE html><html><body><div id=m style='page-break-before:always;page-break-after:avoid;page-break-inside:avoid'></div></body></html>");
+        ComputedValues v = p.Boxes.PrincipalBox(p.Styled.FindBySource(p.Document.GetElementById("m").Index)).Values;
+        Assert.Equal(BreakKind.Page, v.BreakBefore);
+        Assert.Equal(BreakKind.Avoid, v.BreakAfter);
+        Assert.Equal(BreakInsideKind.Avoid, v.BreakInside);
+
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("html", new StyleDeclaration());
+        var built = new StyleDeclaration();
+        Assert.True(built.TrySet("page-break-before", "always"));
+        Assert.Equal(BreakKind.Page, tree.AddElement(root, "div", built).Values.BreakBefore);
     }
 
     private static bool AnyDark(RgbaImage img, int x0, int y0, int x1, int y1)

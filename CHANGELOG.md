@@ -19,6 +19,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
 - An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
 - A style sheet that changes while a modal dialog or popover is open no longer builds the whole page again.
+- A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
+- A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers.
+- In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
 - In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
@@ -35,6 +38,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
+- Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
 
 ## [1.12.0] - 2026-12-23

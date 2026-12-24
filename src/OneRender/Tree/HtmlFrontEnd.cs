@@ -1254,6 +1254,40 @@ public sealed partial class HtmlFrontEnd
     private bool IsDisclosureShape(string type) =>
         CounterStyles.IsDisclosure(type) && !(_gcConfigured && _gc!.User is { } user && user.Map.ContainsKey(type));
 
+    // What the user agent gives a marker that shows text; a restyle applies it again.
+    private static void ApplyMarkerTextDefaults(ref ComputedValues mv, ComputedStyle? marker)
+    {
+        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
+        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
+        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
+        {
+            mv.Display = DisplayType.Inline;
+        }
+
+        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
+        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
+        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
+        {
+            mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("unicode-bidi"))
+        {
+            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
+        }
+
+        if (marker is null || !marker.IsDeclared("text-transform"))
+        {
+            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
+        }
+
+        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
+        {
+            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
+            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
+        }
+    }
+
     private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
     {
         bool rich = false;
@@ -1366,41 +1400,14 @@ public sealed partial class HtmlFrontEnd
             return true;
         }
 
-        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
-        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
-        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
-        {
-            mv.Display = DisplayType.Inline;
-        }
-
-        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
-        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
-        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
-        {
-            mv.TextWrapMode = TextWrapModeKind.Wrap;
-        }
-
-        if (marker is null || !marker.IsDeclared("unicode-bidi"))
-        {
-            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
-        }
-
-        if (marker is null || !marker.IsDeclared("text-transform"))
-        {
-            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
-        }
-
-        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
-        {
-            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
-            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
-        }
+        ApplyMarkerTextDefaults(ref mv, marker);
 
         StyleId finalStyle = table.Derive(sid, in mv);
         int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
         if (idx >= 0)
         {
             _tree.SetText(idx, text);
+            _tree.SetComputedSource(idx, marker); // what a later comparison of ::marker styles starts from
             _tree.HasMarkerText = true; // numbers and strings depend on the item's place in its list, which the in-place paths do not track
         }
 

@@ -227,7 +227,15 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             {
                 ComputedStyle? marker = styles.GetPseudoStyle(element, PseudoElementKind.Marker);
                 tree.SetComputedSource(node, marker);
-                return marker is null ? tree.Styles.GetAnonymous(parentStyle, DisplayType.Inline) : Resolve(marker, parentStyle, true, false);
+                StyleId ms = marker is null ? tree.Styles.GetAnonymous(parentStyle, DisplayType.Inline) : Resolve(marker, parentStyle, true, false);
+                if (tree.TextOf(node).IsEmpty)
+                {
+                    return ms;
+                }
+
+                ComputedValues mv = tree.Styles[ms];
+                ApplyMarkerTextDefaults(ref mv, marker);
+                return tree.Styles.Derive(ms, in mv);
             }
 
             case StyledNodeKind.Before:
