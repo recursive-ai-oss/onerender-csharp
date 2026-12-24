@@ -959,6 +959,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             HardLineMemo? hardLines = HardLinesFor(ni, c, clampFrame, ref req);
+            if (_bsp > 0 && _floatCount == _bfcs[_bsp - 1].FloatBase && _defCount == _bfcs[_bsp - 1].DefBase)
+            {
+                req = req with { NoFloats = true };
+            }
+
             bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
             if (inProbe)
             {

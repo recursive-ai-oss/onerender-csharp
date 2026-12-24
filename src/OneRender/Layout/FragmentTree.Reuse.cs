@@ -110,6 +110,16 @@ public sealed partial class FragmentTree
         }
     }
 
+    // As above, from a tree that is not the layout before: what is appended is new, so nothing of it is paired with old fragments.
+    internal void CopyDescendantsAnew(FragmentTree source, int sourceParent, int parent)
+    {
+        int from = _count;
+        bool shifted = _copyShifted;
+        CopyDescendants(source, sourceParent, parent);
+        Array.Fill(_srcOf, -1, from, _count - from);
+        _copyShifted = shifted;
+    }
+
     // The number of fragments below sourceParent when they are exactly the indices after it in tree order, otherwise -1.
     private static int ContiguousSubtree(FragmentTree source, int sourceParent)
     {

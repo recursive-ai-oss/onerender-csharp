@@ -14,6 +14,9 @@ public sealed partial class Painter
     // Where the viewport's bars sit in the list (they are painted last) and which patch entries they added, so a document that changed its extent can paint them again in place.
     private int _vbStart = -1, _vbCount, _vbEntry, _vbEntries;
 
+    // The scroll range the bars were drawn for: their thumbs are sized by it, with or without a scroll state to move them.
+    private ScrollRange _vbRange;
+
     private bool RewriteViewportBars(DamageRegion damage)
     {
         if (_vbStart < 0 || _vbCount <= 0 || _vbEntry + _vbEntries > _patchCount)
@@ -119,6 +122,7 @@ public sealed partial class Painter
 
         ref readonly ComputedValues v = ref _boxes.Root.Values;
         ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
+        _vbRange = range;
         (double t, double th) = ScrollbarBits.ViewportSize(_boxes);
         CustomScrollbar? custom = ScrollbarBits.ViewportCustom(_boxes);
         bool rtl = v.Direction == DirectionKind.Rtl;

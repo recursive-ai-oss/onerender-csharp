@@ -4,18 +4,32 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Media controls: `GetMediaControls` lists the rows of an open overflow menu and `PerformMediaControl` works on them, playback rates included (`MediaControlKind.PlaybackSpeed`, `PictureInPicture`, `PlaybackRate`, `MediaControlInfo.Checked`); it also takes `MoreOptions`.
+- The `controlslist` attribute (`nodownload`, `nofullscreen`, `noplaybackrate`) is honoured per element.
+- `IMediaHost.FeaturesFor` states the host's features per element, `MediaHostFeatures.Fullscreen` among them (without it the full-screen button is disabled), and `HtmlMediaElement.FeaturesChanged` announces a new answer.
+- `IMediaHost.OwnsMediaElements`: for a host with its own media element; the page then fires no media events and neither autoplays nor loops.
 
 ### Fixed
 
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
 - In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
+- A repaint after a change in the width or height of the document resizes the thumbs of the viewport scrollbars, also for a host that paints without a scroll state.
+- Printing: `thead` and `tfoot` avoid breaks inside in print, as in browsers. A header or footer group that does not (`break-inside: auto`, or a group made with `display` alone) is split between pages like other rows and is not repeated.
+- Paged output and columns: a table row can be cut in the room that vertical alignment leaves in its cells, so a tall row starts under its header instead of leaving nearly empty pages; a row is no longer cut through the lines of a cell beside a shorter one.
+- `HtmlPage.Paint` draws the state of media players as `InteractivePage.Repaint` does; it drew a player that had never started.
 - A block that changes height below boxes with a minimum height their content exceeds is laid out on its own, and what follows it is moved.
 - Large pages with scrollbars load with less layout work: the first layout assumes the viewport scrollbar of a long page, later scrollbar passes keep the measurements the new bars cannot change, text is measured once, and a paragraph laid out several times is shaped and prepared once.
 - `text-align: -webkit-match-parent` works like `match-parent`; it was ignored.
 - An absolutely positioned box without offsets inside a button or a drop-down moves with the vertically centred content, as in browsers.
 - An absolutely positioned box that was inline is indented by `text-indent` when nothing comes before it on its line, as in browsers: visually hidden text inside an indented element was placed on screen.
 - A list item computes the `text-align` of its parent, as browsers do; it computed `left` or `right` where the parent had `start` or `end`.
+
+### Changed
+
+- A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
 
 ## [1.12.0] - 2026-12-23
 
