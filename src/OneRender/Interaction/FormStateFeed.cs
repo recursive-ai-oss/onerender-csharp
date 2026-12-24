@@ -21,6 +21,10 @@ internal sealed class FormStateFeed
     private readonly ConditionalWeakTable<InteractivePage, List<Entry>> _inboxes = new();
     private readonly List<FormStateChange> _taken = [];
 
+    // The elements the pages were told are modal or showing popovers. Something else may clear that state in its own removing steps before
+    // ours run (a script runtime does), and the state of a detached element is never handed out, so the state alone does not say who left.
+    private readonly HashSet<MutableNode> _raised = [];
+
     // What a removal took out of the top layer since each page last looked.
     private readonly ConditionalWeakTable<InteractivePage, List<MutableNode>> _left = new();
 
@@ -43,6 +47,7 @@ internal sealed class FormStateFeed
                 return;
             }
 
+            bool raised = feed.Forget(removed);
             bool modal = doc.GetFormState(removed, FormStateKind.Modal) is not null;
             bool popover = doc.GetFormState(removed, FormStateKind.PopoverOpen) is not null;
             if (modal)
@@ -56,10 +61,18 @@ internal sealed class FormStateFeed
             }
 
             // The document hands out changes only for elements of the snapshot, so the pages are told here.
-            if (modal || popover)
+            if (raised || modal || popover)
             {
                 feed.NoteLeft(removed);
             }
+        }
+    }
+
+    private bool Forget(MutableNode element)
+    {
+        lock (this)
+        {
+            return _raised.Count > 0 && _raised.Remove(element);
         }
     }
 
@@ -129,6 +142,11 @@ internal sealed class FormStateFeed
                 Add(box, m, FormStateKind.UserInteracted, held.GetUserInteracted(n));
                 Add(box, m, FormStateKind.PopoverOpen, held.GetPopoverOpen(n));
                 Add(box, m, FormStateKind.Modal, held.GetModal(n));
+                if (held.GetModal(n) == true || held.GetPopoverOpen(n) == true)
+                {
+                    _raised.Add(m);
+                }
+
                 if (held.GetValue(n) is { } text)
                 {
                     box.Add(new Entry(m, FormStateKind.Value, null, text));
@@ -196,6 +214,11 @@ internal sealed class FormStateFeed
                 if (m.IsNull)
                 {
                     continue;
+                }
+
+                if (c.Value == true && c.Kind is FormStateKind.Modal or FormStateKind.PopoverOpen)
+                {
+                    _raised.Add(m);
                 }
 
                 var entry = new Entry(m, c.Kind, c.Value, c.Text);

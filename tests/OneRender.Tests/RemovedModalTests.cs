@@ -248,6 +248,31 @@ public class RemovedModalTests
         Assert.Equal("d", Ix.IdOf(p.ElementFromPoint(20, 20)));
     }
 
+    // A script runtime registers its removing steps before the page does, and clears the state itself.
+    private sealed class ClearsModalOnRemoval(MutableDocument md) : MutationHooks
+    {
+        public override void RemovingSteps(MutableNode removed, MutableNode oldParent)
+        {
+            if (removed.Kind == NodeKind.Element && md.GetFormState(removed, FormStateKind.Modal) is not null)
+            {
+                md.SetFormState(removed, FormStateKind.Modal, null);
+            }
+        }
+    }
+
+    [Fact]
+    public void ADialogWhoseStateAnotherRemovingStepClearedLeavesTheTopLayer()
+    {
+        MutableDocument md = MutableDocument.Parse(Page);
+        using IDisposable hooks = md.AddMutationHooks(new ClearsModalOnRemoval(md));
+        InteractivePage p = InteractivePage.Create(md, Options());
+        MutableNode d = Find(md, "d");
+        ShowModal(md, d);
+        p.Flush();
+        d.Remove();
+        AssertPageIsLive(p, md);
+    }
+
     [Fact]
     public void TheBackdropGoesWithTheDialog()
     {
