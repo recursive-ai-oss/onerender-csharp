@@ -37,6 +37,30 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         return stale;
     }
 
+    // For an element whose restyle changed custom properties only (RestyleResult.CustomPropertiesOnly): what was made from its other
+    // properties stands, and it only takes the new style object, which queries and later comparisons read. False where something besides
+    // those properties is read from the element, which is then computed like any other.
+    internal bool TryKeepStyle(StyledTree tree, int node, StyleSource styles, Animation.AnimationController? motion)
+    {
+        int source = tree.SourceIndexOf(node);
+        if (source < 0 || Quirky || tree.ComputedSourceOf(node) is null
+            || tree.TryGetUnvisitedStyle(node, out _) || HasTableHints(tree.TagNameOf(node)))
+        {
+            return false;
+        }
+
+        // A control's parts and placeholder read pseudo-element styles when the control is styled.
+        if (tree.Styles[tree.StyleOf(node)].Control != Forms.ControlKind.None || motion?.MayReadCustom(tree, node) == true)
+        {
+            return false;
+        }
+
+        ComputedStyle cascaded = styles.GetStyle(styles.Document.GetNode(source));
+        tree.SetComputedSource(node, cascaded);
+        tree.SetCustom(node, cascaded);
+        return true;
+    }
+
     StyleId INodeStyler.ComputeElement(StyledTree tree, int node, StyleId parentStyle)
     {
         StyleSource styles = _current;

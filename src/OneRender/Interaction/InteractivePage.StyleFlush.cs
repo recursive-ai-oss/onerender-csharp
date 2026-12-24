@@ -24,6 +24,9 @@ public sealed partial class InteractivePage
         public required IReadOnlyList<int> Restyled;
         public required IReadOnlyList<int>? PseudoMayDiffer;
 
+        // Those of Restyled whose styles differ from the page's in custom properties at most, ascending.
+        public required IReadOnlyList<int> CustomOnly;
+
         // What the latest cascade alone restyled.
         public required RestyleResult Last;
 
@@ -260,10 +263,12 @@ public sealed partial class InteractivePage
         bool full = rs.FullRecompute || (prior?.Full ?? false);
         IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;
         IReadOnlyList<int>? pseudo = rs.PseudoElementsMayDiffer;
+        IReadOnlyList<int> customOnly = full ? [] : rs.CustomPropertiesOnly;
         if (prior is not null && !full)
         {
             var map = new int[from.Document.NodeCount];
             from.MapTo(to, map);
+            customOnly = CustomOnlySince(restyled, customOnly, prior, map);
             restyled = Union(restyled, prior.Restyled, map);
             pseudo = prior.PseudoMayDiffer is null ? pseudo : Union(pseudo ?? [], prior.PseudoMayDiffer, map);
         }
@@ -276,11 +281,39 @@ public sealed partial class InteractivePage
             Full = full,
             Restyled = restyled,
             PseudoMayDiffer = pseudo,
+            CustomOnly = customOnly,
             Last = rs,
             PageSnapshot = _snap!,
             PageView = pageView,
             PageLive = _live,
         };
+    }
+
+    // An element restyled by more than one cascade differs in custom properties only when each cascade that restyled it says so.
+    private static int[] CustomOnlySince(IReadOnlyList<int> now, IReadOnlyList<int> nowCustom, StyleStep earlier, int[] map)
+    {
+        var set = new SortedSet<int>(nowCustom);
+        var others = new HashSet<int>(now);
+        others.ExceptWith(nowCustom);
+        var earlierCustom = new HashSet<int>(earlier.CustomOnly);
+        foreach (int i in earlier.Restyled)
+        {
+            if (i >= map.Length || map[i] < 0)
+            {
+                continue;
+            }
+
+            if (!earlierCustom.Contains(i))
+            {
+                set.Remove(map[i]);
+            }
+            else if (!others.Contains(map[i]))
+            {
+                set.Add(map[i]);
+            }
+        }
+
+        return [.. set];
     }
 
     private static int[] Union(IReadOnlyList<int> now, IReadOnlyList<int> earlier, int[] map)

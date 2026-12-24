@@ -84,10 +84,56 @@ public sealed partial class HtmlPage
     /// <returns>False when the change reaches something that is only built as a whole (a control's content, generated content that the change
     /// can create or drop, a display that came or went); the page is then stale and the caller builds a new one with <see cref="Rebuild"/>.</returns>
     internal MutationResult TryApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false, IReadOnlyList<int>? customOnly = null)
     {
-        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, cancellationToken);
+        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, customOnly ?? [], cancellationToken);
         return new MutationResult(ok, ok ? null : MutationFallbackReason);
+    }
+
+    /// <summary>How many restyled elements the last mutation left as they were, their custom properties alone having changed.</summary>
+    internal int LastKeptStyles { get; private set; }
+
+    // The restyled elements that have to be computed again. The others differ in custom properties only and take their new style object
+    // here; the pseudo-element boxes of all of them are compared as ever.
+    private int[] NotKept(StyledTree st, DocumentChanges changes, WorkingSnapshot to, StyleSource styles, ReadOnlySpan<int> restyled, IReadOnlyList<int> customOnly)
+    {
+        var listed = new HashSet<int>(customOnly);
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            Node el = to.ToNode(a.Element);
+            if (!el.IsNull)
+            {
+                listed.Remove(el.Index);
+            }
+        }
+
+        foreach (MovedNode m in changes.Moved)
+        {
+            Node n = to.ToNode(m.Node);
+            if (!n.IsNull)
+            {
+                listed.Remove(n.Index);
+            }
+        }
+
+        var compute = new List<int>();
+        foreach (int index in restyled)
+        {
+            if (listed.Contains(index))
+            {
+                // Without a styled node there is nothing to bring up to date: an element that is not rendered, or a shape of an inline
+                // svg, whose markup is written from the standard properties.
+                StyledNode sn = st.FindBySource(index);
+                if (sn.IsNull || (st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front!.TryKeepStyle(st, sn.Index, styles, Motion)))
+                {
+                    continue;
+                }
+            }
+
+            compute.Add(index);
+        }
+
+        return [.. compute];
     }
 
     /// <summary>Whether a mutation was applied in place, and why not when it was not.</summary>
@@ -102,7 +148,7 @@ public sealed partial class HtmlPage
     }
 
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, CancellationToken cancellationToken)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, IReadOnlyList<int> customOnly, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
         Document doc = to.Document;
@@ -481,13 +527,18 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Elements whose custom properties alone changed keep what was made from them. An element with a changed attribute is computed
+        // again all the same, since boxes and hints are read from attributes too.
+        ReadOnlySpan<int> compute = customOnly.Count == 0 || fullRestyle ? restyled : NotKept(st, changes, to, styles, restyled, customOnly);
+        LastKeptStyles = fullRestyle ? 0 : restyled.Length - compute.Length;
+
         // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
-        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges;
+        bool everyNode = fullRestyle || compute.Length > StyledTree.MaxPendingChanges;
         if (!everyNode)
         {
-            foreach (int index in restyled)
+            foreach (int index in compute)
             {
                 StyledNode sn = st.FindBySource(index);
                 if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)

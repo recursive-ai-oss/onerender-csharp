@@ -10,6 +10,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `MaxSvgPathWork` on `RasterOptions`, `HtmlRenderOptions` and `PdfOutputOptions` limits the work of drawing SVG paths: an SVG of a few kilobytes with thousands of long stroked or dashed segments is drawn solid, without strokes, or left out, with a diagnostic, instead of taking tens of seconds and gigabytes, and a cancellation token is now seen while an SVG is drawn.
 - `MaxEffectWork` (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) limits the work one render spends on filters, shadows, masks, opacity and blend layers and deeply stacked fills, so a small hostile page ends quickly. Effects beyond it are not applied and a diagnostic says so.
 
+### Changed
+
+- A change that moves only custom properties, such as a theme variable set on the root, no longer computes or lays out again the elements that differ in nothing else.
+
 ### Fixed
 
 - Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
