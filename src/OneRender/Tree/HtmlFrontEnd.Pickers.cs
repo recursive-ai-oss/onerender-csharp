@@ -1080,7 +1080,24 @@ public sealed partial class HtmlFrontEnd
         int root = PopupRoot(element, idx, 0, full: false, bubble: true);
         if (root >= 0)
         {
-            AddText(root, pk.Message);
+            if (pk.Detail.Length == 0)
+            {
+                AddText(root, pk.Message);
+                return;
+            }
+
+            AddBubbleLine(root, pk.Message);
+            AddBubbleLine(root, pk.Detail);
+        }
+    }
+
+    private void AddBubbleLine(int parent, string text)
+    {
+        (StyleId b, ComputedValues v) = Start(parent, DisplayType.Block);
+        int line = Finish(parent, b, in v);
+        if (line >= 0)
+        {
+            AddText(line, text);
         }
     }
 

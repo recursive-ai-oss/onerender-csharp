@@ -61,6 +61,9 @@ internal sealed class PickerState
     /// <summary>The text of a validation bubble.</summary>
     public string Message { get; set; } = string.Empty;
 
+    /// <summary>A second line of the validation bubble: the <c>title</c> of a control whose pattern failed, else empty.</summary>
+    public string Detail { get; set; } = string.Empty;
+
     /// <summary>Whether the popup opens above its input because it does not fit below.</summary>
     public bool Above { get; set; }
 }
