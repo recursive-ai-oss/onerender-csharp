@@ -694,7 +694,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
-        _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
+        _tree.SetCustom(idx, cs);
         string tag = element.LocalName;
         ReplacedKind replaced = element.Namespace switch
         {
@@ -1462,7 +1462,7 @@ public sealed partial class HtmlFrontEnd
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
-            _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
+            _tree.SetCustom(idx, cs);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             int uses = CounterUses;
             ulong outer = BeginCounting();

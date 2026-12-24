@@ -68,7 +68,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         int parent = tree.ParentOf(node);
         ComputedStyle cascaded = styles.GetStyle(element);
         tree.SetComputedSource(node, cascaded);
-        tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
+        tree.RestyleCustom(node, cascaded);
         StyleId resolved = WithScrollbar(WithOwnContainer(Resolve(cascaded, parentStyle, parent >= 0, parent < 0), source), source);
         resolved = HideNoscript(element, resolved);
         bool wasSplit = _fieldsetOrig.TryGetValue(node, out int splitFrom);
@@ -185,7 +185,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             : styles.GetPseudoStyle(cn, partKind == StyledNodeKind.ScrollMarkerGroup ? PseudoElementKind.ScrollMarkerGroup : tree.PseudoOf(node));
         if (ps is not null && partKind != StyledNodeKind.ScrollMarkerGroup)
         {
-            tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+            tree.RestyleCustom(node, ps);
         }
 
         if (ps is null)
@@ -246,7 +246,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 tree.SetComputedSource(node, ps);
                 if (ps is not null)
                 {
-                    tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+                    tree.RestyleCustom(node, ps);
                 }
 
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
@@ -258,7 +258,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 ComputedStyle? ps = styles.GetPseudoStyle(element, tree.PseudoOf(node));
                 if (ps is not null)
                 {
-                    tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+                    tree.RestyleCustom(node, ps);
                 }
 
                 return ps is null ? tree.StyleOf(node) : ScrollButtonLook(Resolve(ps, parentStyle, true, false), ps, element, tree.PseudoOf(node), styles);
