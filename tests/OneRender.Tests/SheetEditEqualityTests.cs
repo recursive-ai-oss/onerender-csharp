@@ -133,6 +133,117 @@ public class SheetEditEqualityTests
         Assert.Equal("position-try rules", p.LastMutationRebuildReason);
     }
 
+    // A page built from the document alone holds no dialog open, so it is shown on that page too.
+    private static void SameModal(InteractivePage p, MutableDocument md, string where) => StructuralEditEqualityTests.AssertSameAsFresh(p, md, where, Options(), x =>
+    {
+        if (!ReferenceEquals(x, p))
+        {
+            x.CloseDialog(Ix.Id(x, "d"));
+            x.ShowModal(Ix.Id(x, "d"));
+            x.Flush();
+        }
+    });
+
+    [Fact]
+    public void SheetAndClassEditsUnderAnOpenModalDialogReachItsBackdrop()
+    {
+        string[] behind =
+        [
+            "dialog::backdrop{background:rgba(200,0,0,.5)}",
+            "#d{color:#00f}#d::backdrop{background:currentColor;opacity:.3}",
+            ".warn{color:#060}dialog.warn::backdrop{background:green}",
+        ];
+        foreach (string css in (string[])[.. Plain, .. behind])
+        {
+            MutableDocument md = MutableDocument.Parse(Head + Body.Replace("</body>", "<dialog id=d>in <span class=s>dialog</span><button>ok</button></dialog></body>", StringComparison.Ordinal));
+            InteractivePage p = InteractivePage.Create(md, Options());
+            p.ShowModal(Ix.Id(p, "d"));
+            SameModal(p, md, "shown");
+            MutableNode head = md.DocumentElement.FirstChild;
+            MutableNode style = Sheet(md, css);
+            head.AppendChild(style);
+            SameModal(p, md, "added " + css);
+            MutableNode dialog = md.GetElementById("d");
+            dialog.SetAttribute("class", "warn");
+            SameModal(p, md, "class " + css);
+            dialog.SetAttribute("style", "color:#909");
+            SameModal(p, md, "inline style " + css);
+            head.RemoveChild(style);
+            SameModal(p, md, "removed " + css);
+        }
+    }
+
+    [Fact]
+    public void ABackdropThatGoesBuildsThePageAgain()
+    {
+        MutableDocument md = MutableDocument.Parse(Head + "<dialog id=d>x</dialog></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.ShowModal(Ix.Id(p, "d"));
+        MutableNode style = Sheet(md, "#d::backdrop{display:none}");
+        md.DocumentElement.FirstChild.AppendChild(style);
+        SameModal(p, md, "backdrop gone");
+        md.DocumentElement.FirstChild.RemoveChild(style);
+        SameModal(p, md, "backdrop back");
+        md.GetElementById("d").SetAttribute("style", "display:flex");
+        SameModal(p, md, "dialog display");
+    }
+
+    [Fact]
+    public void AClassEditThatMovesOnlyTheBackdropReachesIt()
+    {
+        MutableDocument md = MutableDocument.Parse(Head + "<style>dialog.warn::backdrop{background:green}</style><dialog id=d>x</dialog></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.ShowModal(Ix.Id(p, "d"));
+        SameModal(p, md, "shown");
+        md.GetElementById("d").SetAttribute("class", "warn");
+        SameModal(p, md, "class added");
+        md.GetElementById("d").RemoveAttribute("class");
+        SameModal(p, md, "class removed");
+    }
+
+    [Fact]
+    public void AnInheritedCustomPropertyFewElementsUseDoesNotLayThePageOutAgain()
+    {
+        var rows = new StringBuilder();
+        for (int i = 0; i < 2100; i++)
+        {
+            rows.Append("<div><span>r</span></div>");
+        }
+
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html data-m=a><head><style>:root{--c:#000;--w:40px}[data-m=b]{--c:#000;--w:40px;--other:1}[data-m=c]{--c:#a00;--w:40px}[data-m=d]{--c:#a00;--w:90px}"
+            + "#u{color:var(--c);width:var(--w)}</style></head><body><div id=u>used</div>" + rows + "</body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        foreach ((string mode, bool laidOut) in new[] { ("b", false), ("c", false), ("d", true), ("a", true) })
+        {
+            md.DocumentElement.SetAttribute("data-m", mode);
+            Same(p, md, mode);
+            Assert.True(p.Page.LastRestyleRelaid == laidOut, mode + " relaid " + p.Page.LastRestyleRelaid);
+            Assert.Equal(mode == "a" ? "#000" : mode == "d" ? "90px" : mode == "b" ? "1" : "#a00", p.GetResolvedValue(Ix.Id(p, "u"), mode == "d" ? "--w" : mode == "b" ? "--other" : "--c"));
+        }
+
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
+    public void AThemeThatMovesMoreElementsThanTheChangeListHoldsIsShown()
+    {
+        var rows = new StringBuilder();
+        for (int i = 0; i < 2100; i++)
+        {
+            rows.Append("<div><span>r</span></div>");
+        }
+
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html data-m=a><head><style>:root{--c:#000}[data-m=b]{--c:#a00}div,span{border-color:var(--c);color:var(--c)}</style></head><body>" + rows + "</body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        foreach (string mode in new[] { "b", "a" })
+        {
+            md.DocumentElement.SetAttribute("data-m", mode);
+            Same(p, md, mode);
+        }
+
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
     [Fact]
     public void KeyframesThatArriveAfterTheRuleNamingThemStartTheAnimationInPlace()
     {

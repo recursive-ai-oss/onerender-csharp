@@ -24,6 +24,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A full screen video, canvas, image, frame or other replaced element has its `::backdrop`, so the page no longer shows around its content.
 - The `select` event of a text field that Tab moves into runs from `DispatchQueuedEvents` after the key down, when a host calls it there, instead of waiting for the key up.
 - Clicking a `label` whose `for` names no element, or one that a click listener removes from the document, no longer throws `ArgumentException`.
+- A script that changes a custom property on the root of a large page no longer lays the whole page out again where no computed value moved.
+- An edit that changes only the `::backdrop` of an open modal dialog or popover is now shown.
+- Enter in a form without a submit button submits it, with no submitter, when at most one field blocks implicit submission; it did nothing. The default button is now also found outside the form (`form=`). Enter on a checkbox, radio button, range, listbox or date field presses the default button, a read-only field fires no `beforeinput`, and a dialog form keeps its return value when the submit button has no `value`.
 - A focused element moved with `AppendChild` or `InsertBefore` loses focus, as in browsers; `MoveBefore` keeps it.
 - A dialog or popover inside a transformed, filtered or paint-contained element is placed against the viewport, not against that element.
 - `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.

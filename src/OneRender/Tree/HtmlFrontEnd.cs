@@ -105,6 +105,8 @@ public sealed partial class HtmlFrontEnd
         _fieldsetOrig.Clear();
         _wrapperOf.Clear();
         _detailsWrap.Clear();
+        _backdrops.Clear();
+        _backdropOwners.Clear();
         _ranges.Clear();
         _tableBorder.Clear();
         _svgOutsideIds.Clear();
@@ -985,21 +987,41 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
+    // The top layer elements the tree was built with and the ::backdrop box of each (-1 for none), both ways round.
+    private readonly Dictionary<int, int> _backdrops = [];
+    private readonly Dictionary<int, int> _backdropOwners = [];
+
     // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
     // and above everything under it. It is a sibling after the element, so it never takes part in the element's own overflow, clip or scroll.
     private void AddBackdrop(DocumentStyles styles, Node element, int idx, int parentIdx)
     {
-        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
-        if (rank <= 0 || parentIdx < 0 || styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        if (_tree.Styles[_tree.StyleOf(idx)].TopLayerOrder <= 0 || parentIdx < 0)
         {
             return;
         }
 
+        int box = BackdropStyle(new StyleSource(styles), element, idx) is { } style ? _tree.NewNode(StyledNodeKind.Element, parentIdx, style, -1) : -1;
+        _backdrops[idx] = box;
+        if (box >= 0)
+        {
+            _backdropOwners[box] = idx;
+        }
+    }
+
+    // Null when the element has no ::backdrop box. The pseudo-element inherits from its originating element (CSS Position 4).
+    private StyleId? BackdropStyle(StyleSource styles, Node element, int idx)
+    {
+        if (styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        {
+            return null;
+        }
+
+        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
         StyleId sid = Resolve(backdrop, _tree.StyleOf(idx), true, false);
         ComputedValues v = _tree.Styles[sid];
         if (v.Display.IsNone)
         {
-            return;
+            return null;
         }
 
         v.Display = new DisplayType(OuterDisplay.Block, InnerDisplay.Flow);
@@ -1008,7 +1030,34 @@ public sealed partial class HtmlFrontEnd
         v.Width = v.Height = Length.Auto;
         v.MarginTop = v.MarginRight = v.MarginBottom = v.MarginLeft = Length.FromPx(0);
         v.TopLayerOrder = rank - 1;
-        _ = _tree.NewNode(StyledNodeKind.Element, parentIdx, _tree.Styles.Derive(sid, in v), -1);
+        return _tree.Styles.Derive(sid, in v);
+    }
+
+    /// <summary>Whether an element of the styled tree is in the top layer and so has, or may get, a ::backdrop box beside it.</summary>
+    internal bool IsBackdropOwner(int node) => _backdrops.ContainsKey(node);
+
+    /// <summary>
+    /// Marks the ::backdrop boxes to be styled again after their elements were (they are siblings, so no inheritance reaches them).
+    /// False when a box would come or go, or an element is not the one it was made for; the page is then built again.
+    /// </summary>
+    internal bool TryMarkBackdrops(StyleSource styles)
+    {
+        foreach ((int owner, int box) in _backdrops)
+        {
+            int source = _tree.IsFreeSlot(owner) ? -1 : _tree.SourceIndexOf(owner);
+            if (source < 0 || _tree.Styles[_tree.StyleOf(owner)].TopLayerOrder <= 0 || (box >= 0 && _tree.IsFreeSlot(box))
+                || BackdropStyle(styles, styles.Document.GetNode(source), owner) is null != box < 0)
+            {
+                return false;
+            }
+
+            if (box >= 0)
+            {
+                _tree.MarkStyleDirty(box);
+            }
+        }
+
+        return true;
     }
 
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".

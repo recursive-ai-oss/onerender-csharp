@@ -47,6 +47,12 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             return DetailsContentStyle(parentStyle, detailsIdx);
         }
 
+        if (source < 0 && !styles.IsNull && _backdropOwners.TryGetValue(node, out int top) && tree.SourceIndexOf(top) >= 0
+            && BackdropStyle(styles, styles.Document.GetNode(tree.SourceIndexOf(top)), top) is { } behind)
+        {
+            return behind;
+        }
+
         if (styles.IsNull || doc is null || source < 0)
         {
             if (source < 0 && tree.Styles.Resets != _resetsAtBuild && !_wrapperOf.ContainsKey(node))
