@@ -165,9 +165,10 @@ public sealed partial class FragmentTree
     /// <summary>
     /// Copies the subtree of <paramref name="src"/> as the last child of <paramref name="parent"/>, with the root of the copy at
     /// <paramref name="rect"/>. Box fragments of the copy join their box's chain of pieces; every fragment of the copy is marked
-    /// <see cref="FragmentTraits.Repeated"/>. Glyph runs are shared.
+    /// <see cref="FragmentTraits.Repeated"/>. Glyph runs are shared. With <paramref name="containedBy"/> set, boxes positioned against a box outside
+    /// that one are left out: they belong to the page or column their containing block puts them on.
     /// </summary>
-    internal int CloneSubtree(int src, int parent, Rect rect)
+    internal int CloneSubtree(int src, int parent, Rect rect, int containedBy = -1)
     {
         _copyShifted = true;
         int root = CopyOne(src);
@@ -186,6 +187,11 @@ public sealed partial class FragmentTree
             }
 
             stack.Push((s, d, _next[next]));
+            if (containedBy >= 0 && (FragmentKind)_kind[next] == FragmentKind.Box && Boxes.Make(_box[next]).IsPositionedOutside(Boxes.Make(containedBy)))
+            {
+                continue;
+            }
+
             int copy = CopyOne(next);
             AppendChild(d, copy);
             stack.Push((next, copy, _first[next]));
