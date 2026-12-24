@@ -17,6 +17,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
 - The time popup has seconds and milliseconds columns when the step or value needs them, and calendar arrows that lead only outside `min` and `max` are greyed.
 - A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.

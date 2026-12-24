@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using OneFont;
 using OneRender.Style;
 using OneRender.Text;
@@ -668,13 +669,14 @@ internal sealed partial class InlineWorker
     // Latin text with typographic punctuation, symbols or CJK stays on the fast path.
     internal static bool IsPlainLeftToRight(ReadOnlySpan<char> text)
     {
-        int first = text.IndexOfAnyExceptInRange('\0', '\u058F');
-        if (first < 0)
+        // Not IndexOfAnyExceptInRange: its precompiled code for char boxes its bounds on every call, until the runtime has compiled it again
+        // (and for good with tiered compilation off), so a warm page would allocate with each change of its text.
+        if (Ascii.IsValid(text))
         {
             return true;
         }
 
-        foreach (char c in text[first..])
+        foreach (char c in text)
         {
             if (c >= '\u0590' && (c <= '\u08FF'
                 || c is '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')
