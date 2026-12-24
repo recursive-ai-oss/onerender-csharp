@@ -658,6 +658,23 @@ public sealed partial class BlockLayoutEngine
         return other > box;
     }
 
+    /// <summary>
+    /// Whether the sibling fragment paints after an absolutely positioned child box of the container ranked last: in order-modified
+    /// document order, where the positioned box counts as <c>order</c> 0 (Flexbox §5.4.1, Grid 2 §9).
+    /// </summary>
+    private bool PaintsAfterPositioned(int sibling, int box)
+    {
+        if ((FragmentKind)_out.KindOf(sibling) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        int other = _out.BoxOf(sibling);
+        ref readonly ComputedValues v = ref _boxes.Make(other).Values;
+        int order = v.Position is PositionKind.Absolute or PositionKind.Fixed ? 0 : v.Order;
+        return order > 0 || (order == 0 && FollowsInTree(other, box));
+    }
+
     private void QueueGridAbsolutes(GridLevel L, int k, int ni)
     {
         ref GCtx cx = ref L.Ctx[k];
@@ -698,7 +715,7 @@ public sealed partial class BlockLayoutEngine
             int placeholder = _abs[_absCount - 1].Frag;
             for (int sib = _out.FirstChildOf(cx.Frag); sib >= 0 && sib != placeholder; sib = _out.NextSiblingOf(sib))
             {
-                if ((FragmentKind)_out.KindOf(sib) == FragmentKind.Box && FollowsInTree(_out.BoxOf(sib), c.Index))
+                if (PaintsAfterPositioned(sib, c.Index))
                 {
                     _out.MoveBefore(placeholder, sib);
                     break;

@@ -72,6 +72,10 @@ public sealed class TreeLimits
 /// Lets the host tell the engine what it cannot know itself: the natural size of replaced content such as images.
 /// The engine never loads, decodes or fetches anything.
 /// </summary>
+/// <remarks>
+/// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
+/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// </remarks>
 public interface IResourceResolver
 {
     /// <summary>Looks up the natural size of replaced content.</summary>

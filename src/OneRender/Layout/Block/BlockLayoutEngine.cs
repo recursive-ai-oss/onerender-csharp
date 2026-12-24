@@ -36,6 +36,10 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     private int _counter;
     private int _depth;
     private bool _depthReported;
+    private readonly StackRelay _relay = new();
+
+    /// <summary>For tests: the threads this engine's nested work moves to when the stack runs low.</summary>
+    internal StackRelay Relay => _relay;
     private bool _shrinkNext;
     private BoxTree? _laidOut;
 
@@ -469,6 +473,45 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             return default;
         }
 
+        _relay.Enter();
+        try
+        {
+            return StackRelay.HasRoom
+                ? RunIndependentHere(box, parent, containingWidth, containingHeight, out margins)
+                : RunIndependentFurther(box, parent, containingWidth, containingHeight, out margins);
+        }
+        finally
+        {
+            _relay.Leave();
+        }
+    }
+
+    // The methods ending in "Further" hold the closure, so that the usual path allocates nothing.
+    private Fragment RunIndependentFurther(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
+    {
+        Fragment result = default;
+        Insets m = default;
+        if (!_relay.TryRun(() => result = RunIndependentHere(box, parent, containingWidth, containingHeight, out m)))
+        {
+            ReportStackLimit();
+        }
+
+        margins = m;
+        return result;
+    }
+
+    private void ReportStackLimit()
+    {
+        if (!_depthReported)
+        {
+            _depthReported = true;
+            _boxes.Styled.Diagnostics.Add(DiagnosticKind.LimitExceeded, "content nested too deeply for the thread's stack is not laid out");
+        }
+    }
+
+    private Fragment RunIndependentHere(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
+    {
+        margins = default;
         _depth++;
         double savedPos = _pos, savedNeg = _neg, savedFirmPos = _firmPos, savedFirmNeg = _firmNeg;
         StrutClear();
