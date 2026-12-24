@@ -752,7 +752,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     private static HtmlPage BuildOnce(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
-        var table = new StyleTable();
+        var table = new StyleTable(previous?.Styles.Count ?? 0);
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
         table.ScrollbarsTakeSpace = options.EffectiveScrollbars == ScrollbarMode.Classic;
         table.PrefersDarkScheme = options.DarkScheme;
