@@ -114,6 +114,11 @@ internal sealed class PipelineUpdater
     /// <summary>Makes the next <see cref="UpdateBoxesAndLayout"/> generate the boxes again (style rows were rewritten under their ids).</summary>
     public void InvalidateBoxes() => _boxesStale = true;
 
+    private (HashSet<string> Families, int VersionBefore)? _fontChange;
+
+    // Faces came or went: the next update lays out again the text set in these families and keeps the rest of the layout before.
+    internal void ChangeFonts(HashSet<string> families, int versionBefore) => _fontChange = (families, versionBefore);
+
     /// <summary>Recomputes the styles the pending changes reach (everything after a resize).</summary>
     public void Restyle()
     {
@@ -152,6 +157,15 @@ internal sealed class PipelineUpdater
             else
             {
                 BoxUpdate update = Boxes.ApplyChanges(cancellationToken);
+                if (_fontChange is { } fonts && update != BoxUpdate.Rebuilt)
+                {
+                    _engine.AcceptFontVersion(fonts.VersionBefore, _fonts.Catalog.Version);
+                    if (Boxes.MarkFontUsers(_fonts.Catalog, fonts.Families) > 0)
+                    {
+                        update = BoxUpdate.Patched;
+                    }
+                }
+
                 switch (update)
                 {
                     case BoxUpdate.Rebuilt:
@@ -175,6 +189,7 @@ internal sealed class PipelineUpdater
             throw;
         }
 
+        _fontChange = null;
         LastWork = work;
         Styled.ClearPending();
 

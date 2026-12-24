@@ -21,10 +21,16 @@ public sealed partial class BlockLayoutEngine
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether rows added to, dropped from and edited in a long table are laid out alone and written in place.</summary>
-    internal static bool TableRowEditsEnabled { get; set; } = true;
+    internal static bool TableRowEditsEnabled { get => !t_tableRowEditsEnabledOff; set => t_tableRowEditsEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_tableRowEditsEnabledOff;
 
     /// <summary>The fewest rows a table has for its layout to be remembered for row edits; a short table is cheap to lay out whole.</summary>
-    internal static int TableRowEditsMinRows { get; set; } = 64;
+    internal static int TableRowEditsMinRows { get => 64 + t_tableRowEditsMinRowsChange; set => t_tableRowEditsMinRowsChange = value - 64; }
+
+    [System.ThreadStatic]
+    private static int t_tableRowEditsMinRowsChange;
 
     /// <summary>How many layouts wrote rows of a table in place (a diagnostic for tests and tooling).</summary>
     internal int TableRowLayouts { get; private set; }

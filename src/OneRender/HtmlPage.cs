@@ -40,6 +40,13 @@ public sealed class HtmlPageOptions
     public Func<string, byte[]?>? StylesheetBytes { get; init; }
 
     /// <summary>
+    /// Asked when <see cref="StylesheetBytes"/> returns null for the file of an <c>@font-face</c> rule, with the same address: true means the
+    /// file is not there yet. The face then stays loading (CSS Font Loading 3 section 2), text is set in the next family, and
+    /// <see cref="Interaction.InteractivePage.FontArrived"/> asks for it again. Null (the default) means a missing file has failed.
+    /// </summary>
+    public Func<string, bool>? FontPending { get; init; }
+
+    /// <summary>
     /// Returns the <c>charset</c> of the transport's <c>Content-Type</c> for a sheet returned by <see cref="StylesheetBytes"/>, or null when there is none.
     /// Per CSS Syntax 3 §3.2 that label decides how the bytes are decoded ahead of an <c>@charset</c> rule and a byte order mark;
     /// without it the sheet's own <c>@charset</c>, then UTF-8, decide. Null (the default) gives no sheet a label.
@@ -74,6 +81,13 @@ public sealed class HtmlPageOptions
     /// <summary>The host's source of the pages shown in <c>iframe</c>, <c>object</c> and <c>embed</c> elements, asked before <c>srcdoc</c> and
     /// <c>IResourceResolver.TryGetDocument</c>; null (the default) for none. Nested documents the engine makes itself do not ask it.</summary>
     public IFrameHost? FrameHost { get; init; }
+
+    // True with a frame host, and in the documents the engine makes inside such a page, which do not ask the frame host themselves.
+    internal bool HostRunsFrames
+    {
+        get => field || FrameHost is not null;
+        init;
+    }
 
     internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
 
@@ -203,6 +217,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = baseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = replaced,
         Images = images,
@@ -222,6 +237,16 @@ public sealed class HtmlPageOptions
         AnimationTime = AnimationTime,
         SvgGeometry = SvgGeometry,
         FormTheme = FormTheme,
+        FrameDepth = FrameDepth,
+        FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
+        ScriptingEnabled = ScriptingEnabled,
+        HostRunsScripts = HostRunsScripts,
+        MediaWidth = MediaWidth,
+        MediaHeight = MediaHeight,
+        BuildAgainForContainers = BuildAgainForContainers,
+        ResizeHandles = ResizeHandles,
+        KeyframeBlockLimit = KeyframeBlockLimit,
     };
 
     // The same options with other env() values.
@@ -231,6 +256,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -252,6 +278,7 @@ public sealed class HtmlPageOptions
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -262,6 +289,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = height,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        FontPending = FontPending,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -283,6 +311,7 @@ public sealed class HtmlPageOptions
         FormTheme = FormTheme,
         FrameDepth = FrameDepth,
         FrameHost = FrameHost,
+        HostRunsFrames = HostRunsFrames,
     };
 }
 
@@ -673,7 +702,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl);
+            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending);
         }
 
         try
@@ -760,7 +789,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         table.ForcedColors = options.ForcedColors;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
-        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), DocumentAddress = options.BaseUrl, PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
+        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), DocumentAddress = options.BaseUrl, HostRunsFrames = options.HostRunsFrames, PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
         var front = new HtmlFrontEnd(styled) { Columns = scroll?.Columns, ScriptingEnabled = options.ScriptingEnabled, HostRunsScripts = options.HostRunsScripts, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides, VisitedLinks = styles.Context.VisitedLinks, FormTheme = options.FormTheme };
         front.BuildFor(styles, document, cancellationToken);
 
@@ -862,7 +891,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 switch (node.AtRuleKind)
                 {
                     case AtRuleKind.FontFace:
-                        if (added < MaxFontFaceRules && FontFaceRule.FromNode(node, baseUrl, catalog.Diagnostics) is { } rule && catalog.AddFontFace(rule))
+                        if (added < MaxFontFaceRules && FontFaceRule.FromNode(node, baseUrl, catalog.Diagnostics) is { } rule && catalog.AddFontFace(rule, string.Concat(baseUrl, "\n", node.Raw)))
                         {
                             added++;
                         }
@@ -1132,9 +1161,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase) : IFontResourceResolver
+    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending) : IFontResourceResolver
     {
         public byte[]? LoadFont(string url, string? baseUrl) => bytes(ResourceAddress.Resolve(baseUrl ?? documentBase, url));
+
+        public bool IsPending(string url, string? baseUrl) => pending?.Invoke(ResourceAddress.Resolve(baseUrl ?? documentBase, url)) == true;
     }
 
     /// <summary>Paints the page into <paramref name="list"/>, which is cleared first.</summary>

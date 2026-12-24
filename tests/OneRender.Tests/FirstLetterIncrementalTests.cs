@@ -134,6 +134,28 @@ public class FirstLetterIncrementalTests
         Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
+    [Fact]
+    public void AStyleSheetAddedToAFirstLetterPageIsFollowedInPlace()
+    {
+        (InteractivePage p, MutableDocument md) = LoadMutable();
+        void Add(string css)
+        {
+            Find(md, "f").SetInnerHtml("<style>" + css + "</style>");
+            AssertSameAsFresh(p, md, css);
+        }
+
+        Add("#tail{color:#00c}");
+        Add("#a{font-size:18px}");
+        Add("p.cap::first-letter{font-size:300%}");
+        Add("@font-face{font-family:Nobody;src:local('Liberation Mono')}");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+        Add("#tail{font-family:Other}@font-face{font-family:Other;src:local('Liberation Mono')}");
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+        Add("#f{color:#00c}");
+        Add("#tail::first-letter{font-size:40px}");
+        Assert.Equal("first line or letter", p.LastMutationRebuildReason);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

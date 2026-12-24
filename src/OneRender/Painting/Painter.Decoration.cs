@@ -354,9 +354,9 @@ public sealed partial class Painter
             PaintGapRules(f, in v);
         }
 
-        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.0 or 1.0 && !g.Border.IsEmpty)
+        if (v.Control == ControlKind.PickerNav && v.ControlFraction is -1.5 or -1.0 or 1.0 or 1.5 && !g.Border.IsEmpty)
         {
-            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0);
+            PaintPickerArrow(f, in v, g.Border, up: v.ControlFraction < 0, disabled: v.ControlFraction is -1.5 or 1.5);
         }
 
         if (look is NativeLook.Overlay or NativeLook.Bare)
@@ -2182,13 +2182,10 @@ public sealed partial class Painter
 
             // Where the outline's items stand, so a change that leaves the box where it is can write them again in place.
             int at = _list.Count;
-            OnPageOf(e);
             PaintOutline(e);
             _olStart[e] = at;
             _olCount[e] = _list.Count - at;
         }
-
-        OnPageOf(owner);
     }
 
     private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;

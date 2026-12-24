@@ -65,7 +65,10 @@ public sealed partial class BlockLayoutEngine
     private const int GuessFromBoxes = 1000;
 
     // Off only for the test that compares the two.
-    internal static bool GuessViewportBars { get; set; } = true;
+    internal static bool GuessViewportBars { get => !t_guessViewportBarsOff; set => t_guessViewportBarsOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_guessViewportBarsOff;
 
     private bool GuessViewportBar(BoxTree boxes, in LayoutInput input)
     {

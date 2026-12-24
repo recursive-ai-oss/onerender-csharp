@@ -78,7 +78,15 @@ public class AppendedRowsTests
         for (int step = 0; step < 24; step++)
         {
             string what;
-            if (rows.Count > 2 && rng.Next(4) == 0)
+            if (rng.Next(6) == 0)
+            {
+                // Rows that were made alone are edited like any other.
+                int i = rng.Next(rows.Count);
+                MutableNode inside = ownRoot ? rows[i].ShadowRoot.LastChild : rows[i];
+                inside.FirstChild.NextSibling.SetTextContent(new string('w', 1 + rng.Next(12)));
+                what = "retext " + i;
+            }
+            else if (rows.Count > 2 && rng.Next(4) == 0)
             {
                 int i = rng.Next(rows.Count);
                 list.RemoveChild(rows[i]);
@@ -115,7 +123,7 @@ public class AppendedRowsTests
         // Rows that are blocks to the list are not laid out with the rest of it. A host left inline splits around its row and is not made alone.
         if (hostRule.Length > 0)
         {
-            Assert.True(page.Page.Updater!.StructuralLayouts > 12, $"{page.Page.Updater.StructuralLayouts} of 24 laid out in place; {page.Page.Updater.ContainedRefusal} window {page.Page.Updater.WindowDecline}");
+            Assert.True(page.Page.Updater!.StructuralLayouts > 8, $"{page.Page.Updater.StructuralLayouts} of 24 laid out in place; {page.Page.Updater.ContainedRefusal} window {page.Page.Updater.WindowDecline}");
         }
     }
 

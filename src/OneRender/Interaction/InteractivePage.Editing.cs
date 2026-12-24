@@ -384,8 +384,16 @@ public sealed partial class InteractivePage
 
     /// <summary>The value of a text field or textarea now: what the user typed, else the <c>value</c> attribute (or the textarea's text).</summary>
     /// <param name="control">An <c>input</c> (text, password, email, number, search, url, tel) or <c>textarea</c>.</param>
-    /// <returns>The value, with line breaks as <c>\n</c>; empty for anything else.</returns>
-    public string GetValue(Node control)
+    /// <returns>The value, with line breaks as <c>\n</c>; empty for anything else, and for a number field whose text is not a number (<c>1e</c>,
+    /// <c>-</c>): the field keeps showing the text and reports <c>badInput</c> (HTML §4.10.5.1.12).</returns>
+    public string GetValue(Node control) => SanitizedNumber(control, TextOf(control));
+
+    // A number field's value is its text only while that is a valid floating-point number.
+    private static string SanitizedNumber(Node control, string text) =>
+        text.Length > 0 && !control.IsNull && IsNumberInput(control) && !Forms.FormValues.TryParseNumber(text, out _) ? string.Empty : text;
+
+    // The value as the field holds it, a number that is not one yet included.
+    private string TextOf(Node control)
     {
         if (TryGetPickerValue(control, out string pickerValue))
         {
@@ -411,7 +419,7 @@ public sealed partial class InteractivePage
     public string GetCommittedValue(Node control)
     {
         TextEditSession? s = SessionFor(control, create: false);
-        return s is not null ? s.Editor.Text.ToString() : GetValue(control);
+        return s is not null ? SanitizedNumber(control, s.Editor.Text.ToString()) : GetValue(control);
     }
 
     /// <summary>Where the preedit of an IME composition sits inside the string <see cref="GetValue"/> returns.</summary>

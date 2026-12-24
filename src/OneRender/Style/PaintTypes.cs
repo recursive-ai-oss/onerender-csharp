@@ -534,7 +534,12 @@ public sealed class BackgroundSpec : IEquatable<BackgroundSpec>
         BackgroundBoxKind[]? origins = null,
         BackgroundBoxKind[]? clips = null,
         BackgroundAttachmentKind[]? attachments = null) =>
+        // Copying a longhand that is already there (the initial value onto the initial value, most often) needs no new object.
+        Keeps(images, Images) && Keeps(repeats, Repeats) && Keeps(positionsX, PositionsX) && Keeps(positionsY, PositionsY)
+        && Keeps(sizes, Sizes) && Keeps(origins, Origins) && Keeps(clips, Clips) && Keeps(attachments, Attachments) ? this :
         new(images ?? Images, repeats ?? Repeats, positionsX ?? PositionsX, positionsY ?? PositionsY, sizes ?? Sizes, origins ?? Origins, clips ?? Clips, attachments ?? Attachments);
+
+    private static bool Keeps<T>(T[]? given, T[] kept) => given is null || ReferenceEquals(given, kept);
 
     /// <inheritdoc/>
     public bool Equals(BackgroundSpec? other) =>
@@ -632,6 +637,9 @@ public sealed class BorderImageSpec : IEquatable<BorderImageSpec>
     public BorderImageRepeatKind RepeatY { get; }
 
     internal BorderImageSpec With(ImageSpec? source = null, Length[]? slice = null, bool? fill = null, Length[]? width = null, Length[]? outset = null, BorderImageRepeatKind? rx = null, BorderImageRepeatKind? ry = null) =>
+        (source is null || ReferenceEquals(source, Source)) && (slice is null || ReferenceEquals(slice, Slice)) && (fill ?? Fill) == Fill
+        && (width is null || ReferenceEquals(width, Width)) && (outset is null || ReferenceEquals(outset, Outset)) && (rx ?? RepeatX) == RepeatX
+        && (ry ?? RepeatY) == RepeatY ? this :
         new(source ?? Source, slice ?? Slice, fill ?? Fill, width ?? Width, outset ?? Outset, rx ?? RepeatX, ry ?? RepeatY);
 
     /// <inheritdoc/>

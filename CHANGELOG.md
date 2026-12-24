@@ -6,6 +6,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
+- Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
+- Drawing text again, as a scrolled strip or a repaint does, builds no glyph outlines (they are kept, at most 24 MiB in all) and reads the canvas back with far fewer allocations: a strip of a text page allocates about a tenth of what it did, with the same pixels.
+- Asking `ImageStore` again about an image it knows no longer copies the address: with a `data:` picture that was a copy of the whole picture at every layout.
+- Drawing a region of a display list no longer allocates its frame stack (about 60 KB) every time.
 - A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
 - Rasterizing opaque solid rectangles that end on pixel edges, such as page and box backgrounds, is many times faster; a scrolled strip of a page takes up to 60% less time.
@@ -19,7 +24,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
+- A page with CSS counters or quotation marks is no longer built again when a change reaches what counts (a row added or removed, a class that hides or counts, a state change): only the boxes that show another number or mark get new text. Resizes that cross no media query, form state changes and text edits keep pages with numbered lists.
+- After an element left a block, an empty block following it no longer keeps the margin that had reached through the old content.
+- Date, time and color popups near the edge of the screen stay on it, and a slider dragged by finger along its length is no longer lost to a page scroll when the finger strays up or down.
+- The time popup has seconds and milliseconds columns when the step or value needs them, and calendar arrows that lead only outside `min` and `max` are greyed.
+- A number field whose text is not a number yet (`1e`, `-`) now has the empty value, as in browsers; it still shows the text and reports `badInput`.
+- A page with a frame, `object` or `embed` that shows a document no longer loses its own `@font-face` fonts to it. Each such document has its own faces, and `FontArrived` and `HtmlPageOptions.FontPending` work inside it.
+- With a frame host (`HtmlPageOptions.FrameHost`) the address of an `iframe` is no longer also asked for as a picture.
+- A document with a `base` element keeps the `FrameHost`, `ScriptingEnabled`, `HostRunsScripts` and `ResizeHandles` settings of its options instead of falling back to the defaults.
+- An `@font-face` rule that comes, changes or goes for a family in use no longer builds the page again: only the text set in that family is laid out and painted again, and faces whose rules did not change keep their loaded files. An inline SVG without text of its own no longer forces a build.
+- A style sheet added by a script no longer builds the page again because the page has a `::first-line` or `::first-letter` rule, or because the sheet adds an `@font-face` rule for a family no text is set in.
+- The bubble of an invalid field and `GetValidationMessage` say what is wrong, as Chrome words it (the fault in an e-mail address, date and time limits, the nearest valid values of a step), and a host can give its own text with `IFormHost.ValidationMessage`. `validationMessage` no longer appends the `title` to a pattern mismatch; the bubble shows it on a second line.
+- A date, month, week or date-and-time popup of an empty field opens on today (the host's `IFormHost.Now`) instead of January 1970, stays inside `min` and `max`, greys what they exclude, and Enter takes the highlighted entry; time popups mark the current time.
 - `::before`, `::after` and the parts of form controls now inherit the values an animation gives an ancestor, so the buttons of a popup that fades in with `visibility` are no longer left blank.
+- An element that sets one inherited property itself, such as `color`, now still takes the others an animation gives its ancestor, such as `visibility`.
+- Page Up and Page Down move through a `select`, and Space on an already checked radio button no longer clicks it, as in Chrome.
 - A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - The working arrays of filters, backdrop filters, masks, blurred shadows and 3D transforms are kept between drawings instead of being allocated at every one.
 - A `position: fixed` box inside a stacking context that lies in a clipping ancestor is no longer painted and hit under that context's own background: a consent dialog stood behind its own backdrop. It keeps the z-order of the context it is in.
@@ -31,6 +50,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An absolutely positioned child of a flex container now paints and is hit in its place among the items: it was put under the positioned items before it, so an overlay button after them could not be clicked.
 - Drawing a region of a list with a backdrop filter or a 3D transform no longer allocates pixel arrays of the whole surface and of the region at every call, which made viewers stop for long garbage collections.
 - An image that was not yet fetched and turns out missing shows as a broken image, and a broken image whose address changes no longer paints the picture at the old one.
+
+### Added
+
+- `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
+- A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
 ## [1.13.0] - 2026-12-24
 
@@ -97,8 +121,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.
 - Generated text from `::before`, `::after` and `::marker` is limited to 4,194,304 characters a document (`TreeLimits.MaxGeneratedTextLength`); beyond it the text is left out, with a diagnostic.
-- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters.
-- A PDF no longer draws what is wider than its page again on later pages.
+- Values at the edge of what CSS allows no longer make a small page fail or take minutes: font sizes are capped at 10,000 px, as browsers cap them; copies of fixed boxes on later pages have a limit; groups nested past what the rasterizer layers, borders with more dashes than can be drawn, shapes beyond the imaging library's range and SVG documents too large for a display list are drawn more simply or left out, with a diagnostic, instead of throwing; `HtmlRender` and `HtmlPdf` report a full display list as `RasterizationException` and `PdfRenderException`. The largest SVG document a display list holds is now 8,388,608 characters. In PDF, a box millions of px wide with a rounded outline, a huge spread shadow or a filtered image still takes a minute or more, as before.
 - `HtmlPdf.ToPdf` returning bytes no longer ignores `ScriptingEnabled`.
 - The engine no longer reads the machine's clock.
 - A JPEG, PNG or other picture whose metadata holds the text `<svg` (content credentials, for one) is no longer taken for an SVG and lost: only a file whose root element is `svg` is one. An SVG image that cannot be drawn is now reported in the diagnostics.

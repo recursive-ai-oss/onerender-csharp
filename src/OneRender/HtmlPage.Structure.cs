@@ -173,6 +173,7 @@ public sealed partial class HtmlPage
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
+        _recount = false;
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
@@ -240,8 +241,8 @@ public sealed partial class HtmlPage
 
         // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
         var lineRoots = new HashSet<int>();
-        if (!fullRestyle && (_lineRules || st.HasLineSplit)
-            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, restyled, pseudoMayDiffer, lineRoots))
+        if ((_lineRules || st.HasLineSplit)
+            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle, lineRoots))
         {
             return Fail("first line or letter");
         }
@@ -285,9 +286,9 @@ public sealed partial class HtmlPage
                 // The open state of a details element reaches the cascade and the style of its content wrapper, which is marked below.
                 bool detailsOpen = d.LocalName == "open" && el.IsElement && el.Namespace == ElementNamespace.Html && el.LocalName == "details";
                 // Quotation marks left to the language (quotes: auto) change with it on boxes whose styles do not.
-                if (d.LocalName == "lang" && _front.UsesQuotes)
+                if (d.LocalName == "lang" && (_front.UsesQuotes || _front.UsesCounters))
                 {
-                    return Fail("counters");
+                    _recount = true;
                 }
 
                 // A style attribute that starts to count turns the counters on for the whole page, which only a build does.
@@ -318,7 +319,12 @@ public sealed partial class HtmlPage
         if (_front.UsesCounters && (_front.CountsInPlace ? RootsShowCounts(st, roots) || CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
             : flatChanged || changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled)))
         {
-            return Fail("counters");
+            if (!_front.CountsInPlace)
+            {
+                return Fail("counters");
+            }
+
+            _recount = true;
         }
 
         // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
@@ -478,7 +484,12 @@ public sealed partial class HtmlPage
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
                 {
-                    return Fail("counters");
+                    if (!_front.CountsInPlace)
+                    {
+                        return Fail("counters");
+                    }
+
+                    _recount = true;
                 }
 
                 if (made >= 0 && next >= 0)
@@ -641,7 +652,7 @@ public sealed partial class HtmlPage
         st.CustomOnlyIsQuiet = false;
         st.CustomReaders = null;
         // An inherited value can reach into such an element from an ancestor without the cascade naming anything inside.
-        if (!fullRestyle && st.HasLineSplit)
+        if (st.HasLineSplit)
         {
             if (st.PendingOverflowed)
             {
@@ -655,6 +666,38 @@ public sealed partial class HtmlPage
                     AddLineRoot(st, st.PendingNode(k), lineRoots);
                 }
             }
+        }
+
+        if (_changedFontRules is { } fontRules)
+        {
+            _changedFontRules = null;
+            if (UsesChangedFont(st, fontRules) || HasSvgText(st))
+            {
+                return Fail("font rules");
+            }
+        }
+
+        if (_fontChange is { } fonts)
+        {
+            _fontChange = null;
+            if (fonts.Families.Count > 0)
+            {
+                if (HasSvgText(st))
+                {
+                    return Fail("font rules");
+                }
+
+                // Split text is not patched: the blocks that have a first line or letter are made again.
+                for (int i = 0; st.HasLineSplit && i < st.Capacity; i++)
+                {
+                    if (!st.IsFreeSlot(i) && Options.Fonts.Catalog.MayUse(st.Styles[st.StyleOf(i)].FontFamily, fonts.Families))
+                    {
+                        AddLineRoot(st, i, lineRoots);
+                    }
+                }
+            }
+
+            _updater.ChangeFonts(fonts.Families, fonts.VersionBefore);
         }
 
         if (_front.TakeGeneratedStale())
@@ -718,7 +761,12 @@ public sealed partial class HtmlPage
             // Which quotation mark a quote shows runs through the document, as counters do.
             if (QuotesChanged(st, node))
             {
-                return Fail("counters");
+                if (!_front.CountsInPlace)
+                {
+                    return Fail("counters");
+                }
+
+                _recount = true;
             }
 
             if (BoxesMadeAnew(st, node))
@@ -783,6 +831,12 @@ public sealed partial class HtmlPage
                 }
             }
 
+            if (renumber.Count > 0 && _front.CountersOn && _front.CountsInPlace)
+            {
+                _recount = true;
+                renumber.Clear();
+            }
+
             foreach (int list in renumber)
             {
                 if (IsDead(st, list) || !_front.TryRenumberList(list))
@@ -815,6 +869,11 @@ public sealed partial class HtmlPage
         if (again2 is not null)
         {
             Motion?.RefollowChanged(st);
+        }
+
+        if (!Recount(view, cancellationToken))
+        {
+            return false;
         }
 
         // Boxes split from one text, and first-line twins, are not patched: they are generated again, from the styles already computed.
@@ -970,6 +1029,22 @@ public sealed partial class HtmlPage
         return styles.GetStyle(element).GetPropertyValue("scroll-marker-group") is { Length: > 0 } group && group != "none";
     }
 
+    // A change reached something that counts: boxes may show other numbers than before.
+    private bool _recount;
+
+    // Gives the boxes that show counters or quotes their text again, after a change that reached what counts. False when the page has to be
+    // built again instead.
+    private bool Recount(DocumentStyles view, CancellationToken cancellationToken)
+    {
+        if (!_recount)
+        {
+            return true;
+        }
+
+        _recount = false;
+        return _front!.TryRecount(view, cancellationToken) || Fail("counters");
+    }
+
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
     {
@@ -1009,6 +1084,7 @@ public sealed partial class HtmlPage
             }
         }
 
+        List<(int Source, double X, double Y)>? held = null;
         foreach (int node in outer)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1032,7 +1108,7 @@ public sealed partial class HtmlPage
 
             if (_front.UsesCounters && _front.RemovalShows(node))
             {
-                return Fail("counters");
+                _recount = true;
             }
 
             if (Motion?.MovesUnder(st, node) == true)
@@ -1041,12 +1117,13 @@ public sealed partial class HtmlPage
             }
 
             int next = st.NextSiblingOf(node);
+            Scroll.Hold(st, node, held ??= []);
             ForgetDetails(st, node);
             st.Remove(st.Make(node));
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
             if (_front.UsesCounters && _front.CountedInSubtree)
             {
-                return Fail("counters");
+                _recount = true;
             }
 
             if (made >= 0 && next >= 0)
@@ -1058,6 +1135,11 @@ public sealed partial class HtmlPage
             {
                 Motion?.RecalcRebuilt(st, made);
             }
+        }
+
+        if (held is not null)
+        {
+            Scroll.Restore(st, held);
         }
 
         return !_front.NeedsCounters || Fail("counters");
@@ -1091,7 +1173,7 @@ public sealed partial class HtmlPage
     // the page has to be built again: an element outside those built here starts to ask for such a rule, or what changed is not placed by
     // walking up the tree.
     private bool LineRulesStayOutside(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, List<int> removedStyled, int[] movedStyled,
-        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, HashSet<int> roots)
+        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, HashSet<int> roots)
     {
         if (st.HasLineSplit)
         {
@@ -1165,7 +1247,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (st.HasLineSplit && changes.ChildListChanged.Count > 0)
+        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0))
         {
             for (int i = 0; i < styles.Document.NodeCount; i++)
             {
@@ -1256,6 +1338,20 @@ public sealed partial class HtmlPage
         foreach (int index in changed)
         {
             int nearest = NearestStyled(Styled, document.GetNode(index));
+            if (nearest >= 0 && Styled.OutermostLineOwner(nearest) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool AnyInsideLineOwner(ReadOnlySpan<Node> nodes)
+    {
+        foreach (Node node in nodes)
+        {
+            int nearest = NearestStyled(Styled, node);
             if (nearest >= 0 && Styled.OutermostLineOwner(nearest) >= 0)
             {
                 return true;
@@ -1706,10 +1802,12 @@ public sealed partial class HtmlPage
             }
 
             idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
-            if (_front.NeedsCounters || (_front.UsesCounters && _front.CountedInSubtree))
+            if (_front.NeedsCounters || (_front.UsesCounters && _front.CountedInSubtree && !_front.CountsInPlace))
             {
                 return Fail("counters");
             }
+
+            _recount |= _front.UsesCounters && _front.CountedInSubtree;
         }
 
         if (idx >= 0 && before >= 0)

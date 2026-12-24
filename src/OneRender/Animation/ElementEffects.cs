@@ -247,6 +247,9 @@ internal sealed class ElementEffects
     /// <summary>The last <c>RefollowChanged</c> that walked this element's descendants.</summary>
     public int FollowStamp;
     public int[] FollowerNodes = [];
+
+    // Which of Inherited each follower takes: bit i for Inherited[i]. One that declares a property itself still takes the others.
+    public ulong[] FollowerMasks = [];
     public StyleId[] FollowerRows = [];
 
     /// <summary>The shared styles of <see cref="FollowerNodes"/> before they got private rows, so a follower can go back to its cascaded style.</summary>

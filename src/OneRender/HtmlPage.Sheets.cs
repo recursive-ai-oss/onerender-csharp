@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using OneRender.Style;
 using OneRender.Tree;
@@ -17,17 +18,47 @@ public sealed partial class HtmlPage
     // The names of the @keyframes rules the last sheet change added, removed or edited.
     private HashSet<string>? _changedKeyframes;
 
+    private (IReadOnlyList<StyleSheetInfo> Sheets, SheetRules Rules)? _lastSheetRules;
+
+    // The feature and palette value rules the last sheet change added, removed or edited, while no family they name is known to be in use.
+    private List<string>? _changedFontRules;
+
+    // The families whose faces the last sheet change replaced, with the catalog's version from before it.
+    private (HashSet<string> Families, int VersionBefore)? _fontChange;
+
     /// <summary>Takes a new set of style sheets. Returns why the page has to be built again, or null when it can be restyled in place.</summary>
     internal string? TakeSheets(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
     {
-        SheetRules was = SheetRules.Read(before, cancellationToken), now = SheetRules.Read(after, cancellationToken);
+        // What was read of the new sheets the last time is what the old ones hold now.
+        SheetRules was = _lastSheetRules is { } last && ReferenceEquals(last.Sheets, before.Sheets) ? last.Rules : SheetRules.Read(before, cancellationToken);
+        SheetRules now = SheetRules.Read(after, cancellationToken);
+        _lastSheetRules = (after.Sheets, now);
         _changedKeyframes = SheetRules.ChangedNames(was.Keyframes, now.Keyframes);
 
-        // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs.
-        if (!was.Fonts.Equals(now.Fonts, StringComparison.Ordinal))
+        // CSS Fonts 4 section 4.1: a face that came or went changes how text is shaped although no computed style differs. Only text set in
+        // its family shows it: that text is laid out again once the styles are computed. Feature and palette values are not followed to
+        // their text: a page that may use a family they name is built again.
+        _changedFontRules = null;
+        _fontChange = null;
+        if (!was.Fonts.SequenceEqual(now.Fonts, StringComparer.Ordinal))
         {
-            ReloadFontFaces(after, cancellationToken);
-            return "font rules";
+            int version = Options.Fonts.Catalog.Version;
+            _fontChange = (ReplaceFontFaces(after, cancellationToken), version);
+            Styled.Styles.ForgetComputed();
+            var moved = new HashSet<string>(was.Fonts, StringComparer.Ordinal);
+            moved.SymmetricExceptWith(now.Fonts);
+            // Rules that only changed places may have changed which of two values wins.
+            List<string> values = [.. (moved.Count == 0 ? now.Fonts : moved.AsEnumerable()).Where(IsFontValuesRule)];
+            if (values.Count > 0)
+            {
+                // A name written with escapes cannot be looked for.
+                if (moved.Count == 0 || values.Exists(rule => rule.Contains('\\', StringComparison.Ordinal)))
+                {
+                    return "font rules";
+                }
+
+                _changedFontRules = values;
+            }
         }
 
         if (!was.CounterStyles.Equals(now.CounterStyles, StringComparison.Ordinal))
@@ -68,6 +99,63 @@ public sealed partial class HtmlPage
         return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
     }
 
+    /// <summary>
+    /// Lays out again the text set in families whose files have arrived. Every style is computed again, since font-relative units (CSS Values 4
+    /// section 6.1.1) and control sizes are read from the font, and only what differs is changed. False when the page has to be built again.
+    /// </summary>
+    internal bool TryFontsArrived(StyleSource styles, HashSet<string> families, int versionBefore, double now, CancellationToken cancellationToken)
+    {
+        StyledTree st = Styled;
+        if (_updater is null || _front is null || st.HasSplitText || st.HasLineSplit || HasSvgText(st))
+        {
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+        st.Styles.ForgetComputed();
+        st.RestyleEvery();
+        if (!st.PendingOverflowed)
+        {
+            _updater.Restyle();
+        }
+
+        if (_front.TakeGeneratedStale() || (Form.TopLayerCount > 0 && !_front.TryMarkBackdrops(styles)))
+        {
+            return false;
+        }
+
+        if (st.PendingOverflowed && Motion is { ElementCount: > 0 })
+        {
+            return false;
+        }
+
+        if (Motion?.RecalcPending(st, now, styles) == true)
+        {
+            _updater.InvalidateBoxes();
+        }
+
+        _updater.ChangeFonts(families, versionBefore);
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        return true;
+    }
+
+    private static bool IsFontValuesRule(string rule) =>
+        rule.Contains("@font-feature-values", StringComparison.OrdinalIgnoreCase) || rule.Contains("@font-palette-values", StringComparison.OrdinalIgnoreCase);
+
+    // An svg picture with text of its own is drawn with the page's fonts, and nothing else tells its drawing that they changed.
+    private static bool HasSvgText(StyledTree st)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && st.ReplacedOf(i) == ReplacedKind.Svg && st.ReplacedSourceOf(i)?.Contains("<text", StringComparison.Ordinal) != false)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool NamesPositionOption(StyledTree st, HashSet<string> names)
     {
         for (int i = 0; i < st.Capacity; i++)
@@ -97,6 +185,35 @@ public sealed partial class HtmlPage
 
     // An element that names a keyframes rule which came, went or changed is looked at again although its style is the same: it may start
     // an animation now (CSS Animations 1 section 3). Running ones keep their keyframes, as they do when the page is built again.
+    // Whether text on the page may be set in a family that changed font value rules name.
+    private static bool UsesChangedFont(StyledTree st, List<string> rules)
+    {
+        var seen = new HashSet<FontFamilyList>(ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i))
+            {
+                continue;
+            }
+
+            FontFamilyList families = st.Styles[st.StyleOf(i)].FontFamily;
+            if (!seen.Add(families))
+            {
+                continue;
+            }
+
+            for (int k = 0; k < families.Count; k++)
+            {
+                if (!families.IsGeneric(k) && rules.Exists(rule => rule.Contains(families[k], StringComparison.OrdinalIgnoreCase)))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private bool RevisitChangedKeyframes(StyledTree st, Animation.AnimationController motion, double now)
     {
         if (_changedKeyframes is not { Count: > 0 } changed)
@@ -125,13 +242,13 @@ public sealed partial class HtmlPage
         return named is not null && motion.Revisit(st, named, now);
     }
 
-    private readonly record struct SheetRules(string Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
+    private readonly record struct SheetRules(List<string> Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
     {
         private static readonly string[] s_words = ["@font-", "@counter-style", "@property", "keyframes"];
 
         public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
         {
-            var fonts = new StringBuilder();
+            var fonts = new List<string>();
             var counters = new StringBuilder();
             var properties = new StringBuilder();
             var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -176,7 +293,7 @@ public sealed partial class HtmlPage
                     }
                     else if (node.NameEqualsIgnoreCase("font-face") || node.NameEqualsIgnoreCase("font-feature-values") || node.NameEqualsIgnoreCase("font-palette-values"))
                     {
-                        fonts.Append(conditions).Append(node.Raw);
+                        fonts.Add(string.Concat(conditions, node.Raw));
                     }
                     else if (node.NameEqualsIgnoreCase("counter-style"))
                     {
@@ -193,7 +310,7 @@ public sealed partial class HtmlPage
                 }
             }
 
-            return new SheetRules(fonts.ToString(), counters.ToString(), properties.ToString(), keyframes);
+            return new SheetRules(fonts, counters.ToString(), properties.ToString(), keyframes);
         }
 
         public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)

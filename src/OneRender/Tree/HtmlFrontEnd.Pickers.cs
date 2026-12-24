@@ -557,16 +557,22 @@ public sealed partial class HtmlFrontEnd
             v.Width = Length.FromPx(width);
         }
 
+        double shiftY = Form?.Picker?.ShiftY ?? 0;
         if (Form?.Picker is { Above: true })
         {
             v.Top = Length.Auto;
             v.Bottom = Length.FromPercent(100);
-            v.MarginBottom = Length.FromPx(1);
+            v.MarginBottom = Length.FromPx(1 - shiftY);
         }
         else
         {
             v.Top = Length.FromPercent(100);
-            v.MarginTop = Length.FromPx(1);
+            v.MarginTop = Length.FromPx(1 + shiftY);
+        }
+
+        if (!full)
+        {
+            v.MarginLeft = Length.FromPx(Form?.Picker?.ShiftX ?? 0);
         }
 
         v.BoxSizing = BoxSizingKind.BorderBox;
@@ -755,7 +761,9 @@ public sealed partial class HtmlFrontEnd
         string current = ed.Value;
         TemporalValues.TryToNumber(type, current, out long currentNumber);
         bool hasValue = current.Length > 0;
-        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 : 218, full: false, calendar: type != TemporalType.Time);
+        // A time popup gets wider by each column its step or value adds.
+        int extra = (ed.HasField(TemporalField.Second) ? 1 : 0) + (ed.HasField(TemporalField.Millisecond) ? 1 : 0);
+        int root = PopupRoot(element, idx, type == TemporalType.Time ? 140 + (extra * 46) : 218, full: false, calendar: type != TemporalType.Time);
         if (root < 0)
         {
             return;
@@ -765,11 +773,11 @@ public sealed partial class HtmlFrontEnd
         {
             if (type == TemporalType.Month)
             {
-                AddMonthGrid(root, pk, currentNumber, hasValue);
+                AddMonthGrid(root, ed, pk, currentNumber, hasValue);
             }
             else
             {
-                AddDayGrid(root, pk, type, current, hasValue);
+                AddDayGrid(root, ed, pk, type, current, hasValue);
             }
         }
 
@@ -779,15 +787,16 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private void AddDayGrid(int root, PickerState pk, TemporalType type, string current, bool hasValue)
+    private void AddDayGrid(int root, TemporalEditor ed, PickerState pk, TemporalType type, string current, bool hasValue)
     {
         int row = Row(root, 28);
         if (row >= 0)
         {
             string title = s_months[Math.Clamp(pk.ViewMonth, 1, 12) - 1] + " " + pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture);
             TitleWithCaret(row, title);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            CursorBounds(type, ed, out long low, out long high);
+            long firstOfMonth = TemporalValues.DaysFromCivil(pk.ViewYear, pk.ViewMonth, 1);
+            AddArrows(row, back: low < firstOfMonth, forward: high >= firstOfMonth + TemporalValues.DaysInMonth(pk.ViewYear, pk.ViewMonth));
         }
 
         int head = Row(root, 24, marginTop: 11);
@@ -804,6 +813,8 @@ public sealed partial class HtmlFrontEnd
                 _ = Cell(head, days[d].ToString(), ControlKind.PickerNav, 0, false, false, false, 0, 24);
             }
         }
+
+        CursorBounds(type, ed, out long min, out long max);
 
         // The first cell is the Sunday on or before the first of the month.
         long first = TemporalValues.DaysFromCivil(pk.ViewYear, pk.ViewMonth, 1);
@@ -846,7 +857,8 @@ public sealed partial class HtmlFrontEnd
                 TemporalValues.CivilFromDays(day, out _, out int month, out int dom);
                 bool sel = type == TemporalType.Week ? selectedWeek == rowStart + 1 : selected == day;
                 bool cur = type == TemporalType.Week ? pk.Cursor == rowStart + 1 : pk.Cursor == day;
-                _ = Cell(r, dom.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, day, sel, cur, month != pk.ViewMonth, 0, 28);
+                long at = type == TemporalType.Week ? rowStart + 1 : day;
+                _ = Cell(r, dom.ToString(System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, day, sel, cur, month != pk.ViewMonth, 0, 28, color: at < min || at > max ? s_outOfRange : null);
             }
         }
 
@@ -854,23 +866,22 @@ public sealed partial class HtmlFrontEnd
         if (foot >= 0)
         {
             _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
-            if (pk.TodayDays != long.MinValue && type == TemporalType.Date)
-            {
-                _ = Cell(foot, "Today", ControlKind.PickerNav, 3, false, false, false, 0, 28, justify: AlignKind.FlexEnd, color: Rgba(0, 120, 212), padRight: 11);
-            }
+            AddTodayButton(foot, pk, type, min, max);
         }
     }
 
-    private void AddMonthGrid(int root, PickerState pk, long currentMonths, bool hasValue)
+    private void AddMonthGrid(int root, TemporalEditor ed, PickerState pk, long currentMonths, bool hasValue)
     {
         int row = Row(root, 28);
         if (row >= 0)
         {
             TitleWithCaret(row, pk.ViewYear.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, -1, false, false, false, 28, 28);
-            _ = Cell(row, string.Empty, ControlKind.PickerNav, 1, false, false, false, 28, 28);
+            CursorBounds(TemporalType.Month, ed, out long low, out long high);
+            long january = (pk.ViewYear - 1970L) * 12;
+            AddArrows(row, back: low < january, forward: high >= january + 12);
         }
 
+        CursorBounds(TemporalType.Month, ed, out long min, out long max);
         for (int r = 0; r < 3; r++)
         {
             int rr = Row(root, 40);
@@ -883,7 +894,7 @@ public sealed partial class HtmlFrontEnd
             {
                 int m = (r * 4) + c;
                 long months = ((pk.ViewYear - 1970L) * 12) + m;
-                _ = Cell(rr, s_monthShort[m], ControlKind.PickerItem, months, hasValue && months == currentMonths, pk.Cursor == months && !(hasValue && months == currentMonths), false, 0, 40);
+                _ = Cell(rr, s_monthShort[m], ControlKind.PickerItem, months, hasValue && months == currentMonths, pk.Cursor == months && !(hasValue && months == currentMonths), false, 0, 40, color: months < min || months > max ? s_outOfRange : null);
             }
         }
 
@@ -891,13 +902,43 @@ public sealed partial class HtmlFrontEnd
         if (foot >= 0)
         {
             _ = Cell(foot, "Clear", ControlKind.PickerNav, 2, false, false, false, 0, 28, justify: AlignKind.FlexStart, color: Rgba(0, 120, 212), padLeft: 11);
+            AddTodayButton(foot, pk, TemporalType.Month, min, max);
         }
+    }
+
+    // The arrows to the month (or year) before and after; one with nothing in range there is greyed, and marked by 1.5 in place of 1.
+    private void AddArrows(int row, bool back, bool forward)
+    {
+        _ = Cell(row, string.Empty, ControlKind.PickerNav, back ? -1 : -1.5, false, false, false, 28, 28);
+        _ = Cell(row, string.Empty, ControlKind.PickerNav, forward ? 1 : 1.5, false, false, false, 28, 28);
+    }
+
+    private static readonly ColorValue s_outOfRange = Rgba(189, 189, 189);
+
+    // The first and last entry of the calendar that min and max allow, in the units of the popup's cursor.
+    private static void CursorBounds(TemporalType type, TemporalEditor ed, out long min, out long max)
+    {
+        min = TemporalValues.TryCursorOf(type, ed.Min, out long lo) ? lo : long.MinValue;
+        max = TemporalValues.TryCursorOf(type, ed.Max, out long hi) ? hi : long.MaxValue;
+    }
+
+    // "Today", "This week" or "This month", shown when the host gave a clock and greyed when today is out of range.
+    private void AddTodayButton(int foot, PickerState pk, TemporalType type, long min, long max)
+    {
+        if (pk.Today == long.MinValue)
+        {
+            return;
+        }
+
+        string text = type == TemporalType.Month ? "This month" : type == TemporalType.Week ? "This week" : "Today";
+        ColorValue color = pk.Today < min || pk.Today > max ? s_outOfRange : Rgba(0, 120, 212);
+        _ = Cell(foot, text, ControlKind.PickerNav, 3, false, false, false, 0, 28, justify: AlignKind.FlexEnd, color: color, padRight: 11);
     }
 
     // The time columns: hours, minutes and AM/PM. An item's id is 1000 + hour (1 to 12), 2000 + minute, 3000 + 0 or 1.
     private void AddTimeColumns(int root, TemporalEditor ed, PickerState pk)
     {
-        TemporalEditor.TimeParts(ed, out int hour12, out int minute, out int meridiem);
+        TemporalEditor.PickerTimeParts(ed, pk.NowSeconds, out int hour12, out int minute, out int meridiem);
         (StyleId b, ComputedValues v) = Start(root, new DisplayType(OuterDisplay.Block, InnerDisplay.Flex));
         v.Width = Length.FromPercent(100);
         v.Height = Length.FromPx(160);
@@ -917,6 +958,30 @@ public sealed partial class HtmlFrontEnd
         for (int m = 0; m < 60; m++)
         {
             _ = Cell(column, m.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 2000 + m, m == minute, false, false, 0, 24);
+        }
+
+        int now = pk.NowSeconds;
+        if (ed.HasField(TemporalField.Second))
+        {
+            int second = ed.FieldValue(TemporalField.Second);
+            second = second < 0 && now >= 0 ? now % 60 : second;
+            column = Column(cols);
+            for (int s = 0; s < 60; s++)
+            {
+                _ = Cell(column, s.ToString("00", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 4000 + s, s == second, false, false, 0, 24);
+            }
+        }
+
+        if (ed.HasField(TemporalField.Millisecond))
+        {
+            // Chrome 156 lists the hundreds only.
+            int millisecond = ed.FieldValue(TemporalField.Millisecond);
+            millisecond = millisecond < 0 && now >= 0 ? 0 : millisecond;
+            column = Column(cols);
+            for (int m = 0; m < 1000; m += 100)
+            {
+                _ = Cell(column, m.ToString("000", System.Globalization.CultureInfo.InvariantCulture), ControlKind.PickerItem, 5000 + m, m == millisecond, false, false, 0, 24);
+            }
         }
 
         column = Column(cols);
@@ -1056,7 +1121,24 @@ public sealed partial class HtmlFrontEnd
         int root = PopupRoot(element, idx, 0, full: false, bubble: true);
         if (root >= 0)
         {
-            AddText(root, pk.Message);
+            if (pk.Detail.Length == 0)
+            {
+                AddText(root, pk.Message);
+                return;
+            }
+
+            AddBubbleLine(root, pk.Message);
+            AddBubbleLine(root, pk.Detail);
+        }
+    }
+
+    private void AddBubbleLine(int parent, string text)
+    {
+        (StyleId b, ComputedValues v) = Start(parent, DisplayType.Block);
+        int line = Finish(parent, b, in v);
+        if (line >= 0)
+        {
+            AddText(line, text);
         }
     }
 

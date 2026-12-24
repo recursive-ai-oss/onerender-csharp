@@ -41,7 +41,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false, ReadOnlySpan<int> stateRoots = default, bool containerPass = false, bool unshown = false, bool viewportOnly = false, ReadOnlySpan<Node> controls = default)
     {
         if (all || edit)
         {
@@ -53,13 +53,14 @@ public sealed partial class HtmlPage
         // List numbers depend on an item's place in its list, which a restyle does not compute again: a page that shows them takes a change in place
         // only when no changed element takes another part in numbering (the container pass has checked that already).
         bool numbered = !containerPass && Styled.HasMarkerText;
-        if (_updater is null || _front is null || Styled.HasSplitText || (numbered && (all || edit || NumberingChanged(Styled, styles, changed))) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
+        // viewportOnly is a resize under the same cascade: no rule starts or stops to apply, so nothing counts or is numbered another way.
+        if (_updater is null || _front is null || Styled.HasSplitText || (numbered && !viewportOnly && (all || edit || NumberingChanged(Styled, styles, changed))) || comparePseudo && (all || edit || (!_pseudoComparable && UncomparedPseudoRulesApply(styles))))
         {
             return false;
         }
 
         // A first line or letter is kept in place only while nothing reaches it: only a state change names what it reaches.
-        if (Styled.HasLineSplit && (all || edit || containerPass || unshown || styles.HasInteractivePseudoElementRules || AnyInsideLineOwner(styles.Document, changed)))
+        if (Styled.HasLineSplit && (all || edit || containerPass || unshown || styles.HasInteractivePseudoElementRules || AnyInsideLineOwner(styles.Document, changed) || AnyInsideLineOwner(controls)))
         {
             return false;
         }
@@ -103,6 +104,17 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Controls whose state changed may show another text (a text field's value, a select's chosen option).
+        foreach (Node control in controls)
+        {
+            StyledNode n = st.FindBySource(control.Index);
+            if (!n.IsNull)
+            {
+                st.MarkStyleDirty(n.Index);
+                _front.RefreshContent(control, n.Index);
+            }
+        }
+
         // An edit of an element's text: its one text child takes the new characters (the styles above already know the edited snapshot).
         if (textElement >= 0 && !ApplyElementText(st, textElement, text ?? string.Empty))
         {
@@ -129,11 +141,21 @@ public sealed partial class HtmlPage
             }
         }
 
-        _updater.Restyle();
-        if (_front.TakeGeneratedStale() || LineStyleMoved(st))
+        // State can decide what counts, and only the styles from before the restyle tell whether it did.
+        bool counts = !all && !containerPass && _front.UsesCounters && CountsDifferently(st, styles, changed);
+        if (counts && !_front.CanRecount)
         {
             return false;
         }
+
+        _updater.Restyle();
+        if (_front.TakeGeneratedStale() || LineStyleMoved(st) )
+        {
+            return false;
+        }
+
+        // Another cascade may count another way, and a restyle of everything does not tell where.
+        _recount = counts || (all && !viewportOnly && !containerPass && _front.UsesCounters && _front.CanRecount);
 
         // A change set that outgrew its list says which nodes changed no more, so transitions and animations cannot start from it: a page
         // that has any is built again, which compares the old and new trees.
@@ -151,7 +173,10 @@ public sealed partial class HtmlPage
             _updater.InvalidateBoxes();
         }
 
-        for (int k = 0; k < st.PendingCount; k++)
+        // A new viewport starts the style table again, so the ids of the styles from before name nothing. Under the same cascade no box of a
+        // numbered page comes or goes (the display kinds are compared below), and the boxes are all made again from the styled tree.
+        int changes = viewportOnly && st.PendingOverflowed && (numbered || _front.UsesCounters) ? 0 : st.PendingCount;
+        for (int k = 0; k < changes; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
             {
@@ -161,7 +186,7 @@ public sealed partial class HtmlPage
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             if (st.BrokenImageChanged(node) || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents
-                || QuotesChanged(st, node) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
+                || (QuotesChanged(st, node) && !(_recount |= _front.CanRecount)) || (ScrollPartsMayChange(st, node) && HasScrollPartRules(styles.ToSnapshot())))
             {
                 return false;
             }
@@ -196,7 +221,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
+        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;
@@ -206,6 +231,20 @@ public sealed partial class HtmlPage
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
+    }
+
+    private bool CountsDifferently(StyledTree st, StyleSource styles, ReadOnlySpan<int> changed)
+    {
+        foreach (int source in changed)
+        {
+            StyledNode n = st.FindBySource(source);
+            if (!n.IsNull && !_front!.CountsAsBefore(n.Index, styles))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool DisplayCameOrWent(StyledTree st, int node) =>
@@ -360,7 +399,7 @@ public sealed partial class HtmlPage
     /// features in <paramref name="styles"/>, the boxes follow and everything is laid out for the new initial containing block.
     /// </summary>
     /// <returns>False when the change reaches which nodes and boxes exist (a media query that shows or hides an element); the caller builds a new page with <see cref="Rebuild"/>, which reads <see cref="Options"/>.</returns>
-    internal bool TryResize(HtmlPageOptions options, StyleSource styles, double now, CancellationToken cancellationToken)
+    internal bool TryResize(HtmlPageOptions options, StyleSource styles, bool sameCascade, double now, CancellationToken cancellationToken)
     {
         Options = options;
         if (_updater is null || _front is null)
@@ -369,7 +408,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.ChangeViewport(options.ViewportWidth, options.ViewportHeight, options.DevicePixelRatio);
-        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
+        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true, viewportOnly: sameCascade);
     }
 
     /// <summary>
@@ -506,6 +545,26 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Reads the rules again, keeping the faces of those that did not change, and returns the families whose faces did.
+    private HashSet<string> ReplaceFontFaces(DocumentStyles after, CancellationToken cancellationToken)
+    {
+        FontCatalog catalog = Options.Fonts.Catalog;
+        IFontResourceResolver? saved = catalog.Resolver;
+        if (Options.StylesheetBytes is { } bytes)
+        {
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+        }
+
+        try
+        {
+            return catalog.ReplaceFontFaces(c => AddFontFaces(after, c, after.Context.Media, cancellationToken));
+        }
+        finally
+        {
+            catalog.Resolver = saved;
+        }
+    }
+
     private void ReloadFontFaces(DocumentStyles after, CancellationToken cancellationToken)
     {
         Func<string, byte[]?>? bytes = Options.StylesheetBytes;
@@ -514,7 +573,7 @@ public sealed partial class HtmlPage
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl);
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
         }
 
         try
@@ -539,76 +598,12 @@ public sealed partial class HtmlPage
 
     /// <summary>
     /// Brings the page up to date after the form state of some controls changed (a checkbox toggled, a range moved, an option selected):
-    /// their styles are recomputed, the text they show is refreshed, and only what changed is laid out and painted again.
+    /// their styles are recomputed, the text they show is refreshed, and only what changed is laid out and painted again. A state that
+    /// shows or hides something (<c>:checked ~ menu</c>) builds only that element's boxes again.
     /// </summary>
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
-    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
-    {
-        bool comparePseudo = NeedsRebuildForPseudoRules(styles);
-        if (_updater is null || _front is null || Styled.HasUntrackedText || (comparePseudo && !_pseudoComparable && UncomparedPseudoRulesApply(styles)))
-        {
-            return false;
-        }
-
-        StyledTree st = Styled;
-        _front.CurrentStyles = styles;
-        if (styles.HasInteractivePseudoElementRules)
-        {
-            _front.MarkRangePartsDirty();
-        }
-
-        foreach (int index in changed)
-        {
-            // Controls whose `:checked`, `:disabled` or `:indeterminate` style changed, and what depends on them.
-            StyledNode n = st.FindBySource(index);
-            if (!n.IsNull)
-            {
-                st.MarkStyleDirty(n.Index);
-            }
-        }
-
-        foreach (Node control in controls)
-        {
-            StyledNode n = st.FindBySource(control.Index);
-            if (n.IsNull)
-            {
-                continue;
-            }
-
-            st.MarkStyleDirty(n.Index);
-            _front.RefreshContent(control, n.Index);
-        }
-
-        List<int>? stale = null;
-        if (comparePseudo)
-        {
-            ComparePseudoBoxesAfterStateChange(st, styles, default, ref stale);
-        }
-
-        _updater.Restyle();
-        for (int k = 0; k < st.PendingCount; k++)
-        {
-            if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
-            {
-                continue;
-            }
-
-            int node = st.PendingNode(k);
-            DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (st.BrokenImageChanged(node) || before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
-            {
-                return false;
-            }
-        }
-
-        if (stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken))
-        {
-            return false;
-        }
-
-        _updater.UpdateBoxesAndLayout(cancellationToken);
-        return true;
-    }
+    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0) =>
+        TryRestyle(styles, changed, all: false, cancellationToken, now, controls: controls);
 
     /// <summary>
     /// Puts the text of an edited control on screen: its text nodes are updated and only what the new text changes is laid out again.
@@ -640,7 +635,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the element is not of that shape (the caller builds the page again, which reads the text from the overrides).</returns>
     internal bool TryApplyText(int sourceIndex, string text, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasMarkerText
+        if (_updater is null || _front is null || Styled.HasSplitText
             || (Styled.FindBySource(sourceIndex) is { IsNull: false } target && Styled.OutermostLineOwner(target.Index) >= 0)
             || !ApplyElementText(Styled, sourceIndex, text))
         {

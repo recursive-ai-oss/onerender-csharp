@@ -159,7 +159,8 @@ public class TextEditingTests
     {
         InteractivePage p = Focused("<input id=t type=number>");
         Type(p, "1a2.5e");
-        Assert.Equal("12.5e", p.GetValue(Field(p)));
+        Assert.Equal(string.Empty, p.GetValue(Field(p)));
+        Assert.True(p.GetValidity(Field(p)).BadInput);
     }
 
     [Fact]

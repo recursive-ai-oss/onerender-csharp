@@ -15,13 +15,19 @@ public sealed partial class BoxTree
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether a few children of a long block container are made again where they stand instead of every child. Off only to compare timings and results in tests.</summary>
-    internal static bool WindowedRegenerationEnabled { get; set; } = true;
+    internal static bool WindowedRegenerationEnabled { get => !t_windowedRegenerationEnabledOff; set => t_windowedRegenerationEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_windowedRegenerationEnabledOff;
 
     /// <summary>
     /// Whether the rows of a long table body (or header or footer group) are made and dropped one by one where they stand. The rows are the group's only children and
     /// each is a table row of its own, so what one row's boxes are never depends on the rows beside it (CSS2 §17.2.1).
     /// </summary>
-    internal static bool TableRowWindowEnabled { get; set; } = true;
+    internal static bool TableRowWindowEnabled { get => !t_tableRowWindowEnabledOff; set => t_tableRowWindowEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_tableRowWindowEnabledOff;
 
     private const int MaxWindowEdits = 32;
 

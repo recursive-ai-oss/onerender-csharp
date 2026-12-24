@@ -645,11 +645,6 @@ public sealed partial class InteractivePage
             from.MapTo(to, oldToNew);
         }
 
-        // The live styles of the new version: the restyle's styles hold the interaction state and the form overrides of the nodes that stayed.
-        // After a full recompute the page is built again from the new cascade, which already holds them: live styles made now would compute
-        // every style a second time, so they are made when a state next changes.
-        LiveDocumentStyles? live = step.Last.FullRecompute && !_page.Form.HasStyleState ? null : LiveDocumentStyles.Create(step.Styles);
-
         // From here the page and its state are numbered by the new snapshot.
         if (_events.Depth == 0 && _holdReplaced == 0)
         {
@@ -666,7 +661,10 @@ public sealed partial class InteractivePage
         _seenVersion = to.Version;
         RemapState(from, to, oldToNew, changes);
 
+        // The restyle's styles hold the interaction state and the form overrides of the nodes that stayed, and are read as they are. Live styles
+        // hold arrays the size of the document, so they are made when a state next changes, and here only when the page keeps form state for them.
         DocumentStyles view = step.Styles;
+        LiveDocumentStyles? live = _page.Form.HasStyleState ? LiveDocumentStyles.Create(view) : null;
         _view = view;
         _live = live;
         _viewStale = live is not null;

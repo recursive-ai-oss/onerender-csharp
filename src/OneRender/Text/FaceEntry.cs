@@ -19,6 +19,15 @@ public interface IFontResourceResolver
     /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null. Resolve <paramref name="url"/> against it.</param>
     /// <returns>The file contents, or null when the resource does not exist or cannot be read.</returns>
     byte[]? LoadFont(string url, string? baseUrl);
+
+    /// <summary>
+    /// Asked when <see cref="LoadFont"/> returned null: true when the file is not there yet. The face then stays loading until
+    /// <see cref="Interaction.InteractivePage.FontArrived"/>. The default is false: the file has failed.
+    /// </summary>
+    /// <param name="url">The URL as written in the <c>src</c> descriptor.</param>
+    /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
+    /// <returns>Whether to ask again later.</returns>
+    bool IsPending(string url, string? baseUrl) => false;
 }
 
 /// <summary>Maps generic keywords and well-known family names to a registered family. The fonts package supplies one for its fonts.</summary>
@@ -163,6 +172,7 @@ internal sealed class FaceEntry
         Unloaded,
         Loaded,
         Failed,
+        Pending,
     }
 
     private LoadState _state;
@@ -234,6 +244,9 @@ internal sealed class FaceEntry
 
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;
+
+    // The @font-face rule the face came from, with the address its URLs are read against.
+    public string? RuleText;
 
     public static FaceEntry FromFace(int id, string family, FontFace face, float weight, FontStyleKind style, float stretch)
     {
@@ -321,16 +334,17 @@ internal sealed class FaceEntry
             return true;
         }
 
-        if (_state == LoadState.Failed)
+        if (_state is LoadState.Failed or LoadState.Pending)
         {
             return false;
         }
 
+        Waiting = false;
         FontFace? face = owner.LoadFace(this, _data, _rule, _system);
         _data = null;
         if (face is null)
         {
-            _state = LoadState.Failed;
+            _state = Waiting ? LoadState.Pending : LoadState.Failed;
             owner.NoteFaceFailed();
             return false;
         }
@@ -367,12 +381,28 @@ internal sealed class FaceEntry
 
     public bool IsFailed => _state == LoadState.Failed;
 
+    // Set while loading when the file is not there yet.
+    public bool Waiting;
+
+    // Lets a face that waits for its file ask again; false when it was not waiting.
+    public bool Retry()
+    {
+        if (_state != LoadState.Pending)
+        {
+            return false;
+        }
+
+        _state = LoadState.Unloaded;
+        return true;
+    }
+
     public FontFaceRule? Rule => _rule;
 
     public FontFaceStatus Status => _state switch
     {
         LoadState.Loaded => FontFaceStatus.Loaded,
         LoadState.Failed => FontFaceStatus.Error,
+        LoadState.Pending => FontFaceStatus.Loading,
         _ => FontFaceStatus.Unloaded,
     };
 

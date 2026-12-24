@@ -1141,6 +1141,10 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    // Set for a page whose host runs frames (HtmlPageOptions.FrameHost) and for the documents inside it: the address of an iframe is then
+    // a document for the frame host alone and is never asked for as a picture.
+    internal bool HostRunsFrames { get; set; }
+
     // Whether any element of this tree was an iframe, embed or object; the painter then makes room for their deferred content.
     internal bool HasEmbedded { get; private set; }
 
@@ -1163,11 +1167,11 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     /// <summary>Gives replaced content its natural size: the host's answer, else the HTML defaults.</summary>
-    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
+    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source, bool askHost = true)
     {
         double w = double.NaN, h = double.NaN;
         bool known = false;
-        if (Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
+        if (askHost && Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
         {
             w = rw;
             h = rh;
