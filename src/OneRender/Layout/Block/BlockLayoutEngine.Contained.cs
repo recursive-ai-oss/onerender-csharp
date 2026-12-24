@@ -48,6 +48,11 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     internal bool TryLayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
+        if (_fontsChanged)
+        {
+            return Refuse("fonts changed");
+        }
+
         if (!ContainedLayoutEnabled || !input.Reuse || boxes.Root.IsNull || boxes.DirtyCount == 0 || boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow || output.Count == 0)
         {
             return Refuse("the change is not a change of boxes that changed themselves");

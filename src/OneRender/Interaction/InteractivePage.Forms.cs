@@ -1189,6 +1189,24 @@ public sealed partial class InteractivePage
         return -1;
     }
 
+    // Chrome's drop-down shows twenty rows and pages by one less.
+    private const int DropdownPage = 19;
+
+    // The option a page key goes to: so many options on, or the ends; past a disabled one in the same direction, else the last one before it.
+    private static int PagedOption(Node select, int from, int by)
+    {
+        int count = OptionCount(select);
+        if (count == 0)
+        {
+            return -1;
+        }
+
+        int step = by > 0 ? 1 : -1;
+        int target = (int)Math.Clamp((long)from + by, 0, count - 1);
+        int next = NextEnabledOption(select, target - step, step);
+        return next >= 0 ? next : NextEnabledOption(select, target, -step);
+    }
+
     private InputOutcome Rebuild(CancellationToken ct)
     {
         FeedTemporalValues();
@@ -1654,6 +1672,14 @@ public sealed partial class InteractivePage
                     return true;
                 }
 
+                case "PageDown":
+                case "PageUp":
+                {
+                    int next = PagedOption(select, hi, key == "PageDown" ? DropdownPage : -DropdownPage);
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
+                    return true;
+                }
+
                 case "Home":
                 {
                     int next = NextEnabledOption(select, -1, 1);
@@ -1704,6 +1730,16 @@ public sealed partial class InteractivePage
             {
                 int next = NextEnabledOption(select, sel < 0 ? count : sel, -1);
                 outcome = next >= 0 ? ChooseOption(select, next, ct) : InputOutcome.None;
+                return true;
+            }
+
+            case "PageDown":
+            case "PageUp":
+            {
+                // A list box pages by one row less than it shows, a closed drop-down by three options, as in Chrome.
+                int page = list && int.TryParse(DocumentSnapshots.Attr(select, "size"), out int size) && size > 1 ? size - 1 : 3;
+                int next = PagedOption(select, sel, key == "PageDown" ? page : -page);
+                outcome = next >= 0 && next != sel ? ChooseOption(select, next, ct) : InputOutcome.None;
                 return true;
             }
 

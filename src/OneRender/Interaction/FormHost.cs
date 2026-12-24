@@ -270,4 +270,13 @@ public interface IFormHost
     /// "Today" button only when this returns a value; its calendar date (the offset's own year, month and day) is what the button picks.
     /// </summary>
     DateTimeOffset? Now => null;
+
+    /// <summary>
+    /// The host's own wording of what is wrong with an invalid control (a script runtime's <c>validationMessage</c>, or another language), for
+    /// <see cref="InteractivePage.GetValidationMessage"/> and the bubble of <see cref="InteractivePage.ReportValidity"/>. Asked only for a control
+    /// the engine finds invalid; return null or an empty string to keep the engine's message. Don't call
+    /// <see cref="InteractivePage.GetValidationMessage"/> from here: it asks this method again.
+    /// </summary>
+    /// <param name="control">The invalid control.</param>
+    string? ValidationMessage(Node control) => null;
 }

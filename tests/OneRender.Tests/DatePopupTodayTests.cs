@@ -54,3 +54,42 @@ public class DatePopupTodayTests
         Assert.False(Find(p, "Today", out _, out _));
     }
 }
+
+// Where the calendar opens: the value's month, else today's, never outside min and max.
+public class DatePopupOpeningTests
+{
+    private sealed class Clock : IFormHost
+    {
+        public DateTimeOffset? Now => new DateTimeOffset(2027, 3, 14, 15, 45, 10, TimeSpan.FromHours(-6));
+    }
+
+    private static KeyInput Press(string key) => new() { Down = true, Key = key };
+
+    // Opens the popup and takes the highlighted entry with Enter.
+    private static string Taken(string attributes)
+    {
+        InteractivePage p = Ix.Page("<input id=d " + attributes + ">", 400, 400);
+        p.FormHost = new Clock();
+        p.Focus(Ix.Id(p, "d"));
+        p.OpenPicker(Ix.Id(p, "d"));
+        p.HandleKey(Press("Enter"));
+        p.HandleKey(new KeyInput { Down = false, Key = "Enter" });
+        return p.GetValue(Ix.Id(p, "d"));
+    }
+
+    [Theory]
+    [InlineData("type=date", "2027-03-14")]
+    [InlineData("type=date min=2027-05-10", "2027-05-10")]
+    [InlineData("type=date max=2025-05-20", "2025-05-20")]
+    [InlineData("type=date min=2027-03-01 max=2027-04-01", "2027-03-14")]
+    [InlineData("type=date value=2020-02-02", "2020-02-02")]
+    [InlineData("type=date value=2020-02-02 min=2027-01-01", "2027-01-01")]
+    [InlineData("type=month", "2027-03")]
+    [InlineData("type=month max=2025-05", "2025-05")]
+    [InlineData("type=week", "2027-W10")]
+    [InlineData("type=week min=2027-W20", "2027-W20")]
+    [InlineData("type=datetime-local", "2027-03-14T15:45")]
+    [InlineData("type=datetime-local min=2027-05-10T10:00", "2027-05-10T15:45")]
+    [InlineData("type=time", "15:45")]
+    public void TheHighlightedEntryIsChromes(string attributes, string expected) => Assert.Equal(expected, Taken(attributes));
+}

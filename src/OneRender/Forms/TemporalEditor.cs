@@ -307,6 +307,42 @@ internal sealed class TemporalEditor
         meridiem = ed.Get(TemporalField.Meridiem);
     }
 
+    /// <summary>
+    /// The hour, minute and half of day a time popup marks: each field's own value, and for an empty field the one of the given time of day
+    /// (seconds since midnight, or -1 for none).
+    /// </summary>
+    public static void PickerTimeParts(TemporalEditor ed, int nowSeconds, out int hour12, out int minute, out int meridiem)
+    {
+        TimeParts(ed, out hour12, out minute, out meridiem);
+        if (nowSeconds < 0)
+        {
+            return;
+        }
+
+        int hour = nowSeconds / 3600;
+        hour12 = hour12 > 0 ? hour12 : hour % 12 == 0 ? 12 : hour % 12;
+        minute = minute >= 0 ? minute : nowSeconds / 60 % 60;
+        meridiem = meridiem >= 0 ? meridiem : hour >= 12 ? 1 : 0;
+    }
+
+    /// <summary>Gives every empty time field the part of the given time of day that <see cref="PickerTimeParts"/> marks.</summary>
+    public void FillEmptyTime(int nowSeconds)
+    {
+        PickerTimeParts(this, nowSeconds, out int hour12, out int minute, out int meridiem);
+        Set(TemporalField.Hour, hour12);
+        Set(TemporalField.Minute, minute);
+        Set(TemporalField.Meridiem, meridiem);
+        if (Get(TemporalField.Second) < 0)
+        {
+            Set(TemporalField.Second, Math.Max(0, nowSeconds) % 60);
+        }
+
+        if (Get(TemporalField.Millisecond) < 0)
+        {
+            Set(TemporalField.Millisecond, 0);
+        }
+    }
+
     /// <summary>Sets one field of the fields, as a picker does: the time columns and the calendar choose parts of the value.</summary>
     public void SetField(TemporalField field, int value) => Set(field, value);
 

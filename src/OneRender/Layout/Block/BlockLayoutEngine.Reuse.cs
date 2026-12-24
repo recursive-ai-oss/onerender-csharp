@@ -74,6 +74,18 @@ public sealed partial class BlockLayoutEngine
     private FragmentTree? _memoOut;
     private IFontProvider? _memoFonts;
     private int _memoFontVersion;
+    private bool _fontsChanged;
+
+    // The faces changed from one version of the catalog to another and the caller marks every box that can show it, so the layout before
+    // stays good for the rest. The next layout has to reach every marked box: it is not one of a single subtree.
+    internal void AcceptFontVersion(int before, int now)
+    {
+        if (_memoFontVersion == before && before != now)
+        {
+            _memoFontVersion = now;
+            _fontsChanged = true;
+        }
+    }
     private int _memoEpoch;
     private FragmentTree? _scratch;
     private FragmentTree? _prevTree;
@@ -185,6 +197,7 @@ public sealed partial class BlockLayoutEngine
         _memoFontVersion = input.Fonts.Catalog.Version;
         _memoEpoch = boxes.Epoch;
         _memoValid = true;
+        _fontsChanged = false;
         _reuse = false;
         _recording = false;
         _prevTree = null;
