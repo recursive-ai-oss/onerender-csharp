@@ -305,21 +305,23 @@ public sealed partial class BlockLayoutEngine
     }
 
     // Every in-flow block-level box below this one that is not a formatting context root has no vertical margin (so none collapses through the box).
+    // Where BlockMarginsZero goes on after each block it has stepped into.
+    private int[] _marginWalk = new int[16];
+
     private bool BlockMarginsZero(BoxTree boxes, int box, ref int budget)
     {
-        // A walk by the tree's own links: the chain of blocks can be as deep as the document.
-        int up = box, ch = boxes.FirstChildOf(box);
+        // A stack of its own: the chain of blocks can be as deep as the document.
+        int depth = 0, ch = boxes.FirstChildOf(box);
         while (true)
         {
             if (ch < 0)
             {
-                if (up == box)
+                if (depth == 0)
                 {
                     return true;
                 }
 
-                ch = boxes.NextSiblingOf(up);
-                up = boxes.ParentOf(up);
+                ch = _marginWalk[--depth];
                 continue;
             }
 
@@ -339,7 +341,12 @@ public sealed partial class BlockLayoutEngine
 
                 if (cb.Kind == BoxKind.Container && cb.Context == FormattingContext.Block && !EstablishesBfc(cb, in cv, false))
                 {
-                    up = ch;
+                    if (depth == _marginWalk.Length)
+                    {
+                        Array.Resize(ref _marginWalk, depth * 2);
+                    }
+
+                    _marginWalk[depth++] = boxes.NextSiblingOf(ch);
                     ch = boxes.FirstChildOf(ch);
                     continue;
                 }
