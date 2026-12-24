@@ -53,6 +53,7 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
+    private HashSet<int>? _failedSvg;
     private long _svgTileBytes;
     private Dictionary<int, WeakReference<RgbaImage>>? _seen; // store pictures that came through another resolver
     private long _heldBytes;
@@ -727,6 +728,11 @@ internal sealed partial class Rasterizer : IDisposable
 
             if (tile is null)
             {
+                if ((_failedSvg ??= []).Add(h.Value))
+                {
+                    _diagnostics?.Add(DiagnosticKind.Unsupported, "an SVG image could not be drawn");
+                }
+
                 return;
             }
 
