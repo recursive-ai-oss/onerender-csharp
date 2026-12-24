@@ -103,7 +103,7 @@ internal sealed partial class Rasterizer
             {
                 if (head.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
                 {
-                    fr = InPlane(fr, newPlane, in toPlane);
+                    fr = InPlane(Moved(index, fr), newPlane, in toPlane);
                     x0 = Math.Min(x0, fr.X);
                     y0 = Math.Min(y0, fr.Y);
                     x1 = Math.Max(x1, fr.Right);
@@ -114,7 +114,7 @@ internal sealed partial class Rasterizer
 
         for (int j = index + 1; j < match; j++)
         {
-            RectF b = InPlane(_list[j].LayerBounds, newPlane, in toPlane);
+            RectF b = InPlane(Moved(j, _list[j].LayerBounds), newPlane, in toPlane);
             if (b.IsEmpty)
             {
                 continue;
@@ -157,6 +157,10 @@ internal sealed partial class Rasterizer
         dy1 = Math.Min(Math.Min(dy1, vy1), hiY);
         return dx1 <= dx0 || dy1 <= dy0 ? default : new RectI((int)dx0, (int)dy0, (int)(dx1 - dx0), (int)(dy1 - dy0));
     }
+
+    private RectF Moved(int index, in RectF bounds) => _overrides is not null && _overrides.TryMove(index, bounds, out RectF moved) ? moved : bounds;
+
+    private Matrix3x2 MatrixOf(in DisplayItem push) => _overrides is null ? push.Matrix : _overrides.MatrixOf(push);
 
     // Bounds are recorded in root space; inside a local plane they are mapped into the plane's own CSS px (a conservative box).
     private RectF InPlane(in RectF r, bool newPlane, in Matrix3x2 toPlane) =>
@@ -548,7 +552,7 @@ internal sealed partial class Rasterizer
             return false;
         }
 
-        Matrix3x2 m = it.Matrix;
+        Matrix3x2 m = MatrixOf(it);
         if ((Math.Abs(m.M12) < 1e-5f && Math.Abs(m.M21) < 1e-5f) || (Math.Abs(m.M11) < 1e-5f && Math.Abs(m.M22) < 1e-5f))
         {
             // Axis-aligned (a scale, a translation or a quarter turn): edges stay on the pixel grid the painter chose.
@@ -581,9 +585,10 @@ internal sealed partial class Rasterizer
 
     private void PushLocalPlane(int index, in DisplayItem it)
     {
+        Matrix3x2 own = MatrixOf(it);
         // Plane CSS px -> device pixels of the current target, and the scale the plane is drawn at so the warp does not magnify it.
-        Matrix3x2 device = it.Matrix * _ctm;
-        if (!Matrix3x2.Invert(it.Matrix, out _) || IsFlattening(device))
+        Matrix3x2 device = own * _ctm;
+        if (!Matrix3x2.Invert(own, out _) || IsFlattening(device))
         {
             Save(ItemKind.PushTransform);
             _ctm = device;
@@ -626,7 +631,7 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        _stack[_sp - 1].Proj = it.Matrix4;
+        _stack[_sp - 1].Proj = new Matrix4x4(own);
     }
 
     private void PushProjection(int index, in DisplayItem it)
