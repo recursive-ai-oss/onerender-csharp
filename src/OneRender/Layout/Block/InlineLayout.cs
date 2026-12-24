@@ -71,6 +71,12 @@ public readonly struct InlineLayoutRequest
     /// <summary>The number of lines left before the clamp point when <see cref="HasLineLimit"/> is true. Lines after them are not laid out.</summary>
     public int LineLimit { get; init; }
 
+    // A -webkit-line-clamp container: lines past the limit are laid out too, and the result's height still ends at the clamp point.
+    internal bool KeepsClampedLines { get; init; }
+
+    // The kept clamp point lies before this container.
+    internal bool PastClampPoint { get; init; }
+
     /// <summary>True when an in-flow box follows the container inside the line-clamp container, so that a clamp opportunity exists after the container's last line.</summary>
     public bool InFlowFollows { get; init; }
 
@@ -82,6 +88,9 @@ public readonly struct InlineLayoutRequest
 
     // The record of this paragraph's last layout and the fragment tree that layout is in, or null when the paragraph must be laid out whole.
     internal HardLineMemo? HardLines { get; init; }
+
+    // No float is beside the paragraph or waiting for its place, so the lines take nothing from the exclusions.
+    internal bool NoFloats { get; init; }
 
     internal FragmentTree? PreviousTree { get; init; }
 
@@ -149,6 +158,12 @@ public readonly struct InlineLayoutResult
 
     /// <summary>True when the container's content was cut at the clamp point of a line-clamp container: lines after it were not laid out, and nothing after the container is to be shown.</summary>
     public bool ClampReached { get; init; }
+
+    // The height of all the lines laid out, those past a kept clamp point included.
+    internal double FullHeight { get; init; }
+
+    // The container's last child fragment before a kept clamp point, or -1 when everything it holds comes after it.
+    internal int ClampLastFragment { get; init; }
 
     /// <summary>Total height of the line boxes in px.</summary>
     public double Height { get; }

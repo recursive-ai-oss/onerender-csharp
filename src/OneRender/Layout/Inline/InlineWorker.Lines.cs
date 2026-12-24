@@ -164,7 +164,7 @@ internal sealed partial class InlineWorker
         if (request.HardLines is null && TryLoadPrepared())
         {
             BeginFirstLine();
-            return LayoutLines(in request);
+            return LayoutKept(in request);
         }
 
         Collect();
@@ -188,6 +188,7 @@ internal sealed partial class InlineWorker
         if (request.HardLines is null)
         {
             SavePrepared();
+            return LayoutKept(in request);
         }
 
         return LayoutLines(in request);
@@ -395,6 +396,10 @@ internal sealed partial class InlineWorker
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);
         bool clamped = false;
+        // A -webkit-line-clamp container goes on laying lines out past its clamp point; these are what it had there.
+        double clampY = double.NaN, clampBaseline = double.NaN;
+        int clampLines = 0;
+        int clampLast = request.PastClampPoint ? _out.LastChildOf(_parent.Index) : -1; // the last fragment before the clamp point
         bool balancing = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.NoBalance && !(request.HasLineLimit && request.LineLimit <= 0);
         double balanceW = double.PositiveInfinity;
         if (request.HasLineLimit && request.LineLimit <= 0)
@@ -419,13 +424,15 @@ internal sealed partial class InlineWorker
                 balanceW = budget > 0 ? BalancedWidth(indentBase, in cv, _availW, budget, e, c) : double.PositiveInfinity;
             }
 
-            bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            bool limitLine = request.HasLineLimit && double.IsNaN(clampY) && lines + 1 >= request.LineLimit;
             _lastBeforeClamp = limitLine;
             bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
             double xOff = 0, avail = _availW;
             int ee = e, ec = c;
+            int naturalE = e, naturalC = c;
+            bool naturalForced = false;
             double band = strut;
             bool hasContent = false;
             for (int guard = 0; guard < MaxLineAttempts; guard++)
@@ -475,6 +482,7 @@ internal sealed partial class InlineWorker
                     }
                 }
 
+                (naturalE, naturalC, naturalForced) = (ee, ec, _endForced);
                 ellipsize = limitLine && !OnlyBoxEdgesFrom(e, c) && (request.InFlowFollows || MoreContent(ee, ec));
                 if (ellipsize && _ellShaped is not null)
                 {
@@ -628,6 +636,12 @@ internal sealed partial class InlineWorker
                 y = ClearBreak(in request, ex, y, brClear);
             }
 
+            // Past a kept clamp point each further block ends after its own first line.
+            if (request.PastClampPoint && lines > 0 && double.IsNaN(clampY))
+            {
+                (clampY, clampBaseline, clampLines, clamped) = (y, _lastBaseline, lines, true);
+            }
+
             PlaceDeferredFloats(in request, ex, y);
             afterForced = _endForced;
             if (_rec is not null && (_endForced || ee >= _elN))
@@ -643,17 +657,34 @@ internal sealed partial class InlineWorker
                 // The clamp point follows this line: what is left of the content is visually suppressed. When the limit is where the next
                 // line would not fit and nothing of this container's content is left, later boxes without lines are still before the clamp point.
                 clamped = !request.ClampAtNextLine || MoreContent(e, c);
-                break;
+                if (!request.KeepsClampedLines)
+                {
+                    break;
+                }
+
+                (clampY, clampBaseline, clampLines, clampLast) = (y, _lastBaseline, lines, _out.LastChildOf(_parent.Index));
+                // The lines after the clamp point break where they would without it: what the ellipsis displaced is not carried over.
+                // A first line styled by ::first-line renumbers the content, so there the displaced content is carried.
+                if (!_flOn && (naturalE > e || naturalE == e && naturalC > c))
+                {
+                    DiscardAfterClamp(in request, e, naturalE, y);
+                    (e, c, afterForced) = (naturalE, naturalC, naturalForced);
+                }
             }
         }
 
         _ellShaped = null;
-        if (clamped)
+        double height = y;
+        if (!double.IsNaN(clampY))
         {
-            DiscardAfterClamp(in request, e, y);
+            (height, lines, _lastBaseline) = (clampY, clampLines, clampBaseline);
+        }
+        else if (clamped)
+        {
+            DiscardAfterClamp(in request, e, _elN, y);
         }
 
-        return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped };
+        return new InlineLayoutResult(height, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped, FullHeight = y, ClampLastFragment = clampLast };
     }
 
     // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.
@@ -753,11 +784,11 @@ internal sealed partial class InlineWorker
         return shaped;
     }
 
-    // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually
-    // suppressed (CSS Overflow 4 section 5.3.1) and leave the tree.
-    private void DiscardAfterClamp(in InlineLayoutRequest request, int from, double y)
+    // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> up to
+    // <paramref name="to"/> are visually suppressed (CSS Overflow 4 section 5.3.1) and leave the tree.
+    private void DiscardAfterClamp(in InlineLayoutRequest request, int from, int to, double y)
     {
-        for (int k = from; k < _elN; k++)
+        for (int k = from; k < to; k++)
         {
             ref Elem el = ref _el[k];
             if (el.Kind == EK.Atomic && el.Frag >= 0 && el.Frag != int.MaxValue)

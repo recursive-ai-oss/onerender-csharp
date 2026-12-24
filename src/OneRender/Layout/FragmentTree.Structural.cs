@@ -112,6 +112,7 @@ public sealed partial class FragmentTree
     internal int InsertChildSubtree(FragmentTree src, int parent, int before, double x, double y)
     {
         AnyScrollShift |= src.AnyScrollShift;
+        AnyHidden |= src.AnyHidden;
         _structScratch ??= new LayoutDelta();
         int root = -1;
         int sp = 0;

@@ -54,6 +54,7 @@ internal sealed partial class Rasterizer : IDisposable
     private int _groups;
     private long _layerPixels;
     private RectF _visible;
+    private readonly TransformOverrides? _overrides;
 
     private struct Frame
     {
@@ -105,8 +106,9 @@ internal sealed partial class Rasterizer : IDisposable
     /// Creates a rasterizer for a surface. With <paramref name="window"/> the canvas is only that device-pixel rectangle of the surface,
     /// drawn the way a layer is (an origin offset and a translated matrix), so a small redraw costs the size of the region.
     /// </summary>
-    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct, RectI? window = null)
+    public Rasterizer(DisplayList list, int width, int height, RasterOptions options, CancellationToken ct, RectI? window = null, TransformOverrides? overrides = null)
     {
+        _overrides = overrides;
         _list = list;
         _options = options;
         _diagnostics = options.Diagnostics;
@@ -161,6 +163,34 @@ internal sealed partial class Rasterizer : IDisposable
             {
                 _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(0, y, w, 1));
                 int o = ((_off.Y + y) * surface.Width + _off.X) * 4;
+                for (int x = 0; x < w; x++)
+                {
+                    Rgba32 p = row[x];
+                    b[o++] = p.R;
+                    b[o++] = p.G;
+                    b[o++] = p.B;
+                    b[o++] = p.A;
+                }
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<Rgba32>.Shared.Return(row);
+        }
+    }
+
+    /// <summary>Copies the part of the canvas that starts at (<paramref name="left"/>, <paramref name="top"/>) over the whole of <paramref name="target"/>.</summary>
+    public void CopyOut(RgbaImage target, int left, int top)
+    {
+        int w = target.Width;
+        byte[] b = target.Pixels;
+        Rgba32[] row = System.Buffers.ArrayPool<Rgba32>.Shared.Rent(w);
+        try
+        {
+            int o = 0;
+            for (int y = 0; y < target.Height; y++)
+            {
+                _root.CopyTo<Rgba32>(row.AsSpan(0, w), new ImageRect(left, top + y, w, 1));
                 for (int x = 0; x < w; x++)
                 {
                     Rgba32 p = row[x];
@@ -351,8 +381,9 @@ internal sealed partial class Rasterizer : IDisposable
                         }
 
                         Save(ItemKind.PushTransform);
-                        _ctm = it.Matrix * _ctm;
-                        if (it.Matrix.M11 == 0f && it.Matrix.M22 == 0f)
+                        Matrix3x2 matrix = MatrixOf(it);
+                        _ctm = matrix * _ctm;
+                        if (matrix.M11 == 0f && matrix.M22 == 0f)
                         {
                             _turns++;
                         }
@@ -443,8 +474,11 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF reach = _list.ClipReachOf(it.Index);
-        if (!reach.IsEmpty && !RectF.Intersect(reach, _visible).IsEmpty)
+        // Under a replaced transform the recorded reach is elsewhere; the clip's own shape, where this drawing puts it, says as much.
+        bool moved = _overrides is not null && _overrides.TryMove(it.Index, default, out _);
+        RectF reach = moved ? it.LocalBounds.Transform(_ctm) : _list.ClipReachOf(it.Index);
+        RectF seen = moved ? new RectF(0, 0, _width, _height) : _visible;
+        if (!reach.IsEmpty && !RectF.Intersect(reach, seen).IsEmpty)
         {
             return false;
         }
@@ -460,7 +494,11 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF b = _plane ? it.LayerBounds.Transform(_planeInv) : _in3D ? it.LayerBounds : it.RootBounds;
+        // Under a replaced transform the unclipped bounds are moved: the recorded clipped ones are cut where the item was. The clips still apply.
+        RectF moved = default;
+        bool replaced = _overrides is not null && _overrides.TryMove(it.Index, it.LayerBounds, out moved);
+        RectF b = replaced ? moved : _plane || _in3D ? it.LayerBounds : it.RootBounds;
+        b = _plane ? b.Transform(_planeInv) : b;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
     }
 

@@ -94,6 +94,14 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public int ClampAfterBox;
         public bool ClampAfterOpened;
         public int ClampLeft;
+
+        // -webkit-line-clamp: content after the clamp point is laid out, and Done says the point has been passed. Cut is set on the
+        // frames that hold the point: their height ends at CutCursor although Cursor goes on.
+        public bool ClampKeeps;
+        public bool ClampDone;
+        public bool Cut;
+        public double CutCursor;
+        public int CutLast; // the last child fragment before the clamp point, -1 when there is none
         // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
         public int BalanceLeft;
 

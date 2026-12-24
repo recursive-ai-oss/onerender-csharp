@@ -269,6 +269,8 @@ public sealed partial class Painter
         public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
+        public double KeptX;
+        public double KeptY;
 
         // A scrollbar thumb: the axis it moves along (0 vertical, 1 horizontal), whether it belongs to the viewport, and its travel.
         public byte Axis;
