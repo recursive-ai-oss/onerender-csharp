@@ -312,9 +312,38 @@ public sealed partial class InteractivePage
 
         if (key == "Enter" || key == " ")
         {
+            // Taking the highlighted entry of an empty control, or of one whose value is out of range, gives it that entry.
+            string held = ed.Value;
+            if (t == TemporalType.Time)
+            {
+                if (held.Length == 0 && pk.NowSeconds >= 0)
+                {
+                    ed.FillEmptyTime(pk.NowSeconds);
+                }
+            }
+            else if (held.Length == 0 || !WithinBounds(t, held, ed))
+            {
+                string picked = ValueOfCursor(t, ed, pk.Cursor, pk.NowSeconds);
+                if (picked.Length > 0 && WithinBounds(t, picked, ed))
+                {
+                    ed.Load(picked);
+                }
+            }
+
             bool changed = !string.Equals(ed.Value, pk.Original, StringComparison.Ordinal);
+            bool taken = !string.Equals(ed.Value, held, StringComparison.Ordinal);
             _page.Form.ClosePicker();
+            if (taken)
+            {
+                _page.Form.SetTemporal(f, ed);
+            }
+
             outcome = Rebuild(ct);
+            if (taken)
+            {
+                FireSimple("input", true, false, Renode(f), _lastTime);
+            }
+
             if (changed)
             {
                 // The popup closes on the key press and reports its choice after the key's release.
@@ -387,7 +416,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        string v = ValueOfCursor(t, ed, next);
+        string v = ValueOfCursor(t, ed, next, pk.NowSeconds);
         if (v.Length == 0 || !WithinBounds(t, v, ed))
         {
             return true;
@@ -423,7 +452,7 @@ public sealed partial class InteractivePage
     }
 
     // The value a calendar cursor stands for.
-    private static string ValueOfCursor(TemporalType t, TemporalEditor ed, long cursor)
+    private static string ValueOfCursor(TemporalType t, TemporalEditor ed, long cursor, int nowSeconds)
     {
         switch (t)
         {
@@ -453,7 +482,13 @@ public sealed partial class InteractivePage
 
                 string current = ed.Value;
                 int tpos = current.IndexOf('T', StringComparison.Ordinal);
-                return date + "T" + (tpos >= 0 ? current[(tpos + 1)..] : "00:00");
+                if (tpos >= 0)
+                {
+                    return date + "T" + current[(tpos + 1)..];
+                }
+
+                int now = Math.Max(0, nowSeconds);
+                return date + "T" + (now / 3600).ToString("00", System.Globalization.CultureInfo.InvariantCulture) + ":" + (now / 60 % 60).ToString("00", System.Globalization.CultureInfo.InvariantCulture);
             }
         }
     }
@@ -813,10 +848,10 @@ public sealed partial class InteractivePage
         }
 
         TemporalEditor ed = TemporalFor(input, create: true)!;
-        if (nav && (int)id == 3 && pk.TodayDays != long.MinValue)
+        if (nav && (int)id == 3 && pk.Today != long.MinValue)
         {
             // The Today button picks the host's current date like a day of the grid.
-            id = pk.TodayDays;
+            id = pk.Today;
             nav = false;
         }
 
@@ -870,19 +905,26 @@ public sealed partial class InteractivePage
                 default: ed.SetField(TemporalField.Meridiem, v); break;
             }
 
-            if (ed.FieldValue(TemporalField.Meridiem) < 0)
+            if (pk.NowSeconds >= 0)
             {
-                ed.SetField(TemporalField.Meridiem, 0);
+                ed.FillEmptyTime(pk.NowSeconds);
             }
-
-            if (ed.FieldValue(TemporalField.Minute) < 0)
+            else
             {
-                ed.SetField(TemporalField.Minute, 0);
-            }
+                if (ed.FieldValue(TemporalField.Meridiem) < 0)
+                {
+                    ed.SetField(TemporalField.Meridiem, 0);
+                }
 
-            if (ed.FieldValue(TemporalField.Hour) < 1)
-            {
-                ed.SetField(TemporalField.Hour, 12);
+                if (ed.FieldValue(TemporalField.Minute) < 0)
+                {
+                    ed.SetField(TemporalField.Minute, 0);
+                }
+
+                if (ed.FieldValue(TemporalField.Hour) < 1)
+                {
+                    ed.SetField(TemporalField.Hour, 12);
+                }
             }
 
             _page.Form.SetTemporal(input, ed);
@@ -897,7 +939,7 @@ public sealed partial class InteractivePage
         }
 
         long cursor = (long)id;
-        string value = ValueOfCursor(t, ed, cursor);
+        string value = ValueOfCursor(t, ed, cursor, pk.NowSeconds);
         if (value.Length == 0 || !WithinBounds(t, value, ed))
         {
             return InputOutcome.None;

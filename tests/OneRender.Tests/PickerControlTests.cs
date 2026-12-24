@@ -528,7 +528,7 @@ public class PickerControlTests
         Assert.Equal("b", Ix.IdOf(p.FocusedElement));
         Assert.Equal(2, log.Count);
         Assert.Equal("Please fill out this field.", p.GetValidationMessage(Ix.Id(p, "b")));
-        Assert.Equal("Please enter an email address.", p.GetValidationMessage(Ix.Id(p, "c")));
+        Assert.Equal("Please include an '@' in the email address. 'x' is missing an '@'.", p.GetValidationMessage(Ix.Id(p, "c")));
         Assert.False(p.IsPickerOpen(Ix.Id(p, "b")));
         p.SetValue(Ix.Id(p, "b"), "x");
         Assert.True(p.ReportValidity(Ix.Id(p, "b")));
@@ -569,7 +569,7 @@ public class PickerControlTests
         Assert.Equal("Value must be greater than or equal to 5.", p.GetValidationMessage(Ix.Id(p, "n")));
         Assert.Equal("Please match the requested format.", p.GetValidationMessage(Ix.Id(p, "p")));
         Assert.Equal("Please check this box if you want to proceed.", p.GetValidationMessage(Ix.Id(p, "k")));
-        Assert.Equal("Value must be greater than or equal to 06/01/2026.", p.GetValidationMessage(Ix.Id(p, "d")));
+        Assert.Equal("Value must be 06/01/2026 or later.", p.GetValidationMessage(Ix.Id(p, "d")));
         p.SetCustomValidity(Ix.Id(p, "l"), "no");
         Assert.Equal("no", p.GetValidationMessage(Ix.Id(p, "l")));
     }

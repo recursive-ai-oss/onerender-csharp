@@ -10,7 +10,8 @@ namespace OneRender.Interaction;
 public sealed partial class InteractivePage
 {
     /// <summary>
-    /// The message a user agent shows for a control's first constraint problem (<c>validationMessage</c>), in English as Chrome words it.
+    /// The message a user agent shows for a control's first constraint problem (<c>validationMessage</c>): the host's
+    /// (<see cref="IFormHost.ValidationMessage"/>) when it gives one, else in English as Chrome words it.
     /// </summary>
     /// <param name="control">A form control.</param>
     /// <returns>The custom message when one is set, else the message of the first flag in the order value missing, type mismatch, bad input,
@@ -22,6 +23,12 @@ public sealed partial class InteractivePage
             return string.Empty;
         }
 
+        string message = DefaultValidationMessage(control);
+        return message.Length > 0 && FormHost?.ValidationMessage(control) is { Length: > 0 } own ? own : message;
+    }
+
+    private string DefaultValidationMessage(Node control)
+    {
         string custom = GetCustomValidity(control);
         if (custom.Length > 0)
         {
@@ -49,7 +56,7 @@ public sealed partial class InteractivePage
 
         if (v.TypeMismatch)
         {
-            return type == "email" ? "Please enter an email address." : "Please enter a URL.";
+            return type == "email" ? EmailMessage(GetValue(control), FocusRules.HasAttribute(control, "multiple")) : "Please enter a URL.";
         }
 
         if (v.BadInput)
@@ -59,8 +66,7 @@ public sealed partial class InteractivePage
 
         if (v.PatternMismatch)
         {
-            string title = control.GetAttribute("title") ?? string.Empty;
-            return title.Length > 0 ? "Please match the requested format: " + title : "Please match the requested format.";
+            return "Please match the requested format.";
         }
 
         string text = GetValue(control);
@@ -74,29 +80,8 @@ public sealed partial class InteractivePage
             return "Please lengthen this text to " + control.GetAttribute("minlength") + " characters or more (you are currently using " + text.Length.ToString(CultureInfo.InvariantCulture) + " characters).";
         }
 
-        if (v.RangeUnderflow)
-        {
-            return "Value must be greater than or equal to " + ShownLimit(control, "min") + ".";
-        }
-
-        if (v.RangeOverflow)
-        {
-            return "Value must be less than or equal to " + ShownLimit(control, "max") + ".";
-        }
-
-        return "Please enter a valid value.";
-    }
-
-    // A date limit as the user sees it (month/day/year); other limits as written.
-    private static string ShownLimit(Node control, string attribute)
-    {
-        string raw = (control.GetAttribute(attribute) ?? string.Empty).Trim();
-        if (TemporalInputs.TypeOf(control) == TemporalType.Date && TemporalValues.TryParseDate(raw, out int y, out int m, out int d))
-        {
-            return m.ToString("00", CultureInfo.InvariantCulture) + "/" + d.ToString("00", CultureInfo.InvariantCulture) + "/" + y.ToString("0000", CultureInfo.InvariantCulture);
-        }
-
-        return raw;
+        TemporalType temporal = TemporalInputs.TypeOf(control);
+        return temporal != TemporalType.None ? TemporalLimitMessage(control, temporal, v) : NumberLimitMessage(control, v);
     }
 
     /// <summary>
@@ -184,7 +169,10 @@ public sealed partial class InteractivePage
             return o;
         }
 
-        _page.Form.OpenPicker(new PickerState(PickerKind.Validation, control.Index) { Message = message });
+        // Chrome's bubble adds the title of a control whose pattern failed on a line of its own; validationMessage leaves it out.
+        ValidityState v = GetValidity(control);
+        bool titled = v.PatternMismatch && !v.ValueMissing && !v.TypeMismatch && !v.BadInput && GetCustomValidity(control).Length == 0;
+        _page.Form.OpenPicker(new PickerState(PickerKind.Validation, control.Index) { Message = message, Detail = titled ? control.GetAttribute("title") ?? string.Empty : string.Empty });
         return o | Rebuild(ct);
     }
 }

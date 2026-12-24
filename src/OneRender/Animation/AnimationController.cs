@@ -716,6 +716,7 @@ internal sealed partial class AnimationController : IStyleHolder
 
         e.FollowerRows = [];
         e.FollowerNodes = [];
+        e.FollowerMasks = [];
         e.FollowerOriginals = [];
     }
 

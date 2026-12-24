@@ -412,11 +412,20 @@ public sealed partial class InteractivePage
         }
 
         var pk = new PickerState(PickerKind.DateTime, input.Index) { Original = value };
-        InitCalendar(t, ed, pk);
-        if (t == TemporalType.Date && FormHost?.Now is { } now)
+        if (FormHost?.Now is { } now)
         {
-            pk.TodayDays = TemporalValues.DaysFromCivil(now.Year, now.Month, now.Day);
+            pk.NowSeconds = (now.Hour * 3600) + (now.Minute * 60) + now.Second;
+            long days = TemporalValues.DaysFromCivil(now.Year, now.Month, now.Day);
+            pk.Today = t switch
+            {
+                TemporalType.Time => long.MinValue,
+                TemporalType.Month => ((now.Year - 1970L) * 12) + now.Month - 1,
+                TemporalType.Week => days - ((TemporalValues.DayOfWeek(days) + 6) % 7),
+                _ => days,
+            };
         }
+
+        InitCalendar(t, ed, pk);
 
         InputOutcome shown = ShowPicker(pk, ct);
         if (t is TemporalType.Time or TemporalType.DateTimeLocal)
@@ -433,7 +442,7 @@ public sealed partial class InteractivePage
     // A time popup opens with the chosen hour and minute in view, centred as far as the lists allow, so a long list does not show only its first rows.
     private void ScrollTimeColumns(Node input, TemporalEditor ed)
     {
-        TemporalEditor.TimeParts(ed, out int hour12, out int minute, out _);
+        TemporalEditor.PickerTimeParts(ed, _page.Form.Picker?.NowSeconds ?? -1, out int hour12, out int minute, out _);
         StyledNode owner = _page.Styled.FindBySource(input.Index);
         int column = 0;
         var stack = new Stack<StyledNode>();
@@ -477,27 +486,27 @@ public sealed partial class InteractivePage
         }
     }
 
-    // The month the calendar opens on and the day with the keyboard cursor: those of the value, else of min, else January 1970 (the engine has no wall clock).
+    // The month the calendar opens on and the day with the keyboard cursor: those of the value, else of today, else (no host clock) of min or
+    // January 1970; never outside min and max, as in Chrome.
     private static void InitCalendar(TemporalType t, TemporalEditor ed, PickerState pk)
     {
-        string v = ed.Value;
-        if (v.Length == 0 && ed.Min is { Length: > 0 } min)
+        bool hasMin = TemporalValues.TryCursorOf(t, ed.Min, out long min);
+        if (!TemporalValues.TryCursorOf(t, ed.Value, out long cursor))
         {
-            v = TemporalValues.Sanitize(t, min);
+            cursor = pk.Today != long.MinValue ? pk.Today : hasMin ? min : 0;
         }
 
-        long days = 0;
-        if (v.Length > 0 && TemporalValues.TryToNumber(t, v, out long n))
+        if (hasMin)
         {
-            days = t switch
-            {
-                TemporalType.Month => n,
-                TemporalType.Time => 0,
-                _ => FloorDiv(n, 86_400_000L),
-            };
+            cursor = Math.Max(cursor, min);
         }
 
-        pk.Cursor = days;
+        if (TemporalValues.TryCursorOf(t, ed.Max, out long max))
+        {
+            cursor = Math.Min(cursor, max);
+        }
+
+        pk.Cursor = cursor;
         SetViewOf(t, pk);
     }
 

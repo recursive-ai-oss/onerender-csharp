@@ -106,6 +106,25 @@ internal static class TemporalValues
         year = month <= 2 ? y + 1 : y;
     }
 
+    // A value, min or max of a calendar input in the units of the popup's cursor.
+    public static bool TryCursorOf(TemporalType t, string? text, out long cursor)
+    {
+        cursor = 0;
+        if (t == TemporalType.Time || text is not { Length: > 0 })
+        {
+            return false;
+        }
+
+        string value = Sanitize(t, text);
+        if (value.Length == 0 || !TryToNumber(t, value, out long n))
+        {
+            return false;
+        }
+
+        cursor = t == TemporalType.Month ? n : (n / MsPerDay) - (n % MsPerDay < 0 ? 1 : 0);
+        return true;
+    }
+
     /// <summary>The day of the week of a day count: 0 for Sunday.</summary>
     public static int DayOfWeek(long days)
     {

@@ -11,13 +11,15 @@ internal sealed partial class AnimationController
     // Inherited properties (CSS Cascade 4 §7.1): when an element's color, say, is animated, the text inside it and the descendants that
     // inherit it must show the animated value too. The styles of those descendants were computed from the cascaded parent, so each gets
     // a private row of its own and receives the animated value of every inherited property the effects touch, in place, at each tick.
-    // A descendant that sets the property itself, or has effects of its own, keeps its value and cuts the walk below it. Properties
+    // A descendant that sets a property itself keeps its value of that property, for itself and what is below it, and takes the others; one
+    // with effects of its own takes none. Properties
     // whose descendants depend on the value through relative units (font-size and em) are copied as computed values, which text
     // follows exactly; em lengths of element descendants are not recomputed.
     private void BuildFollowers(StyledTree tree, ElementEffects e, int node)
     {
         e.FollowedNode = node;
         e.FollowerNodes = [];
+        e.FollowerMasks = [];
         e.FollowerRows = [];
         e.FollowerOriginals = [];
         PropertyId[] touched = e.Touched;
@@ -52,12 +54,24 @@ internal sealed partial class AnimationController
         var nodes = new List<int>();
         var rows = new List<StyleId>();
         var originals = new List<StyleId>();
+        var masks = new List<ulong>();
+
+        // What each ancestor on the way down takes: a child takes no more than its parent does.
+        ulong all = inheritedCount >= 64 ? ulong.MaxValue : (1UL << inheritedCount) - 1;
+        var path = new Stack<(int Node, ulong Mask)>();
+        path.Push((node, all));
 
         // Preorder over the subtree without recursion; `next` skips the subtree below a node that does not follow.
         int d = tree.FirstChildOf(node);
         while (d >= 0 && nodes.Count < MaxFollowers)
         {
-            bool follows = FollowsParent(tree, table, d, e, inherited) && (!e.CustomDriven || FollowsCustom(tree, d, e));
+            int parent = tree.ParentOf(d);
+            while (path.Peek().Node != parent)
+            {
+                path.Pop();
+            }
+
+            bool follows = FollowsParent(tree, table, d, e, inherited, path.Peek().Mask, out ulong mask) && (!e.CustomDriven || (mask == all && FollowsCustom(tree, d, e)));
             StyleId original = tree.StyleOf(d);
             if (follows && !e.CustomDriven && table.IsPrivateRow(original))
             {
@@ -68,6 +82,7 @@ internal sealed partial class AnimationController
                 nodes.Add(d);
                 rows.Add(default);
                 originals.Add(default);
+                masks.Add(mask);
             }
             else if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
@@ -75,6 +90,7 @@ internal sealed partial class AnimationController
                 nodes.Add(d);
                 rows.Add(row);
                 originals.Add(original);
+                masks.Add(mask);
             }
             else
             {
@@ -84,6 +100,7 @@ internal sealed partial class AnimationController
             int child = follows ? tree.FirstChildOf(d) : -1;
             if (child >= 0)
             {
+                path.Push((d, mask));
                 d = child;
                 continue;
             }
@@ -111,6 +128,7 @@ internal sealed partial class AnimationController
         }
 
         e.FollowerNodes = nodes.ToArray();
+        e.FollowerMasks = masks.ToArray();
         e.FollowerRows = rows.ToArray();
         e.FollowerOriginals = originals.ToArray();
     }
@@ -233,8 +251,9 @@ internal sealed partial class AnimationController
         return true;
     }
 
-    private bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
+    private bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited, ulong parentMask, out ulong mask)
     {
+        mask = 0;
         byte kind = tree.KindOf(d);
         // Every styled child inherits from its parent: elements and text, but also ::before, ::after, ::marker (CSS Pseudo-Elements 4
         // section 3, CSS Lists 3 section 3.1) and the parts the engine makes for a control.
@@ -252,26 +271,27 @@ internal sealed partial class AnimationController
             return false;
         }
 
-        if (IsAnimatable(kind) && HasTransitionsConfigured(in v))
+        bool transitions = IsAnimatable(kind) && HasTransitionsConfigured(in v);
+        ulong taken = parentMask;
+        for (int i = 0; i < inherited.Length; i++)
         {
-            foreach (PropertyId id in inherited)
+            PropertyId id = inherited[i];
+            bool takes = !(transitions && id != PropertyId.Visibility && TransitionListed(in v, id))
+                && (PropertyAnimator.ValuesEqual(table, id, in v, in e.Base) || PropertyAnimator.ValuesEqual(table, id, in v, in table[e.Row]));
+            if (!takes)
             {
-                if (id != PropertyId.Visibility && TransitionListed(in v, id))
+                // The mask holds 64 properties; past that a descendant takes all or nothing.
+                if (i >= 64)
                 {
                     return false;
                 }
+
+                taken &= ~(1UL << i);
             }
         }
 
-        for (int i = 0; i < inherited.Length; i++)
-        {
-            if (!PropertyAnimator.ValuesEqual(table, inherited[i], in v, in e.Base) && !PropertyAnimator.ValuesEqual(table, inherited[i], in v, in table[e.Row]))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        mask = taken;
+        return inherited.Length == 0 || taken != 0;
     }
 
     private static bool Touches(ElementEffects e, PropertyId[] properties)
@@ -308,8 +328,14 @@ internal sealed partial class AnimationController
             }
 
             ref ComputedValues target = ref table.MutableRow(row);
+            ulong mask = e.FollowerMasks[f];
             for (int i = 0; i < inherited.Length; i++)
             {
+                if (i < 64 && (mask & (1UL << i)) == 0)
+                {
+                    continue;
+                }
+
                 table.CopyProperty(inherited[i], ref target, in source);
             }
         }
@@ -368,7 +394,8 @@ internal sealed partial class AnimationController
         foreach (KeyValuePair<int, ElementEffects> kv in _effects)
         {
             ElementEffects e = kv.Value;
-            if (e.FollowerNodes.Length != 0 && Array.IndexOf(e.Inherited, id) >= 0 && Array.IndexOf(e.FollowerNodes, node) >= 0)
+            if (e.FollowerNodes.Length != 0 && Array.IndexOf(e.Inherited, id) is int i and >= 0 && Array.IndexOf(e.FollowerNodes, node) is int f and >= 0
+                && (i >= 64 || (e.FollowerMasks[f] & (1UL << i)) != 0))
             {
                 return true;
             }
