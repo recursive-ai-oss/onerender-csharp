@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A script change of an attribute nothing reads (`ping`, a framework's own `jsaction`) no longer builds the page again; rules and `attr()` still follow it.
 - A page with a `::first-letter` or `::first-line` rule is no longer built again as a whole at every script change: only the element that has the rule is, and only when the change reaches into it. On a page of 1,500 styles a change elsewhere allocated 30 MB and now allocates what it does without the rule.
 - Writing the PDF of a very long document no longer takes time that grows with the square of its length: a single paragraph of 9,800 pages took minutes and now takes seconds.
 - A page with long animations on many elements no longer takes gigabytes: at most 200,000 keyframe blocks are held, counted for each element, and further CSS animations do not run, with a diagnostic.

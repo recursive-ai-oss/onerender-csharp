@@ -67,4 +67,15 @@ public class AttributeInPlaceTests
         Step(p, md, Find(md, "s"), "popover", null);
         Step(p, md, Find(md, "d"), "x-click", "run");
     }
+
+    [Fact]
+    public void AttributesNothingReads()
+    {
+        (InteractivePage p, MutableDocument md) = Load("<style>[jsaction]{color:blue}[ping]::after{content:attr(ping)}</style><div id=d jsname=x>text <a id=a href=u>more</a></div>");
+        Step(p, md, Find(md, "d"), "jsaction", "click:x");
+        Step(p, md, Find(md, "d"), "jsname", "y");
+        Step(p, md, Find(md, "a"), "ping", "/p");
+        Step(p, md, Find(md, "a"), "ping", "/q");
+        Step(p, md, Find(md, "d"), "jsaction", null);
+    }
 }
