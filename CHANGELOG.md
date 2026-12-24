@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Hebrew and Arabic text in PDFs copies in the right order, with every letter and mark, in viewers built on Poppler, PDFium and MuPDF. 1.7.0 to 1.12.1 gave a right-to-left run one replacement text, which those readers reversed, losing letters.
 - Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
 - An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
 - In print, the box of a row group of a table broken over pages goes from its first row on the page to its last; it ran to the foot of the page and over the room of repeated headers.
@@ -52,6 +53,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Uses OnePdf 1.28.3. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
 - Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
