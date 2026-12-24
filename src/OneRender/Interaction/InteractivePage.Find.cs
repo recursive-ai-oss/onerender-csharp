@@ -3,6 +3,7 @@ using OneRender.Forms;
 using OneRender.Layout;
 using OneRender.Painting;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Interaction;
 
@@ -67,6 +68,9 @@ public sealed partial class InteractivePage
         public List<FindMatch> Matches = [];
         public int Active = -1;
         public int Generation = -1;
+
+        // What the matches' nodes belong to. An edit that changes nothing on the page replaces it without a new generation.
+        public object? Snapshot;
     }
 
     private FindState? _find;
@@ -113,11 +117,12 @@ public sealed partial class InteractivePage
             return 0;
         }
 
-        _find = new FindState(q, options);
-        CollectFindMatches(_find);
-        _find.Active = ChooseFirstFindMatch(_find);
-        ActivateFindMatch(_find);
-        return _find.Matches.Count;
+        var find = new FindState(q, options);
+        _find = find;
+        CollectFindMatches(find);
+        find.Active = ChooseFirstFindMatch(find);
+        ActivateFindMatch(find);
+        return find.Matches.Count;
     }
 
     /// <summary>Makes the next (or previous) match of the last search the active one, wrapping around, and scrolls it into view.</summary>
@@ -181,7 +186,7 @@ public sealed partial class InteractivePage
     // The page changed since the matches were found: look again, keeping the position in the list.
     private void RefreshFindIfStale(FindState f)
     {
-        if (f.Generation == _generation)
+        if (f.Generation == _generation && ReferenceEquals(f.Snapshot, _snap))
         {
             return;
         }
@@ -194,6 +199,7 @@ public sealed partial class InteractivePage
     private void CollectFindMatches(FindState f)
     {
         f.Generation = _generation;
+        f.Snapshot = _snap;
         f.Matches = [];
         var chars = new StringBuilder();
         var mapNode = new List<Node>();
@@ -383,28 +389,66 @@ public sealed partial class InteractivePage
         return f.Matches.Count > 0 ? 0 : -1;
     }
 
-    private void ActivateFindMatch(FindState f)
-    {
-        if (f.Active >= 0 && f.Active < f.Matches.Count)
-        {
-            // HTML, the ancestor revealing algorithm: a match in hidden=until-found content shows it. The page is searched again after that,
-            // since the nodes the matches name belong to the document as it was.
-            if (RevealHiddenUntilFound(f.Matches[f.Active].StartNode))
-            {
-                FlushPending();
-                if (!ReferenceEquals(_find, f))
-                {
-                    return;
-                }
+    private bool _revealingFindMatch;
 
-                RefreshFindIfStale(f);
-                if (f.Active < 0)
+    // HTML, the ancestor revealing algorithm: a match in hidden=until-found content shows it. beforematch listeners may change the document,
+    // so the page is searched again and the same match looked up. When a listener took it away, the one now in its place is revealed instead,
+    // once; a listener that searches from inside the event reveals nothing further.
+    private void RevealFindMatch(FindState f)
+    {
+        for (int attempt = 0; attempt < 2 && !_revealingFindMatch && f.Active >= 0 && f.Active < f.Matches.Count; attempt++)
+        {
+            FindMatch wanted = f.Matches[f.Active];
+            MutableNode key = _mutable is not null ? _snap!.ToMutable(wanted.StartNode) : default;
+            int index = f.Active;
+            bool fired;
+            _revealingFindMatch = true;
+            try
+            {
+                Reveal(wanted.StartNode, default, out fired);
+            }
+            finally
+            {
+                _revealingFindMatch = false;
+            }
+
+            if (!fired)
+            {
+                return;
+            }
+
+            FlushPending();
+            if (!ReferenceEquals(_find, f))
+            {
+                return;
+            }
+
+            CollectFindMatches(f);
+            for (int i = 0; i < f.Matches.Count; i++)
+            {
+                FindMatch m = f.Matches[i];
+                bool same = key.IsNull ? m.StartNode.Index == wanted.StartNode.Index : _snap!.ToMutable(m.StartNode).Equals(key);
+                if (same && m.StartOffset == wanted.StartOffset)
                 {
-                    RefreshSpellingView();
+                    f.Active = i;
                     return;
                 }
             }
 
+            f.Active = Math.Min(index, f.Matches.Count - 1);
+        }
+    }
+
+    private void ActivateFindMatch(FindState f)
+    {
+        RevealFindMatch(f);
+        if (!ReferenceEquals(_find, f))
+        {
+            return;
+        }
+
+        if (f.Active >= 0 && f.Active < f.Matches.Count)
+        {
             FindMatch m = f.Matches[f.Active];
             if (!m.InControl)
             {
