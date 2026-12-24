@@ -64,7 +64,7 @@ public sealed partial class InteractivePage
     /// Handles a pointer input: it finds the element under the pointer, fires the pointer and compatibility mouse events with the
     /// boundary events (<c>over</c>, <c>out</c>, <c>enter</c>, <c>leave</c>) when the hovered element changes, <c>click</c>,
     /// <c>dblclick</c>, <c>auxclick</c> and <c>contextmenu</c> after a release, and runs the default actions: pressing focuses the nearest
-    /// focusable ancestor (or clears focus), and hover and active states follow the pointer.
+    /// focusable ancestor (or clears focus), a finger only once it has tapped, and hover and active states follow the pointer.
     /// </summary>
     /// <param name="input">The input; positions are viewport CSS px and times the host's clock in milliseconds.</param>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
