@@ -36,9 +36,9 @@ public class AppendedRowsTests
         return host;
     }
 
-    private static (MutableDocument, MutableNode) Make(bool shadow)
+    private static (MutableDocument, MutableNode) Make(bool shadow, string hostRule = "x-item{display:block}")
     {
-        string style = "<style>body{margin:0}x-item{display:block}" + Css + "</style>";
+        string style = "<style>body{margin:0}" + hostRule + Css + "</style>";
         MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><body>" + (shadow ? "<div></div>" : style + "<ul></ul>") + "<p>after the list</p></body>");
         MutableNode body = md.Root.QuerySelector("body");
         if (!shadow)
@@ -57,10 +57,11 @@ public class AppendedRowsTests
     [InlineData(true, false, 3)]
     [InlineData(false, true, 4)]
     [InlineData(true, true, 5)]
-    public void RandomRowEditsEqualAFreshPage(bool shadow, bool ownRoot, int seed)
+    [InlineData(true, true, 6, "")]
+    public void RandomRowEditsEqualAFreshPage(bool shadow, bool ownRoot, int seed, string hostRule = "x-item{display:block}")
     {
         var rng = new Random(seed);
-        (MutableDocument md, MutableNode list) = Make(shadow);
+        (MutableDocument md, MutableNode list) = Make(shadow, hostRule);
         var rows = new List<MutableNode>();
         int serial = 0;
         for (; serial < 4; serial++)
@@ -111,11 +112,50 @@ public class AppendedRowsTests
             Assert.True(page.MutationRebuildCount == 0, where + ": " + page.LastMutationRebuildReason);
         }
 
-        // Rows that are blocks to the list are not laid out with the rest of it.
-        if (!ownRoot)
+        // Rows that are blocks to the list are not laid out with the rest of it. A host left inline splits around its row and is not made alone.
+        if (hostRule.Length > 0)
         {
             Assert.True(page.Page.Updater!.StructuralLayouts > 12, $"{page.Page.Updater.StructuralLayouts} of 24 laid out in place; {page.Page.Updater.ContainedRefusal} window {page.Page.Updater.WindowDecline}");
         }
+    }
+
+    [Theory]
+    [InlineData("sheet in the document")]
+    [InlineData("sheet in an older shadow tree")]
+    [InlineData("root on an older element")]
+    public void SheetsThatReachOlderElementsTakeEffectBesideANewComponent(string edit)
+    {
+        (MutableDocument md, MutableNode list) = Make(shadow: true);
+        list.AppendChild(Row(md, ownRoot: true, 0));
+        list.AppendChild(Row(md, ownRoot: false, 1));
+        InteractivePage page = InteractivePage.Create(md, Options());
+        list.AppendChild(Row(md, ownRoot: true, 2));
+        MutableNode style = md.CreateElement("style");
+        style.SetInnerHtml("li{background:#f00}");
+        MutableNode older = list.Parent;
+        if (edit == "sheet in the document")
+        {
+            style.SetInnerHtml("ul{background:#0f0}p{color:#f00}");
+            md.Root.QuerySelector("body").AppendChild(style);
+        }
+        else if (edit == "sheet in an older shadow tree")
+        {
+            older.AppendChild(style);
+        }
+        else
+        {
+            MutableNode p = md.Root.QuerySelector("p");
+            p.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<style>:host{background:#f00}</style><slot></slot>");
+        }
+
+        page.Flush();
+        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), Options());
+        Assert.Equal(fresh.Page.Styled.Dump(), page.Page.Styled.Dump());
+        var a = new DisplayList();
+        var b = new DisplayList();
+        fresh.Page.Paint(a);
+        page.Page.Paint(b);
+        Assert.True(Pixels(a).AsSpan().SequenceEqual(Pixels(b)), edit);
     }
 
     private static byte[] Pixels(DisplayList list) => DisplayListRasterizer.Render(list, W, H, new RasterOptions()).Pixels;
