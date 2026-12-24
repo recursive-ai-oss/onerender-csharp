@@ -21,6 +21,9 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     private readonly Func<string, byte[]?> _resources;
     private readonly string? _baseUrl;
     private readonly Dictionary<string, int> _byAddress = new(StringComparer.Ordinal);
+
+    // The pixels as stored in the file, for image-orientation: none. A map of its own: a joined key would copy the address, all of a data: one.
+    private readonly Dictionary<string, int> _storedByAddress = new(StringComparer.Ordinal);
     private readonly List<RgbaImage?> _images = [];
     private readonly List<SvgImage?> _svg = [];
 
@@ -77,21 +80,26 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     public void Forget(string address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        const string Stored = "\u0001stored:";
         string absolute = ResourceAddress.Resolve(_baseUrl, address);
+        ForgetIn(_byAddress, address, absolute);
+        ForgetIn(_storedByAddress, address, absolute);
+        Report();
+    }
+
+    private void ForgetIn(Dictionary<string, int> map, string address, string absolute)
+    {
         List<string> keys = [];
-        foreach (string key in _byAddress.Keys)
+        foreach (string written in map.Keys)
         {
-            string written = key.StartsWith(Stored, StringComparison.Ordinal) ? key[Stored.Length..] : key;
             if (written == address || ResourceAddress.Resolve(_baseUrl, written) == absolute)
             {
-                keys.Add(key);
+                keys.Add(written);
             }
         }
 
         foreach (string key in keys)
         {
-            _byAddress.Remove(key, out int index);
+            map.Remove(key, out int index);
             if (_owner[index] is { } animation)
             {
                 _animations.Remove(animation);
@@ -105,8 +113,6 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
                 Release(index);
             }
         }
-
-        Report();
     }
 
     private void Release(int handle)
@@ -137,6 +143,20 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         {
             return TryDescribe(index, out image);
         }
+    }
+
+    // The engine asks with a span at every layout. A known address is found without making a string of it.
+    private bool TryGetImage(ReadOnlySpan<char> address, out ImageInfo image)
+    {
+        lock (_gate)
+        {
+            if (_byAddress.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(address, out int index))
+            {
+                return TryDescribe(index, out image);
+            }
+        }
+
+        return TryGetImage(address.ToString(), out image);
     }
 
     private bool TryDescribe(int index, out ImageInfo image)
@@ -273,7 +293,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
     {
         width = height = 0;
-        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
+        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(source, out ImageInfo info))
         {
             return false;
         }
@@ -298,7 +318,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
     {
         ratio = 0;
-        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(source, out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
         {
             return false;
         }
@@ -328,7 +348,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     {
         width = height = 0;
         alpha = default;
-        if (address.IsEmpty || !TryGetImage(address.ToString(), out ImageInfo info))
+        if (address.IsEmpty || !TryGetImage(address, out ImageInfo info))
         {
             return false;
         }
@@ -424,8 +444,8 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     {
         // A second entry per address holds the pixels as stored in the file, for image-orientation: none. It is only made when asked for
         // and only differs from the upright one for a file with an EXIF orientation.
-        string key = storedOrientation ? "\u0001stored:" + address : address;
-        if (_byAddress.TryGetValue(key, out int index))
+        Dictionary<string, int> known = storedOrientation ? _storedByAddress : _byAddress;
+        if (known.TryGetValue(address, out int index))
         {
             return index;
         }
@@ -475,7 +495,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
             _images.Add(null);
             _svg.Add(vector);
             _owner.Add(null);
-            _byAddress[key] = index;
+            known[address] = index;
             if (vector is not null)
             {
                 _sources[index] = new Source(index, (int)Math.Ceiling(Math.Max(1, vector.Width)), (int)Math.Ceiling(Math.Max(1, vector.Height))) { Vector = vector };

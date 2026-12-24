@@ -98,5 +98,7 @@ internal sealed class DocumentHostLookups(string? baseUrl, IImageSource? images,
 
     private string Resolve(string address) => _chosen?.Contains(address) == true ? address : ResourceAddress.Resolve(baseUrl, address);
 
-    private string Resolve(ReadOnlySpan<char> address) => Resolve(address.ToString());
+    // A data: address is its own absolute form: it goes to the host as it came, without a copy of the whole picture.
+    private ReadOnlySpan<char> Resolve(ReadOnlySpan<char> address) =>
+        address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? address : Resolve(address.ToString());
 }

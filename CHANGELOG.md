@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Asking `ImageStore` again about an image it knows no longer copies the address: with a `data:` picture that was a copy of the whole picture at every layout.
 - Drawing a region of a display list no longer allocates its frame stack (about 60 KB) every time.
 - A change in a shadow tree is applied where it is instead of building the whole tree of the outermost host again, and rows of a list that are flex or grid containers or hold text fields, checkboxes and buttons are added and removed without laying out the other rows.
 - The pixels of small inline SVG images are kept between drawings, so icons are not rendered again for every repaint and scrolled strip.
