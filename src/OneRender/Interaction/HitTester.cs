@@ -935,6 +935,7 @@ public sealed class HitTester
     private void AllocateScratch(int size)
     {
         _flags = new ushort[size];
+        _indexedStyle = new long[size];
         _owner = new int[size];
         _context = new int[size];
         _containing = new int[size];
@@ -955,6 +956,49 @@ public sealed class HitTester
         _range = new ScrollRange[size];
         _sortKeys = new long[size];
         _sortFrags = new int[size];
+    }
+
+    // What the index takes from each box's style (see IndexedStyle), and whether styles were rewritten since without the tree changing.
+    private long[] _indexedStyle = new long[64];
+    private bool _stylesMoved;
+
+    /// <summary>
+    /// Styles were rewritten without laying anything out: a box may have gained or lost a transform, a clip path or a stacking
+    /// context, or moved in the stacking order. The next query looks, and indexes again where one did.
+    /// </summary>
+    internal void StylesMoved() => _stylesMoved = true;
+
+    // Everything Visit reads from a box's style, packed: the flags, the paint phase, the stacking context and the containing blocks follow from it.
+    private static long IndexedStyle(in ComputedValues v)
+    {
+        long bits = (v.HasTransform ? 1L : 0)
+            | (v.ClipPath.Kind != ClipPathKind.None ? 1L << 1 : 0)
+            | (v.CreatesEffectContext ? 1L << 2 : 0)
+            | (v.CreatesTransformContext ? 1L << 3 : 0)
+            | (v.CreatesFilterContainingBlock ? 1L << 4 : 0)
+            | (v.ZIndexAuto ? 1L << 5 : 0)
+            | (v.WillChangeZIndex ? 1L << 6 : 0)
+            | (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment ? 1L << 7 : 0)
+            | (v.IsScrollContainer ? 1L << 8 : 0)
+            | (v.ScrollSnapType != ScrollSnapAxis.None ? 1L << 9 : 0)
+            | (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left) ? 1L << 10 : 0)
+            | (v.TopLayerOrder > 0 ? 1L << 11 : 0)
+            | (v.Floating != FloatKind.None ? 1L << 12 : 0)
+            | ((long)v.Position << 16);
+        return bits | ((long)v.ZIndex << 32);
+    }
+
+    private bool IndexedStylesDiffer()
+    {
+        for (int i = 0; i < _built; i++)
+        {
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Box && _tree.BoxOf(i) is var box and >= 0 && _indexedStyle[i] != IndexedStyle(in _boxes.Make(box).Values))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void Visit(int i)
@@ -992,6 +1036,7 @@ public sealed class HitTester
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
+        _indexedStyle[i] = IndexedStyle(in v);
         bool propagated = boxIndex == _vpSource;
         bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
@@ -1438,10 +1483,7 @@ public sealed class HitTester
             return 0;
         }
 
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
-        {
-            Rebuild();
-        }
+        EnsureBuilt();
 
         if (_tree.Count == 0)
         {
@@ -2567,7 +2609,13 @@ public sealed class HitTester
 
     private bool InverseTransform(int a, ref double qx, ref double qy)
     {
-        if (!TransformOf(a, out System.Numerics.Matrix4x4 m) || !TransformGeometry.UnmapPoint(in m, (float)qx, (float)qy, out float ox, out float oy))
+        // No transform (the value ended at none since the index was made) maps a point to itself; one that cannot be inverted takes no hit.
+        if (!TransformOf(a, out System.Numerics.Matrix4x4 m))
+        {
+            return true;
+        }
+
+        if (!TransformGeometry.UnmapPoint(in m, (float)qx, (float)qy, out float ox, out float oy))
         {
             return false;
         }
@@ -3545,10 +3593,7 @@ public sealed class HitTester
             throw new ArgumentException("The fragment is not in this tree.", nameof(fragment));
         }
 
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
-        {
-            Rebuild();
-        }
+        EnsureBuilt();
 
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
@@ -3723,9 +3768,11 @@ public sealed class HitTester
 
     internal void EnsureBuilt()
     {
-        if (_tree.Count != _built || _tree.Version != _builtVersion)
+        if (_tree.Count != _built || _tree.Version != _builtVersion || (_stylesMoved && IndexedStylesDiffer()))
         {
             Rebuild();
         }
+
+        _stylesMoved = false;
     }
 }

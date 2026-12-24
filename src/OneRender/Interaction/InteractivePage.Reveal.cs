@@ -28,7 +28,7 @@ public sealed partial class InteractivePage
         CheckOwnElement(element.IsElement ? element : element.Parent);
         var ancestors = new List<Node>();
         Node child = element;
-        for (Node a = element; !a.IsNull && a.IsElement; child = a, a = a.Parent)
+        for (Node a = element.IsElement ? element : element.Parent; !a.IsNull && a.IsElement; child = a, a = a.Parent)
         {
             bool untilFound = string.Equals(a.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase);
             if (untilFound || (FocusRules.IsHtml(a, "details") && !FocusRules.HasAttribute(a, "open") && !IsSummaryOf(child, a)))

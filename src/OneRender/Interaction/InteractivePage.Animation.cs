@@ -116,6 +116,11 @@ public sealed partial class InteractivePage
     private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
     {
         _lastMotion = level;
+        if (level is MotionLevel.Paint or MotionLevel.Layout)
+        {
+            _hits.StylesMoved();
+        }
+
         switch (level)
         {
             case MotionLevel.Compositor:

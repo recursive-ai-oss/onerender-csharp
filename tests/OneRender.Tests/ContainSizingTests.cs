@@ -89,11 +89,11 @@ public class ContainSizingTests
     }
 
     [Fact]
-    public void AnUntilFoundBlockKeepsTheHeightItsTextGives()
+    public void AnUntilFoundBlockIsSizedAsEmpty()
     {
-        // HTML rendering: hidden=until-found skips painting its contents but the element keeps its own size.
+        // HTML rendering: hidden=until-found is content-visibility: hidden, so the element is sized as if it had no contents (Containment 2 section 4).
         ElementBox[] boxes = Lay("<div id=a>a</div><div hidden='until-found'>f</div><div>z</div>");
-        Assert.Equal(20, Find(boxes, "div", 1).Height, 3);
+        Assert.Equal(0, Find(boxes, "div", 1).Height, 3);
     }
 
     [Fact]

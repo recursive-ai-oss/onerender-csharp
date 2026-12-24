@@ -66,6 +66,12 @@ public sealed class HtmlRenderOptions
     /// unknown inline element and its fallback content is shown.
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>
+    /// The most bytes of decoded image pixels held for the page, as <see cref="ImageStore.MaxDecodedBytes"/>. Default
+    /// <see cref="ImageStore.DefaultMaxDecodedBytes"/> (384 MiB). Must be positive.
+    /// </summary>
+    public long MaxDecodedImageBytes { get; init; } = ImageStore.DefaultMaxDecodedBytes;
 }
 
 /// <summary>
@@ -100,7 +106,7 @@ public static class HtmlRender
             DisplayListRasterizer.CheckSurface((long)Math.Ceiling(options.Width * dpr), (long)Math.Ceiling(options.Height * dpr));
         }
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl); // a data: address needs no host
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl) { MaxDecodedBytes = options.MaxDecodedImageBytes }; // a data: address needs no host
         var pageOptions = new HtmlPageOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             Images = images,

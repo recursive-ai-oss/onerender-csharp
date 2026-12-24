@@ -761,13 +761,13 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues cv = ref boxes.Make(bi).Values;
             if (ovL != 0 || ovT != 0 || ovR != w || ovB != h)
             {
-                if (cv.OverflowX != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowX != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovL = 0;
                     ovR = w;
                 }
 
-                if (cv.OverflowY != OverflowKind.Visible || cv.HasPaintContainment)
+                if (cv.OverflowY != OverflowKind.Visible || cv.ContainsOverflow)
                 {
                     ovT = 0;
                     ovB = h;
@@ -798,6 +798,13 @@ public sealed partial class BlockLayoutEngine
         Rect ovOld = t.OverflowOf(p);
         newOv = ovOld;
         newBase = t.BaselineOf(p);
+        if (pv.SkipsContents)
+        {
+            // Its overflow is its own box whatever it holds; a change of height is left to full layout, as the box is not sized by its children.
+            why = dy == 0 && pNewH == pOldH ? null : "outer size: a box that skips its contents is not sized by them";
+            return why is null;
+        }
+
         bool scroll = pv.IsScrollContainer || bars != 0;
         // A box that clips on neither side leaves its overflow where it was when the child only gets another place inside it.
         // CSS2 section 10.7: the height stays content plus the change only where the content, not the minimum height, gives it before and after.

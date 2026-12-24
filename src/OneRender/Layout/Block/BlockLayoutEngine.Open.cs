@@ -655,7 +655,7 @@ public sealed partial class BlockLayoutEngine
                 bool orth = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
                 Rect ov = FragmentTree.ConvertRect(rf.ScrollableOverflow, orth ? own.Height : own.Width, orth ? own.Width : own.Height, v.OwnFrame, v.Frame);
                 _out.SetScrollableOverflow(rf, ov);
-                if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
+                if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !v.ContainsOverflow)
                 {
                     ovL0 = Math.Min(0, ov.X);
                     ovT0 = Math.Min(0, ov.Y);

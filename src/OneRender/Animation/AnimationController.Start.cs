@@ -58,7 +58,7 @@ internal sealed partial class AnimationController
                 }
 
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
-                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
+                ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
                 ResolveCustomKeyframes(inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
@@ -72,7 +72,7 @@ internal sealed partial class AnimationController
             {
                 // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
                 inst.CssKeyframes = substituted;
-                ResolveKeyframes(tree, e, node, inst, substituted, current, in after);
+                ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
                 ResolveCustomKeyframes(inst, substituted);
             }
 
@@ -191,7 +191,7 @@ internal sealed partial class AnimationController
         : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
         : AnimationComposite.Replace;
 
-    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after)
+    private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after, CancellationToken cancellationToken)
     {
         StyleTable table = tree.Styles;
         int parentNode = tree.ParentOf(node);
@@ -201,8 +201,8 @@ internal sealed partial class AnimationController
         // the keyframes are computed under the same zoom and the font and line height they resolve against are the unzoomed ones.
         double zoom = after.Zoom;
         string ownZoom = CssText.Number(after.Ext.OwnZoom > 0 ? after.Ext.OwnZoom : 1);
-        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom)).Values;
-        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss()).Values;
+        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom), cancellationToken: cancellationToken).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss(), cancellationToken: cancellationToken).Values;
         var source = new KeyframeSource();
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
@@ -213,6 +213,11 @@ internal sealed partial class AnimationController
         var frameComposite = new AnimationComposite[count];
         for (int b = 0; b < count; b++)
         {
+            if ((b & 63) == 63)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             ResolvedKeyframe frame = frames[b];
             // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
             frameComposite[b] = ParseComposite(frame.Composition ?? resolved.Composition);
