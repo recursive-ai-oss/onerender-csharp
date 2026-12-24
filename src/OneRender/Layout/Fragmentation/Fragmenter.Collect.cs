@@ -544,7 +544,7 @@ internal sealed partial class Fragmenter
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
             w.AvoidUp = parent.AvoidUp || AvoidInside(v.BreakInside);
             w.RowUp = parent.RowUp || box.Context == FormattingContext.TableRow;
-            w.PlainRow = box.Context == FormattingContext.TableRow ? PlainContent(frag) && !SpannedFromAbove(frag) : parent.PlainRow;
+            w.PlainRow = box.Context == FormattingContext.TableRow ? !SpannedFromAbove(frag) && PlainContent(frag) : parent.PlainRow;
             w.RowBottom = box.Context == FormattingContext.TableRow ? top + bb.Height : parent.RowBottom;
             w.RowH = box.Context == FormattingContext.TableRow ? bb.Height : parent.RowH;
             w.CloneTop = parent.CloneTop + (clone ? border.Top + pad.Top : 0);

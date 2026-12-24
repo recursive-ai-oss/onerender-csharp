@@ -63,6 +63,9 @@ public sealed partial class PagedTableContentTests
     [InlineData("<table><td><div style='margin-top:30px'>w0</div></td><td><table><div style='height:630px'></div><thead><td>" +
         "<div style='height:630px;margin-top:30px'></div></td></thead><tbody><td rowspan=2><div style='height:20px;margin-bottom:200px'></div>" +
         "<div style='height:40px'></div><div style='height:40px'></div><div style='height:630px;margin-bottom:200px'></div></td></tbody><td>w1</td></table></td></table>", 2)]
+    // A cell that spans into a row of plain content.
+    [InlineData("<div style='border:5px solid'><div style='margin-bottom:200px'></div></div><table><td rowspan=2><div style='height:340px'></div>" +
+        "<div style='padding:10px'><div style='height:20px;width:70px'>w0 w1 w2 w3 w4 w5 w6</div></div></td><tr><td><div></div></td></tr></table>", 7)]
     public void EveryWordIsOnAPage(string body, int words)
     {
         Assert.DoesNotContain(0, PagesShowing(body, words));
