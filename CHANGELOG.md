@@ -4,9 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
-- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
-
 ### Added
 
 - Full screen (`docs/fullscreen.md`): `InteractivePage.SetFullscreen`, or `FormStateKind.Fullscreen` on the document, puts an element on top of the page with its `::backdrop`; the rest is inert, and the scroll position returns when it leaves.
@@ -20,6 +17,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Pages without a doctype: the `html` and `body` elements fill the viewport; the height of a table cell is that of its border box; a table without rows collapses; empty inline boxes add nothing to the line; text fields are sized by their border boxes; `width`, `height`, margins and border widths take unitless lengths.
+- An empty `fieldset` no longer lets its margins collapse through it, an inline-block around a flex row takes the baseline of an item aligned on its last baseline, and `max-height` on a table cell is ignored, as in Chrome.
 - In print, the box of a row group of a table broken over pages goes from its first row on the page to its last; it ran to the foot of the page and over the room of repeated headers.
 - In print, a fixed box inside an element with paint or layout containment or a filter stays in that element, as on screen, instead of being placed at the top of every page.
 - A full screen video, canvas, image, frame or other replaced element has its `::backdrop`, so the page no longer shows around its content.
@@ -35,8 +34,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
 - In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
-- A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers.
-- In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
 - In a `-webkit-line-clamp` box the lines and blocks after the last shown one have their rectangles, offsets and scroll height, as in browsers; they were not laid out. They are still not painted or hit, and the box keeps the height of its shown lines.
@@ -56,6 +53,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
 - Uses OneHtml 1.14.0, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - A page loads with less layout work: a paragraph laid out several times is shaped and prepared once, its lines are copied when it is placed again at the same width, and a page that scrolls inside itself is not first laid out with a viewport scrollbar it will not have.
+
+## [1.12.1] - 2026-12-24
+
+### Fixed
+
+- A modal dialog that is removed, by itself or with an ancestor, or moved to another place, leaves the top layer, so the page is no longer left inert with nothing to click; a showing popover that is removed is hidden. A state-preserving move of a modal dialog repaints what it covers. Versions 1.8.0 to 1.12.0 have the fault.
+- In a page without a doctype, a range input is as high as its thumb; it was as high as the viewport and pushed what follows down.
 
 ## [1.12.0] - 2026-12-23
 
