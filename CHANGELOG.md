@@ -20,6 +20,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The window of a page gets `blur` when focus moves into one of its frames and `focus` when it comes back.
 - `scrollWidth` and `scrollHeight` of a box leave out the absolutely positioned descendants that are placed against something further out.
 - White space or an empty inline box after an absolutely positioned box no longer keeps the margins around their block from collapsing.
 - When a click listener changes a label's `for`, the control it then names is focused before it is clicked.
