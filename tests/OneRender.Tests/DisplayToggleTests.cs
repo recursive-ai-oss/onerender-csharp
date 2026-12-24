@@ -234,6 +234,24 @@ public class DisplayToggleTests
         }
     }
 
+    // An item built by itself would count from one: the page shows the number a fresh page shows.
+    [Theory]
+    [InlineData("<b>bold</b> words")]
+    [InlineData("words")]
+    public void ANumberedItemThatChangesKeepsItsNumber(string content)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>input:checked~ol .t::before{{content:'on '}}</style><div><input id=c type=checkbox{(on ? " checked" : "")}><ol><li>one</li><li>two</li><li class=t>{content}</li></ol></div>";
+        MutableDocument md = MutableDocument.Parse(Html(false));
+        InteractivePage p = Make(md);
+        for (int i = 0; i < 2; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+    }
+
     [Fact]
     public void AnAnimationStartsWhenItsElementAppears()
     {

@@ -149,6 +149,13 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        // A list item built by itself does not know its place in its list, so it may only show a marker that says nothing about it.
+        ref readonly ComputedValues own = ref st.Styles[st.StyleOf(node)];
+        if (own.Display.IsListItem && (own.ListStyleTypeIsString || own.ListStyleType is not ("disc" or "circle" or "square" or "none")))
+        {
+            return false;
+        }
+
         var stack = new Stack<(Node Element, bool InList)>();
         stack.Push((styles.Document.GetNode(source), false));
         while (stack.Count > 0)
