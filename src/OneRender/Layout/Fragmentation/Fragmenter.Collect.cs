@@ -686,6 +686,12 @@ internal sealed partial class Fragmenter
         double top = 0, bottom = height, firstTop = double.PositiveInfinity, lastBottom = double.NegativeInfinity;
         for (int cell = _t.FirstChildOf(w.Frag); cell >= 0; cell = _t.NextSiblingOf(cell))
         {
+            // A cell that avoids breaks inside keeps its own room whole, and with it the row's.
+            if (AvoidInside(_boxes.Make(_t.BoxOf(cell)).Values.BreakInside))
+            {
+                return;
+            }
+
             Rect bb = _t.BorderBoxOf(cell);
             Insets border = _t.BorderOf(cell), pad = _t.PaddingOf(cell);
             top = Math.Max(top, bb.Y + border.Top + pad.Top);
