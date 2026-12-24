@@ -197,7 +197,10 @@ public sealed partial class BlockLayoutEngine
     private bool _passRepeated;
 
     // Off only for the test that compares the two.
-    internal static bool KeepMeasuresAcrossPasses { get; set; } = true;
+    internal static bool KeepMeasuresAcrossPasses { get => !t_keepMeasuresAcrossPassesOff; set => t_keepMeasuresAcrossPassesOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_keepMeasuresAcrossPassesOff;
 
     private bool[] _pctBlock = [];
     private int[] _pctOrder = [];

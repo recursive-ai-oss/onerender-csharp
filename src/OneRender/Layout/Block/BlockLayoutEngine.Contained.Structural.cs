@@ -19,7 +19,10 @@ public sealed partial class BlockLayoutEngine
     // ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Whether rows added to and dropped from a long block container are laid out alone and written in place.</summary>
-    internal static bool StructuralLayoutEnabled { get; set; } = true;
+    internal static bool StructuralLayoutEnabled { get => !t_structuralLayoutEnabledOff; set => t_structuralLayoutEnabledOff = !value; }
+
+    [System.ThreadStatic]
+    private static bool t_structuralLayoutEnabledOff;
 
     private const int MaxStructAdded = 8;
 
