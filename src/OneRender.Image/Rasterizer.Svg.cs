@@ -286,7 +286,12 @@ internal sealed partial class Rasterizer
 
         try
         {
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor));
+            if (_svgWork.Fit(markup, dst.Width, dst.Height, _diagnostics) is not { } fitted)
+            {
+                return;
+            }
+
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
@@ -321,10 +326,13 @@ internal static class SvgRaster
     /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
     /// </summary>
     public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale) =>
-        Render(markup, width, height, color, scale, default);
+        Render(markup, width, height, color, scale, default(CancellationToken));
 
     // The renderer works when its pixels are asked for, and notices the token then.
-    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null)
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null) =>
+        Render(markup, width, height, color, scale, new SvgWork(SvgWork.Default), null, cancellationToken, store);
+
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -332,15 +340,20 @@ internal static class SvgRaster
             return null;
         }
 
+        if (work.Fit(markup, width, height, diagnostics) is not { } fitted)
+        {
+            return null;
+        }
+
         try
         {
-            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
+            string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, cancellationToken).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             int count = (int)(pw * ph);
             Span<Rgba32> px = store is null ? new Rgba32[count] : store.Rows(count);
             byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
-            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, cancellationToken);
+            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
             image.ReleaseDecodedPixels();
             for (int i = 0; i < px.Length; i++)
             {

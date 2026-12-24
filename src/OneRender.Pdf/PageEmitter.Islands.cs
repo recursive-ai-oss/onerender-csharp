@@ -169,6 +169,14 @@ internal sealed partial class PageEmitter
             _s.ShadowImages.TryGetValue(key, out image);
         }
 
+        (string Markup, PaintColor Color, RectF Rect, int Width, int Height) svg = default;
+        if (from == to && _list[from].Kind == ItemKind.SvgImage)
+        {
+            DisplayItem item = _list[from];
+            svg = (item.SvgMarkup ?? string.Empty, item.SvgColor, new RectF(item.Rect.X - b.X, item.Rect.Y - b.Y, item.Rect.Width, item.Rect.Height), pw, ph);
+            _s.SvgImages.TryGetValue(svg, out image);
+        }
+
         if (image is null)
         {
             if (!PayForPicture(from, what, (long)pw * ph, out bool scoped))
@@ -201,9 +209,13 @@ internal sealed partial class PageEmitter
                         sub,
                         pw,
                         ph,
-                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics, Budget = _s.Effects },
+                        new RasterOptions { DevicePixelRatio = (float)scale, Background = PaintColor.Transparent, Images = _s.Images, Diagnostics = _s.Diagnostics, SvgWork = _s.SvgWork, Budget = _s.Effects },
                         _token);
                     image = _s.Embed(pixels);
+                    if (svg.Markup is not null)
+                    {
+                        _s.SvgImages[svg] = image;
+                    }
                 }
             }
             catch (RasterizationException e)

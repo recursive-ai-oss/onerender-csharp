@@ -54,6 +54,10 @@ public sealed partial class DisplayList
     internal float[] _stops = new float[64];
     private int _stopCount;
 
+    // Whether another tiled gradient of this many stops leaves the list room for the gradients of the rest of the page.
+    internal bool HasGradientRoom(int stops) =>
+        _gradientCount < DisplayListLimits.MaxGradients / 4 * 3 && _stopCount + (Math.Min(stops + 1, DisplayListLimits.MaxStopsPerGradient) * 10) <= DisplayListLimits.MaxGradients * 15;
+
     internal int[] _glyphIds = new int[256];
     internal float[] _glyphX = new float[256];
     internal float[] _glyphY = new float[256];

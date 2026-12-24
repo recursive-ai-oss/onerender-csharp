@@ -1269,6 +1269,24 @@ public sealed partial class Painter
         {
             GradientSpec gs = image.Gradient!;
             int count = 0;
+
+            // More tiles than are drawn one by one, each under a device pixel, show as one flat colour, and most of them would
+            // snap to nothing; so would the tiles of a later box once the paint has used up its tiles.
+            bool fine = (long)nx * ny > MaxTiles && (tw * _dpr < 1 || th * _dpr < 1);
+            if (fine || _tileFills >= DisplayListLimits.MaxTileFills || !_list.HasGradientRoom(gs.Stops.Length))
+            {
+                Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many background tiles; a layer is filled with its average colour");
+                RectF cover = RectF.Intersect(area, new RectF(C(repX ? area.X : firstX), C(repY ? area.Y : firstY), C(repX ? area.Width : tw), C(repY ? area.Height : th)));
+                double covered = tw / (tw + gapX) * (th / (th + gapY));
+                PaintColor average = AverageColor(gs, tw, cur);
+                if (!cover.IsEmpty)
+                {
+                    _list.FillRect(Id2(f, 1, i << 12), cover, Painting.Paint.FromColor(average with { A = (float)(average.A * covered) }));
+                }
+
+                goto done;
+            }
+
             for (int ty = 0; ty < ny; ty++)
             {
                 for (int tx = 0; tx < nx; tx++)
@@ -1289,6 +1307,7 @@ public sealed partial class Painter
                     Paint paint = MakeGradient(gs, px, py, tw, th, cur);
                     _list.FillRect(Id2(f, 1, (i << 12) | count), cell, paint);
                     count++;
+                    _tileFills++;
                 }
             }
         }
@@ -1719,6 +1738,54 @@ public sealed partial class Painter
     }
 
     // ------------------------------------------------------------------ gradients
+
+    // The mean of the stop colours over the gradient line, premultiplied (CSS Images 3 §3.4.2 interpolates premultiplied). A repeating
+    // gradient is the mean of one period; otherwise the end colours reach to both ends.
+    private PaintColor AverageColor(GradientSpec g, double lineLen, PaintColor cur)
+    {
+        int n = BuildStops(g, g.Kind == GradientKind.Conic ? 1 : lineLen, g.Kind == GradientKind.Conic, cur);
+        if (n == 0)
+        {
+            return PaintColor.Transparent;
+        }
+
+        double r = 0, gr = 0, b = 0, a = 0, total = 0;
+        void Add(PaintColor c, double weight)
+        {
+            r += c.R * c.A * weight;
+            gr += c.G * c.A * weight;
+            b += c.B * c.A * weight;
+            a += c.A * weight;
+            total += weight;
+        }
+
+        if (!g.Repeating)
+        {
+            Add(_stopBuf[0].Color, Math.Clamp(_stopBuf[0].Offset, 0, 1));
+            Add(_stopBuf[n - 1].Color, Math.Clamp(1 - _stopBuf[n - 1].Offset, 0, 1));
+        }
+
+        for (int i = 1; i < n; i++)
+        {
+            double lo = _stopBuf[i - 1].Offset, hi = _stopBuf[i].Offset;
+            if (!g.Repeating)
+            {
+                lo = Math.Clamp(lo, 0, 1);
+                hi = Math.Clamp(hi, 0, 1);
+            }
+
+            double half = Math.Max(0, hi - lo) / 2;
+            Add(_stopBuf[i - 1].Color, half);
+            Add(_stopBuf[i].Color, half);
+        }
+
+        if (!(total > 0))
+        {
+            Add(_stopBuf[n - 1].Color, 1);
+        }
+
+        return a > 0 ? new PaintColor((float)(r / a), (float)(gr / a), (float)(b / a), (float)(a / total)) : PaintColor.Transparent;
+    }
 
     private Paint MakeGradient(GradientSpec g, double bx, double by, double bw, double bh, PaintColor cur)
     {

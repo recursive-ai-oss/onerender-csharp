@@ -170,6 +170,12 @@ public sealed class PdfOutputOptions
     public int MaxPages { get; init; } = 100_000;
 
     /// <summary>
+    /// The work one page may spend on the paths of its SVG pictures: see <c>RasterOptions.MaxSvgPathWork</c>. A picture that repeats at
+    /// the same size is drawn once. Default 16,000,000.
+    /// </summary>
+    public long MaxSvgPathWork { get; init; } = 16_000_000;
+
+    /// <summary>
     /// The most work one document may spend on effects that are computed here rather than written as PDF vectors: blurred shadows, and
     /// the pictures that stand in for filters, backdrop filters and masks. The unit is as for
     /// <see cref="OneRender.Image.RasterOptions.MaxEffectWork"/>. Beyond it filtered and masked content is written without the effect,
@@ -208,6 +214,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxSvgPathWork = MaxSvgPathWork,
         MaxEffectWork = MaxEffectWork,
         MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
@@ -229,6 +236,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        MaxSvgPathWork = MaxSvgPathWork,
         MaxEffectWork = MaxEffectWork,
         MaxDecodedImageBytes = MaxDecodedImageBytes,
         Links = Links,
@@ -248,6 +256,10 @@ public sealed class PdfOutputOptions
             throw new ArgumentOutOfRangeException(nameof(MaxPages));
         }
 
+        if (MaxSvgPathWork < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(MaxSvgPathWork));
+        }
         ArgumentOutOfRangeException.ThrowIfNegative(MaxEffectWork);
 
         if (DocumentId is { Length: not 16 })

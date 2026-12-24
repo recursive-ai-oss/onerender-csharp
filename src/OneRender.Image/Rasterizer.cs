@@ -27,6 +27,7 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly DisplayList _list;
     private readonly RasterOptions _options;
     private readonly CancellationToken _ct;
+    private readonly SvgWork _svgWork;
     private readonly EffectBudget _budget;
 
     // Plain painting is free up to this many times the pixels drawn into; large fills beyond that are work like an effect's.
@@ -128,6 +129,7 @@ internal sealed partial class Rasterizer : IDisposable
         _options = options;
         _diagnostics = options.Diagnostics;
         _ct = ct;
+        _svgWork = options.SvgWork ?? new SvgWork(options.MaxSvgPathWork);
         _budget = options.Budget ?? EffectBudget.ForPicture(options.MaxEffectWork, (long)width * height);
         _width = _surfaceW = width;
         _height = _surfaceH = height;
@@ -696,7 +698,7 @@ internal sealed partial class Rasterizer : IDisposable
                 }
 
                 _ct.ThrowIfCancellationRequested();
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _ct, store);
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store);
                 int bytes = tile?.Pixels.Length ?? 0;
                 _decodedBytes += bytes;
                 if (_svgTileBytes + bytes > MaxSvgTileBytes)

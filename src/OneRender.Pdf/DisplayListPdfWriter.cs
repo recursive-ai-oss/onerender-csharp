@@ -288,6 +288,7 @@ public sealed class DisplayListPdfWriter : IDisposable
         _shared.Tags.Start();
         PdfStreamPageBuilder page = _writer.BeginPage(setup.Width * K, setup.Height * K, setup.Rotation is 90 or 180 or 270 ? setup.Rotation : 0);
         _shared.Pages++;
+        _shared.SvgWork.NextPage();
         if (layer is not null)
         {
             // The page layer is in page coordinates: its origin is the page's top-left corner, with no margins.
@@ -342,8 +343,16 @@ public sealed class DisplayListPdfWriter : IDisposable
     {
         int count = list.Count;
         RectF r = region;
+        // A list that stays as it is over many pages is indexed once, or a long document would look at every item on every page.
+        RectF[]? blocks = ReferenceEquals(list, UnchangingList) ? _blocks ??= BlockBounds(list) : null;
         for (int i = 0; i < count; i++)
         {
+            if (blocks is not null && (i & (BlockSize - 1)) == 0 && !Meets(blocks[i / BlockSize], r))
+            {
+                i += BlockSize - 1;
+                continue;
+            }
+
             DisplayItem it = list[i];
             if (!PageEmitter.IsLeaf(it.Kind))
             {
@@ -351,7 +360,7 @@ public sealed class DisplayListPdfWriter : IDisposable
             }
 
             RectF b = it.RootBounds;
-            if (b.IsEmpty || b.X >= r.Right || b.Right <= r.X || b.Y >= r.Bottom || b.Bottom <= r.Y)
+            if (!Meets(b, r))
             {
                 continue;
             }
@@ -371,6 +380,30 @@ public sealed class DisplayListPdfWriter : IDisposable
                 p = push.ParentIndex;
             }
         }
+    }
+
+    private const int BlockSize = 64;
+    private RectF[]? _blocks;
+
+    // Set by a caller that adds every page from one list it does not touch in between.
+    internal DisplayList? UnchangingList { get; set; }
+
+    private static bool Meets(in RectF b, in RectF r) => !b.IsEmpty && b.X < r.Right && b.Right > r.X && b.Y < r.Bottom && b.Bottom > r.Y;
+
+    // The bounds of the drawn items in each run of BlockSize items.
+    private static RectF[] BlockBounds(DisplayList list)
+    {
+        var blocks = new RectF[(list.Count + BlockSize - 1) / BlockSize];
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (PageEmitter.IsLeaf(it.Kind))
+            {
+                blocks[i / BlockSize] = RectF.Union(blocks[i / BlockSize], it.RootBounds);
+            }
+        }
+
+        return blocks;
     }
 
     // A border paints only its ring. A region wholly inside the ring, as most pages are inside a box far wider than the page, gets

@@ -21,7 +21,8 @@ limit, and treat its death as a refused page**. A cancellation token alone is no
 8. **`MaxEffectWork`** (`RasterOptions`, `HtmlRenderOptions`, `PdfOutputOptions`) bounds the work of filters, shadows,
    masks, layers and deeply stacked fills (below). The default ends hostile pages in seconds; lower it where renders must
    be quicker still.
-9. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
+9. **`MaxSvgPathWork`** (`HtmlRenderOptions`, `PdfOutputOptions`, `RasterOptions`; default 16,000,000) if your pages need little SVG.
+10. **A resource resolver that only returns what you chose.** The engine never fetches anything itself; every stylesheet,
    image and font it reads beyond `data:` addresses comes from your code, so limit their number and size there.
 
 ```csharp
@@ -34,8 +35,7 @@ HtmlPdf.ToPdf(html, output, options, deadline.Token);
 
 Every call that parses, lays out, paints, rasterizes or writes takes a `CancellationToken`, and ends with
 `OperationCanceledException`. It is checked between elements, boxes, lines, pages and drawn items, so it is usually seen
-within a second. It is not seen inside one call into an image library: filling one very complex inline SVG path can take
-many seconds.
+within a second. Inside an SVG picture it is checked between bands of 128 pixel rows.
 
 Some calls can do a lot of work and take no token. A layout query on an `InteractivePage` (`Layout.GetBoundingClientRect`
 and the like) first brings the page up to date if the document has changed; call `Flush(token)` yourself after changes and
@@ -53,6 +53,8 @@ before queries. A token given to an update of a page already shown does not inte
 | Decoding in one drawing to pixels | 8 times `MaxDecodedImageBytes`, counting images at full size | further images are not drawn, with a `LimitExceeded` diagnostic |
 | Effect work | `MaxEffectWork`, 2,147,483,648 by default, for one picture or one PDF document (more for large pictures and long documents) | the effect is not applied or its content left out, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
+| SVG paths in one picture or PDF | `MaxSvgPathWork`: an estimate from the markup, one for each pixel row a path segment crosses, eight in a document that strokes, sixteen a dash, in CSS px; documents of at most 20,000 are not counted; in a PDF every page has the whole allowance and an SVG that repeats is drawn once | the SVG that does not fit is drawn without dashes, else without strokes, else not at all, with a `LimitExceeded` diagnostic |
+| Background and `border-image` tiles | 196,608 gradient fills a paint; 262,144 image tiles and 1,024 a page in a PDF | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
 | One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` |
 
 ## Effect work
