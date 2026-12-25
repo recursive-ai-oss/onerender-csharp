@@ -193,11 +193,13 @@ public sealed partial class InteractivePage
         originX = originY = 0;
         holder = default;
         fragment = -1;
-        if (_page.Styled.Frames is not { } frames || !_hits.HitTest(x, y, out HitResult hit))
+        // A frame inserted since the page was built has nothing that shows it yet: a paint would, and input does not wait for one.
+        if (!_page.Styled.HasEmbedded || !_hits.HitTest(x, y, out HitResult hit))
         {
             return false;
         }
 
+        NestedFrames frames = _page.NestedFrames;
         StyledNode el = hit.Element;
         Fragment f = hit.Fragment;
         if (el.IsNull || el.Replaced != ReplacedKind.Embedded || f.IsNull || f.Kind != FragmentKind.Box)
@@ -321,6 +323,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= FromFrame(frame!.HandlePointer(in inner, ct));
+        ReleaseDefaultPrevented = frame.ReleaseDefaultPrevented;
         return true;
     }
 

@@ -62,6 +62,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A frame inserted into a page that had none takes pointer input before the page is painted again.
+- A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
+- A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
+- A button with `command` or `commandfor` and no `type` is no submit button: in a form it neither submits nor is pressed by Enter.
 - Ctrl, Meta and Shift with Enter click a link or button, and the click carries the keys held.
 - An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.
 - After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
@@ -127,6 +131,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
+- `LoadFontFaces` and `CheckFontFaces` take a weight, style and stretch and pick the faces text of them would use, and `LoadFontFace(index)` loads one `@font-face` face by itself.
 - `InteractivePage.LastAdvanceMovedBoxes` tells a frame that only repainted from one that may have moved or resized a box.
 - `InteractivePage.NextAnimationFrameTime` says when the next frame is needed because of animations: now, at a later time, or not until the page changes. An animation nobody can see (hidden, fully transparent, without a box, on an empty box, outside the viewport or a clipping box) no longer needs every frame.
 - `InteractivePage.TrackLayoutChanges()`: a host can ask which elements moved, changed size, or gained or lost a box, and which elements and text nodes may have come into sight, since it last asked. See `docs/layout-changes.md`.

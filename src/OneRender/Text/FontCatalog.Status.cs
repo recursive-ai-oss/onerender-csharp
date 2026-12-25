@@ -69,6 +69,101 @@ public sealed partial class FontCatalog
     }
 
     /// <summary>
+    /// Loads the faces of <paramref name="family"/> that text of this weight, style and stretch is set in (CSS Fonts 4 §5.2) and whose
+    /// <c>unicode-range</c> covers a character of <paramref name="text"/>, as <c>document.fonts.load()</c> does with a font such as
+    /// <c>bold 1em X</c>. Files are read now, through the resolver, on the calling thread.
+    /// </summary>
+    /// <param name="family">A family name, compared without regard to ASCII case.</param>
+    /// <param name="text">The text the faces have to cover; empty leaves no face out for its <c>unicode-range</c>.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for <see cref="FontStyleKind.Oblique"/>, from -90 to 90 (14 when the style names none); ignored otherwise.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal, above 0.</param>
+    /// <returns>The faces that matched, in the order of their rules, with their status after loading.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">A value is out of range.</exception>
+    public IReadOnlyList<PageFontFace> LoadFontFaces(string family, string text, float weight, FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        var matched = new List<PageFontFace>();
+        foreach (FaceEntry e in Matching(family, text, weight, style, obliqueAngle, stretch))
+        {
+            e.EnsureLoaded(this);
+            matched.Add(Describe(IndexOf(e), e));
+        }
+
+        return matched;
+    }
+
+    /// <summary>
+    /// True when every face that <see cref="LoadFontFaces(string, string, float, FontStyleKind, float, float)"/> would load is loaded or
+    /// failed (<c>document.fonts.check()</c>); a family with no <c>@font-face</c> rule counts as loaded. Nothing is loaded by the call.
+    /// </summary>
+    /// <param name="family">A family name.</param>
+    /// <param name="text">The text to cover.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for <see cref="FontStyleKind.Oblique"/>, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal, above 0.</param>
+    /// <returns>Whether nothing would have to load.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="ArgumentException">A value is out of range.</exception>
+    public bool CheckFontFaces(string family, string text, float weight, FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        foreach (FaceEntry e in Matching(family, text, weight, style, obliqueAngle, stretch))
+        {
+            if (e.Status == FontFaceStatus.Unloaded)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Loads one <c>@font-face</c> face by itself, whatever it covers, as <c>FontFace.load()</c> does.</summary>
+    /// <param name="index">The <see cref="PageFontFace.Index"/> of the face.</param>
+    /// <returns>The face with its status after loading.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">No face has this index.</exception>
+    public PageFontFace LoadFontFace(int index)
+    {
+        var entries = new List<FaceEntry>();
+        foreach (List<FaceEntry> l in _web.Values)
+        {
+            entries.AddRange(l);
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, entries.Count);
+        entries.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        entries[index].EnsureLoaded(this);
+        return Describe(index, entries[index]);
+    }
+
+    // The faces of a family that text of these properties is set in: matched by stretch, style and weight as for text, a face that
+    // failed included, so that it is reported and no other is fetched in its place; then those the text needs (CSS Font Loading 3,
+    // "find the matching font faces"). In the order of their rules.
+    private List<FaceEntry> Matching(string family, string text, float weight, FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        ArgumentNullException.ThrowIfNull(family);
+        ArgumentNullException.ThrowIfNull(text);
+        var request = new FontRequest([], 16, weight, style, obliqueAngle, stretch);
+        var result = new List<FaceEntry>();
+        if (_web.TryGetValue(family, out List<FaceEntry>? list))
+        {
+            var chosen = new HashSet<FaceEntry>(Narrow(list, request, includeFailed: true));
+            foreach (FaceEntry e in list)
+            {
+                if (chosen.Contains(e) && CoversAny(e, text))
+                {
+                    result.Add(e);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// True when every face of <paramref name="family"/> that covers a character of <paramref name="text"/> is loaded (<c>document.fonts.check()</c>),
     /// and at least one face of the family exists; nothing is loaded by the call.
     /// </summary>

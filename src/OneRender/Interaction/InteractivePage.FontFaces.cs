@@ -71,6 +71,68 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// Loads the faces of <paramref name="family"/> that text of this weight, style and stretch is set in and that cover a character of
+    /// <paramref name="text"/>: <c>document.fonts.load()</c> with a font such as <c>bold 1em X</c> fetches the bold face alone.
+    /// See <see cref="FontCatalog.LoadFontFaces(string, string, float, Style.FontStyleKind, float, float)"/> for the units and errors.
+    /// </summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover; empty leaves no face out for its <c>unicode-range</c>.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for oblique, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal.</param>
+    /// <returns>The faces that matched.</returns>
+    public IReadOnlyList<PageFontFace> LoadFontFaces(string family, string text, float weight, Style.FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        FlushPending();
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            IReadOnlyList<PageFontFace> r = _options.Fonts.Catalog.LoadFontFaces(family, text, weight, style, obliqueAngle, stretch);
+            NoteFontFaces();
+            return r;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+        }
+    }
+
+    /// <summary>True when every face that <see cref="LoadFontFaces(string, string, float, Style.FontStyleKind, float, float)"/> would load is loaded or failed (<c>document.fonts.check()</c>).</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for oblique, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal.</param>
+    /// <returns>Whether nothing would have to load.</returns>
+    public bool CheckFontFaces(string family, string text, float weight, Style.FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        FlushPending();
+        return _options.Fonts.Catalog.CheckFontFaces(family, text, weight, style, obliqueAngle, stretch);
+    }
+
+    /// <summary>Loads one face of <see cref="GetFontFaces"/> by itself (<c>FontFace.load()</c>).</summary>
+    /// <param name="index">The <see cref="PageFontFace.Index"/> of the face.</param>
+    /// <returns>The face with its status after loading.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">No face has this index.</exception>
+    public PageFontFace LoadFontFace(int index)
+    {
+        FlushPending();
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            PageFontFace r = _options.Fonts.Catalog.LoadFontFace(index);
+            NoteFontFaces();
+            return r;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+        }
+    }
+
     /// <summary>True when every face of <paramref name="family"/> that covers <paramref name="text"/> is loaded or failed (<c>document.fonts.check()</c>); a family with no <c>@font-face</c> rule counts as loaded.</summary>
     /// <param name="family">The family name.</param>
     /// <param name="text">The text to cover.</param>
