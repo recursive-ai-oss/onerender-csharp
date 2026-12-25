@@ -42,7 +42,7 @@ public sealed partial class Painter
             return false;
         }
 
-        if (layoutRan && (delta is null || (!delta.Aligned && !reshaped)))
+        if (_hasWhole || (layoutRan && (delta is null || (!delta.Aligned && !reshaped))))
         {
             return false;
         }

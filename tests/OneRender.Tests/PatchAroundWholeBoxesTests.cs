@@ -1,0 +1,225 @@
+using System.Linq;
+using System.Text;
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.Painting;
+using RecursiveAI.OneHtml;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// Some boxes are painted from their parts (a line's ellipsis, a select, column rules). A page that holds them is still patched where it
+/// changes elsewhere, and after any change the retained list is what a full paint gives, with every changed item damaged.
+/// </summary>
+public class PatchAroundWholeBoxesTests
+{
+    private const string Style = "<style>body{margin:0;font:12px Liberation Sans}p{margin:0;height:16px}p:hover,td:hover,li:hover,div.r:hover{background:#ff0}"
+        + ".on{color:#c00}.el{width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;height:16px}#s{height:60px;overflow:auto}</style>";
+
+    private static readonly (string Name, string Markup)[] Kinds =
+    [
+        ("ellipsis", "<div class='el r'><span id=in>a long line that does not fit its box at all</span></div>"),
+        ("select", "<select id=sel><option>one</option><option id=in>two</option></select>"),
+        ("listbox", "<select id=list size=3><option>one<option id=in>two<option>three<option>four</select>"),
+        ("range", "<input id=range type=range value=20>"),
+        ("fieldset", "<fieldset style='margin:0;width:200px'><legend id=leg>legend</legend><p id=in>inside</fieldset>"),
+        ("sticky", "<div id=s><p style='position:sticky;top:0;background:#eee' id=in>head<p>a<p>b<p>c<p>d<p>e</div>"),
+        ("columns", "<div style='columns:2;column-rule:2px solid #000;width:300px'><p id=in>one<p>two<p>three<p>four</div>"),
+        ("collapsed", "<table style='border-collapse:collapse' border=1><tr><td id=in>a<td>b<tr><td>c<td>d</table>"),
+        ("rowgroup", "<table><tbody style='background:#ddd'><tr><td id=in>a<td>b<tr><td>c<td>d</tbody></table>"),
+        ("gaps", "<div style='display:flex;column-gap:10px;column-rule:2px solid #00f;width:200px'><div id=in>a</div><div>b</div></div>"),
+    ];
+
+    private static string Markup(string features)
+    {
+        var html = new StringBuilder("<!DOCTYPE html>").Append(Style).Append("<p id=top>top</p><p id=o1>outside one</p>").Append(features);
+        for (int i = 0; i < 30; i++)
+        {
+            html.Append("<p id=row").Append(i).Append(">row ").Append(i);
+        }
+
+        return html.ToString();
+    }
+
+    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 };
+
+    // A full paint that leaves the page's own record of what it last painted alone.
+    private static void Full(InteractivePage p, RetainedDisplayList list, in PaintOptions options)
+    {
+        p.Flush();
+        PaintOptions framed = options with { Frames = p.Page.NestedFrames, Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Spelling = p.Page.Form.Spelling };
+        new Painter().Paint(p.Page.Fragments, list, in framed);
+    }
+
+    private static void Equal(InteractivePage p, DisplayList before, RetainedDisplayList retained, in PaintOptions options, string where)
+    {
+        var fresh = new RetainedDisplayList();
+        Full(p, fresh, in options);
+        DisplayList a = retained.Current, b = fresh.Current;
+        Assert.True(a.Count == b.Count, $"{where}: {a.Count} items, {b.Count} in a full paint");
+        for (int k = 0; k < a.Count; k++)
+        {
+            // A scroll patched in place leaves the context noted on the item that closes it, which draws nothing.
+            if (a[k].Kind != b[k].Kind || a[k].Id != b[k].Id || a[k].ContentHash != b[k].ContentHash || (a[k].ContextHash != b[k].ContextHash && a[k].Kind is not (ItemKind.PopTransform or ItemKind.PopClip)) || a[k].RootBounds != b[k].RootBounds)
+            {
+                string near = string.Join(" | ", Enumerable.Range(Math.Max(0, k - 3), Math.Min(k, 3) + 1).Select(i => $"{i} {a[i].Kind} {a[i].RootBounds.Y}/{b[i].RootBounds.Y} {a[i].Id == b[i].Id}{a[i].ContentHash == b[i].ContentHash}{a[i].ContextHash == b[i].ContextHash}"));
+                Assert.Fail($"{where}: item {k} {near}");
+            }
+        }
+
+        var had = new HashSet<(ItemKind, ulong, ulong, RectF)>();
+        for (int k = 0; k < before.Count; k++)
+        {
+            had.Add((before[k].Kind, before[k].ContentHash, before[k].ContextHash, before[k].RootBounds));
+        }
+
+        for (int k = 0; k < a.Count; k++)
+        {
+            RectF r = a[k].RootBounds;
+            float x = r.X + (r.Width / 2), y = r.Y + (r.Height / 2);
+            if (r.Width <= 0 || r.Height <= 0 || x < 0 || y < 0 || x > 399 || y > 299 || had.Contains((a[k].Kind, a[k].ContentHash, a[k].ContextHash, r)))
+            {
+                continue;
+            }
+
+            bool covered = retained.Damage.MoveCount != 0;
+            for (int j = 0; j < retained.Damage.Count; j++)
+            {
+                RectF d = retained.Damage[j];
+                covered |= x >= d.X && x <= d.X + d.Width && y >= d.Y && y <= d.Y + d.Height;
+            }
+
+            Assert.True(covered, $"{where}: changed item {k} {a[k].Kind} {r} is not damaged");
+        }
+    }
+
+    public static TheoryData<string> Names()
+    {
+        var names = new TheoryData<string>();
+        foreach ((string name, _) in Kinds)
+        {
+            names.Add(name);
+        }
+
+        return names;
+    }
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public void AChangeElsewhereIsPatchedAndNothingToDoAllocatesNothing(string kind)
+    {
+        InteractivePage p = InteractivePage.Create(Markup(Kinds.First(k => k.Name == kind).Markup), Options());
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, in options);
+
+        p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = 30, Y = 24, Time = 1 });
+        var before = new RetainedDisplayList();
+        Full(p, before, in options);
+        p.Repaint(painter, retained, in options);
+        Assert.True(painter.PatchedPaints == 1, $"patched {painter.PatchedPaints}, declined {painter.LastPatchDecline}");
+        Equal(p, before.Current, retained, in options, "hover");
+
+        p.Repaint(painter, retained, in options);
+        p.Repaint(painter, retained, in options);
+        retained.ClearDamage();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        p.Repaint(painter, retained, in options);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, bytes);
+        Assert.True(retained.Damage.IsEmpty);
+        Assert.Equal(4, painter.PatchedPaints);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void RandomChangesEqualAFullPaint(int seed)
+    {
+        var rng = new Random(seed);
+        // Every kind alone and all of them together: one kind that asks for a full paint must not hide a fault of another.
+        var sets = Kinds.Select(k => (k.Name, k.Markup)).Append(("all", string.Concat(Kinds.Select(k => k.Markup).Where(m => !m.Contains("id=s>")))));
+        int patched = 0;
+        foreach ((string name, string features) in sets)
+        {
+            InteractivePage p = InteractivePage.Create(Markup(features), Options());
+            var painter = new Painter();
+            var retained = new RetainedDisplayList();
+            var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+            p.Repaint(painter, retained, in options);
+            var done = new StringBuilder();
+            for (int step = 0; step < 100; step++)
+            {
+                var before = new RetainedDisplayList();
+                Full(p, before, in options);
+                retained.ClearDamage();
+                var what = new StringBuilder();
+                bool scrolled = false;
+                // Several changes, and several layouts, may come between two paints.
+                for (int n = rng.Next(4); n > 0; n--)
+                {
+                    string[] targets = ["in", "top", "o1", "row2", "row7", "leg", "sel", "list", "range"];
+                    string id = targets[rng.Next(targets.Length)];
+                    Node element = p.Page.Document.GetElementById(id);
+                    int op = rng.Next(10);
+                    what.Append(' ').Append(op).Append(':').Append(id);
+                    switch (op)
+                    {
+                        case 0:
+                            p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = rng.Next(300), Y = rng.Next(300), Time = step });
+                            break;
+                        case 1:
+                            scrolled |= (p.HandleWheel(new WheelInput { X = rng.Next(200), Y = rng.Next(300), DeltaY = rng.Next(-30, 40), Time = step }) & InputOutcome.Scrolled) != 0;
+                            break;
+                        case 2 when !element.IsNull:
+                            p.SetAttribute(element, "class", rng.Next(2) == 0 ? "on r" : "r");
+                            break;
+                        case 3 when !element.IsNull:
+                            p.SetAttribute(element, "style", rng.Next(3) switch { 0 => "background:#cfc", 1 => "height:22px", _ => "" });
+                            break;
+                        case 4 when !element.IsNull && element.LocalName != "option" && id is "in" or "o1" or "row2" or "row7" or "leg" or "top":
+                            p.SetTextContent(element, "text " + rng.Next(1000) + new string('x', rng.Next(20)));
+                            break;
+                        case 5 when id == "range" && !element.IsNull:
+                            p.SetValue(element, rng.Next(100).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                            break;
+                        case 6 when id is "sel" or "list" && !element.IsNull:
+                            p.SetValue(element, rng.Next(2) == 0 ? "one" : "two");
+                            break;
+                        case 7:
+                            p.HandlePointer(new PointerInput { Action = PointerAction.Down, X = rng.Next(150), Y = rng.Next(200), Time = step });
+                            p.HandlePointer(new PointerInput { Action = PointerAction.Up, X = rng.Next(150), Y = rng.Next(200), Time = step });
+                            break;
+                        default:
+                            p.Flush();
+                            break;
+                    }
+
+                    if (rng.Next(2) == 0)
+                    {
+                        p.Flush();
+                    }
+                }
+
+                if (scrolled && rng.Next(2) == 0)
+                {
+                    painter.PatchScroll(retained);
+                }
+
+                done.Append(" |").Append(what);
+                p.Repaint(painter, retained, in options);
+                Equal(p, before.Current, retained, in options, $"{name} step {step}:{what}");
+            }
+
+            patched += painter.PatchedPaints;
+        }
+
+        Assert.True(patched > 200, $"patched {patched}");
+    }
+}
