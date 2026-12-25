@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.
 - Inserting, moving or removing an element that makes no box (a script, a style sheet, anything with `display: none`) no longer lays the page out.
 - Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page.
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.

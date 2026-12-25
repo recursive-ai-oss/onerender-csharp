@@ -540,6 +540,9 @@ public sealed partial class BoxTree
                     _touchedExotic = true;
                 }
 
+                // A box can hold another row than the node had before this change, one an animation gave it: what it was laid out with counts too.
+                layout |= _style[principal] != st.OldStyleOf(node).Index && !ComputedValues.DiffersOnlyInPaint(in st.Styles[new StyleId(_style[principal])], in st.Styles[sid]);
+
                 for (int b = principal; b >= 0; b = _nextPiece[b])
                 {
                     PatchStyle(b, sid, layout);
