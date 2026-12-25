@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
@@ -76,6 +77,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.

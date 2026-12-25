@@ -59,7 +59,8 @@ public class ScrollbarPassReuseTests
 
     private static InteractivePage Build(string html, bool keep)
     {
-        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses, guess = BlockLayoutEngine.GuessViewportBars, paragraphs = InlineLayoutEngine.ReusePreparedParagraphs;
+        bool before = BlockLayoutEngine.KeepMeasuresAcrossPasses, guess = BlockLayoutEngine.GuessViewportBars, paragraphs = InlineLayoutEngine.ReusePreparedParagraphs, passes = BlockLayoutEngine.ReuseAcrossPasses;
+        BlockLayoutEngine.ReuseAcrossPasses = keep;
         BlockLayoutEngine.KeepMeasuresAcrossPasses = keep;
         BlockLayoutEngine.GuessViewportBars = keep;
         InlineLayoutEngine.ReusePreparedParagraphs = keep;
@@ -72,6 +73,7 @@ public class ScrollbarPassReuseTests
             BlockLayoutEngine.KeepMeasuresAcrossPasses = before;
             BlockLayoutEngine.GuessViewportBars = guess;
             InlineLayoutEngine.ReusePreparedParagraphs = paragraphs;
+            BlockLayoutEngine.ReuseAcrossPasses = passes;
         }
     }
 
@@ -189,6 +191,27 @@ public class ScrollbarPassReuseTests
 
     private static InteractivePage Edited(MutableDocument md) =>
         InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 640, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic });
+
+    // More boxes than the records of the layout before have room for: the rows that did not change are still taken from it.
+    [Fact]
+    public void APageThatGrowsKeepsWhatItLaidOut()
+    {
+        var html = new StringBuilder(Head);
+        for (int i = 0; i < 200; i++)
+        {
+            html.Append("<div class=row><span>row</span><span>of text</span></div>");
+        }
+
+        MutableDocument md = MutableDocument.Parse(html.ToString());
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 640, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic };
+        InteractivePage page = InteractivePage.Create(md, options);
+        MutableNode added = md.CreateElement("div");
+        added.SetInnerHtml(string.Concat(Enumerable.Repeat("<div class=row><span>new</span></div>", 300)));
+        md.Root.QuerySelector("body").AppendChild(added);
+        page.Flush();
+        Assert.True(page.Page.Updater!.ReusedSubtrees >= 200);
+        StructuralEditEqualityTests.AssertSameAsFresh(page, md, "after rows arrived", options);
+    }
 
     // Pages large enough for the first layout to assume the viewport's scrollbar: one that fits the viewport, one a little over it, one far
     // over it, and one whose length is all inside a scroller of the viewport's height.

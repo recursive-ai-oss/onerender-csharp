@@ -98,7 +98,7 @@ public sealed partial class BlockLayoutEngine
     private void BeginReuse(BoxTree boxes, in LayoutInput input, FragmentTree output)
     {
         bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
-            && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version && _m.Length >= boxes.Count;
+            && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version;
         _memoValid = false;
         if (_scratch is null || !ReferenceEquals(_scratch.Boxes, boxes))
         {
@@ -106,10 +106,12 @@ public sealed partial class BlockLayoutEngine
             same = false;
         }
 
+        // Box indices hold within an epoch, so the records of the boxes there were stay as more are added. Not where a box inside the page
+        // has a scroll bar: what was measured around one is not all dropped when it goes, and starting over is what clears it.
         if (_m.Length < boxes.Count)
         {
-            _m = new MemoEntry[boxes.Count + (boxes.Count / 8) + 16];
-            same = false;
+            Array.Resize(ref _m, boxes.Count + (boxes.Count / 8) + 16);
+            same &= !boxes.HasBoxBars;
         }
 
         if (++_gen == int.MaxValue)
@@ -126,7 +128,11 @@ public sealed partial class BlockLayoutEngine
             // What the boxes that changed laid out to is no longer described by their records.
             for (int i = 0; i < boxes.DirtyCount; i++)
             {
-                _m[boxes.DirtyAt(i)].Valid = false;
+                ref MemoEntry dirty = ref _m[boxes.DirtyAt(i)];
+                if (_passGen == 0 || dirty.Gen != _passGen)
+                {
+                    dirty.Valid = false;
+                }
             }
         }
         else
@@ -207,11 +213,13 @@ public sealed partial class BlockLayoutEngine
     // The intrinsic sizes of a box depend on its subtree only, so those of clean boxes stay valid between layouts.
     private void PrepareIntrinsicCacheForReuse(int boxCount)
     {
-        if (!_reuse || _minContent.Length < boxCount)
+        if (!_reuse)
         {
             PrepareIntrinsicCache(boxCount);
             return;
         }
+
+        GrowIntrinsicCache(boxCount);
 
         for (int i = 0; i < _boxes.DirtyCount; i++)
         {
@@ -232,6 +240,42 @@ public sealed partial class BlockLayoutEngine
         }
 
         _isp = 0;
+    }
+
+    // Off only for the test that compares the two.
+    internal static bool ReuseAcrossPasses { get; set; } = true;
+
+    // In a later scrollbar pass, the generation of the pass before it: its records describe the boxes as they are now. 0 otherwise.
+    private int _passGen;
+
+    // A box that changed is laid out again, unless the pass before this one has just done that.
+    private bool IsStale(int box) => _boxes.IsDirty(box) && (_passGen == 0 || _m[box].Gen != _passGen);
+
+    // The records and content sizes that hold a box whose scroll bars changed in the pass just made: its own and those of the boxes
+    // around it.
+    private void DropRecordsAroundChangedBars(BoxTree boxes)
+    {
+        _passGen = _gen;
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            int touched = _sbTouched[i];
+            if (boxes.BarsOf(touched) == _sbStart[touched])
+            {
+                continue;
+            }
+
+            for (int b = touched; b >= 0; b = boxes.ParentOf(b))
+            {
+                _m[b].Valid = false;
+                _minContent[b] = double.NaN;
+                _maxContent[b] = double.NaN;
+                if (b < _minInner.Length)
+                {
+                    _minInner[b] = double.NaN;
+                    _maxInner[b] = double.NaN;
+                }
+            }
+        }
     }
 
     private bool MemoEligible(Box c, in Frame nf)
@@ -328,7 +372,7 @@ public sealed partial class BlockLayoutEngine
         f.MemoKey = key;
         // A trial layout is undone, so there is nothing to record.
         f.MemoRec = _trialNesting == 0;
-        if (_prevTree is null || _boxes.IsDirty(c.Index))
+        if (_prevTree is null || IsStale(c.Index))
         {
             return false;
         }
@@ -358,7 +402,7 @@ public sealed partial class BlockLayoutEngine
 
         f.MemoKey = KeyOf(in f);
         f.MemoRec = _trialNesting == 0;
-        if (_prevTree is null || _boxes.IsDirty(c.Index))
+        if (_prevTree is null || IsStale(c.Index))
         {
             return false;
         }
