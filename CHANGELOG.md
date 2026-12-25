@@ -9,6 +9,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 4,000,000 layout fragments (`docs/untrusted-input.md`).
+- A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
 
 ## [1.13.0] - 2026-12-25
 

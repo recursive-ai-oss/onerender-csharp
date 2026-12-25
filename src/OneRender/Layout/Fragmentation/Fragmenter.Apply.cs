@@ -793,7 +793,7 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderFixedContainingBlock(pi))
+            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind is BoxKind.Container or BoxKind.Replaced && !UnderFixedContainingBlock(pi))
             {
                 PlaceFixed(pi, c, r, cTop);
                 return;
