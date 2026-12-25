@@ -113,7 +113,7 @@ public sealed partial class InteractivePage
             if (!DisableInPlaceRestyle && before.TryFontsArrived(new StyleSource(CurrentView()), families, version, _motionNow = Math.Max(_motionNow, _lastTime), cancellationToken))
             {
                 _generation++;
-                _hits.Rebuild();
+                _hits.Invalidate();
                 SettleContainers(cancellationToken);
                 return outcome | InputOutcome.Relaid | ClampScrollPositions();
             }

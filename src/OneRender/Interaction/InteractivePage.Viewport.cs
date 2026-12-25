@@ -137,7 +137,7 @@ public sealed partial class InteractivePage
 
             if (!DisableInPlaceRestyle && _page.TryResize(options, source, sameCascade, _motionNow, cancellationToken))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {

@@ -724,7 +724,7 @@ public sealed partial class InteractivePage
             }
             else
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
 
             LastMutationRebuildReason = null;
