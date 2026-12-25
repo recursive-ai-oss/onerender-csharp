@@ -189,7 +189,6 @@ public sealed partial class InteractivePage
             }
 
             outcome |= Rebuild(cancellationToken);
-            _page.Scroll.Remap(before.Styled, _page.Styled);
             return outcome;
         }
         finally

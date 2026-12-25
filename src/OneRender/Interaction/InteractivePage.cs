@@ -680,14 +680,7 @@ public sealed partial class InteractivePage : IDisposable
         }
         else
         {
-            HtmlPage before = _page;
             _page = Rebuilt(_page, _live is not null ? CurrentView() : styles.ToSnapshot(), edit ? "edit" : "state change", ct);
-            if (edit)
-            {
-                // Scroll positions follow their elements into the new tree.
-                _page.Scroll.Remap(before.Styled, _page.Styled);
-            }
-
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
             CarryPartFocusRing();
@@ -713,9 +706,7 @@ public sealed partial class InteractivePage : IDisposable
         }
         else
         {
-            HtmlPage before = _page;
             _page = Rebuilt(_page, CurrentView(), "text change", ct);
-            _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }

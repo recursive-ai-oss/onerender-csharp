@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using OneRender.Style;
+using RecursiveAI.OneHtml;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -199,6 +200,9 @@ public sealed class ScrollState
     /// <summary>Counts every position that was set, so a reader can tell whether anything moved since it last looked.</summary>
     internal int Version { get; private set; }
 
+    /// <summary>Whether an element was ever given a position.</summary>
+    internal bool Used { get; private set; }
+
     /// <summary>The requested horizontal viewport offset in px; 0 initially.</summary>
     public double ViewportX { get; private set; }
 
@@ -242,18 +246,24 @@ public sealed class ScrollState
             Array.Resize(ref _gen, size);
         }
 
+        Used = true;
         _x[node] = double.IsNaN(x) ? 0 : x;
         _y[node] = double.IsNaN(y) ? 0 : y;
         _gen[node] = box.Tree.Styled.GenerationOf(node) + 1;
     }
 
-    // Takes the positions set on an element and its descendants before they are built again, so that <see cref="Restore"/> can
-    // give them to the new nodes of the same elements. Costs nothing on a page that has scrolled no element.
-    internal void Hold(StyledTree tree, int root, List<(int Source, double X, double Y)> held)
+    // An element keeps its scroll position for as long as it stays where it is in the document, also while it has no box (CSSOM View: an
+    // element without a box reports 0, and browsers give it its position back with its next box). The arrays above are by styled node, so
+    // a position whose element has no node waits here, by the element's index in the document.
+    private List<(int Source, double X, double Y)>? _parked;
+
+    // Takes the positions set on an element and its descendants before their styled nodes are removed; <see cref="Unpark"/> gives them to
+    // the nodes made for the same elements. Costs nothing on a page that has scrolled no element.
+    internal void Park(StyledTree tree, int root)
     {
         for (int i = 0; i < _gen.Length; i++)
         {
-            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || i >= tree.Capacity || tree.IsFreeSlot(i) || tree.GenerationOf(i) + 1 != _gen[i])
+            if (!IsScrolled(tree, i))
             {
                 continue;
             }
@@ -267,18 +277,110 @@ public sealed class ScrollState
             int source = tree.SourceIndexOf(i);
             if (up == root && source >= 0)
             {
-                held.Add((source, _x[i], _y[i]));
+                (_parked ??= []).Add((source, _x[i], _y[i]));
+                // The node goes: its entry must not be found again while the slot is not yet reused.
+                _gen[i] = 0;
             }
         }
     }
 
-    internal void Restore(StyledTree tree, List<(int Source, double X, double Y)> held)
+    // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
+    // move to the nodes made from the same source elements.
+    internal void Remap(StyledTree before, StyledTree after)
     {
-        foreach ((int source, double x, double y) in held)
+        for (int i = 0; i < _gen.Length; i++)
         {
-            StyledNode node = tree.FindBySource(source);
-            if (node.IsNull)
+            if (IsScrolled(before, i) && before.SourceIndexOf(i) is var source and >= 0 && IsAttached(before, i))
             {
+                (_parked ??= []).Add((source, _x[i], _y[i]));
+            }
+        }
+
+        Array.Clear(_x);
+        Array.Clear(_y);
+        Array.Clear(_gen);
+        Unpark(after);
+    }
+
+    // Drops the positions of the elements in <paramref name="left"/>, by their source numbers in the tree. True when a box showed one.
+    internal bool Forget(StyledTree tree, HashSet<int>? left)
+    {
+        if (left is null)
+        {
+            return false;
+        }
+
+        bool shown = false;
+        for (int i = 0; i < _gen.Length; i++)
+        {
+            if (IsScrolled(tree, i) && left.Contains(tree.SourceIndexOf(i)))
+            {
+                _gen[i] = 0;
+                shown = true;
+            }
+        }
+
+        _parked?.RemoveAll(p => left.Contains(p.Source));
+        if (shown)
+        {
+            Version++;
+        }
+
+        return shown;
+    }
+
+    // The document's nodes were numbered anew: what waits for a node, and what is kept by element beside the positions, follows.
+    internal void Renumber(ReadOnlySpan<int> oldToNew, HashSet<int>? left)
+    {
+        if (_parked is not null)
+        {
+            int kept = 0;
+            for (int i = 0; i < _parked.Count; i++)
+            {
+                (int source, double x, double y) = _parked[i];
+                if (source < oldToNew.Length && oldToNew[source] >= 0 && left?.Contains(source) != true)
+                {
+                    _parked[kept++] = (oldToNew[source], x, y);
+                }
+            }
+
+            _parked.RemoveRange(kept, _parked.Count - kept);
+        }
+
+        Columns.Renumber(oldToNew);
+    }
+
+    private bool IsScrolled(StyledTree tree, int i) =>
+        _gen[i] != 0 && (_x[i] != 0 || _y[i] != 0) && i < tree.Capacity && !tree.IsFreeSlot(i) && tree.GenerationOf(i) + 1 == _gen[i];
+
+    // Whether a node is still in the tree: one that was removed keeps its slot, and its source, until it is reclaimed.
+    private static bool IsAttached(StyledTree tree, int i)
+    {
+        while (i > 0)
+        {
+            i = tree.ParentOf(i);
+        }
+
+        return i == 0;
+    }
+
+    // Gives waiting positions to the elements that have a styled node again. A node that has a position of its own keeps it.
+    internal void Unpark(StyledTree tree)
+    {
+        if (_parked is null)
+        {
+            return;
+        }
+
+        int kept = 0;
+        for (int i = 0; i < _parked.Count; i++)
+        {
+            (int source, double x, double y) = _parked[i];
+            StyledNode node = tree.FindBySource(source);
+            // A removed node answers for its element until its slot is reclaimed.
+            if (node.IsNull || !IsAttached(tree, node.Index))
+            {
+                _parked[kept++] = (source, x, y);
                 continue;
             }
 
@@ -290,40 +392,16 @@ public sealed class ScrollState
                 Array.Resize(ref _gen, size);
             }
 
-            Version++;
-            _x[node.Index] = x;
-            _y[node.Index] = y;
-            _gen[node.Index] = tree.GenerationOf(node.Index) + 1;
-        }
-    }
-
-    // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
-    // move to the nodes made from the same source elements. Containers whose source element is gone are forgotten.
-    internal void Remap(StyledTree before, StyledTree after)
-    {
-        double[] x = new double[Math.Max(16, after.Capacity)];
-        double[] y = new double[x.Length];
-        int[] gen = new int[x.Length];
-        for (int i = 0; i < _gen.Length; i++)
-        {
-            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || i >= before.Capacity || before.IsFreeSlot(i) || before.GenerationOf(i) + 1 != _gen[i])
+            if (_gen[node.Index] != tree.GenerationOf(node.Index) + 1)
             {
-                continue;
-            }
-
-            int source = before.SourceIndexOf(i);
-            StyledNode moved = source < 0 ? default : after.FindBySource(source);
-            if (!moved.IsNull)
-            {
-                x[moved.Index] = _x[i];
-                y[moved.Index] = _y[i];
-                gen[moved.Index] = after.GenerationOf(moved.Index) + 1;
+                Version++;
+                _x[node.Index] = x;
+                _y[node.Index] = y;
+                _gen[node.Index] = tree.GenerationOf(node.Index) + 1;
             }
         }
 
-        _x = x;
-        _y = y;
-        _gen = gen;
+        _parked.RemoveRange(kept, _parked.Count - kept);
     }
 
     // After a layout changed the scrollable areas (a resize): every stored position is written back clamped to the area it can reach, so
@@ -352,7 +430,8 @@ public sealed class ScrollState
             }
 
             Box box = boxes.PrincipalBox(styled.Make(i));
-            if (box.IsNull)
+            // A box that is not laid out keeps its position for when it is.
+            if (box.IsNull || fragments.FragmentOf(box).IsNull)
             {
                 continue;
             }
@@ -427,6 +506,7 @@ public sealed class ScrollState
         source._x.CopyTo(_x, 0);
         source._y.CopyTo(_y, 0);
         source._gen.CopyTo(_gen, 0);
+        _parked = null;
         ViewportX = source.ViewportX;
         ViewportY = source.ViewportY;
         Version++;
@@ -438,6 +518,7 @@ public sealed class ScrollState
         Array.Clear(_x);
         Array.Clear(_y);
         Array.Clear(_gen);
+        _parked = null;
         ViewportX = ViewportY = 0;
     }
 
@@ -528,4 +609,29 @@ internal sealed class ColumnMarkerState
     internal Dictionary<int, int> Current { get; } = [];
 
     internal int CurrentOf(int owner) => Current.TryGetValue(owner, out int c) ? c : 0;
+
+    // Both tables are by the container's index in the document, which changes when its nodes are numbered anew.
+    internal void Renumber(ReadOnlySpan<int> oldToNew)
+    {
+        Renumber(Counts, oldToNew);
+        Renumber(Current, oldToNew);
+    }
+
+    private static void Renumber(Dictionary<int, int> map, ReadOnlySpan<int> oldToNew)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        var old = new List<KeyValuePair<int, int>>(map);
+        map.Clear();
+        foreach ((int source, int value) in old)
+        {
+            if (source < oldToNew.Length && oldToNew[source] >= 0)
+            {
+                map[oldToNew[source]] = value;
+            }
+        }
+    }
 }

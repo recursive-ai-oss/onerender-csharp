@@ -185,7 +185,11 @@ internal sealed partial class Fragmenter
     // tall box makes earn nothing, so a few bytes cannot buy copies; a long report earns as many as its headers need.
     internal const int RepeatedFragments = 200_000;
     internal const int RepeatedFragmentsPerPage = 4_000;
-    internal const int MaxRepeatedFragments = 4_000_000;
+    internal const int MaxRepeatedFragments = 2_000_000;
+
+    // What each copy counts beyond its fragments: a fixed box is painted as a layer of its own, so thousands of tiny ones cost
+    // several times their fragments.
+    internal const int RepeatedBoxCost = 5;
 
     private FragmentTree _t = null!;
     private BoxTree _boxes = null!;
