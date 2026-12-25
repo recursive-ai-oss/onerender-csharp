@@ -155,6 +155,7 @@ public sealed partial class BoxTree
         _dirtyCount = 0;
         _ownCount = 0;
         _ownOverflow = false;
+        ReachLost = false;
         ForgetStructural();
         BlockMarginReleased = false;
     }
@@ -640,6 +641,18 @@ public sealed partial class BoxTree
         RefreshAnonymousBelow(box, layout);
     }
 
+    /// <summary>
+    /// True when, since the last layout, something that reached outside a box stopped doing so. What the boxes around it could scroll to
+    /// still counts where it was, so none of them may be laid out alone.
+    /// </summary>
+    internal bool ReachLost { get; private set; }
+
+    private void NoteHazard(int box, byte hazard)
+    {
+        ReachLost |= (_hazard[box] & ~hazard & (HazardLooseAbsolute | HazardLoose | HazardFloat)) != 0;
+        _hazard[box] = hazard;
+    }
+
     private void UpdateHazard(int box)
     {
         for (int b = box; b >= 0; b = _parent[b])
@@ -650,7 +663,7 @@ public sealed partial class BoxTree
                 return;
             }
 
-            _hazard[b] = h;
+            NoteHazard(b, h);
         }
     }
 
