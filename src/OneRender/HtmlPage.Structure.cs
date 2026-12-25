@@ -991,7 +991,11 @@ public sealed partial class HtmlPage
             }
 
             var kind = (StyledNodeKind)st.KindOf(i);
-            if (st.SourceIndexOf(i) < 0 || (kind != StyledNodeKind.Text && (kind != StyledNodeKind.Element || st.Styles[st.StyleOf(i)].Control != ControlKind.None)))
+            // Text takes its parent's style and is computed again when that changes. Only a placeholder, the second text of its control, has
+            // a rule of its own. (A text node has no source index here, like the parts the engine adds.)
+            if (kind == StyledNodeKind.Text
+                ? st.IsPlaceholderNode(st.ParentOf(i), i, st.StyleOf(st.ParentOf(i)))
+                : st.SourceIndexOf(i) < 0 || kind != StyledNodeKind.Element || st.Styles[st.StyleOf(i)].Control != ControlKind.None)
             {
                 st.MarkStyleDirty(i);
             }

@@ -72,6 +72,11 @@ public sealed partial class BlockLayoutEngine
             return Refuse("the layout before it is not the one this change continues");
         }
 
+        if (boxes.ReachLost)
+        {
+            return Refuse("something no longer reaches outside its box");
+        }
+
         if ((boxes.HazardOf(0) & BoxTree.HazardColumns) != 0)
         {
             return Refuse("the page has columns");
