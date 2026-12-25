@@ -48,6 +48,9 @@ public sealed partial class BlockLayoutEngine
         public double RatioH;
         public double FirstBaseline;
         public double InflowEnd;
+        public double InflowEndX;
+        public double InflowStartX;
+        public double InflowStartY;
         public double OvL;
         public double OvT;
         public double OvR;
@@ -534,6 +537,9 @@ public sealed partial class BlockLayoutEngine
         f.RatioH = e.RatioH;
         f.FirstBaseline = e.FirstBaseline;
         f.InflowEnd = e.InflowEnd;
+        f.InflowEndX = e.InflowEndX;
+        f.InflowStartX = e.InflowStartX;
+        f.InflowStartY = e.InflowStartY;
         f.OvL = e.OvL;
         f.OvT = e.OvT;
         f.OvR = e.OvR;
@@ -578,13 +584,16 @@ public sealed partial class BlockLayoutEngine
             RatioH = t.RatioH,
             FirstBaseline = t.FirstBaseline,
             InflowEnd = t.InflowEnd,
+            InflowEndX = t.InflowEndX,
+            InflowStartX = t.InflowStartX,
+            InflowStartY = t.InflowStartY,
             OvL = t.OvL,
             OvT = t.OvT,
             OvR = t.OvR,
             OvB = t.OvB,
             Pos = _pos,
             Neg = _neg,
-            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild)),
+            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
         };
         MemoPut(t.Box, in e);
         _stores++;
