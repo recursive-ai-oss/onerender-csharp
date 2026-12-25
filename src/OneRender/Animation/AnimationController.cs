@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using RecursiveAI.OneHtml;
 using OneRender.Style;
 using OneRender.Tree;
@@ -601,6 +602,15 @@ internal sealed partial class AnimationController : IStyleHolder
             _effects[key] = e;
         }
 
+        RecalcEffects(tree, i, e, previous, useOld, oldStyle, shownRow, wantsTransitions, now);
+    }
+
+    // Apart from RecalcNode: a method clears its large value locals on entry, and most elements a change names or adds have no effect to
+    // bring up to date, so they must not pay for two computed styles.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RecalcEffects(StyledTree tree, int i, ElementEffects e, StyledTree? previous, bool useOld, StyleId oldStyle, bool shownRow, bool wantsTransitions, double now)
+    {
+        ref readonly ComputedValues after = ref shownRow ? ref e.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         e.Stamp = _stamp;
         e.NodeIndex = i;
         bool hadRow = e.HasRow && _sameTable;
@@ -657,28 +667,15 @@ internal sealed partial class AnimationController : IStyleHolder
     // comparison (a restyle names many elements whose values stayed, and "transition: all" covers every property).
     private static bool NothingCanTransition(StyledTree tree, int i, StyledTree? previous, bool useOld, StyleId oldStyle, in ComputedValues after)
     {
-        ComputedValues before;
-        IReadOnlyDictionary<string, string>? beforeCustom;
-        if (previous is not null)
-        {
-            int prevNode = MapNode(tree, previous, i);
-            if (prevNode < 0)
-            {
-                return true;
-            }
-
-            before = previous.Styles[previous.StyleOf(prevNode)];
-            beforeCustom = previous.CustomOf(prevNode);
-        }
-        else if (useOld)
-        {
-            before = tree.Styles[oldStyle];
-            beforeCustom = tree.OldCustomOf(i);
-        }
-        else
+        // By reference: an added node has no before-change style, and must not pay for clearing a place to copy one into.
+        int prevNode = previous is null ? -1 : MapNode(tree, previous, i);
+        if (prevNode < 0 && (previous is not null || !useOld))
         {
             return true;
         }
+
+        IReadOnlyDictionary<string, string>? beforeCustom = prevNode >= 0 ? previous!.CustomOf(prevNode) : tree.OldCustomOf(i);
+        ref readonly ComputedValues before = ref prevNode >= 0 ? ref previous!.Styles[previous.StyleOf(prevNode)] : ref tree.Styles[oldStyle];
 
         // CSS Transitions 1 section 3: with no box before there is no before-change style, and equal styles give equal values.
         return before.Display.IsNone || (ReferenceEquals(beforeCustom, tree.CustomOf(i)) && ComputedValues.ValueEquals(in before, in after));
