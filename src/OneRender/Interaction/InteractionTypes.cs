@@ -324,6 +324,21 @@ public readonly struct KeyInput
     /// <summary>The modifier keys held.</summary>
     public KeyModifiers Modifiers { get; init; }
 
+    /// <summary>
+    /// The Latin letter, <c>a</c> to <c>z</c> in either case, that the keyboard layout gives this key for shortcuts, for a layout whose
+    /// <see cref="Key"/> is not Latin (Ctrl+C on a Russian keyboard reports <c>с</c>). Editing shortcuts match it when it is set and
+    /// <see cref="Key"/> otherwise, and <c>keyCode</c> is its upper case; when it is not set, <see cref="Key"/> alone settles <c>keyCode</c>
+    /// for letters, digits and unshifted punctuation, with <see cref="Code"/> for the rest. <c>key</c>, <c>code</c> and the events are
+    /// unchanged, and it is no shortcut with Alt or AltGr held. Default <c>'\0'</c>, not set; any other character is ignored.
+    /// </summary>
+    public char ShortcutLetter { get; init; }
+
+    private static readonly string[] LatinLetters = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"];
+
+    // What an editing shortcut matches: the layout's Latin letter where the host gives one, else the key.
+    internal string ShortcutKey =>
+        char.IsAsciiLetter(ShortcutLetter) && (Modifiers & KeyModifiers.Alt) == 0 ? LatinLetters[(ShortcutLetter | 0x20) - 'a'] : Key ?? string.Empty;
+
     /// <summary>True during IME composition.</summary>
     public bool IsComposing { get; init; }
 

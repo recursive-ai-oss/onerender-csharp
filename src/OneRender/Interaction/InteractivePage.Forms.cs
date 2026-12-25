@@ -1639,7 +1639,7 @@ public sealed partial class InteractivePage
 
     // Keys on a focused select (HTML §4.10.7, and what Chrome does): arrows change the choice of a closed drop-down, Space and Alt+Down
     // open it; in the open list arrows move the highlight, Enter and Space choose it and Escape closes the list.
-    private bool TrySelectKey(string key, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
+    private bool TrySelectKey(string key, string shortcutKey, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
         Node select = _focused;
@@ -1653,7 +1653,7 @@ public sealed partial class InteractivePage
         bool command = (mods & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (command || (mods & KeyModifiers.Alt) != 0 && !alt)
         {
-            if (command && key is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
+            if (command && shortcutKey is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
             {
                 outcome = RangeSelect(select, 0, OptionCount(select) - 1, false, ct);
                 return true;

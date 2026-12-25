@@ -481,7 +481,8 @@ public sealed partial class InteractivePage
 
         if (ctrl && !alt)
         {
-            switch (key.ToLowerInvariant())
+            string shortcut = input.ShortcutKey;
+            switch (shortcut.ToLowerInvariant())
             {
                 case "a":
                     outcome = SelectAllInHost(c);
@@ -496,7 +497,7 @@ public sealed partial class InteractivePage
                     outcome = HostPaste(t, ct);
                     return true;
                 case "b" or "i" or "u" when !shift:
-                    TryFormatKey(key, out TextFormat format);
+                    TryFormatKey(shortcut, out TextFormat format);
                     outcome = HostFormatEdit(format, t, ct);
                     return true;
                 case "z":
