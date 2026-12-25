@@ -19,6 +19,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.
 - Removing or adding a row of a long list beside an empty row lays the margins at the list's edge out as a fresh page does.
 - Touch: a finger that scrolls a page no longer focuses the link, button or field it started on. Focus, `blur`, caret placement and `:focus` change with a tap, when the tap's `mousedown` fires, as in browsers, and not when the page cancels it. A tap on a slider sets its value without focusing it.
 - A hidden inline `<svg>` with nothing visible inside it no longer puts an item into the display list, so a host no longer finds something lying over what is behind it.
