@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.NextAnimationFrameTime` says when the next frame is needed because of animations: now, at a later time, or not until the page changes. An animation nobody can see (hidden, fully transparent, without a box, on an empty box, outside the viewport or a clipping box) no longer needs every frame.
+
 ### Changed
 
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.

@@ -100,6 +100,9 @@ public sealed partial class LayoutQueries
         return true;
     }
 
+    // The same for a whole page, for callers in the page; `rect` is in viewport coordinates.
+    internal bool ApplyAncestorClips(int fragment, ref Rect rect) => ApplyClips(fragment, -1, default, ref rect, out _);
+
     // Narrows `rect` by every clipping ancestor of the fragment up to `stop` (an ancestor fragment, or -1 for the whole page). Returns false
     // when nothing is left. `reachedStop` says whether `stop` was met on the containing block chain.
     private bool ApplyClips(int fragment, int stop, in IntersectionMargin scrollMargin, ref Rect rect, out bool reachedStop)

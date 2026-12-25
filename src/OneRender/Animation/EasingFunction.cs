@@ -103,8 +103,29 @@ internal sealed class EasingFunction : IEquatable<EasingFunction>
     /// <summary><c>step-end</c>: steps(1, jump-end).</summary>
     public static EasingFunction StepEnd { get; } = new("steps(1)", 1, StepPosition.JumpEnd);
 
+    /// <summary>Whether the output stays between 0 and 1, so that a value interpolated with it stays between its ends.</summary>
+    public bool StaysWithinEnds => Kind switch
+    {
+        EasingKind.CubicBezier => _y1 is >= 0 and <= 1 && _y2 is >= 0 and <= 1,
+        EasingKind.Linear => LinearStaysWithinEnds(),
+        _ => true,
+    };
+
     /// <summary>The family.</summary>
     public EasingKind Kind { get; }
+
+    private bool LinearStaysWithinEnds()
+    {
+        foreach (double output in _outputs)
+        {
+            if (output is < 0 or > 1)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>The canonical text: the computed-value serialization (CSS Easing 1 §2.5 and CSS Transitions 1 §2.2).</summary>
     public string Text { get; }

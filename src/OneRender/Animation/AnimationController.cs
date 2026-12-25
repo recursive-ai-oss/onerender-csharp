@@ -882,6 +882,11 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         SortEvents();
+        if (frame)
+        {
+            _notesAtFrame = _noteSequence;
+        }
+
         return level;
     }
 
