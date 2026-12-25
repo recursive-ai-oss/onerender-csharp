@@ -48,10 +48,11 @@ public sealed partial class Painter
     private const byte JScroller = 32;
 
     // Something in this fragment's subtree is painted from other fragments of it (the ellipsis of a line, column and gap rules, collapsed borders and
-    // backgrounds under table cells, a sticky box, a select or a range from their parts): a change anywhere inside paints the page again, one outside does not.
+    // backgrounds under table cells, a sticky box, a select or a range from their parts): a change anywhere inside paints the page again, as does moving such
+    // a box; one outside does not.
     private const byte JWhole = 64;
 
-    // The list holds such fragments, so the paths that add, drop or move items by structure stay out; a sticky box moves with layout around it.
+    // The list holds such fragments, so the changes are checked against them; a sticky box moves with layout around it.
     private bool _hasWhole;
     private bool _hasSticky;
     private bool _prepassWhole;
@@ -282,16 +283,15 @@ public sealed partial class Painter
     {
         LastPatchDecline = 0;
         // Fragments added and removed, with the two trees paired by the layout, are followed too (Painter.Structural.cs).
-        // A frame's items are found by the fragment that shows it, so a patch that renumbers fragments is not for a page with frames.
-        bool mapped = !_hasWhole && _painted.Count == 0 && layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
+        bool mapped = layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
             || (layoutRan && !mapped && (delta is null || !delta.Aligned))
-            || (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta!.ShiftCount > 0))))
+            || (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules)))
         {
             LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (!mapped && fragments.Count != _journalCount ? 8 : 0)
                 + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0)
-                + (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta?.ShiftCount > 0)) ? 64 : 0);
+                + (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules) ? 64 : 0);
             return false;
         }
 
@@ -1170,7 +1170,7 @@ public sealed partial class Painter
                 continue;
             }
 
-            if (list < 0 || ListKeyOf(g, false) != list || (_flags[g] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 || !PlainJ((byte)(_jflags[g] & ~JOutline)))
+            if (list < 0 || ListKeyOf(g, false) != list || (_flags[g] & (FlagAtomic | FlagScroller | FlagSticky | FlagAnchor)) != 0 || !PlainJ((byte)(_jflags[g] & ~(JOutline | JWhole))))
             {
                 return true;
             }
@@ -1254,7 +1254,8 @@ public sealed partial class Painter
                 {
                     if (sameListOrdered && _phaseOf[f] == phase)
                     {
-                        _spanStart[f] = f < x ? j : j + d;
+                        // Fragments keep their slots when others come and go, so only the tree tells which comes first.
+                        _spanStart[f] = PrecedesInTree(f, x) ? j : j + d;
                     }
                     else
                     {

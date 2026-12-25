@@ -134,7 +134,7 @@ public sealed partial class Painter
     private bool MoveFragment(int f, float fdy, DamageRegion damage)
     {
         bool scroller = (_jflags[f] & JScroller) != 0;
-        if ((_jflags[f] & (scroller ? JSpecial | JBelow | JDecoration | JOutline : JUnpatchable | JSpecial | JBelow | JDecoration | JOutline)) != 0
+        if ((_jflags[f] & (scroller ? JSpecial | JBelow | JDecoration | JOutline | JWhole : JUnpatchable | JSpecial | JBelow | JDecoration | JOutline | JWhole)) != 0
             || (_flags[f] & ((scroller ? 0 : FlagScroller) | FlagSticky | FlagAnchor)) != 0 || _contentLater[f] || _bordersLater[f] || _hid[f] != 0)
         {
             LastMoveRefusal = $"fragment {f} jflags {_jflags[f]} flags {_flags[f]} later {_contentLater[f]}/{_bordersLater[f]} hid {_hid[f]}";
