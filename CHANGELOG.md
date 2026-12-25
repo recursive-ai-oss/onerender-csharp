@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-25
+
+### Fixed
+
+- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 4,000,000 layout fragments (`docs/untrusted-input.md`).
+
 ## [1.13.0] - 2026-12-25
 
 ### Added
@@ -50,7 +56,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
 - A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
 - An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
-- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low. At the end of a table cell, and of a body with a border or padding, only paragraphs and preformatted blocks lose their bottom margin; headings and lists keep theirs.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.

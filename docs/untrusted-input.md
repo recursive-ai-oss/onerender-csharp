@@ -56,7 +56,7 @@ before queries. A token given to an update of a page already shown does not inte
 | Generated text (`::before`, `::after`, `::marker`) | 4,194,304 characters (`TreeLimits.MaxGeneratedTextLength`) | further generated text is left out, with a `LimitExceeded` diagnostic |
 | PDF pages | `MaxPages`, at most 100,000 | `PdfRenderException` |
 | Font size | 10,000 px | larger sizes are used as 10,000 px |
-| Copies of fixed boxes on later pages | 200,000 layout fragments a document (a header of 200 on 1,000 pages) | later pages lack some fixed boxes, with a `LimitExceeded` diagnostic |
+| Copies of fixed boxes on later pages | layout fragments a document: 200,000, plus 4,000 for each page on which content of the document's own starts (not the fixed boxes, and not the later pages of one tall box), at most 4,000,000 (a header of 2,000 on 2,000 pages, or of 100 on 40,000) | later pages lack some fixed boxes, with a `LimitExceeded` diagnostic |
 | Layers when drawing to pixels | 32 nested groups, filters and masks; 2^27 px of layers at once | the effect is not applied, with a `LimitExceeded` diagnostic |
 | Dashes or dots round one box | 100,000 when drawing to pixels | the border is drawn solid, with a `LimitExceeded` diagnostic |
 | One SVG document | 8,388,608 characters | not drawn, with a `LimitExceeded` diagnostic |
