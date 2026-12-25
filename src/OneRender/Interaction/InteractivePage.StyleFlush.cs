@@ -34,7 +34,14 @@ public sealed partial class InteractivePage
         public required WorkingSnapshot PageSnapshot;
         public required DocumentStyles PageView;
         public required LiveDocumentStyles? PageLive;
+
+        // Whether these styles were given out for one element without the layout the containers elsewhere call for: the styles of
+        // the elements inside those still answer for the sizes of the last layout.
+        public bool LeftContainers;
     }
+
+    // The element the style-only flush in progress is asked about; null when every element's style is asked for.
+    private MutableNode _askedStyleOf;
 
     private StyleStep? _styleStep;
 
@@ -68,6 +75,42 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public DocumentStyles FlushStyles(CancellationToken cancellationToken = default)
     {
+        _askedStyleOf = default;
+        return FlushStylesCore(cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="FlushStyles(CancellationToken)"/> for a caller that reads the style of one element, such as <c>getComputedStyle</c>. It lays out
+    /// only when that style can depend on layout: when the element or an ancestor of it in the flat tree is a query container (CSS Conditional 5
+    /// sections 5 and 6), however many containers the page has elsewhere.
+    /// </summary>
+    /// <param name="element">The element, or a text or other node whose parent element is meant; a node outside the document depends on nothing.</param>
+    /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
+    /// <returns>The styles. Read those of <paramref name="element"/>, its ancestors and their pseudo-elements: the styles of elements inside other
+    /// query containers may still answer for the sizes of the last layout.</returns>
+    /// <exception cref="ArgumentException"><paramref name="element"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public DocumentStyles FlushStylesFor(MutableNode element, CancellationToken cancellationToken = default)
+    {
+        if (element.IsNull)
+        {
+            throw new ArgumentException("The element is null.", nameof(element));
+        }
+
+        _askedStyleOf = element;
+        try
+        {
+            return FlushStylesCore(cancellationToken);
+        }
+        finally
+        {
+            _askedStyleOf = default;
+        }
+    }
+
+    private DocumentStyles FlushStylesCore(CancellationToken cancellationToken)
+    {
         if (_mutable is null)
         {
             throw new InvalidOperationException("The page follows no mutable document.");
@@ -95,7 +138,7 @@ public sealed partial class InteractivePage
         if (!md.HasPendingChanges)
         {
             StyleStep? step = PendingStep();
-            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To))
+            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To) && !(step.LeftContainers && StylesNeedLayout(step)))
             {
                 return step.Styles;
             }
@@ -204,6 +247,11 @@ public sealed partial class InteractivePage
             StyleStep? prior = PendingStep();
             if (prior is not null && prior.To.Version == to.Version)
             {
+                if (prior.LeftContainers && StylesNeedLayout(prior))
+                {
+                    return null;
+                }
+
                 return prior.Styles;
             }
 
@@ -286,6 +334,7 @@ public sealed partial class InteractivePage
             PageSnapshot = _snap!,
             PageView = pageView,
             PageLive = _live,
+            LeftContainers = prior?.LeftContainers ?? false,
         };
     }
 
@@ -389,14 +438,27 @@ public sealed partial class InteractivePage
     // @container rule and can sit in a style attribute, so any query container counts.
     private bool StylesNeedLayout(StyleStep step)
     {
-        if (_page.MayHaveContainers)
+        if (!_page.MayHaveContainers && !step.LeftContainers && !RestyledAContainer(step))
         {
-            return true;
+            return false;
         }
 
+        // Size queries and container units answer from containers above the element, or from itself for its pseudo-elements. Where none
+        // of those is a container, no style on the way down depends on a laid-out size.
+        if (!_askedStyleOf.IsNull && !InAContainer(step, _askedStyleOf))
+        {
+            step.LeftContainers = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool RestyledAContainer(StyleStep step)
+    {
         foreach (Node n in LastRestyled(step))
         {
-            if (step.Styles.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
+            if (IsContainer(step, n))
             {
                 return true;
             }
@@ -404,6 +466,22 @@ public sealed partial class InteractivePage
 
         return false;
     }
+
+    private static bool InAContainer(StyleStep step, MutableNode element)
+    {
+        for (Node n = step.To.ToNode(element); !n.IsNull; n = n.FlatParent)
+        {
+            if (n.IsElement && IsContainer(step, n))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsContainer(StyleStep step, Node element) =>
+        step.Styles.GetStyle(element) is { } style && style.GetComputedValue("container-type") != "normal";
 
     // CSS Transitions 1 section 3 and CSS Animations 1 section 3: whether the change from the styles of the earlier style change event to these
     // starts or restarts something, which needs the earlier event's styles as the page's own.

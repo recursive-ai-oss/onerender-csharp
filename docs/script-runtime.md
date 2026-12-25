@@ -51,6 +51,8 @@ The input a script runtime binds to DOM events is described in "Input events" in
 
 `InteractivePage.FlushStyles` commits what is pending on the `MutableDocument`, runs the cascade for it and returns the `DocumentStyles`. It builds no boxes and lays nothing out, so it suits the many reads of `getComputedStyle` that ask only for computed values. The page keeps showing what it showed; `HasPendingChanges` stays true, and the next `Flush`, input or layout query does the rest without cascading again what is up to date.
 
+Container queries and container units answer from laid-out sizes, so on a page with query containers `FlushStyles` lays out. A caller that reads one element uses `FlushStylesFor(element)`, which lays out only when the element or one of its flat-tree ancestors is a query container; other elements inside containers may then still answer for the sizes of the last layout.
+
 - **Which node to ask about.** After the call, `MutableDocument.Snapshot()` is the version the styles are of: `styles.GetStyle(document.Snapshot().ToNode(element))`. `NodeOf` is not for this, since it lays out. A node of another version is refused with an `ArgumentException`, so take the node after each call rather than keeping it.
 - **State.** The styles include hover, active, focus and form state. Links show their unvisited colours. They hold no animated values: for those, and for values that depend on layout, use `GetResolvedValue`.
 - **Style change events.** A call is a style change event (CSS Transitions 1 §3). When a later change starts a transition or restarts an animation, it starts from the values the call returned.
