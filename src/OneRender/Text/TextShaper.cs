@@ -204,8 +204,8 @@ public sealed class TextShaper
             throw new ArgumentException("The text is too long to shape in one run.", nameof(text));
         }
 
-        // A face that fails to load while we work makes the list stale; match again without it. Every retry has one more
-        // failed face, so the loop ends.
+        // A face that fails or starts to wait while we work changes the faces; match again with the new list. A list also stays stale
+        // while one of its faces waits for its file, and then the same list comes back: there is nothing to do again.
         for (int attempt = 0; ; attempt++)
         {
             ResolvedFontList list = _fonts.Resolve(request);
@@ -223,6 +223,7 @@ public sealed class TextShaper
             }
 
             _emojiRequest = request.Features.EmojiPresentation;
+            Segmentations++;
             SegmentByFace(text, list);
             if (vertical != VerticalTextMode.None)
             {
@@ -230,7 +231,7 @@ public sealed class TextShaper
             }
 
             bool stale = list.IsStale;
-            if (stale && attempt < FontCatalog.MaxFaces)
+            if (stale && attempt < FontCatalog.MaxFaces && !ReferenceEquals(_fonts.Resolve(request), list))
             {
                 continue;
             }
@@ -239,6 +240,9 @@ public sealed class TextShaper
             return;
         }
     }
+
+    // How often text was matched against its faces (for tests).
+    internal long Segmentations { get; private set; }
 
     // ---- choosing faces --------------------------------------------------------------------------------------------
 
