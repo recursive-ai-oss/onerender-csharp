@@ -1,0 +1,133 @@
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.Layout;
+using OneRender.TestSupport;
+using RecursiveAI.OneHtml.Mutation;
+using Xunit;
+using static OneRender.Tests.StructuralEditEqualityTests;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// A subtree that holds positioned boxes whose containing block lies outside it, or floated flex and grid items, is taken from the layout before
+/// and the page is as a build of the same document makes it.
+/// </summary>
+[Collection("ContainedLayoutSwitch")]
+public class LooseBoxReuseTests
+{
+    private const string Head = "<!DOCTYPE html><html><head><style>body{margin:0;font:14px/18px Liberation Sans}"
+        + ".rel{position:relative}.abs{position:absolute}.br{position:absolute;right:2px;bottom:1px}.in{position:absolute;left:1px;top:1px}"
+        + ".out{position:absolute;left:300px;top:-6px;width:60px}.under{position:absolute;top:100%;left:0;height:30px}.fill{position:absolute;inset:0}"
+        + ".fc{display:flow-root}.fx{display:flex;gap:4px}.col{display:flex;flex-direction:column;align-items:center}.gr{display:grid;grid-template-columns:auto 1fr}"
+        + ".fl{float:left}.fr{float:right}.pad{padding:6px;border:1px solid}.scroll{overflow:auto;height:44px}.clip{overflow:hidden}.tf{transform:translateX(1px)}"
+        + ".ib{display:inline-block}.h{height:50px}.wide{width:240px}.red{color:#900}p{margin:4px 0}</style></head><body>";
+
+    // The positioned boxes here lie inside the boxes they stand in, and their containing block is further out.
+    private const string Inside =
+        "<div class='rel pad'><div class=fc><div class=fc><p id=t0>alpha beta gamma delta</p><i class=abs>x</i></div></div></div>"
+        + "<div class='rel pad'><div class=fx><a class=fx><span class=fl>*</span><b class=in>i</b><span id=t1>label of a link</span></a><a class=fx><span id=t2>two</span></a></div></div>"
+        + "<div class='rel pad'><div class=fc><div class='fx wide'><p id=t3>one two three</p><div class=br><span id=t4>9</span></div></div></div></div>"
+        + "<div class=rel><div class='gr pad'><div class=fc><div class=abs id=t5>static place</div><p id=t6>under it</p></div><div class='fl pad'>g</div></div></div>"
+        + "<div class=fc><div class=col><div class=abs>c</div><p id=t7>centred</p></div></div>";
+
+    // Here they reach outside, hang below their parent, or take their containing block from an inline box.
+    private const string Outside =
+        "<div class='rel pad h'><div class=fc><div class=fc><div class=out id=t8>out</div><p id=t9>beside</p></div></div></div>"
+        + "<div class=rel><div class=fc><div class=fc><p id=t10>menu</p><div class=under id=t11>entries</div></div></div></div>"
+        + "<div class=fc><p class=fc><span class=rel>inline <b class=fill></b><span id=t12>holder</span></span> and more words after it</p></div>"
+        + "<div class='rel pad'><div class='scroll'><div class=fc><p id=t13>scrolled</p><i class=br>s</i></div></div></div>";
+
+    private const string Tail = "<div class=pad><p id=t14>tail</p></div>";
+
+    private static (InteractivePage Page, MutableDocument Document) Load(string body, HtmlPageOptions options)
+    {
+        var md = MutableDocument.Parse(Head + body);
+        InteractivePage p = InteractivePage.Create(md, options);
+        AssertSameAsFresh(p, md, "load", options);
+        return (p, md);
+    }
+
+    private static void SetText(MutableDocument md, string id, string text)
+    {
+        MutableNode n = Find(md, id);
+        for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == RecursiveAI.OneHtml.NodeKind.Text)
+            {
+                c.SetData(text);
+                return;
+            }
+        }
+
+        n.AppendChild(md.CreateTextNode(text));
+    }
+
+    [Fact]
+    public void BoxesHoldingPositionedAndFloatedItemsAreTakenFromTheLayoutBefore()
+    {
+        (InteractivePage p, MutableDocument md) = Load(Inside + Tail, Options());
+        Find(md, "t14").SetAttribute("class", "fl");
+        AssertSameAsFresh(p, md, "float");
+        Assert.True(p.Page.Updater!.ReusedSubtrees >= 8, "reused " + p.Page.Updater.ReusedSubtrees);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    [InlineData(5, false)]
+    [InlineData(6, false)]
+    [InlineData(7, false)]
+    [InlineData(8, false)]
+    [InlineData(9, true)]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    [InlineData(12, true)]
+    public void RandomEditsEqualAFreshPage(int seed, bool classic)
+    {
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 300, Scrollbars = classic ? ScrollbarMode.Classic : ScrollbarMode.Hidden };
+        (InteractivePage p, MutableDocument md) = Load((seed % 2 == 0 ? Inside + Outside : Inside) + Tail, options);
+        var random = new Random(seed);
+        string[] texts = ["a", "beta alpha", "a much longer run of words that has to wrap onto more lines somewhere else", "", "x y z", "WWWWWWWWWW", "two"];
+        string[] classes = ["", "red", "pad", "fc", "fx", "col", "gr", "clip", "h", "rel", "abs", "br", "in", "out", "under", "fill", "tf", "fl", "fr", "ib", "scroll", "wide"];
+        for (int step = 0; step < 100; step++)
+        {
+            string id = "t" + random.Next(15);
+            MutableNode n = Find(md, id);
+            int what = random.Next(14);
+            if (n.IsNull)
+            {
+                continue;
+            }
+
+            if (what < 6)
+            {
+                SetText(md, id, texts[random.Next(texts.Length)]);
+            }
+            else if (what == 6)
+            {
+                MutableNode made = md.CreateElement(random.Next(2) == 0 ? "span" : "div");
+                made.SetAttribute("class", classes[random.Next(classes.Length)]);
+                made.AppendChild(md.CreateTextNode(texts[random.Next(texts.Length)]));
+                (random.Next(2) == 0 || n.Parent.Kind != RecursiveAI.OneHtml.NodeKind.Element ? n : n.Parent).AppendChild(made);
+            }
+            else if (what == 7 && !n.LastChild.IsNull)
+            {
+                n.RemoveChild(n.LastChild);
+            }
+            else
+            {
+                MutableNode target = n;
+                for (int up = random.Next(3); up > 0 && target.Parent.Kind == RecursiveAI.OneHtml.NodeKind.Element; up--)
+                {
+                    target = target.Parent;
+                }
+
+                target.SetAttribute("class", classes[random.Next(classes.Length)]);
+            }
+
+            AssertSameAsFresh(p, md, "seed " + seed + " step " + step + " " + id + " " + what, options);
+        }
+    }
+}

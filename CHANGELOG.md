@@ -6,8 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
+- A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
+- A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
+- A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
+- A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
 - `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
-- A new frame of an animated picture is written into the retained list instead of painting the whole page again.
+- A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
 - Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.

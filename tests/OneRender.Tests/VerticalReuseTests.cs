@@ -116,4 +116,49 @@ public class VerticalReuseTests
             Assert.Equal(Read(other, Make(other)), Read(md, p));
         }
     }
+
+    // A positioned box placed from outside a subtree that is copied is queued again: with vertical content around it, inside it, or both.
+    private static string Loose(string writing) =>
+        "<!DOCTYPE html><style>body{margin:0;font:14px Liberation Sans;position:relative}.a{position:absolute;width:10px;height:12px}</style><body>"
+        + "<div id=before style='height:10px'></div>"
+        + "<div id=outer style='width:500px'><div id=wrap><div id=v style='writing-mode:" + writing + ";width:200px;height:100px'><div>words <div id=a class=a></div>here</div></div></div><p id=s1>s</p></div>"
+        + "<div id=cb style='position:relative;width:300px;height:140px;writing-mode:" + writing + "'><div id=h style='writing-mode:horizontal-tb;width:90px;height:60px'>"
+        + "<div id=in><div>text <div id=b class=a></div>more</div></div><p id=s2>s</p></div><div><div id=c class=a></div>turned</div></div>"
+        + "<div id=wrap2><div id=h2 style='width:200px'><div id=v2 style='writing-mode:" + writing + ";height:80px'><div id=d class=a></div>turned words</div></div></div></body>";
+
+    [Theory]
+    [InlineData("vertical-rl")]
+    [InlineData("vertical-lr")]
+    [InlineData("sideways-lr")]
+    public void PositionedBoxesPlacedFromOutsideVerticalContentSurviveEdits(string writing)
+    {
+        var md = MutableDocument.Parse(Loose(writing));
+        InteractivePage p = Make(md);
+        string Boxes(MutableDocument d, InteractivePage page)
+        {
+            var sb = new StringBuilder();
+            foreach (string id in "outer wrap v a cb h in b c wrap2 h2 v2 d".Split(' '))
+            {
+                sb.Append(id).Append(' ').Append(page.Layout.GetBoundingClientRect(page.NodeOf(Element(d, id)))).Append('\n');
+            }
+
+            return sb.ToString();
+        }
+
+        Boxes(md, p);
+        (string Id, string Style)[] edits = [("s1", "height:30px"), ("before", "height:20px"), ("s2", "height:25px"), ("s1", "height:11px"), ("before", "height:4px")];
+        var made = new Dictionary<string, string>();
+        foreach ((string id, string style) in edits)
+        {
+            Element(md, id).SetAttribute("style", style);
+            made[id] = style;
+            var other = MutableDocument.Parse(Loose(writing));
+            foreach ((string i, string s) in made)
+            {
+                Element(other, i).SetAttribute("style", s);
+            }
+
+            Assert.Equal(Boxes(other, Make(other)), Boxes(md, p));
+        }
+    }
 }

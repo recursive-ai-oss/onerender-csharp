@@ -19,7 +19,7 @@ public sealed partial class HtmlFrontEnd
 {
     // The styled-node indices of range inputs that were built, so that a state change which only moves the parts' styles (the input's
     // :hover with a ::slider-thumb rule) can find them. Entries of removed or reused slots are checked on use.
-    private readonly List<int> _ranges = [];
+    private readonly HashSet<int> _ranges = [];
 
     private void AddRangeParts(int input)
     {
@@ -74,13 +74,11 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal void MarkRangePartsDirty()
     {
-        for (int i = _ranges.Count - 1; i >= 0; i--)
+        foreach (int input in _ranges)
         {
-            int input = _ranges[i];
             if (!IsLiveRange(input))
             {
-                _ranges[i] = _ranges[^1];
-                _ranges.RemoveAt(_ranges.Count - 1);
+                _ranges.Remove(input); // the enumerator of a set goes on past a removal
                 continue;
             }
 

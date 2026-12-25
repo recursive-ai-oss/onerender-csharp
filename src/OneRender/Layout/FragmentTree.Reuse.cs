@@ -110,6 +110,30 @@ public sealed partial class FragmentTree
         }
     }
 
+    // As CopyDescendants, but a box marked in leaveOut with the stamp comes as an empty fragment with nothing below it, as layout makes the placeholder
+    // of a positioned box.
+    internal void CopyDescendantsLeavingOut(FragmentTree source, int sourceParent, int parent, int[] leaveOut, int stamp)
+    {
+        if (source._first[sourceParent] < 0)
+        {
+            return;
+        }
+
+        _leaveOut = leaveOut;
+        _leaveOutStamp = stamp;
+        try
+        {
+            CopyOneByOne(source, sourceParent, parent);
+        }
+        finally
+        {
+            _leaveOut = null;
+        }
+    }
+
+    private int[]? _leaveOut;
+    private int _leaveOutStamp;
+
     // As above, from a tree that is not the layout before: what is appended is new, so nothing of it is paired with old fragments.
     internal void CopyDescendantsAnew(FragmentTree source, int sourceParent, int parent)
     {
@@ -429,6 +453,13 @@ public sealed partial class FragmentTree
         {
             if (cur >= 0)
             {
+                if (_leaveOut is { } marked && (FragmentKind)source._kind[cur] == FragmentKind.Box && source._box[cur] >= 0 && marked[source._box[cur]] == _leaveOutStamp)
+                {
+                    AddBox(new Fragment(this, _copyStackDst[depth]), Boxes.Make(source._box[cur]), default);
+                    cur = source._next[cur];
+                    continue;
+                }
+
                 int n = CopyOne(source, cur, _copyStackDst[depth]);
                 if (source._first[cur] >= 0)
                 {
