@@ -45,14 +45,14 @@ public class PatchAroundWholeBoxesTests
     private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 };
 
     // A full paint that leaves the page's own record of what it last painted alone.
-    private static void Full(InteractivePage p, RetainedDisplayList list, in PaintOptions options)
+    internal static void Full(InteractivePage p, RetainedDisplayList list, in PaintOptions options)
     {
         p.Flush();
         PaintOptions framed = options with { Frames = p.Page.NestedFrames, Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Spelling = p.Page.Form.Spelling };
         new Painter().Paint(p.Page.Fragments, list, in framed);
     }
 
-    private static void Equal(InteractivePage p, DisplayList before, RetainedDisplayList retained, in PaintOptions options, string where)
+    internal static void Equal(InteractivePage p, DisplayList before, RetainedDisplayList retained, in PaintOptions options, string where)
     {
         var fresh = new RetainedDisplayList();
         Full(p, fresh, in options);

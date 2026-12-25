@@ -97,7 +97,9 @@ public sealed partial class Painter
     /// <summary>The layout version the retained list was last painted or patched for.</summary>
     internal int JournalVersion => _journalVersion;
 
-    private byte JournalFlagsOf(Box b, in ComputedValues v)
+    // With <paramref name="ownScopes"/> the box's transform, opacity and other effects are left out: painting its own items again writes those scopes,
+    // and the rewrite fails when they do not come out as they stand.
+    private byte JournalFlagsOf(Box b, in ComputedValues v, bool ownScopes = false)
     {
         byte f = 0;
         if (v.TextDecorationLine != TextDecorationLines.None)
@@ -129,7 +131,7 @@ public sealed partial class Painter
 
         // A table whose rows paint only themselves (no column, no row group with a background laid under its cells) is patched like any block.
         bool tableWhole = b.Context == FormattingContext.Table && (v.BorderCollapse == BorderCollapseKind.Collapse || !TablePaintsRowsAlone(b));
-        if (v.IsMulticol || tableWhole || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
+        if (v.IsMulticol || tableWhole || v.Position == PositionKind.Sticky || (!ownScopes && v.CreatesEffectContext))
         {
             f |= JSpecial;
         }
@@ -922,8 +924,20 @@ public sealed partial class Painter
         if ((FragmentKind)_tree.KindOf(x) == FragmentKind.Box)
         {
             Box b = _boxes.Make(_tree.BoxOf(x));
-            byte now = JournalFlagsOf(b, in b.Values);
-            if (((_jflags[x] | now) & (JUnpatchable | JDecoration | JSpecial | JBelow | JWhole)) != 0 || ((_jflags[x] | now) & JOutline) != 0 && _olStart[x] < 0
+            // A box painted as a unit writes its own scopes with its items, so having them is no reason to refuse it (RewriteScoped checks that they stand).
+            bool scoped = (flags & FlagAtomic) != 0;
+            byte now = JournalFlagsOf(b, in b.Values, scoped);
+            int was = _jflags[x];
+            if (scoped && !b.Values.CreatesEffectContext)
+            {
+                was &= ~(JUnpatchable | JScroller);
+            }
+            else if (scoped)
+            {
+                was &= ~(JUnpatchable | JScroller | JSpecial);
+            }
+
+            if (((was | now) & (JUnpatchable | JDecoration | JSpecial | JBelow | JWhole)) != 0 || ((was | now) & JOutline) != 0 && _olStart[x] < 0
                 || (_tree.HasGapRules && _tree.GapRulesOf(x, out _) > 0))
             {
                 return Fail();
@@ -971,28 +985,27 @@ public sealed partial class Painter
 
         int tail = _list.Count;
         // Whether the items may come out in another number is known only for plain boxes and text; the rest must come out as they were.
-        bool plain = (_flags[x] & FlagAtomic) == 0 && !PaintsEditingState(x);
+        // A box painted as a unit is one of them while entering it opens no scope (RewriteScoped tells).
+        bool plain = !PaintsEditingState(x);
         _list.BeginRewrite(start, oldCount, damage, plain);
         int entries = _patchCount;
         if ((_flags[x] & FlagAtomic) != 0)
         {
-            _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
-            Enter(0);
-            ref Frame fr = ref _stack[0];
-            bool ok = !(fr.Group || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
-            if (_list.EndRewrite() && ok)
+            if (RewriteScoped(x, start, tail, plain, damage))
             {
                 return true;
             }
 
             // Replaced content with nothing under it is painted whole by entering it, so it may change its number of items: a broken image
             // that arrives trades its border and icon for the picture.
-            if (!ok || _tree.FirstChildOf(x) >= 0 || _boxes.Make(_tree.BoxOf(x)).Kind != BoxKind.Replaced || PaintsEditingState(x))
+            if (_tree.FirstChildOf(x) >= 0 || _boxes.Make(_tree.BoxOf(x)).Kind != BoxKind.Replaced || PaintsEditingState(x))
             {
+                _list.TruncateTo(tail);
                 return false;
             }
 
             _list.TruncateTo(tail);
+            _patchCount = entries;
             return RepaintLeaf(x, start, oldCount, damage);
         }
 
@@ -1026,6 +1039,84 @@ public sealed partial class Painter
         }
 
         return true;
+    }
+
+    // Paints again what entering a unit wrote: the scopes it opens (transform, opacity group, clip, scroll shift and the like) and its own decoration. What it
+    // holds stays as painted, inside the scopes written again, and what leaving it writes is left alone. True when the items came out in the same kinds, ids and
+    // nesting, so the list is what a full paint gives. A rewritten scope moves, clips or fades everything inside it, and the list damages what that changes.
+    private bool RewriteScoped(int x, int start, int tail, bool plain, DamageRegion damage)
+    {
+        int entries = _patchCount, scopes = _scopes;
+        _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
+        bool cull = _cullOn;
+        _cullOn = false;
+        Enter(0);
+        _cullOn = cull;
+        ref Frame fr = ref _stack[0];
+
+        // With no scope of its own a unit's items are its decoration alone, which may come out in another number like any box's (a shadow that comes and goes).
+        bool exact, spliced = false;
+        int newCount = 0;
+        if (plain && _scopes == scopes && _patchCount == entries && _barCount[x] == 0 && !fr.Bars)
+        {
+            exact = _list.EndRewriteSplicing(tail, damage, out spliced, out newCount);
+        }
+        else
+        {
+            exact = _list.EndRewrite();
+        }
+
+        if (spliced)
+        {
+            AfterSplice(x, start, newCount);
+        }
+
+        _scopes = scopes;
+
+        // The entries made again for scrolling and animation go over the ones on record.
+        bool ok = exact;
+        for (int k = entries; k < _patchCount && ok; k++)
+        {
+            int match = 0;
+            while (match < entries && (_patch[match].Kind != _patch[k].Kind || _patch[match].Id != _patch[k].Id))
+            {
+                match++;
+            }
+
+            if (match == entries)
+            {
+                ok = false;
+                break;
+            }
+
+            // A scroll scope that left content out keeps its margin, which holds only while the box itself stands as it did.
+            double margin = _patch[match].CullMargin;
+            float painted = _patch[match].CullTy;
+            if (margin > 0 && !_patch[match].Range.Equals(_patch[k].Range))
+            {
+                ok = false;
+                break;
+            }
+
+            _patch[match] = _patch[k];
+            _patch[match].CullMargin = margin;
+            _patch[match].CullTy = painted;
+        }
+
+        _patchCount = entries;
+        if (!ok)
+        {
+            return false;
+        }
+
+        // The bars and the resize handle are written when the box is left.
+        if (_barCount[x] > 0 || fr.Bars)
+        {
+            ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(x)).Values;
+            return v.Ext.Resize == 0 && _barStart[x] >= 0 && _barCount[x] > 0 && RewriteBars(x, in v, damage);
+        }
+
+        return !_boxes.Styled.HasForeign || _boxes.Make(_tree.BoxOf(x)).Node is not { IsNull: false, ForeignTail: not null };
     }
 
     // Paints a childless replaced fragment again at the end of the list and moves the result over its old items.

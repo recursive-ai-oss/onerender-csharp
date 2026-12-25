@@ -393,6 +393,10 @@ public sealed partial class BoxTree
     }
 
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
+    private static bool ReachesOtherBoxes(in ComputedValues a, in ComputedValues b) =>
+        a.MixBlendMode != b.MixBlendMode || a.Isolate != b.Isolate || a.TransformStyle != b.TransformStyle || !a.Perspective.Equals(b.Perspective)
+        || !a.BackdropFilter.IsNone || !b.BackdropFilter.IsNone;
+
     internal static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
         a.Display == b.Display
         && a.IsOutOfFlow == b.IsOutOfFlow
@@ -475,11 +479,9 @@ public sealed partial class BoxTree
             {
                 StyleId sid = st.StyleOf(node);
                 bool layout = !ComputedValues.DiffersOnlyInPaint(in st.Styles[st.OldStyleOf(node)], in st.Styles[sid]);
-                // A style on either side that makes a transform or an effect (blend, filter, opacity below one, clip, mask) changes which scopes the box paints inside,
-                // which only a full paint writes: the painter patches in place only paint changes of plain boxes.
-                ref readonly ComputedValues was = ref st.Styles[st.OldStyleOf(node)];
-                ref readonly ComputedValues now = ref st.Styles[sid];
-                if (was.HasTransform || now.HasTransform || was.CreatesEffectContext || now.CreatesEffectContext)
+                // The painter writes a box's own transform and effect scopes again with its items, and declines when they do not come out as they stand. Blending,
+                // isolation, backdrop filters and 3D decide how other boxes are painted, so a change to one of those is left to a full paint.
+                if (ReachesOtherBoxes(in st.Styles[st.OldStyleOf(node)], in st.Styles[sid]))
                 {
                     _touchedExotic = true;
                 }
