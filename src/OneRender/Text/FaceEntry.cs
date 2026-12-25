@@ -441,8 +441,9 @@ internal sealed class FaceEntry
 
         try
         {
-            // A face with a space sets U+202F as half of it (see TextShaper), so it covers the character too.
-            return Face!.HasGlyph(codePoint) || (codePoint == 0x202F && Face.HasGlyph(0x20));
+            // A face with a space sets U+202F as half of it, and one with a hyphen sets the non-breaking hyphen with it (see TextShaper), so it
+            // covers the character too and the text keeps its own font.
+            return Face!.HasGlyph(codePoint) || (codePoint == 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
         }
         catch (FontFormatException)
         {
