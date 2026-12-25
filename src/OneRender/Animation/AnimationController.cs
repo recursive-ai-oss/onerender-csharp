@@ -473,7 +473,12 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             if ((tree.PendingKinds(k) & NodeChanges.Added) != 0)
             {
-                StartAdded(tree, tree.PendingNode(k), now, false);
+                int added = tree.PendingNode(k);
+                if (!WalkedWithParent(tree, added))
+                {
+                    StartAdded(tree, added, now, false);
+                }
+
                 continue;
             }
 
@@ -546,6 +551,14 @@ internal sealed partial class AnimationController : IStyleHolder
             _preserveRows = false;
             SortEvents();
         }
+    }
+
+    // Every node of an inserted subtree is pending as added, and the walk of the one above covers it: walking below each of them as well
+    // looks at a node once for every level above it. The parent is walked only while it is still in the tree.
+    private static bool WalkedWithParent(StyledTree tree, int node)
+    {
+        int up = tree.ParentOf(node);
+        return up >= 0 && (tree.KindsOf(up) & NodeChanges.Added) != 0 && (up == 0 || tree.ParentOf(up) >= 0);
     }
 
     // What a change added starts its animations as at a build; it has no earlier style, so no transitions (CSS Transitions 2 section 3).
