@@ -323,6 +323,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= FromFrame(frame!.HandlePointer(in inner, ct));
+        ReleaseDefaultPrevented = frame.ReleaseDefaultPrevented;
         return true;
     }
 

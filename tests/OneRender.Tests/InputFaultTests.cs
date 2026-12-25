@@ -6,7 +6,7 @@ using Xunit;
 
 namespace OneRender.Tests;
 
-/// <summary>Carets beside floats, frames that come after the page was built.</summary>
+/// <summary>Carets beside floats, frames that come after the page was built, and releases a listener cancels.</summary>
 public class InputFaultTests
 {
     [Fact]
@@ -46,9 +46,29 @@ public class InputFaultTests
             page.Page.Paint(new OneRender.Painting.DisplayList());
         }
 
+        var released = new List<string>();
+        child.Events.AddEventListener(EventTarget.Of(Ix.Id(child, "b")), "mouseup", e => { released.Add(e.Type); e.PreventDefault(); });
         page.HandlePointer(Ix.Move(20, 40));
         page.HandlePointer(Ix.Down(20, 40, 1));
         page.HandlePointer(Ix.Up(20, 40, 2));
         Assert.Equal("b", Ix.IdOf(child.FocusedElement));
+        Assert.Equal(["mouseup"], released);
+        Assert.True(page.ReleaseDefaultPrevented);
+    }
+
+    [Theory]
+    [InlineData("pointerup", true)]
+    [InlineData("mouseup", true)]
+    [InlineData("pointerdown", false)]
+    [InlineData("click", false)]
+    public void ACanceledReleaseIsReportedUntilTheNextInput(string type, bool reported)
+    {
+        InteractivePage p = Ix.Page("<button id=b>b</button>");
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "b")), type, e => e.PreventDefault());
+        p.HandlePointer(Ix.Down(5, 5, 1));
+        p.HandlePointer(Ix.Up(5, 5, 2));
+        Assert.Equal(reported, p.ReleaseDefaultPrevented);
+        p.HandlePointer(Ix.Move(6, 6, 3));
+        Assert.False(p.ReleaseDefaultPrevented);
     }
 }

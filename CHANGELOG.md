@@ -125,6 +125,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
 - `LoadFontFaces` and `CheckFontFaces` take a weight, style and stretch and pick the faces text of them would use, and `LoadFontFace(index)` loads one `@font-face` face by itself.
 - `InteractivePage.NextAnimationFrameTime` says when the next frame is needed because of animations: now, at a later time, or not until the page changes. An animation nobody can see (hidden, fully transparent, without a box, on an empty box, outside the viewport or a clipping box) no longer needs every frame.
 - `InteractivePage.TrackLayoutChanges()`: a host can ask which elements moved, changed size, or gained or lost a box, and which elements and text nodes may have come into sight, since it last asked. See `docs/layout-changes.md`.
