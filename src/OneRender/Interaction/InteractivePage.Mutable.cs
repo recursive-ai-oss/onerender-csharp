@@ -600,6 +600,21 @@ public sealed partial class InteractivePage
         {
             _seenVersion = to.Version;
             _styleStep = null;
+            // An element taken out and put back where it was is the same document, but its scrolling starts again.
+            HashSet<int>? gone = TakeRemovedElements(_snap!);
+            bool reload = gone is not null && _page.Styled.Frames?.Forget(gone) == true;
+            if (reload)
+            {
+                _repaintList = null;
+            }
+
+            if (_page.Scroll.Forget(_page.Styled, gone) | reload)
+            {
+                _controlsVersion = -1;
+                _generation++;
+                outcome |= InputOutcome.Scrolled;
+            }
+
             // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
             return outcome;
         }
@@ -739,7 +754,6 @@ public sealed partial class InteractivePage
             LastMutationRebuildReason = reason;
             HtmlPage old = _page;
             _page = Rebuilt(old, source.ToSnapshot(), reason, ct);
-            _page.Scroll.Remap(old.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -975,6 +989,26 @@ public sealed partial class InteractivePage
         return outcome;
     }
 
+    private readonly List<MutableNode> _removed = [];
+
+    // The elements of `snapshot` that have been removed since the last call, also those put back elsewhere or where they were: they start
+    // their scrolling again at 0, as in browsers. A state-preserving move removes nothing.
+    private HashSet<int>? TakeRemovedElements(WorkingSnapshot snapshot)
+    {
+        _removed.Clear();
+        _feed?.TakeRemoved(_removed);
+        HashSet<int>? found = null;
+        foreach (MutableNode m in _removed)
+        {
+            if (snapshot.Contains(m))
+            {
+                (found ??= []).Add(snapshot.ToNode(m).Index);
+            }
+        }
+
+        return found;
+    }
+
     // Everything the page keys by a node's index or holds a node handle for moves to the new snapshot's numbering; state of nodes that left is
     // parked under their identity and comes back when the same node is inserted again.
     private void RemapState(WorkingSnapshot from, WorkingSnapshot to, int[] oldToNew, DocumentChanges changes)
@@ -982,6 +1016,12 @@ public sealed partial class InteractivePage
         Document doc = to.Document;
         Func<int, ulong> keyOf = i => from.ToMutable(from.Document.GetNode(i)).Key;
         _page.Form.Remap(oldToNew, keyOf, _parkedForm);
+        // Before the styled tree takes the new numbering.
+        HashSet<int>? left = TakeRemovedElements(from);
+        _page.Scroll.Forget(_page.Styled, left);
+        _page.Scroll.Renumber(oldToNew, left);
+        _page.Styled.Frames?.Renumber(oldToNew, left);
+        RemapScrollTargets(oldToNew);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
         // Pointer Events 3 §4.2.2 / UI Events: when the element the pointer was last over leaves the document or is moved, the pointer is over the
         // nearest ancestor that stayed; its own ancestors keep the "entered" state they had, so the next boundary run sends no second enter to them.
