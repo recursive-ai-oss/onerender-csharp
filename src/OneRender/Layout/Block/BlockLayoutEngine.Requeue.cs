@@ -20,6 +20,9 @@ public sealed partial class BlockLayoutEngine
     private int _queueAgainStamp;
     private int[] _queueWalk = new int[32];
 
+    // Whether the subtree copied last holds positioned boxes whose containing block is inside it, beside the ones queued again.
+    private bool _queueHeld;
+
     private void RecordPositioned(int e)
     {
         if (_recording && _trialNesting == 0)
@@ -48,11 +51,14 @@ public sealed partial class BlockLayoutEngine
             _queueAgainStamp = 1;
         }
 
-        if (MayContainAbsolutes(in c.Values))
+        // The root box takes what its positioned boxes add in its own fragment. In vertical writing modes static positions are turned as the boxes
+        // around them close.
+        if (c.Index == 0 || _boxes.ViewsOn || MayContainAbsolutes(in c.Values))
         {
             return false;
         }
 
+        _queueHeld = false;
         int found = 0;
         int sp = 0;
         _queueWalk[sp++] = c.Index;
@@ -63,13 +69,14 @@ public sealed partial class BlockLayoutEngine
             {
                 if ((_boxes.HazardOf(x) & BoxTree.HazardLooseAbsolute) == 0)
                 {
+                    _queueHeld |= (_boxes.HazardOf(x) & BoxTree.HazardOutOfFlow) != 0;
                     continue;
                 }
 
                 ref readonly ComputedValues v = ref _boxes.Make(x).Values;
                 if (v.Position == PositionKind.Absolute)
                 {
-                    if (!StaysInItsParent(prev, pf, x))
+                    if (!CanQueueAgain(prev, pf, x))
                     {
                         return false;
                     }
@@ -126,11 +133,12 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    // The box was resolved by a full layout, and what it then showed lay inside the fragment it stands in: the overflow it added to the boxes copied
-    // around it is none, so their copies are right wherever it now comes to lie.
-    private bool StaysInItsParent(FragmentTree prev, int top, int box)
+    // Whether the box has its one placeholder below the fragment top and was resolved by a full layout, whose record says how to queue it again.
+    // Wherever it shows, it added nothing to the overflow of the fragments copied around it: a positioned box counts towards its containing block and
+    // the boxes above that one only (CSS Overflow 3 section 2.2), and its containing block lies outside them.
+    private bool CanQueueAgain(FragmentTree prev, int top, int box)
     {
-        if (!_positionedRecords.TryGetValue(box, out AbsEntry record) || record.CbBoxPlus1 != 0 || record.Fixed || _boxes.Make(box).Values.HasTransform)
+        if (!_positionedRecords.TryGetValue(box, out AbsEntry record) || record.CbBoxPlus1 != 0)
         {
             return false;
         }
@@ -141,19 +149,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        int parent = prev.ParentOf(f);
-        if (parent < 0 || (prev.BoxOf(parent) is int pb and >= 0 && _boxes.Make(pb).Values.IsScrollContainer))
-        {
-            return false;
-        }
-
-        Rect r = prev.BorderBoxOf(f), o = prev.OverflowOf(f);
-        if (r.X + o.X < 0 || r.Y + o.Y < 0 || r.X + o.Right > prev.WidthOf(parent) || r.Y + o.Bottom > prev.HeightOf(parent))
-        {
-            return false;
-        }
-
-        for (int p = parent; p >= 0; p = prev.ParentOf(p))
+        for (int p = prev.ParentOf(f); p >= 0; p = prev.ParentOf(p))
         {
             if (p == top)
             {

@@ -592,7 +592,7 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
             }
 
-            ShiftStaticTops(t.Frag, dy);
+            ShiftStaticTops(in t, dy);
 
             if (!double.IsNaN(t.FirstBaseline))
             {
@@ -1655,7 +1655,7 @@ public sealed partial class BlockLayoutEngine
             _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
         }
 
-        ShiftStaticTops(t.Frag, dy);
+        ShiftStaticTops(in t, dy);
 
         if (!double.IsNaN(t.FirstBaseline))
         {
@@ -1665,10 +1665,12 @@ public sealed partial class BlockLayoutEngine
         t.OvB += dy;
     }
 
-    // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
-    private void ShiftStaticTops(int frag, double dy)
+    // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1). Not for a box whose
+    // children were copied: the positioned boxes queued again for it have the positions they were moved to.
+    private void ShiftStaticTops(in Frame t, double dy)
     {
-        for (int i = _absCount - 1; i >= 0; i--)
+        int frag = t.Frag;
+        for (int i = t.MemoHit ? -1 : _absCount - 1; i >= 0; i--)
         {
             if (_abs[i].Parent == frag)
             {
