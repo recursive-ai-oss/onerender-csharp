@@ -850,6 +850,29 @@ public sealed partial class InteractivePage
     public double NextCaretBlinkTime(double now) => Active() is { } s ? s.NextBlinkTime(now) : HostCaretActive ? NextHostBlinkTime(now) : double.PositiveInfinity;
 
     /// <summary>
+    /// Shows the caret of the focused text field or editing host and starts its blink again, as a key press does, and does nothing else: no
+    /// event is dispatched, nothing is laid out, and selection and scroll positions stay. The blink starts from the latest host time the page was
+    /// given, by <see cref="Advance"/> or with input, so a host that has been idle calls <see cref="Advance"/> first.
+    /// <see cref="IsCaretVisible"/>, <see cref="NextCaretBlinkTime"/> and <see cref="VisualVersion"/> follow at once; repaint to draw it.
+    /// Without a focused field that has a caret it does nothing; a focused field inside a frame belongs to the frame's page. A read-only
+    /// field and a selection that is not collapsed keep showing no caret. Allocates nothing.
+    /// </summary>
+    public void RestartCaretBlink()
+    {
+        if (Active() is { } s)
+        {
+            s.Touch(_lastTime);
+            s.UpdateBlink(_lastTime);
+        }
+        else if (HostCaretActive)
+        {
+            _hostActivity = _lastTime;
+            _hostVisible = true;
+            _page.Form.HostView!.CaretVisible = true;
+        }
+    }
+
+    /// <summary>
     /// Whether the caret of the focused text control is drawn right now: it is on after focus, a caret move or an edit and then blinks with
     /// a 500 ms half period as <see cref="Advance"/> moves host time. False when no text control has focus, when a selection is
     /// not collapsed, and during the off phase. Allocates nothing.

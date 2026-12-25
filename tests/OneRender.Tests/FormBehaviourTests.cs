@@ -96,6 +96,48 @@ public class FormBehaviourTests
     }
 
     [Fact]
+    public void RestartingTheBlinkShowsTheCaretOfATextFieldAndNothingElse()
+    {
+        InteractivePage p = Page("<input id=t value=hello><button id=b>b</button>");
+        Node t = Ix.Id(p, "t");
+        p.RestartCaretBlink();
+        Assert.False(p.IsCaretVisible);
+        Assert.Equal(double.PositiveInfinity, p.NextCaretBlinkTime(0));
+
+        p.Focus(t);
+        p.SetSelection(t, 2, 2);
+        p.Advance(0);
+        p.Advance(600);
+        Assert.False(p.IsCaretVisible);
+        int events = 0;
+        foreach (string type in new[] { "selectionchange", "select", "focus", "blur", "input", "change", "scroll" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(t), type, _ => events++);
+        }
+
+        long version = p.VisualVersion;
+        p.RestartCaretBlink();
+        Assert.True(p.IsCaretVisible);
+        Assert.NotEqual(version, p.VisualVersion);
+        Assert.Equal(1100, p.NextCaretBlinkTime(600), 0.01);
+        p.Advance(1050);
+        Assert.True(p.IsCaretVisible);
+        p.Advance(1150);
+        Assert.False(p.IsCaretVisible);
+        Assert.Equal(0, events);
+
+        // A selection has no caret, and a page without a focused field is left alone.
+        p.SetSelection(t, 0, 3);
+        p.RestartCaretBlink();
+        Assert.False(p.IsCaretVisible);
+        p.Focus(Ix.Id(p, "b"));
+        version = p.VisualVersion;
+        p.RestartCaretBlink();
+        Assert.False(p.IsCaretVisible);
+        Assert.Equal(version, p.VisualVersion);
+    }
+
+    [Fact]
     public void ABuiltRangeThumbSitsWhereItsFractionIs()
     {
         // The thumb's centre travels from 8 px inside the track's start edge to 8 px inside its end edge.
