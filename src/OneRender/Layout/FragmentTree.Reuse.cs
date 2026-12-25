@@ -244,6 +244,14 @@ public sealed partial class FragmentTree
         _count = need;
         _copyShifted |= delta != 0;
 
+        if (source._tbCount > 0)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                CopyTableBorders(source, s0 + k, d0 + k);
+            }
+        }
+
         CopyRuns(source, s0, d0, n);
         CopyGapRules(source, s0, d0, n);
         CopyGridTracks(source, s0, d0, n);
@@ -510,6 +518,7 @@ public sealed partial class FragmentTree
         _baseline[i] = source._baseline[c];
         _lineEdge[i] = source._lineEdge[c];
         CopyEdges(source, c, i);
+        CopyTableBorders(source, c, i);
         int run = source._run[c];
         if (run >= 0)
         {

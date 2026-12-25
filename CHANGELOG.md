@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
 - A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
 - A restyle of the whole page no longer gives the alt text of a broken image the style of the image, which built the image again each time.
