@@ -147,6 +147,34 @@ public class ContentEditableTests
         Assert.InRange(r.X, 1, 40);
     }
 
+    [Fact]
+    public void RestartingTheBlinkShowsTheCaretOfAnEditingHostAndNothingElse()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed) = Started(1, Doc.Replace("#ed{", "#ed{caret-color:#f00;", StringComparison.Ordinal));
+        p.HandleKey(Ix.Key("ArrowRight") with { Time = 1000 });
+        p.Advance(1600);
+        Assert.False(HasRedCaret(p));
+        int events = 0;
+        foreach (string type in new[] { "selectionchange", "focus", "blur", "input", "scroll" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(p.FocusedElement), type, _ => events++);
+        }
+
+        PageSelection before = p.DocumentSelection;
+        long version = p.VisualVersion;
+        p.RestartCaretBlink();
+        Assert.True(p.IsCaretVisible);
+        Assert.NotEqual(version, p.VisualVersion);
+        Assert.Equal(2100, p.NextCaretBlinkTime(1600), 0.01);
+        Assert.True(HasRedCaret(p));
+        Assert.Equal(before.FocusOffset, p.DocumentSelection.FocusOffset);
+        Assert.Equal(0, events);
+        p.Advance(2000);
+        Assert.True(p.IsCaretVisible);
+        p.Advance(2200);
+        Assert.False(p.IsCaretVisible);
+    }
+
     private static bool HasRedCaret(InteractivePage p)
     {
         var list = new DisplayList();

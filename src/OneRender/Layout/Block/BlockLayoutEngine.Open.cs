@@ -447,6 +447,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     AvoidFloats(pi, c, in v, replaced, replacedW, ph, pv, PercentBasisFor(in f, in v), rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
+                    // The width was solved again for the room beside the floats; the scrollbars take theirs out of it as before.
+                    contentW = Math.Max(0, contentW - gutL - gutR);
                     if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch) && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;

@@ -77,6 +77,28 @@ public class ScrollbarPassReuseTests
         }
     }
 
+    // Content as wide as its box and a pixel more follows the box as the bars narrow it, so it needs both bars, not each of them by turns
+    // (CSS Overflow 3 section 3).
+    [Theory]
+    [InlineData("transform:translateX(1px)")]
+    [InlineData("position:relative;left:1px")]
+    public void ContentAPixelPastTheSideTakesBothBarsWhenTheOneAtTheBottomHidesSomeOfIt(string push)
+    {
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic };
+        InteractivePage p = InteractivePage.Create(MutableDocument.Parse("<body style=margin:0><div id=s style=overflow:auto;height:44px><div style=height:44px><div style="
+            + push + ">two</div></div></div>"), options);
+        Assert.Equal(3, p.Page.Boxes.BarsOf(p.Page.Boxes.PrincipalBox(p.Page.Styled.FindBySource(p.Page.Document.GetElementById("s").Index)).Index));
+    }
+
+    // A scroll container placed beside a float is narrowed to the room there, and its scrollbar still takes room from that width.
+    [Fact]
+    public void AScrollContainerBesideAFloatKeepsRoomForItsBar()
+    {
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><body style=margin:0><div style=float:left;width:100px;height:40px></div><div style=overflow:auto;height:60px><div id=c style=height:300px></div></div>");
+        Assert.Equal(640 - 100 - 15, Edited(md).GetBoundingClientRect(md.GetElementById("c")).Width);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(100)]
@@ -124,8 +146,9 @@ public class ScrollbarPassReuseTests
         var bad = new List<string>();
         for (int seed = from; seed < from + 50; seed++)
         {
-            // Pages that still differ after an edit; each is a fault of its own.
-            if (seed is 24 or 36 or 73 or 74 or 88 or 90 or 147)
+            // Pages that still differ after an edit: each has two layouts in which the bars agree with the content, and the edited page
+            // and the fresh one come to different ones.
+            if (seed is 24 or 147)
             {
                 continue;
             }
