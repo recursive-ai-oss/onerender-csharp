@@ -118,7 +118,9 @@ public sealed class SystemFontFace
 /// </summary>
 /// <remarks>
 /// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
-/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// another thread than the one that called the engine (see docs/untrusted-input.md). A drawing backend asks it too, for the characters of
+/// SVG text that the packaged fonts lack, from the thread that draws, which may be several at once
+/// (<c>ImageStore.ResolveAll</c>).
 /// </remarks>
 public interface ISystemFontProvider
 {

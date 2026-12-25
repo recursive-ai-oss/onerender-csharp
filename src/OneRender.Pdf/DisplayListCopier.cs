@@ -12,6 +12,7 @@ internal static class DisplayListCopier
     /// </summary>
     public static void Copy(DisplayList source, int from, int to, DisplayList target)
     {
+        target.SystemFonts ??= source.SystemFonts;
         for (int i = from; i <= to; i++)
         {
             DisplayItem it = source[i];
