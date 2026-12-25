@@ -130,6 +130,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ImageMemory.Trim()` lets go of everything the image package keeps for the whole process (effect working arrays, glyph outlines, shared font providers and parsed fonts, hyphenation patterns), from any thread, also while others draw; `ImageMemory.EffectArrayLimit` and `GlyphOutlineLimit` keep less. See `docs/memory.md`.
 - `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
 - `LoadFontFaces` and `CheckFontFaces` take a weight, style and stretch and pick the faces text of them would use, and `LoadFontFace(index)` loads one `@font-face` face by itself.
 - `InteractivePage.LastAdvanceMovedBoxes` tells a frame that only repainted from one that may have moved or resized a box.

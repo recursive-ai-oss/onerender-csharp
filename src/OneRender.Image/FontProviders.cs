@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using OneRender.Fonts;
 using OneRender.Layout;
 using OneRender.Style;
@@ -14,11 +15,8 @@ namespace OneRender.Image;
 /// </summary>
 public static class FontProviders
 {
-    [ThreadStatic]
-    private static TextFontProvider? t_current;
-
-    [ThreadStatic]
-    private static int t_optionalVersion;
+    // Keyed by thread rather than thread-static, so that any thread can let all of them go.
+    private static readonly ConditionalWeakTable<Thread, Shared> s_shared = [];
 
     /// <summary>
     /// Creates a provider with the packaged faces registered. Add <c>@font-face</c> rules or other fonts to its
@@ -37,25 +35,41 @@ public static class FontProviders
 
         AddOptionalPackages(catalog);
         AddFallbackFaces(catalog);
+        catalog.HostChanged = false;
         return new TextFontProvider(catalog);
     }
 
     /// <summary>
     /// A default provider shared by the calling thread: created on first use and reused, so one-call helpers do not reload the
-    /// faces on every call. Providers are single-thread objects, hence one per thread.
+    /// faces on every call. Providers are single-thread objects, hence one per thread. <see cref="ImageMemory.Trim"/> lets it go, and the
+    /// next call makes another, unless fonts, generic families, system fonts, a resolver, aliases or a hyphenator were set on it.
     /// </summary>
     /// <returns>The calling thread's provider.</returns>
     public static TextFontProvider ForCurrentThread()
     {
         // A fonts package registered after the provider was made (a late Register call) starts a new provider so its faces take part.
         int version = OptionalFonts.Version;
-        if (t_current is null || t_optionalVersion != version)
+        Thread thread = Thread.CurrentThread;
+        if (!s_shared.TryGetValue(thread, out Shared? shared) || shared.Version != version)
         {
-            t_current = CreateDefault();
-            t_optionalVersion = version;
+            shared = new Shared(CreateDefault(), version);
+            s_shared.AddOrUpdate(thread, shared);
         }
 
-        return t_current;
+        return shared.Provider;
+    }
+
+    // Lets go of every thread's provider that is still as it was made: one the host has added fonts or settings to is the host's, and
+    // a new one would draw differently.
+    internal static void ReleaseShared()
+    {
+        foreach ((Thread thread, Shared shared) in s_shared)
+        {
+            if (!shared.Provider.Catalog.HostChanged && shared.Provider.Hyphenator is null)
+            {
+                s_shared.Remove(thread);
+            }
+        }
     }
 
     // The faces of every registered opt-in package (Noto scripts, CJK, emoji) follow the default fonts, so they only supply characters
@@ -108,6 +122,8 @@ public static class FontProviders
             }
         }
     }
+
+    private sealed record Shared(TextFontProvider Provider, int Version);
 
     private sealed class PackagedAliases : IFontFamilyAliases
     {

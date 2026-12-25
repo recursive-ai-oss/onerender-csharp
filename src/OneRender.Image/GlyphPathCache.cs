@@ -18,7 +18,7 @@ internal sealed record GlyphPaths(Path[] Batches, Path? Bold);
 /// drawing of the process and safe from any thread: entries never change after they are stored, and a fill only reads a path.
 /// </summary>
 /// <remarks>
-/// At most <see cref="MaxBytes"/> are kept, in two halves: new entries fill the young half, and when it is full the old half is dropped
+/// At most <see cref="ImageMemory.GlyphOutlineLimit"/> bytes (<see cref="MaxBytes"/> unless the host lowers it) are kept, in two halves: new entries fill the young half, and when it is full the old half is dropped
 /// and the young one takes its place; an old entry that is used again moves back. A run larger than <see cref="MaxEntryBytes"/> is
 /// not kept, so one huge outline cannot push out a page's text. An entry holds no font face, and goes when its face is collected.
 /// </remarks>
@@ -55,8 +55,9 @@ internal static class GlyphPathCache
     {
         lock (Gate)
         {
-            s_young.Clear();
-            s_old.Clear();
+            // New maps: clearing keeps the tables at the size they grew to.
+            s_young = [];
+            s_old = [];
             s_youngBytes = s_oldBytes = 0;
         }
     }
@@ -121,14 +122,17 @@ internal static class GlyphPathCache
                 s_oldBytes -= previous.Bytes;
             }
 
-            Put(hash, entry);
+            if (bytes <= ImageMemory.GlyphOutlineLimit / 2)
+            {
+                Put(hash, entry);
+            }
         }
     }
 
     // Under the lock.
     private static void Put(int hash, Entry entry)
     {
-        if (s_youngBytes + entry.Bytes > MaxBytes / 2)
+        if (s_youngBytes + entry.Bytes > ImageMemory.GlyphOutlineLimit / 2)
         {
             (s_young, s_old) = (s_old, s_young);
             s_oldBytes = s_youngBytes;
