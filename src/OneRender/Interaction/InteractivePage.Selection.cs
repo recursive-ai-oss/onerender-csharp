@@ -112,7 +112,7 @@ public sealed partial class InteractivePage
     }
 
     /// <summary><c>selection.collapse(node, offset)</c>: puts the caret at a point. A null node removes the selection (<c>collapse(null)</c>).</summary>
-    /// <param name="node">A node of the page's document (not a shadow tree), not a DOCTYPE.</param>
+    /// <param name="node">A node of the page's document or of a shadow tree in it, not a DOCTYPE.</param>
     /// <param name="offset">UTF-16 offset into character data, or a child index, no larger than the node's length.</param>
     /// <returns>False, changing nothing, for a node of another tree or an offset beyond the node's length (the DOM <c>IndexSizeError</c>).</returns>
     public bool CollapseSelection(Node node, int offset)
@@ -138,14 +138,23 @@ public sealed partial class InteractivePage
         return IsValidPoint(anchorNode, anchorOffset) && IsValidPoint(focusNode, focusOffset) && SetSelectionPoints(anchorNode, anchorOffset, focusNode, focusOffset);
     }
 
-    /// <summary><c>selection.extend(node, offset)</c>: moves the focus, keeping the anchor.</summary>
+    /// <summary>
+    /// <c>selection.extend(node, offset)</c>: moves the focus, keeping the anchor. A node of another tree (the document's or a shadow tree) than the
+    /// anchor's puts the caret at the point.
+    /// </summary>
     /// <param name="node">The new focus node.</param>
     /// <param name="offset">The offset in it.</param>
     /// <returns>False when there is no selection (<c>InvalidStateError</c>), or the point is invalid.</returns>
     public bool ExtendSelection(Node node, int offset)
     {
         FlushPending();
-        return !_selAnchor.IsNull && IsValidPoint(node, offset) && SetSelectionPoints(_selAnchor, _selAnchorOffset, node, offset);
+        if (_selAnchor.IsNull || !IsValidPoint(node, offset))
+        {
+            return false;
+        }
+
+        // Selection API, extend(): when the new focus is in another tree than the range, both ends of the range go to it.
+        return SameTree(_selAnchor, node) ? SetSelectionPoints(_selAnchor, _selAnchorOffset, node, offset) : SetSelectionPoints(node, offset, node, offset);
     }
 
     /// <summary><c>selection.selectAllChildren(node)</c>: selects the node's contents.</summary>
@@ -244,7 +253,7 @@ public sealed partial class InteractivePage
     /// <returns>True when contained.</returns>
     public bool SelectionContainsNode(Node node, bool allowPartial)
     {
-        if (node.IsNull || !TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || !IsInDocument(node))
+        if (node.IsNull || !TryGetSelectionRange(out Node sn, out int so, out Node en, out int eo) || !IsInDocument(node) || !SameTree(node, sn))
         {
             return false;
         }
@@ -292,10 +301,9 @@ public sealed partial class InteractivePage
         }
 
         var sb = new StringBuilder();
-        Node root = _page.Document.Root;
         Node prev = default;
-        // Walk the tree in order; a text node contributes the part of its data inside the range.
-        for (Node n = root; !n.IsNull; n = NextInTree(n))
+        // Walk the range's tree (the document's or a shadow tree) in order from its start; a text node contributes the part of its data inside the range.
+        for (Node n = sn; !n.IsNull; n = NextInTree(n))
         {
             if (n.IsElement && n.LocalName == "br" && sb.Length > 0 && ComparePoints(n, 0, sn, so) >= 0 && ComparePoints(n, 0, en, eo) < 0)
             {
@@ -496,13 +504,22 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        // DOM "connected": the shadow-including root is the document, so a shadow tree counts through its host.
         Node top = node;
-        while (!top.Parent.IsNull)
+        while (true)
         {
-            top = top.Parent;
-        }
+            while (!top.Parent.IsNull)
+            {
+                top = top.Parent;
+            }
 
-        return top.Kind == NodeKind.Document;
+            if (!top.IsShadowRoot)
+            {
+                return top.Kind == NodeKind.Document;
+            }
+
+            top = top.Host;
+        }
     }
 
     // A tree of the document: the document itself, or the one both nodes share (a shadow tree is its own).

@@ -723,6 +723,7 @@ public sealed partial class InteractivePage
         bool applied = false;
         if (reason is null)
         {
+            _page.KeepTextNodes = _designMode || (!_selAnchor.IsNull && (!_selAnchor.Equals(_selFocus) || _selAnchorOffset != _selFocusOffset));
             HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules, everyStyle ? null : step.CustomOnly);
             applied = r.Applied;
             reason = r.Reason;

@@ -6,12 +6,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page.
+- A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
+- A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
+- A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
 - Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - A style sheet that changes only custom properties on an element no longer computes that element again.
 - A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
 - A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
+- A scroll container beside a float keeps room for its classic scrollbar: its content was laid out as wide as the room there, under the bar.
 - On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
@@ -73,6 +78,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- In an editable element inside a shadow tree, the caret and the selection now work by mouse, keyboard and script, and copy and paint follow them. `ExtendSelection` to a node of another tree puts the caret there.
 - A frame (`iframe`, `object`, `embed`) removed from the page is let go by the next flush or layout: the painter and the pointer and keyboard focus no longer hold its document, a `LivePage` no longer keeps removed frames, and the media players of a removed frame the engine made itself are disposed, as are those of every such frame when the page is disposed.
 - Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.
 - Text under an animated custom property shows the animated value.

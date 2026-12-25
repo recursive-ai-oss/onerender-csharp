@@ -25,7 +25,7 @@ public class ContainerStyleFlushTests
         + ".red{color:rgb(9,9,9);background:blue;opacity:.5}.big{font-size:20px}.t{transition:color 1s}.after::after{content:'after words'}"
         + ".line::first-line{font-size:30px}.col{visibility:collapse}.gone{visibility:hidden}";
 
-    private static readonly string[] Classes = ["i", "s", "n", "float", "flex", "grid", "fit", "abs", "rel", "hide", "wide", "half", "pad", "red", "big", "t", "after", "line", "gone", "p", "m"];
+    private static readonly string[] Classes = ["i", "s", "n", "float", "flex", "grid", "fit", "abs", "rel", "scroll", "hide", "wide", "half", "pad", "red", "big", "t", "after", "line", "gone", "p", "m"];
 
     private static readonly string[] Styles =
     [
