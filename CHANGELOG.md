@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Hiding an element (`display: none`) while something under it has a running transition or animation cancels it and no longer builds the page again.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.

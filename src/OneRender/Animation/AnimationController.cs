@@ -298,8 +298,8 @@ internal sealed partial class AnimationController : IStyleHolder
     private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After;
 
     // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
-    // section 3) or a CSS animation holds or starts its box, or something under it is running and has to be cancelled. Only a restyle of the
-    // whole page against the tree it showed before brings all of those up to date.
+    // section 3) holds or starts its box, or a CSS animation on it or under it is to start where it is shown. Only a restyle of the whole
+    // page against the tree it showed before brings those up to date. What runs under an element that is hidden is only cancelled.
     internal bool NeedsRebuildToToggle(StyledTree tree, int node)
     {
         if (TransitionsDisplay(in tree.Styles[tree.OldStyleOf(node)]) || TransitionsDisplay(in tree.Styles[tree.StyleOf(node)]))
@@ -307,7 +307,46 @@ internal sealed partial class AnimationController : IStyleHolder
             return true;
         }
 
-        return MovesUnder(tree, node);
+        return !tree.Styles[tree.StyleOf(node)].Display.IsNone && MovesUnder(tree, node);
+    }
+
+    // Cancels what runs on an element that stops being rendered and on everything under it (CSS Animations 1 section 3, CSS Transitions 1
+    // section 3), before its nodes are removed. Boxes still name the rows, so they are retired, not freed.
+    internal void CancelUnder(StyledTree tree, int node, double now)
+    {
+        if (_effects.Count == 0)
+        {
+            return;
+        }
+
+        _preserveRows = true;
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)) && _effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e))
+            {
+                CancelAll(e, now);
+                if (e.HasRow && _sameTable)
+                {
+                    ReleaseRows(tree.Styles, e);
+                }
+
+                e.HasRow = false;
+                _effects.Remove(e.Key);
+                _active.Remove(e);
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        _preserveRows = false;
+        SortEvents();
     }
 
     // Whether the element or something under it has a CSS animation, or a transition or animation running: an element built again where
