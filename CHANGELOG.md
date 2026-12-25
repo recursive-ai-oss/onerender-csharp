@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
 - A new frame of an animated picture is written into the retained list instead of painting the whole page again.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
@@ -98,6 +99,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.VisualVersion`, a number that changes with every change of what a repaint would paint, so that a host can tell whether to repaint without painting.
 - `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.

@@ -130,7 +130,8 @@ public class PatchAroundWholeBoxesTests
         long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
         Assert.Equal(0, bytes);
         Assert.True(retained.Damage.IsEmpty);
-        Assert.Equal(4, painter.PatchedPaints);
+        // Nothing could show, so the list was given back without a look at it.
+        Assert.Equal(1, painter.PatchedPaints);
     }
 
     [Theory]

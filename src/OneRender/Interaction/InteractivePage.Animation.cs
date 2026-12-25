@@ -116,6 +116,11 @@ public sealed partial class InteractivePage
     private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
     {
         _lastMotion = level;
+        if (level != MotionLevel.None)
+        {
+            _visualEvents++;
+        }
+
         if (level is MotionLevel.Paint or MotionLevel.Layout)
         {
             _hits.StylesMoved();
@@ -312,6 +317,12 @@ public sealed partial class InteractivePage
         }
 
         // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
+        // Nothing that could show has changed: the list is given back as it is, whatever the page holds.
+        if (ListIsCurrent(painter, list, in options))
+        {
+            return list.Current.Count;
+        }
+
         PaintOptions framed = options with { Frames = _page.NestedFrames, Form = _page.Form, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView, Spelling = _page.Form.Spelling, SmallResizeHandle = !_options.HasFinePointer || _options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !_options.HandlesResize, FormTheme = _options.FormTheme };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
@@ -334,6 +345,7 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
 
@@ -352,6 +364,7 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
         }
@@ -363,6 +376,7 @@ public sealed partial class InteractivePage
         MediaAfterPaint(list);
         _imagePaint = false;
         ReportImageVisibility(painter, list);
+        NotePainted(list, in options);
         return list.Current.Count;
     }
 
