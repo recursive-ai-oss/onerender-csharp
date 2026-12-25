@@ -283,7 +283,7 @@ public sealed partial class HtmlPage
         }
 
         // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
-        if (fullRestyle && !CanTakeFullRestyle(styles.ToSnapshot()))
+        if (fullRestyle && !CanTakeFullRestyle())
         {
             return Fail("full restyle");
         }
@@ -682,6 +682,11 @@ public sealed partial class HtmlPage
             (again2 ??= []).AddRange(images);
         }
 
+        if (fullRestyle)
+        {
+            AddBuiltOnFullRestyle(st, doc, ref again2);
+        }
+
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
@@ -789,7 +794,7 @@ public sealed partial class HtmlPage
             (again2 ??= []).Add(owner);
         }
 
-        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken))
+        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken, everySplitAgain: fullRestyle))
         {
             return false;
         }
@@ -974,7 +979,8 @@ public sealed partial class HtmlPage
     }
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
-    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
+    // Content split into pictures and text is followed only when every element that holds some is among them.
+    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {
@@ -1029,7 +1035,7 @@ public sealed partial class HtmlPage
 
             Node el = doc.GetNode(source);
             int parentSource = st.SourceIndexOf(parent);
-            if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
+            if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource), everySplitAgain) < 0)
             {
                 return Fail("display changed in special content");
             }

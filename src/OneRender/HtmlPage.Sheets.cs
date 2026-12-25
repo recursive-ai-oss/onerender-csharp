@@ -95,7 +95,8 @@ public sealed partial class HtmlPage
         _lineRules |= lines;
         _fileButtonRules |= fileButton;
         _selectPartRules |= selectParts;
-        return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
+        // The parts of a select are made again with it, by the full restyle that follows.
+        return withBoxes || _rulesBuiltWithBoxes ? "pseudo-elements built with the boxes" : null;
     }
 
     /// <summary>

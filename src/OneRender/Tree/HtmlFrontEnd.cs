@@ -432,10 +432,10 @@ public sealed partial class HtmlFrontEnd
     /// children are not part of the tree (the element is <c>display: none</c>), -1 the element's content is built specially (a control, replaced
     /// content, a fieldset, a table part) so the page must be built again. A <c>button</c> takes its children like any element.
     /// </summary>
-    internal int ChildPlacement(int styledIdx, Node element)
+    internal int ChildPlacement(int styledIdx, Node element, bool splitAllowed = false)
     {
         ControlKind control = element.Namespace == ElementNamespace.Html ? Classify(element) : ControlKind.None;
-        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || (control != ControlKind.None && !HoldsOrdinaryContent(element, control)) || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        if ((_tree.HasSplitText && !splitAllowed && !CascadedDisplayIsNone(styledIdx)) || element.Namespace != ElementNamespace.Html || (control != ControlKind.None && !HoldsOrdinaryContent(element, control)) || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
         {
             return -1;
         }
