@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
 - Pictures appear sooner and take less memory to decode: they are decoded straight into their final buffers, and `ImageStore` no longer holds its lock while it decodes, so threads that resolve different pictures no longer wait for one another.
 - Opening, closing and removing a dialog, a popover or a full screen element no longer builds the whole page again: only the element, its `::backdrop` and what a modal blocks are brought up to date. Pages with `::backdrop` rules, and full restyles under an open dialog, stay in place too.
 - A style sheet added, changed or removed no longer builds the page again because generated content or a list marker mixes pictures with text, or because a select or file input has rules for its parts: those elements alone are built again.
@@ -26,6 +27,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
+- A fixed box inside a positioned box under a transformed ancestor belongs to that ancestor again, not to the viewport.
+- Drawing a page with group opacity, blend modes, 3D or `backdrop-filter` layers no longer leaves their pixels to the garbage collector: a strip with one such layer drawn again while scrolling allocated hundreds of kilobytes and now a few, with the same pixels.
+- Drawing a blurred shadow no longer leaves its working pixels to the garbage collector, so a strip of a page with one drawn again while scrolling allocates about a quarter of what it did, with the same pixels.
 - A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.
 - Removing or adding a row of a long list beside an empty row lays the margins at the list's edge out as a fresh page does.
 - Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.

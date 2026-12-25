@@ -11,7 +11,7 @@ namespace OneRender;
 public sealed partial class HtmlPage
 {
     private bool _pseudoComparable;
-    private bool _sheetsUseHas;
+    private bool _sheetsReachBack;
 
     // Rules the comparison below does not follow: those naming pseudo-elements built with their boxes, and those that matter only when the
     // page has something for them to apply to (a first line or letter, a file control).
@@ -21,7 +21,7 @@ public sealed partial class HtmlPage
     private void ReadPseudoRules(StyleSource styles)
     {
         _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
-        _sheetsUseHas = false;
+        _sheetsReachBack = false;
         _rulesBuiltWithBoxes = _selectPartRules = _lineRules = _fileButtonRules = false;
         foreach (StyleSheetInfo info in styles.ToSnapshot().Sheets)
         {
@@ -31,7 +31,7 @@ public sealed partial class HtmlPage
             }
 
             Stylesheet sheet = info.Sheet;
-            _sheetsUseHas |= sheet.Mentions(":has(");
+            _sheetsReachBack |= sheet.Mentions(":has(") || (sheet.Mentions(":nth-") && SelectsNthOf(sheet));
             foreach (string name in s_builtWithBoxes)
             {
                 _rulesBuiltWithBoxes |= sheet.Mentions(name);
@@ -44,6 +44,38 @@ public sealed partial class HtmlPage
         }
 
         _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules;
+    }
+
+    // Whether a selector counts only the siblings that match another (`:nth-child(2 of :checked)`, Selectors 4 section 14.4.1), so a state
+    // can move what an earlier sibling is. An "of" anywhere after ":nth-" counts, which can only say yes too often.
+    private static bool SelectsNthOf(Stylesheet sheet)
+    {
+        var stack = new Stack<CssNode>();
+        foreach (CssNode rule in sheet.Rules)
+        {
+            stack.Push(rule);
+        }
+
+        while (stack.Count > 0)
+        {
+            CssNode node = stack.Pop();
+            ReadOnlySpan<char> prelude = node.PreludeText;
+            int nth = prelude.IndexOf(":nth-", StringComparison.OrdinalIgnoreCase);
+            if (nth >= 0 && prelude[nth..].Contains("of", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (node.HasBlock)
+            {
+                foreach (CssNode inner in node.Rules)
+                {
+                    stack.Push(inner);
+                }
+            }
+        }
+
+        return false;
     }
 
     // The picker and the check mark are parts of a select (CSS Forms 1): without one their rules make no box.
@@ -260,7 +292,8 @@ public sealed partial class HtmlPage
     private void ComparePseudoBoxesAfterStateChange(StyledTree st, StyleSource styles, ReadOnlySpan<int> stateRoots, ref List<int>? stale)
     {
         var stack = new Stack<int>();
-        if (stateRoots.IsEmpty || _sheetsUseHas)
+        var queued = new HashSet<int>();
+        if (stateRoots.IsEmpty || _sheetsReachBack)
         {
             stack.Push(0);
         }
@@ -269,7 +302,8 @@ public sealed partial class HtmlPage
             foreach (int source in stateRoots)
             {
                 StyledNode root = st.FindBySource(source);
-                for (int n = root.IsNull ? -1 : root.Index; n >= 0; n = st.NextSiblingOf(n))
+                // A sibling already queued has had those after it queued too.
+                for (int n = root.IsNull ? -1 : root.Index; n >= 0 && queued.Add(n); n = st.NextSiblingOf(n))
                 {
                     stack.Push(n);
                 }
