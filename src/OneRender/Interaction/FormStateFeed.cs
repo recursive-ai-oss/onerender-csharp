@@ -69,6 +69,9 @@ internal sealed class FormStateFeed
     // back in the same batch, or elsewhere, comes back as neither, while a state-preserving move runs no removing steps.
     private sealed class TopLayerRemoval(MutableDocument doc, FormStateFeed feed) : MutationHooks
     {
+        // Named, so that the document prepares none of the other steps for every edit.
+        public override MutationSteps Steps => MutationSteps.Removing;
+
         public override void RemovingSteps(MutableNode removed, MutableNode oldParent)
         {
             if (removed.Kind != NodeKind.Element)
