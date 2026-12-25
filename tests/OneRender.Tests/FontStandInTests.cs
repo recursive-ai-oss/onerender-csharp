@@ -77,7 +77,7 @@ public class FontStandInTests
         byte[] Picture(string css) => HtmlRender.ToImage(
             "<style>" + css + "body{margin:0}</style><svg width=200 height=80><text y=30 font-size=20 font-family=\"" + family + "\">iiiiWWWW</text>" +
             "<text y=60 font-size=20 font-family=\"Liberation Sans\">iiiiWWWW</text></svg><p style=\"font-family:'Liberation Sans'\">p</p>",
-            new HtmlRenderOptions { Width = 200, Height = 80, Resources = static url => url.EndsWith("mono.ttf", StringComparison.Ordinal) ? Mono : null }).Pixels;
+            new HtmlRenderOptions { Width = 200, Height = 80, Fonts = FontProviders.CreateDefault(), Resources = static url => url.EndsWith("mono.ttf", StringComparison.Ordinal) ? Mono : null }).Pixels;
 
         // The first line must not change; the second names the family and takes the rule's face.
         byte[] plain = Picture(""), ruled = Picture(Rule("Liberation Sans"));

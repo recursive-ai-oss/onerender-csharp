@@ -67,6 +67,7 @@ public sealed partial class BlockLayoutEngine
         public double FloatT;
         public double FloatR;
         public double FloatB;
+        public int Alone; // the layout from a change (BlockLayoutEngine.Relayout.cs) that wrote the record, 0 when a layout of the page did
     }
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
@@ -146,6 +147,7 @@ public sealed partial class BlockLayoutEngine
 
         _logCount = 0;
         _copiedOverflowCount = 0;
+        BeginAsked(boxes, same);
         if (same)
         {
             // What the boxes that changed laid out to is no longer described by their records.
@@ -195,6 +197,7 @@ public sealed partial class BlockLayoutEngine
         _log = new int[64];
         _logCount = 0;
         _scratch = null;
+        ReleaseRelayoutState();
         _prevTree = null;
         _memoValid = false;
         _memoBoxes = null;
@@ -247,22 +250,12 @@ public sealed partial class BlockLayoutEngine
 
         GrowIntrinsicCache(boxCount);
 
-        for (int i = 0; i < _boxes.DirtyCount; i++)
+        // A later scrollbar pass takes a box from the pass before with what changed in it (IsStale), so the changed boxes in it are not measured again:
+        // what that pass measured of them is of the boxes as they are and stays, as it does for the boxes that did not change. Dropping it here left
+        // sizes that boxes were sized by looking like sizes nothing had asked for (SizesLost).
+        for (int i = 0; _passGen == 0 && i < _boxes.DirtyCount; i++)
         {
-            int b = _boxes.DirtyAt(i);
-            _minContent[b] = double.NaN;
-            _maxContent[b] = double.NaN;
-            _textMin[b] = double.NaN;
-            if (b < _gridRowLength.Length)
-            {
-                _gridRowLength[b] = double.NaN;
-            }
-
-            if (b < _minInner.Length)
-            {
-                _minInner[b] = double.NaN;
-                _maxInner[b] = double.NaN;
-            }
+            ForgetIntrinsic(_boxes.DirtyAt(i));
         }
 
         _isp = 0;
@@ -293,12 +286,24 @@ public sealed partial class BlockLayoutEngine
             for (int b = touched; b >= 0; b = boxes.ParentOf(b))
             {
                 _m[b].Valid = false;
+                if (b < _lost.Length)
+                {
+                    // Measured, and dropped here: what was sized by it is not known any more unless this pass measures it again.
+                    _lost[b] |= !double.IsNaN(_minContent[b]);
+                }
+
                 _minContent[b] = double.NaN;
                 _maxContent[b] = double.NaN;
                 if (b < _minInner.Length)
                 {
                     _minInner[b] = double.NaN;
                     _maxInner[b] = double.NaN;
+                }
+
+                if (b < _alt.Length)
+                {
+                    // The sizes a grid item keeps for its other row length were measured with the bars as they were, and would come back with that length.
+                    _alt[b].Held = false;
                 }
             }
         }
@@ -402,14 +407,14 @@ public sealed partial class BlockLayoutEngine
         if (!MemoEligible(c, in f))
         {
             // Laid out in a way the record does not describe: it must not be used for a later copy.
-            _m[c.Index].Valid = false;
+            DropRecord(c.Index);
             return false;
         }
 
         MemoKey key = KeyOf(in f);
         f.MemoKey = key;
         // A trial layout is undone, so there is nothing to record.
-        f.MemoRec = _trialNesting == 0;
+        f.MemoRec = _trialNesting == 0 && !_asking;
         if (_prevTree is null || IsStale(c.Index))
         {
             return false;
@@ -434,18 +439,34 @@ public sealed partial class BlockLayoutEngine
 
         if (!LeafEligible(c, in f, ni))
         {
-            _m[c.Index].Valid = false;
+            DropRecord(c.Index);
             return false;
         }
 
         f.MemoKey = KeyOf(in f);
-        f.MemoRec = _trialNesting == 0;
+        f.MemoRec = _trialNesting == 0 && !_asking;
         if (_prevTree is null || IsStale(c.Index))
         {
             return false;
         }
 
         return MemoTake(ni, c);
+    }
+
+    // A small layout that is refused, or only asks, leaves the records of the page as they are.
+    private void DropRecord(int box)
+    {
+        if (_asking || !_m[box].Valid)
+        {
+            return;
+        }
+
+        if (_aloneRun)
+        {
+            KeepRecord(box);
+        }
+
+        _m[box].Valid = false;
     }
 
     private bool LeafEligible(Box c, in Frame f, int ni)
@@ -485,7 +506,8 @@ public sealed partial class BlockLayoutEngine
 
         HardLineMemo? m = null;
         _hardLines?.TryGetValue(c.Index, out m);
-        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine && !IsTurned(c);
+        // A box laid out alone (BlockLayoutEngine.Relayout.cs) writes into a spare tree that may be given up: no record of lines is made of it or read for it.
+        bool usable = _recording && !_aloneRun && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine && !IsTurned(c);
         if (usable)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
@@ -611,7 +633,13 @@ public sealed partial class BlockLayoutEngine
 
     private void MemoPut(int box, in MemoEntry entry)
     {
+        if (_aloneRun)
+        {
+            KeepRecord(box);
+        }
+
         _m[box] = entry;
+        _m[box].Alone = _aloneRun ? _askStamp : 0;
         _m[box].Valid = true;
         _m[box].Gen = _gen;
         if (_logCount == _log.Length)

@@ -54,12 +54,29 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     internal bool TryLayoutContained(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
+        int dirty = boxes.DirtyCount;
+        LastStops = LastRuns = 0;
+        _why = Why.None;
+        _askOff = true;
+        _aloneRun = false;
+        bool done = TryLayoutContainedCore(boxes, in input, output, cancellationToken);
+        if (done && LastStops == 0)
+        {
+            // Laid out by a path that keeps no records of what the boxes were asked (the list of dirty boxes is still there to read).
+            ForgetAsked(boxes, dirty);
+        }
+
+        return done;
+    }
+
+    private bool TryLayoutContainedCore(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
         if (_fontsChanged)
         {
             return Refuse("fonts changed");
         }
 
-        if (!ContainedLayoutEnabled || !input.Reuse || boxes.Root.IsNull || boxes.DirtyCount == 0 || boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow || output.Count == 0)
+        if (!ContainedLayoutEnabled || !input.Reuse || boxes.Root.IsNull || boxes.DirtyCount == 0 || output.Count == 0)
         {
             return Refuse("the change is not a change of boxes that changed themselves");
         }
@@ -72,21 +89,11 @@ public sealed partial class BlockLayoutEngine
             return Refuse("the layout before it is not the one this change continues");
         }
 
-        if (boxes.ReachLost)
-        {
-            return Refuse("something no longer reaches outside its box");
-        }
-
-        if ((boxes.HazardOf(0) & BoxTree.HazardColumns) != 0)
-        {
-            return Refuse("the page has columns");
-        }
-
-        if (!DirtyIsAccountedFor(boxes))
-        {
-            return Refuse("something else was marked");
-        }
-
+        // What follows needs the short list of changed boxes; the layout from the change reads the places off the dirty boxes themselves.
+        string? listed = boxes.OwnDirtyCount == 0 || boxes.OwnDirtyOverflow ? "the change is not a change of boxes that changed themselves"
+            : boxes.ReachLost ? "something no longer reaches outside its box"
+            : (boxes.HazardOf(0) & BoxTree.HazardColumns) != 0 ? "the page has columns"
+            : !DirtyIsAccountedFor(boxes) ? "something else was marked" : null;
         if (boxes.EnterFrameViews())
         {
             boxes.ExitFrameViews();
@@ -95,6 +102,17 @@ public sealed partial class BlockLayoutEngine
 
         try
         {
+            if (listed is not null)
+            {
+                bool from = LayoutFromChange(boxes, in input, output, cancellationToken);
+                if (from)
+                {
+                    _layoutSerial++;
+                }
+
+                return from || Refuse(listed);
+            }
+
             if (TryLayoutTableRows(boxes, in input, output))
             {
                 return true;
@@ -112,7 +130,7 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
-            bool laid = LayoutContained(boxes, in input, output, cancellationToken);
+            bool laid = LayoutFromChange(boxes, in input, output, cancellationToken) || LayoutContained(boxes, in input, output, cancellationToken);
             if (laid)
             {
                 _layoutSerial++;
@@ -286,6 +304,11 @@ public sealed partial class BlockLayoutEngine
         // they must come out the same as before.
         double oldMin = _minContent[b.Index], oldMax = _maxContent[b.Index];
         double oldInnerMin = b.Index < _minInner.Length ? _minInner[b.Index] : double.NaN, oldInnerMax = b.Index < _maxInner.Length ? _maxInner[b.Index] : double.NaN;
+
+        if (SizesLost(b.Index))
+        {
+            return Refuse("the intrinsic sizes of the box are not known any more");
+        }
 
         // A positioned box is laid out against the containing block the layout before it recorded.
         Rect containing = positioned ? output.ContainingRectOf(dst) : default;
@@ -709,23 +732,9 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < boxes.DirtyCount; i++)
         {
             int d = boxes.DirtyAt(i);
-            if (!IsAtOrBelow(boxes, d, root))
+            if (IsAtOrBelow(boxes, d, root))
             {
-                continue;
-            }
-
-            _minContent[d] = double.NaN;
-            _maxContent[d] = double.NaN;
-            _textMin[d] = double.NaN;
-            if (d < _gridRowLength.Length)
-            {
-                _gridRowLength[d] = double.NaN;
-            }
-
-            if (d < _minInner.Length)
-            {
-                _minInner[d] = double.NaN;
-                _maxInner[d] = double.NaN;
+                ForgetIntrinsic(d);
             }
         }
 

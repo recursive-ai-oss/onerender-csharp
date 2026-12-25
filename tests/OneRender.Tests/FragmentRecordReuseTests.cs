@@ -1,5 +1,6 @@
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 using static OneRender.Tests.StructuralEditEqualityTests;
@@ -11,10 +12,28 @@ namespace OneRender.Tests;
 public class FragmentRecordReuseTests
 {
     // The used track sizes and the gap decorations are kept by the container's own fragment, which a copy of its children does not bring along.
+    // A layout that starts at the changed box never comes to the container, so the copy is counted with small layouts off, and the page is
+    // compared both ways.
     [Theory]
-    [InlineData("display:grid;grid-template-columns:1fr 2fr 1fr")]
-    [InlineData("display:flex;flex-wrap:wrap")]
-    public void ATakenContainerKeepsItsTracksAndGapRules(string style)
+    [InlineData("display:grid;grid-template-columns:1fr 2fr 1fr", false)]
+    [InlineData("display:flex;flex-wrap:wrap", false)]
+    [InlineData("display:grid;grid-template-columns:1fr 2fr 1fr", true)]
+    [InlineData("display:flex;flex-wrap:wrap", true)]
+    public void ATakenContainerKeepsItsTracksAndGapRules(string style, bool small)
+    {
+        bool was = BlockLayoutEngine.ContainedLayoutEnabled;
+        BlockLayoutEngine.ContainedLayoutEnabled = small;
+        try
+        {
+            TracksAndGapRulesStay(style, small);
+        }
+        finally
+        {
+            BlockLayoutEngine.ContainedLayoutEnabled = was;
+        }
+    }
+
+    private static void TracksAndGapRulesStay(string style, bool small)
     {
         var md = MutableDocument.Parse("<!DOCTYPE html><body style='margin:0;font:14px Liberation Sans'><div style=display:flex><p id=p>a</p></div><div id=g style='" + style
             + ";width:300px;gap:8px;column-rule:2px solid red;row-rule:2px solid blue'>"
@@ -24,7 +43,7 @@ public class FragmentRecordReuseTests
         string tracks = p.GetResolvedValue(md.Root.QuerySelector("#g"), "grid-template-columns")!;
         md.Root.QuerySelector("#p").SetTextContent("another");
         AssertSameAsFresh(p, md, "outside", Options());
-        Assert.True(p.Page.Updater!.ReusedSubtrees >= 1, "reused " + p.Page.Updater.ReusedSubtrees);
+        Assert.True(small || p.Page.Updater!.ReusedSubtrees >= 1, "reused " + p.Page.Updater!.ReusedSubtrees);
         Assert.Equal(tracks, p.GetResolvedValue(md.Root.QuerySelector("#g"), "grid-template-columns"));
     }
 
