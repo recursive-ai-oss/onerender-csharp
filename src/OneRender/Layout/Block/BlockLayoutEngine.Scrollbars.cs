@@ -26,12 +26,24 @@ public sealed partial class BlockLayoutEngine
     private int _sbTouchedCount;
     private byte _sbViewportAtStart;
 
+    // Per box, for one layout: the size of the scrollport in which its content was seen not to fit while no bar stood at its side.
+    private int[] _sbFullRun = [];
+    private (double W, double H)[] _sbFullPort = [];
+    private int _sbRun;
+
     private void ScrollbarsBegin(BoxTree boxes, in LayoutInput input)
     {
         _sbOn = input.Scrollbars == ScrollbarMode.Classic && !boxes.Root.IsNull;
         if (!_sbOn)
         {
             boxes.ViewportBars = 0;
+            return;
+        }
+
+        if (++_sbRun == int.MaxValue)
+        {
+            Array.Clear(_sbFullRun);
+            _sbRun = 1;
         }
     }
 
@@ -49,6 +61,8 @@ public sealed partial class BlockLayoutEngine
             int n = boxes.Count + (boxes.Count / 2) + 1;
             _sbStamp = new int[n];
             _sbStart = new byte[n];
+            Array.Resize(ref _sbFullRun, n);
+            Array.Resize(ref _sbFullPort, n);
             _sbPass = 0;
         }
 
@@ -264,10 +278,31 @@ public sealed partial class BlockLayoutEngine
         double portH = borderBoxHeight - border.Top - border.Bottom;
         double reachX = rtl ? t.W - border.Right - t.OvL : t.OvR - border.Left;
         double reachY = up ? borderBoxHeight - border.Bottom - t.OvT : t.OvB - border.Top;
-        bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
+        bool fitsWithoutBars = FitsWithoutBars(t.Box, !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR),
+            t.GutL <= stableL && t.GutR <= stableR, (portW, portH));
         bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : t.GutB));
         bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? t.GutR : t.GutL), portW - t.GutL - t.GutR);
         SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
+    }
+
+    // Whether the content is taken to fit the scrollport the box has without automatic bars. Content laid out beside a bar can seem to,
+    // when it is as wide as its box and a little more (an offset or a transform): it follows the narrower width. So once it has been seen
+    // not to fit with no bar at the side, in a scrollport of this size, it does not fit for the rest of the layout, or the bars would come
+    // and go from pass to pass.
+    private bool FitsWithoutBars(int box, bool fits, bool noSideBar, (double W, double H) port)
+    {
+        if (!noSideBar)
+        {
+            return fits && !(_sbFullRun[box] == _sbRun && _sbFullPort[box] == port);
+        }
+
+        if (!fits)
+        {
+            _sbFullRun[box] = _sbRun;
+            _sbFullPort[box] = port;
+        }
+
+        return fits;
     }
 
     // Overflow 3 §2.2: an absolutely positioned descendant is placed after its containing block has closed, so the bars the box wants are
@@ -301,7 +336,8 @@ public sealed partial class BlockLayoutEngine
         double portH = bb.Height - border.Top - border.Bottom;
         double reachX = rtl ? bb.Width - border.Right - ov.X : ov.Right - border.Left;
         double reachY = up ? bb.Height - border.Bottom - ov.Y : ov.Bottom - border.Top;
-        bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
+        bool fitsWithoutBars = FitsWithoutBars(boxIndex, !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR),
+            gl <= stableL && gr <= stableR, (portW, portH));
         bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : gb));
         bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? gr : gl), portW - gl - gr);
         SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
