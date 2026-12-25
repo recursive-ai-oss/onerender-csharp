@@ -627,7 +627,7 @@ public sealed partial class BoxTree
                 break;
             }
 
-            NoteHazard(b, h);
+            _hazard[b] = h;
         }
     }
 }
