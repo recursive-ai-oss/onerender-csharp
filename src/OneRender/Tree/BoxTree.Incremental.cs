@@ -30,8 +30,15 @@ public sealed partial class BoxTree
     // An absolutely positioned box whose containing block lies above the subtree: cleared at a box that is that containing block.
     internal const byte HazardLooseAbsolute = 8;
 
-    // A float, a fixed, anchored or top-layer box: never cleared.
+    // A fixed, anchored or top-layer box: never cleared.
     private const byte HazardLoose = 16;
+
+    // A float that lines beside the subtree can meet: cleared at a box that starts a block formatting context, which holds its floats.
+    internal const byte HazardFloat = 32;
+
+    // A float anywhere in the subtree, contained or not. Laying a box out on its own and moving what lies around it stays off where there is one;
+    // copying a subtree from an earlier layout does not mind it.
+    internal const byte HazardFloatWithin = 64;
 
     /// <summary>True when layout of the subtree of a box with these hazards depends on nothing outside it and changes nothing outside it.</summary>
     internal static bool SelfContained(byte hazard) => (hazard & ~HazardOutOfFlow) == 0;
@@ -307,12 +314,24 @@ public sealed partial class BoxTree
             below |= _hazard[c];
         }
 
+        return (byte)(Held(b, below) | OwnHazard(b));
+    }
+
+    // What reaches no further out than the box: the absolutely positioned boxes it is the containing block of, and the floats of a formatting context
+    // it starts.
+    private byte Held(int b, byte below)
+    {
         if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(b))
         {
             below = (byte)(below & ~HazardLooseAbsolute);
         }
 
-        return (byte)(below | OwnHazard(b));
+        if ((below & HazardFloat) != 0 && HoldsFloats(b))
+        {
+            below = (byte)(below & ~HazardFloat);
+        }
+
+        return below;
     }
 
     /// <summary>
@@ -330,12 +349,32 @@ public sealed partial class BoxTree
             below |= _hazard[c];
         }
 
-        if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(box))
+        return Held(box, below);
+    }
+
+    // Whether the box is sure to start a block formatting context (CSS2 §9.4.1), going by less than layout does: missing one only means that less is
+    // copied. The root and the body are left out of the scroll containers, since their overflow goes to the viewport.
+    private bool HoldsFloats(int b)
+    {
+        if (b == 0)
         {
-            below = (byte)(below & ~HazardLooseAbsolute);
+            return true;
         }
 
-        return below;
+        if ((BoxKind)_kind[b] != BoxKind.Container)
+        {
+            return false;
+        }
+
+        if ((FormattingContext)_ctx[b] is FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableCell or FormattingContext.TableCaption
+            || IsFlexOrGridItem(b))
+        {
+            return true;
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
+        return v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed
+            || (v.IsScrollContainer && _parent[b] >= 0 && _parent[_parent[b]] >= 0);
     }
 
     // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
@@ -363,9 +402,13 @@ public sealed partial class BoxTree
         ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
         byte h = 0;
         // float does not apply to a flex or grid item (CSS Flexbox 1 section 3, CSS Grid 2 section 6): it floats beside nothing outside the box.
-        if ((v.Floating != FloatKind.None && !IsFlexOrGridItem(b)) || v.Position == PositionKind.Fixed)
+        if (v.Position == PositionKind.Fixed)
         {
             h |= HazardOutOfFlow | HazardLoose;
+        }
+        else if (v.Floating != FloatKind.None && !IsFlexOrGridItem(b))
+        {
+            h |= HazardFloat | HazardFloatWithin;
         }
         else if (v.Position == PositionKind.Absolute)
         {

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
 - A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
@@ -55,6 +56,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A grid or flex container taken from the layout before keeps its gap decorations and its used track sizes.
+- Columns inside a table cell of a collapsed column no longer cut up the content laid out after it.
 - The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
 - A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.
 - Text is no longer extremely slow to lay out while a web font it names is still loading.
