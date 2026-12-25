@@ -16,13 +16,13 @@ public sealed partial class HtmlPage
     // Rules the comparison below does not follow: those naming pseudo-elements built with their boxes, and those that matter only when the
     // page has something for them to apply to (a first line or letter, a file control).
     private static readonly string[] s_builtWithBoxes = ["::scroll-", "::column"];
-    private bool _rulesBuiltWithBoxes, _selectPartRules, _lineRules, _fileButtonRules, _backdropRules;
+    private bool _rulesBuiltWithBoxes, _selectPartRules, _lineRules, _fileButtonRules;
 
     private void ReadPseudoRules(StyleSource styles)
     {
         _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
         _sheetsUseHas = false;
-        _rulesBuiltWithBoxes = _selectPartRules = _lineRules = _fileButtonRules = _backdropRules = false;
+        _rulesBuiltWithBoxes = _selectPartRules = _lineRules = _fileButtonRules = false;
         foreach (StyleSheetInfo info in styles.ToSnapshot().Sheets)
         {
             if (info.Origin != StyleOrigin.Author)
@@ -41,10 +41,9 @@ public sealed partial class HtmlPage
 
             _lineRules |= sheet.Mentions(":first-line") || sheet.Mentions(":first-letter");
             _fileButtonRules |= sheet.Mentions("::file-selector") || sheet.Mentions("::-webkit-file-upload");
-            _backdropRules |= sheet.Mentions("::backdrop");
         }
 
-        _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules && !_backdropRules;
+        _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules;
     }
 
     // The picker and the check mark are parts of a select (CSS Forms 1): without one their rules make no box.
@@ -67,7 +66,7 @@ public sealed partial class HtmlPage
     private bool UncomparedPseudoRulesApply(StyleSource styles, bool linesFollowed = false)
     {
         bool lineRules = _lineRules && !linesFollowed;
-        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (_backdropRules && Form.TopLayerCount > 0) || (lineRules && (Styled.HasSplitText || Styled.HasLineSplit)))
+        if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (lineRules && (Styled.HasSplitText || Styled.HasLineSplit)))
         {
             return true;
         }
@@ -104,7 +103,7 @@ public sealed partial class HtmlPage
     /// Whether a view in which any style may differ can be shown by computing every styled node again. First lines and letters are
     /// followed by the mutation that asks.
     /// </summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && Form.TopLayerCount == 0 && !UncomparedPseudoRulesApply(new StyleSource(view), linesFollowed: true);
+    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && !UncomparedPseudoRulesApply(new StyleSource(view), linesFollowed: true);
 
     private enum PseudoChange
     {

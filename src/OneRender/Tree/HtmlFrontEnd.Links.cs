@@ -55,6 +55,8 @@ public sealed partial class HtmlFrontEnd
         }
 
         _unvisitedStyle = style;
+        // The visited style is read from an immutable view; one serves every link from here on.
+        _current = _current.ToSnapshot();
         StyleId vid = Resolve(_current.GetVisitedStyle(element), parentStyle, !parentStyle.IsNone, parentStyle.IsNone);
         ref readonly ComputedValues w = ref table[vid];
         v.Color = Unveil(v.Color, w.Color);

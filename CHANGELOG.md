@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Pictures appear sooner and take less memory to decode: they are decoded straight into their final buffers, and `ImageStore` no longer holds its lock while it decodes, so threads that resolve different pictures no longer wait for one another.
+- Opening, closing and removing a dialog, a popover or a full screen element no longer builds the whole page again: only the element, its `::backdrop` and what a modal blocks are brought up to date. Pages with `::backdrop` rules, and full restyles under an open dialog, stay in place too.
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
+- A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
 - Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
@@ -21,6 +25,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.
 - Removing or adding a row of a long list beside an empty row lays the margins at the list's edge out as a fresh page does.
+- Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.
+- A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
 - Touch: a finger that scrolls a page no longer focuses the link, button or field it started on. Focus, `blur`, caret placement and `:focus` change with a tap, when the tap's `mousedown` fires, as in browsers, and not when the page cancels it. A tap on a slider sets its value without focusing it.
 - A hidden inline `<svg>` with nothing visible inside it no longer puts an item into the display list, so a host no longer finds something lying over what is behind it.
 - A character whose default presentation is text (Unicode UTS #51), such as `U+2714`, is drawn as a text glyph in the text colour, as in Chrome, where a fallback font has one, and no longer as a colour emoji. `U+FE0F`, `font-variant-emoji: emoji` and a colour font named in `font-family` still give the emoji.
@@ -54,6 +60,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
