@@ -391,10 +391,29 @@ internal sealed partial class AnimationController
             {
                 Follow(tree, node, e.FollowerOriginals[i]);
             }
+
+            if (!e.FollowerRows[i].Equals(default(StyleId)))
+            {
+                MoveSharing(tree, node, e.FollowerRows[i], e.FollowerOriginals[i]);
+            }
         }
 
         ReleaseFollowerRows(table, e);
         e.Inherited = [];
+    }
+
+    // Text takes its parent's style id (CSS Display 3 section 3: a text run has no styles of its own), so text that was restyled or put in
+    // while its parent held a private row names that row too. It must leave the row before the row is given up: the slot goes to another
+    // style, and the text would show that one.
+    private void MoveSharing(StyledTree tree, int parent, StyleId row, StyleId to)
+    {
+        for (int c = tree.FirstChildOf(parent); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            if (tree.StyleOf(c).Equals(row))
+            {
+                Follow(tree, c, to);
+            }
+        }
     }
 
     // The custom properties a running effect of the element drives (CSS Properties and Values 1 section 5, CSS Animations 1 section 3), by name.
@@ -433,6 +452,15 @@ internal sealed partial class AnimationController
         if (parent < 0)
         {
             return false;
+        }
+
+        // Text declares nothing, and neither does a marker no ::marker rule matched: they show what their parent shows and have no custom
+        // properties of their own to compare. A placeholder is text with a rule of its own.
+        byte kind = tree.KindOf(d);
+        if ((kind == (byte)StyledNodeKind.Text && !tree.IsPlaceholderNode(parent, d, tree.StyleOf(parent)))
+            || (kind == (byte)StyledNodeKind.Marker && tree.ComputedSourceOf(d) is null))
+        {
+            return true;
         }
 
         IReadOnlyDictionary<string, string>? own = tree.CustomOf(d), up = tree.CustomOf(parent);

@@ -1118,7 +1118,7 @@ public sealed partial class StyledTree
         _forceRestyle = false;
     }
 
-    private bool IsPlaceholderNode(int parent, int text, StyleId parentStyle)
+    internal bool IsPlaceholderNode(int parent, int text, StyleId parentStyle)
     {
         if (Styles[parentStyle].Control is not (Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea))
         {

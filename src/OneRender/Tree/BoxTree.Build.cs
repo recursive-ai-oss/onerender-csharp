@@ -24,6 +24,7 @@ public sealed partial class BoxTree
     {
         StyledTree st = Styled;
         _count = 0;
+        Reserve(st.Count);
         _limitReported = false;
         _structMode = false;
         _regenBox = -1;
