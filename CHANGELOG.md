@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.
 - A style change no longer compares every property of an element with `transition: all` when nothing but a running transition differs, and elements whose styles stayed the same cost no allocation.
 - Reading a size or position after a change costs much less on large pages: the element and its ancestors are read, not the whole tree. The hit tester walks the tree and builds its index when a hit test asks.
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
