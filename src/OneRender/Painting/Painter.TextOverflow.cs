@@ -752,6 +752,11 @@ public sealed partial class Painter
                 }
 
                 face ??= seg.Face.Face;
+                if (seg.Face.Wait is { Blocked: true })
+                {
+                    continue;
+                }
+
                 if (_gx.Length < count)
                 {
                     int size = Math.Max(count, _gx.Length * 2);

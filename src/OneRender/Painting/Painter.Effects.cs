@@ -1,6 +1,7 @@
 using System.Numerics;
 using OneRender.Layout;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 
 namespace OneRender.Painting;
@@ -1070,6 +1071,11 @@ public sealed partial class Painter
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
         string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
+        if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
+        {
+            markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
         RectF cr = g.Content;
         if (cr.IsEmpty)
         {

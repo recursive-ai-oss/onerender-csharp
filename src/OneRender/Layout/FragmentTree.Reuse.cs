@@ -355,7 +355,7 @@ public sealed partial class FragmentTree
                 for (int r = 0; r < runs; r++)
                 {
                     GlyphRun g = source._runs[first + r];
-                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright };
+                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright, Wait = g.Wait };
                 }
 
                 _runCount += runs;
@@ -401,7 +401,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }
@@ -490,7 +490,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }

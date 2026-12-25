@@ -253,7 +253,7 @@ public sealed partial class FragmentTree
         }
 
         GlyphRun a = _runs[ra], b = o._runs[rb];
-        return ReferenceEquals(a.Face, b.Face) && a.FontSize == b.FontSize && a.TextStart == b.TextStart && a.TextLength == b.TextLength
+        return ReferenceEquals(a.Face, b.Face) && ReferenceEquals(a.Wait, b.Wait) && a.FontSize == b.FontSize && a.TextStart == b.TextStart && a.TextLength == b.TextLength
             && a.RightToLeft == b.RightToLeft && a.GlyphCount == b.GlyphCount
             && new ReadOnlySpan<int>(_glyphId, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<int>(o._glyphId, b.GlyphStart, b.GlyphCount))
             && new ReadOnlySpan<double>(_glyphX, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<double>(o._glyphX, b.GlyphStart, b.GlyphCount))

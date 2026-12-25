@@ -96,6 +96,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Text waiting for a web font in its block period can be held back: with `HtmlPageOptions.FontBlocking` (or `IFontResourceResolver.IsBlocking`), a shown page lays it out in the fallback and does not paint its glyphs, and `InteractivePage.FontBlockEnded` paints it when the period is over, without layout (CSS Fonts 4 section 4.9). Hosts that set nothing paint the fallback at once, as before.
 - `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.

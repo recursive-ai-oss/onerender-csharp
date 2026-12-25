@@ -1516,7 +1516,8 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                wait: sg.Face.Wait);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + off + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)
@@ -1701,7 +1702,8 @@ internal sealed partial class InlineWorker
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
                 sg.Face.SyntheticSlant,
-                sg.IsUpright);
+                sg.IsUpright,
+                sg.Face.Wait);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

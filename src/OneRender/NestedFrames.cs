@@ -348,6 +348,21 @@ internal sealed class NestedFrames
         return changed;
     }
 
+    // Tells the nested documents that a block period ended; true when one of them has more text to paint.
+    internal bool FontBlockEnded(CancellationToken cancellationToken)
+    {
+        bool changed = false;
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            if (kv.Value.Live is { } live)
+            {
+                changed |= live.FontBlockEnded(cancellationToken) != Interaction.InputOutcome.None;
+            }
+        }
+
+        return changed;
+    }
+
     /// <summary>True while a nested document still changes over time.</summary>
     internal bool IsAnimating
     {
@@ -446,6 +461,7 @@ internal sealed class NestedFrames
             BaseUrl = baseUrl,
             StylesheetBytes = parent.StylesheetBytes,
             FontPending = parent.FontPending,
+            FontBlocking = parent.FontBlocking,
             StylesheetEncodingLabel = parent.StylesheetEncodingLabel,
             Replaced = parent.Replaced is null ? null : resources,
             Images = parent.Images is null ? null : resources,

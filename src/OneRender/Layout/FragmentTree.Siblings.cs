@@ -157,6 +157,7 @@ public sealed partial class FragmentTree
                     SyntheticBold = g.SyntheticBold,
                     SyntheticSlant = g.SyntheticSlant,
                     Upright = g.Upright,
+                    Wait = g.Wait,
                 };
                 for (int q = g.GlyphStart; q < g.GlyphStart + g.GlyphCount; q++)
                 {
