@@ -738,6 +738,8 @@ internal sealed partial class AnimationController : IStyleHolder
             if (e.HasRow && _sameTable)
             {
                 RestoreFollowers(tree, e);
+                StyleId shown = tree.StyleOf(node);
+                MoveSharing(tree, node, e.Row, shown.Equals(e.Row) ? tree.Styles.Derive(e.Row, in e.Cascaded) : shown);
                 ReleaseRows(tree.Styles, e);
             }
 
@@ -768,6 +770,7 @@ internal sealed partial class AnimationController : IStyleHolder
 
             if (_preserveRows && AllocateRow(table, in e.Base, out StyleId fresh))
             {
+                MoveSharing(tree, node, e.Row, fresh);
                 Release(table, e.Row);
                 e.Row = fresh;
             }
