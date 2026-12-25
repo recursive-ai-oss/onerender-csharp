@@ -734,6 +734,13 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         Array.Fill(_sourceToNode, -1, 0, sourceNodeCount);
+
+        // A big document gets its columns at once: doubling up to tens of thousands of nodes allocates them twice over. An element or a
+        // text of the document makes at most one node, so only generated content can ask for more.
+        if (sourceNodeCount >= ColumnCapacity.Large && _kind.Length < sourceNodeCount)
+        {
+            Grow(sourceNodeCount + (sourceNodeCount / 8));
+        }
     }
 
     /// <summary>The styled node made from the OneHtml node with the given <c>Node.Index</c>, or the null handle.</summary>
@@ -1244,9 +1251,10 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
-    private void Grow()
+    private void Grow() => Grow(_kind.Length * 2);
+
+    private void Grow(int n)
     {
-        int n = _kind.Length * 2;
         Array.Resize(ref _kind, n);
         Array.Resize(ref _gen, n);
         Array.Resize(ref _parent, n);
