@@ -49,6 +49,9 @@ public sealed partial class Painter
     private readonly List<PaintedFrame> _painted = [];
     private bool _running, _repaintingFrames, _frameMet;
 
+    // A frame's pictures are its own painter's business, and only a patch of the whole page or a full paint looks at them again.
+    internal bool ShowsFrames => _painted.Count != 0;
+
     // Whether the last full paint showed a document for the element a fragment belongs to.
     internal bool ShowsFrameOfNode(int styledNode)
     {
