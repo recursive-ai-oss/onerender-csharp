@@ -286,12 +286,17 @@ public sealed partial class BlockLayoutEngine
             && c.Kind == BoxKind.Container
             && !IsLineClamp(c, in c.Values)
             && c.Values.Ext.TextBoxTrim == 0
+            && !IsTurned(c)
             && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
             && CopiesWhole(c)
             && _gridIntrinsicMode == 0
             && _sp < 50_000;
     }
+
+    // What a box in a vertical writing mode holds is laid out in its flow's own frame and turned into the page's axes when the flow root
+    // closes (CSS Writing Modes 4 section 7.1). An earlier tree holds it turned already, so a copy would be turned a second time.
+    private static bool IsTurned(Box c) => c.Values.OwnFrame != FlowFrame.HorizontalTb;
 
     // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks. A box whose scroll bars depend on what
     // overflows it is laid out again, since positioned boxes add to that after it has closed.
@@ -447,7 +452,7 @@ public sealed partial class BlockLayoutEngine
 
         HardLineMemo? m = null;
         _hardLines?.TryGetValue(c.Index, out m);
-        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine;
+        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine && !IsTurned(c);
         if (usable)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
