@@ -290,6 +290,29 @@ public class DisplayToggleTests
     private static string Under(InteractivePage p) =>
         p.HoveredElement is { IsNull: false } e ? e.LocalName + " " + e.GetAttribute("id") + " " + e.Index : "";
 
+    // Pseudo-element boxes that a checkbox's state brings: after it, inside what follows it, and anywhere with :has().
+    [Theory]
+    [InlineData("input:checked+label::after{content:' open'}a:hover::before{content:'>'}")]
+    [InlineData("a:hover::before{content:'>'}input:checked~section b::before{content:'in '}input:not(:checked)~section b::after{content:' out'}")]
+    [InlineData("a:hover::before{content:'>'}body:has(input:checked) h1::before{content:'seen '}")]
+    [InlineData("a:hover::before{content:'>'}input:indeterminate+label::before{content:'? '}input:checked+label::before{content:'! '}")]
+    public void PseudoElementsThatACheckboxBringsEqualAFreshPage(string style)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>{style}</style><h1>Title</h1><div><input id=c type=checkbox{(on ? " checked" : "")}><label>menu</label><section><p><b>x</b></p></section></div><p><a href=#>a</a></p>";
+        MutableDocument md = MutableDocument.Parse(Html(false));
+        InteractivePage p = Make(md);
+        HtmlPage page = p.Page;
+        for (int i = 0; i < 4; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+
+        Assert.Same(page, p.Page);
+    }
+
     [Fact]
     public void AnAnimationStartsWhenItsElementAppears()
     {

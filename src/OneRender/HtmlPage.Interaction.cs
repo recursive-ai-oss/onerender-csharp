@@ -597,8 +597,8 @@ public sealed partial class HtmlPage
     /// shows or hides something (<c>:checked ~ menu</c>) builds only that element's boxes again.
     /// </summary>
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
-    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0) =>
-        TryRestyle(styles, changed, all: false, cancellationToken, now, controls: controls);
+    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0, ReadOnlySpan<int> stateRoots = default) =>
+        TryRestyle(styles, changed, all: false, cancellationToken, now, stateRoots: stateRoots, controls: controls);
 
     /// <summary>
     /// Puts the text of an edited control on screen: its text nodes are updated and only what the new text changes is laid out again.

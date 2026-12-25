@@ -536,7 +536,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild);
+        InputOutcome outcome = ApplyFormChangeStyled(scratch, ct, topLayerChanged || rebuild, apply);
         if (topLayerChanged)
         {
             outcome |= SettleFullscreen();

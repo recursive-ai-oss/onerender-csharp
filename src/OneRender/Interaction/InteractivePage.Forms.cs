@@ -446,12 +446,12 @@ public sealed partial class InteractivePage
     }
 
     // The second half of ApplyFormChange: the live cascade already holds the new state; the page restyles and relays out what it reached.
-    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false)
+    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false, int applied = 0)
     {
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow))
+        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow, CheckboxRoots(count, applied)))
         {
             _page = Rebuilt(_page, CurrentView(), ct);
             _hits = NewHitTester(_page);
@@ -474,6 +474,42 @@ public sealed partial class InteractivePage
         _generation++;
         return InputOutcome.Relaid;
     }
+
+    // The controls a change of state can reach from, when that is known: a checkbox that is not required changes its own :checked and
+    // :indeterminate and nothing else, so selectors lead from it to what is inside it and after it (Selectors 4 section 15). Empty, for
+    // every other change (a radio unchecks its group, validity reaches forms), to look at the whole page.
+    private ReadOnlySpan<int> CheckboxRoots(int count, int applied)
+    {
+        if (count == 0 || count > _checkboxRoots.Length)
+        {
+            return default;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            Node n = _formScratch[i];
+            if (!FocusRules.IsHtml(n, "input") || !FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> type)
+                || !type.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || FocusRules.HasAttribute(n, "required"))
+            {
+                return default;
+            }
+
+            _checkboxRoots[i] = n.Index;
+        }
+
+        var roots = new ReadOnlySpan<int>(_checkboxRoots, 0, count);
+        for (int i = 0; i < applied; i++)
+        {
+            if (!roots.Contains(_domFormApply[i].Element.Index))
+            {
+                return default;
+            }
+        }
+
+        return roots;
+    }
+
+    private readonly int[] _checkboxRoots = new int[8];
 
     // ------------------------------------------------------------------ activation
 
