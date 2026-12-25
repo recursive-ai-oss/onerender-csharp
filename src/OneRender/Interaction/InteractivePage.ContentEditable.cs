@@ -140,12 +140,23 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (_designMode && open)
+        // HTML §6.8.1: design mode makes the document's children editable, not the content of shadow trees.
+        if (_designMode && open && !InShadowTree(node))
         {
             return _page.Document.DocumentElement;
         }
 
         return host;
+    }
+
+    private static bool InShadowTree(Node n)
+    {
+        while (!n.Parent.IsNull)
+        {
+            n = n.Parent;
+        }
+
+        return n.IsShadowRoot;
     }
 
     private static bool HostIsPlain(Node host) => StateOf(host) == EditState.Plain;
