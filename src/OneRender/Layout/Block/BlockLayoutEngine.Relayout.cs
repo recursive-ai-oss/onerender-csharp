@@ -56,6 +56,7 @@ public sealed partial class BlockLayoutEngine
         OverflowRule,       // the fold does not give the rectangle the ancestor has
         OverflowRounding,
         BaselineRule,       // which child a box above takes its baseline from is not known
+        OverflowTransform,  // the overflow to carry is of a transformed box, and a pass over the page moves only a part of it
         ShapeSeveral,       // several stop boxes, and one of them came out with other fragments than it had (the painter takes one reshaped box per layout)
         Count,
     }
@@ -1911,6 +1912,13 @@ public sealed partial class BlockLayoutEngine
 
                 Rect bb = output.BorderBoxOf(c);
                 bool vp = output.BoxOf(c) == _vpSource, item = IsGridItem(boxes, output, c, in cv);
+                if (cv.HasTransform && (vp || item || !(cv.ContainsOverflow || (cv.OverflowX != OverflowKind.Visible && cv.OverflowY != OverflowKind.Visible))))
+                {
+                    // A pass over the page moves by the box's transform what the box holds when it closes, and adds unmoved what its positioned boxes
+                    // bring to it afterwards (PropagateAbsoluteOverflow). Which part of the rectangle is which is not known here.
+                    return Fail(Why.OverflowTransform, output.BoxOf(c));
+                }
+
                 Contributed(in cv, vp, item, in bb, in was, out Edges cOld);
                 Contributed(in cv, vp, item, in bb, in now, out Edges cNew);
                 if (SameBits(cOld.L, cNew.L) && SameBits(cOld.T, cNew.T) && SameBits(cOld.R, cNew.R) && SameBits(cOld.B, cNew.B))

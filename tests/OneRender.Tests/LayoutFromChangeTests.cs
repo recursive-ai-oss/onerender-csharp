@@ -105,6 +105,19 @@ public class LayoutFromChangeTests
         StructuralEditEqualityTests.AssertSameAsFresh(page, md, "shown", Options(ScrollbarMode.Hidden));
     }
 
+    // A transform moves what a box holds, and not what a fixed box in it adds to it.
+    [Theory]
+    [InlineData("fx")]
+    [InlineData("fc")]
+    public void AFixedBoxShownInATransformedBoxGivesTheOverflowOfAFreshPage(string kind)
+    {
+        InteractivePage page = Load("<div class='tf " + kind + "'>moved<div id=m class='fix hid' style='bottom:-40px;right:-30px;width:40px;height:10px'>tip</div></div><p>after</p>", out MutableDocument md);
+        SetClass(md, "m", "fix");
+        StructuralEditEqualityTests.AssertSameAsFresh(page, md, "shown", Options(ScrollbarMode.Hidden));
+        SetClass(md, "m", "fix hid");
+        StructuralEditEqualityTests.AssertSameAsFresh(page, md, "hidden", Options(ScrollbarMode.Hidden));
+    }
+
     // A float reaches out of the block it stands in without being in that block's overflow. When the box beside that block gives its overflow back, what is
     // left of the parent's overflow is the float's.
     [Fact]
