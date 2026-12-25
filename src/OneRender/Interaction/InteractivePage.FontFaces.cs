@@ -100,10 +100,18 @@ public sealed partial class InteractivePage
 
         FontCatalog catalog = _options.Fonts.Catalog;
         int version = catalog.Version;
+        bool hidden = catalog.HasBlocked;
         HashSet<string> families = catalog.RetryPendingFaces();
         if (families.Count == 0)
         {
             return outcome;
+        }
+
+        // Text that was held back may be laid out just as before and only now be painted (its font failed, or its block period is
+        // over), which no comparison of fragments shows.
+        if (hidden)
+        {
+            _repaintList = null;
         }
 
         IFontResourceResolver? saved = EnterFontScope();
@@ -129,6 +137,49 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// Tells the page that the block period of one or more pending fonts is over: <see cref="HtmlPageOptions.FontBlocking"/> (or
+    /// <see cref="IFontResourceResolver.IsBlocking"/>) is asked again about each font it held text for, and that text is painted in the
+    /// fallback. Nothing is laid out. One call takes every period that has ended; calling it when none has does nothing.
+    /// <see cref="FontArrived"/> needs no call of this before it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when there is more text to paint; <see cref="Generation"/> has moved, so paint again.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome FontBlockEnded(CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        InputOutcome outcome = FlushStates(cancellationToken);
+        bool changed = _page.Styled.Frames is { } frames && frames.FontBlockEnded(cancellationToken);
+        if (changed)
+        {
+            _pointerFrame = null;
+        }
+
+        FontCatalog catalog = _options.Fonts.Catalog;
+        if (catalog.HasBlocked)
+        {
+            IFontResourceResolver? saved = EnterFontScope();
+            try
+            {
+                changed |= catalog.EndBlocks();
+            }
+            finally
+            {
+                ExitFontScope(saved);
+            }
+        }
+
+        if (!changed)
+        {
+            return outcome;
+        }
+
+        _repaintList = null;
+        _generation++;
+        return outcome | InputOutcome.Relaid;
+    }
+
     private HtmlPage.PageFontResolver? _fontResolver;
 
     // Faces load the first time layout needs them, which can be long after the page was made; the page's own resolver is in place for the
@@ -139,7 +190,7 @@ public sealed partial class InteractivePage
         IFontResourceResolver? saved = catalog.Resolver;
         if (_options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending);
+            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking);
         }
 
         return saved;

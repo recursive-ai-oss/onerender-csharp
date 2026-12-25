@@ -364,7 +364,7 @@ public sealed partial class Painter
         }
 
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
-        if (v.Ext.EmphasisShape != 0)
+        if (v.Ext.EmphasisShape != 0 && run.Wait is not { Blocked: true })
         {
             PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
         }
@@ -450,6 +450,11 @@ public sealed partial class Painter
     // glyph worth showing for it, so a hollow box the width of its advance stands for it.
     private void PaintControlCharacters(int f, double fontSize, in GlyphRun run, ReadOnlySpan<char> text, int kept, int first, ReadOnlySpan<double> xs, float ox, float oy, PaintColor color)
     {
+        if (run.Wait is { Blocked: true })
+        {
+            return;
+        }
+
         // Most text has nothing to show: a quick look at the run's text for anything below a space or above DEL saves testing every glyph.
         bool any = false;
         foreach (char ch in text)
@@ -501,6 +506,12 @@ public sealed partial class Painter
     {
         // A run drawn at size 0 (font-size-adjust: 0, CSS Fonts 5 §2.5) has no ink and the list refuses it.
         if (!(run.FontSize > 0))
+        {
+            return;
+        }
+
+        // Text waiting for a font in its block period has no ink, shadows included (CSS Fonts 4 section 4.9).
+        if (run.Wait is { Blocked: true })
         {
             return;
         }
@@ -1144,7 +1155,8 @@ public sealed partial class Painter
     {
         Box textBox = _boxes.Make(_tree.BoxOf(f));
         byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
-        if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+        // Glyphs that are not painted leave no ink to skip.
+        if (skipInk != 1 && run.Wait is not { Blocked: true } && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
         {
             DrawSkippingInk(f, index, in run, x, top, w, thick, baseline, scale, color, skipInk == 2);
         }

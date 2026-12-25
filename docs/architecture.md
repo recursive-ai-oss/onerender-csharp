@@ -389,6 +389,10 @@ are reused, so a relayout of unchanged content allocates nothing.
   outside its containing block's scope (an absolute or relative box deferred to its stacking context) gets a copy of the scroll
   transform of each scroll container on its containing-block chain, so it scrolls with the container but not with ancestors it
   escapes. Items are only emitted when the container can scroll, which depends on layout, never on the offset. Their ids use parts 6 (scroll container), 7 (sticky), 8 (fixed counter-scroll) and 9 (copy of a scroll transform pushed for a deferred box), and `ItemId.Of(0, 6, 0)` for the viewport.
+- **Fixed boxes and clips.** A clip is one scope around everything a stacking context paints, so a fixed box that a clip above its
+  context must not cut is drawn beside the outermost clipped context, after it. Whatever that context draws over the box (a higher
+  z-index, or later in tree order at the same one) is drawn beside it too, in the same order, each with its own copies of the
+  clips and scroll transforms, and with its own counter-translation (part 61) when a fixed box holds it. Hit testing uses the same order.
 - **Changing a position barely repaints.** `Painter.PatchScroll(retained)` recomputes the translation of every scroll, viewport,
   fixed and sticky item the last paint emitted and calls `PatchTransform` on those that changed; the damage is the old and new
   bounds of what moved, clipped by the container, and nothing allocates. The patched list draws what a fresh paint draws (tested by

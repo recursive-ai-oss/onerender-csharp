@@ -6,8 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
+- A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
+- A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
+- A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
+- A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
 - `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
-- A new frame of an animated picture is written into the retained list instead of painting the whole page again.
+- A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
 - Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.
@@ -49,6 +54,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `position: fixed` box inside a stacking context that is clipped (a scrolling fixed panel, say) no longer covers boxes of that context with a higher z-index, or later at the same one, in painting and in hit tests.
+- Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
+- Content in a vertical writing mode was turned a second time when a layout reused it: after an edit, and on any page with a viewport scroll bar. Boxes, painting and the values `getComputedStyle` and size reads report came out with their axes swapped.
 - Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
 - Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
@@ -104,6 +112,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Text waiting for a web font in its block period can be held back: with `HtmlPageOptions.FontBlocking` (or `IFontResourceResolver.IsBlocking`), a shown page lays it out in the fallback and does not paint its glyphs, and `InteractivePage.FontBlockEnded` paints it when the period is over, without layout (CSS Fonts 4 section 4.9). Hosts that set nothing paint the fallback at once, as before.
 - `InteractivePage.VisualVersion`, a number that changes with every change of what a repaint would paint, so that a host can tell whether to repaint without painting.
 - `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.

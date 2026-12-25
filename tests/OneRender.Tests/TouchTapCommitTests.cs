@@ -11,8 +11,10 @@ namespace OneRender.Tests;
 public class TouchTapCommitTests
 {
     private const string Html =
-        "<!DOCTYPE html><html><head><style>html,body{margin:0}#box{position:absolute;left:10px;top:10px;width:100px;height:60px}</style></head>" +
-        "<body><div id=box></div><span id=hits>0</span></body></html>";
+        "<!DOCTYPE html><html><head><style>html,body{margin:0}#box{position:absolute;left:10px;top:10px;width:100px;height:60px}" +
+        // A list written with a counter style of the page's own: a sheet that changes the style has to build the page again.
+        "@counter-style tick{system:cyclic;symbols:x}#ticks{list-style:tick;position:absolute;left:0;top:150px}</style></head>" +
+        "<body><div id=box></div><span id=hits>0</span><ul id=ticks><li></li></ul></body></html>";
 
     private static MutableNode Find(MutableNode n, string id)
     {
@@ -90,9 +92,9 @@ public class TouchTapCommitTests
         // The host shows what the listeners changed, or what its own timers did, before the finger lifts.
         if (editOn == "between")
         {
-            // A counter style rule builds the page again; plain rules are taken in place.
+            // A counter style in use that changes builds the page again; plain rules are taken in place.
             MutableNode st = doc.CreateElement("style");
-            st.AppendChild(doc.CreateTextNode("#box{background:#eee}@counter-style tick{system:cyclic;symbols:x}"));
+            st.AppendChild(doc.CreateTextNode("#box{background:#eee}@counter-style tick{system:cyclic;symbols:y}"));
             box.Parent.PrependChild(st);
             box.Parent.InsertBefore(doc.CreateElement("div"), box);
         }

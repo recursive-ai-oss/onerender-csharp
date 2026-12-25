@@ -110,6 +110,30 @@ public sealed partial class FragmentTree
         }
     }
 
+    // As CopyDescendants, but a box marked in leaveOut with the stamp comes as an empty fragment with nothing below it, as layout makes the placeholder
+    // of a positioned box.
+    internal void CopyDescendantsLeavingOut(FragmentTree source, int sourceParent, int parent, int[] leaveOut, int stamp)
+    {
+        if (source._first[sourceParent] < 0)
+        {
+            return;
+        }
+
+        _leaveOut = leaveOut;
+        _leaveOutStamp = stamp;
+        try
+        {
+            CopyOneByOne(source, sourceParent, parent);
+        }
+        finally
+        {
+            _leaveOut = null;
+        }
+    }
+
+    private int[]? _leaveOut;
+    private int _leaveOutStamp;
+
     // As above, from a tree that is not the layout before: what is appended is new, so nothing of it is paired with old fragments.
     internal void CopyDescendantsAnew(FragmentTree source, int sourceParent, int parent)
     {
@@ -355,7 +379,7 @@ public sealed partial class FragmentTree
                 for (int r = 0; r < runs; r++)
                 {
                     GlyphRun g = source._runs[first + r];
-                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright };
+                    _runs[_runCount + r] = new GlyphRun(g.Face, g.FontSize, g.GlyphStart + shift, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright, Wait = g.Wait };
                 }
 
                 _runCount += runs;
@@ -401,7 +425,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }
@@ -429,6 +453,13 @@ public sealed partial class FragmentTree
         {
             if (cur >= 0)
             {
+                if (_leaveOut is { } marked && (FragmentKind)source._kind[cur] == FragmentKind.Box && source._box[cur] >= 0 && marked[source._box[cur]] == _leaveOutStamp)
+                {
+                    AddBox(new Fragment(this, _copyStackDst[depth]), Boxes.Make(source._box[cur]), default);
+                    cur = source._next[cur];
+                    continue;
+                }
+
                 int n = CopyOne(source, cur, _copyStackDst[depth]);
                 if (source._first[cur] >= 0)
                 {
@@ -490,7 +521,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }

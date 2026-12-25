@@ -28,6 +28,18 @@ public interface IFontResourceResolver
     /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
     /// <returns>Whether to ask again later.</returns>
     bool IsPending(string url, string? baseUrl) => false;
+
+    /// <summary>
+    /// Asked about a file <see cref="IsPending"/> said is not there yet: true while the block period of its font download timer lasts
+    /// (CSS Fonts 4 section 4.9), when text waiting for it takes its space and is not painted. Only an <see cref="Interaction.InteractivePage"/>
+    /// asks, and never for <c>font-display: swap</c>. Call <see cref="Interaction.InteractivePage.FontBlockEnded"/> when an answer turns false.
+    /// The default is false: the fallback is painted at once.
+    /// </summary>
+    /// <param name="url">The URL as written in the <c>src</c> descriptor.</param>
+    /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
+    /// <param name="display">The <c>font-display</c> of the rule, which says how long the block period is.</param>
+    /// <returns>Whether the text is still to be left unpainted.</returns>
+    bool IsBlocking(string url, string? baseUrl, FontDisplay display) => false;
 }
 
 /// <summary>Maps generic keywords and well-known family names to a registered family. The fonts package supplies one for its fonts.</summary>
@@ -180,6 +192,28 @@ internal enum FaceOrigin : byte
     System,
 }
 
+// The pending faces some text waits for: it is not painted while one of them is in its block period (CSS Fonts 4 section 4.9).
+internal sealed class FontWait(FaceEntry[] faces)
+{
+    public readonly FaceEntry[] Faces = faces;
+
+    public bool Blocked
+    {
+        get
+        {
+            foreach (FaceEntry e in Faces)
+            {
+                if (e.Blocked)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+}
+
 internal sealed class FaceEntry
 {
     private enum LoadState : byte
@@ -238,6 +272,13 @@ internal sealed class FaceEntry
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
+
+    // Text that would come from this pending face is kept apart from other text (Held), and is not painted while its block period
+    // lasts (Blocked). Held stays until the face is asked for again, so that a period ending changes paint only, never shaping.
+    public bool Held;
+    public bool Blocked;
+    public string? WaitUrl;
+    public string? WaitBase;
 
     private MorxTable? _morx;
     private bool _morxRead;
@@ -408,6 +449,7 @@ internal sealed class FaceEntry
         }
 
         _state = LoadState.Unloaded;
+        Held = Blocked = false;
         return true;
     }
 
