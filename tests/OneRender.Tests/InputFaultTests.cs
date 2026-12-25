@@ -74,6 +74,32 @@ public class InputFaultTests
     }
 }
 
+/// <summary>An image button (<c>input type=image</c>) with an image, and with none to show.</summary>
+public class ImageButtonTests
+{
+    private static (double Width, double Height) Size(string attributes)
+    {
+        var options = new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) ;
+        InteractivePage p = InteractivePage.Create("<body style='font:16px sans-serif'><input type=image id=e " + attributes + ">", options);
+        var r = p.Layout.GetBoundingClientRect(Ix.Id(p, "e"));
+        return (r.Width, r.Height);
+    }
+
+    [Fact]
+    public void WithNoImageItIsAsWideAsItsAltTextOnOneLine()
+    {
+        (double one, double line) = Size("alt=b");
+        Assert.InRange(one, 4, 20);
+        Assert.InRange(line, 14, 24);
+        (double longer, double height) = Size("alt='b b b b b b b b' src=missing.png");
+        Assert.True(longer > 6 * one);
+        Assert.Equal(line, height);
+        Assert.Equal((0, 0), Size("alt=''"));
+        Assert.Equal((50, 40), Size("alt=b width=50 height=40"));
+        Assert.Equal((50, 40), Size("width=50 height=40"));
+    }
+}
+
 /// <summary>HTML: while the user agent's media controls are used, the page gets no user interaction events.</summary>
 public class MediaControlEventTests
 {
