@@ -443,6 +443,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         ApplyColumns();
+        ApplyMovedOverflow();
         if (reuseRun)
         {
             EndReuse(boxes, in input, output);
