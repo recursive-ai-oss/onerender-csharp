@@ -570,7 +570,7 @@ internal sealed partial class AnimationController : IStyleHolder
         ref readonly ComputedValues after = ref tree.Styles[tree.StyleOf(i)];
         bool wantsTransitions = HasTransitionsConfigured(in after);
         bool wantsAnimations = after.HasAnimations;
-        if (e is null && !wantsTransitions && !wantsAnimations)
+        if (e is null && !wantsAnimations && (!wantsTransitions || NothingCanTransition(tree, i, previous, useOld, oldStyle, in after)))
         {
             return;
         }
@@ -632,6 +632,37 @@ internal sealed partial class AnimationController : IStyleHolder
         UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);
+    }
+
+    // For an element with no effects yet and no animations: true when the style change starts no transition, so that it costs no more than a
+    // comparison (a restyle names many elements whose values stayed, and "transition: all" covers every property).
+    private static bool NothingCanTransition(StyledTree tree, int i, StyledTree? previous, bool useOld, StyleId oldStyle, in ComputedValues after)
+    {
+        ComputedValues before;
+        IReadOnlyDictionary<string, string>? beforeCustom;
+        if (previous is not null)
+        {
+            int prevNode = MapNode(tree, previous, i);
+            if (prevNode < 0)
+            {
+                return true;
+            }
+
+            before = previous.Styles[previous.StyleOf(prevNode)];
+            beforeCustom = previous.CustomOf(prevNode);
+        }
+        else if (useOld)
+        {
+            before = tree.Styles[oldStyle];
+            beforeCustom = tree.OldCustomOf(i);
+        }
+        else
+        {
+            return true;
+        }
+
+        // CSS Transitions 1 section 3: with no box before there is no before-change style, and equal styles give equal values.
+        return before.Display.IsNone || (ReferenceEquals(beforeCustom, tree.CustomOf(i)) && ComputedValues.ValueEquals(in before, in after));
     }
 
     private void FinishRecalc(StyledTree tree, ElementEffects e, int node, bool hadRow, double now)

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A style change no longer compares every property of an element with `transition: all` when nothing but a running transition differs, and elements whose styles stayed the same cost no allocation.
 - Reading a size or position after a change costs much less on large pages: the element and its ancestors are read, not the whole tree. The hit tester walks the tree and builds its index when a hit test asks.
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
