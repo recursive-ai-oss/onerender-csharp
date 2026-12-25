@@ -518,7 +518,9 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        if (hazard != 0)
+        // Positioned boxes copied along added their overflow to the boxes around the one copied, which has to be done again. A queued one does it
+        // itself, from its containing block.
+        if (hazard != 0 && ((hazard & BoxTree.HazardLooseAbsolute) == 0 || _queueHeld))
         {
             if (_copiedOverflowCount == _copiedOverflow.Length)
             {

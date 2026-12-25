@@ -20,7 +20,7 @@ public class LooseBoxReuseTests
         + ".out{position:absolute;left:300px;top:-6px;width:60px}.under{position:absolute;top:100%;left:0;height:30px}.fill{position:absolute;inset:0}"
         + ".fc{display:flow-root}.fx{display:flex;gap:4px}.col{display:flex;flex-direction:column;align-items:center}.gr{display:grid;grid-template-columns:auto 1fr}"
         + ".fl{float:left}.fr{float:right}.pad{padding:6px;border:1px solid}.scroll{overflow:auto;height:44px}.clip{overflow:hidden}.tf{transform:translateX(1px)}"
-        + ".ib{display:inline-block}.h{height:50px}.wide{width:240px}.red{color:#900}p{margin:4px 0}</style></head><body>";
+        + ".ib{display:inline-block}.h{height:50px}.left{position:absolute;left:-150px;top:-20px;width:180px}.turn{position:absolute;left:0;top:0;width:90px;transform:translate(-40px,60px)}.wide{width:240px}.red{color:#900}p{margin:4px 0}</style></head><body>";
 
     // The positioned boxes here lie inside the boxes they stand in, and their containing block is further out.
     private const string Inside =
@@ -30,12 +30,15 @@ public class LooseBoxReuseTests
         + "<div class=rel><div class='gr pad'><div class=fc><div class=abs id=t5>static place</div><p id=t6>under it</p></div><div class='fl pad'>g</div></div></div>"
         + "<div class=fc><div class=col><div class=abs>c</div><p id=t7>centred</p></div></div>";
 
-    // Here they reach outside, hang below their parent, or take their containing block from an inline box.
+    // Here they reach outside the boxes they stand in: to the left of them, below them, or moved there by a transform; in a box that scrolls; or
+    // with a containing block that is an inline box.
     private const string Outside =
         "<div class='rel pad h'><div class=fc><div class=fc><div class=out id=t8>out</div><p id=t9>beside</p></div></div></div>"
         + "<div class=rel><div class=fc><div class=fc><p id=t10>menu</p><div class=under id=t11>entries</div></div></div></div>"
         + "<div class=fc><p class=fc><span class=rel>inline <b class=fill></b><span id=t12>holder</span></span> and more words after it</p></div>"
-        + "<div class='rel pad'><div class='scroll'><div class=fc><p id=t13>scrolled</p><i class=br>s</i></div></div></div>";
+        + "<div class='rel pad'><div class='scroll'><div class=fc><p id=t13>scrolled</p><i class=br>s</i></div></div></div>"
+        + "<div class='rel pad'><div class=fx><a class=fx><b class=left>view as a list</b><span id=t15>list</span></a><a class=fx><b class=turn>turned</b><span id=t16>grid</span></a></div></div>"
+        + "<div class='rel pad'><div class=fx><button class=h><i class=abs>static in a button</i><span id=t17>press</span></button><div class='fc h' style=align-content:center><b class=abs>centred</b><p id=t18>middle</p></div></div></div>";
 
     private const string Tail = "<div class=pad><p id=t14>tail</p></div>";
 
@@ -69,6 +72,15 @@ public class LooseBoxReuseTests
         Find(md, "t14").SetAttribute("class", "fl");
         AssertSameAsFresh(p, md, "float");
         Assert.True(p.Page.Updater!.ReusedSubtrees >= 8, "reused " + p.Page.Updater.ReusedSubtrees);
+    }
+
+    [Fact]
+    public void BoxesWhosePositionedBoxesReachOutsideThemAreTakenFromTheLayoutBefore()
+    {
+        (InteractivePage p, MutableDocument md) = Load(Outside + Tail, Options());
+        Find(md, "t14").SetAttribute("class", "fl");
+        AssertSameAsFresh(p, md, "float");
+        Assert.True(p.Page.Updater!.ReusedSubtrees >= 6, "reused " + p.Page.Updater.ReusedSubtrees);
     }
 
     // What a scroll container adds after its content (CSS Overflow 3 section 2.2) depends on where that content ends, which is known from laying it
@@ -109,10 +121,10 @@ public class LooseBoxReuseTests
         (InteractivePage p, MutableDocument md) = Load((seed % 2 == 0 ? Inside + Outside : Inside) + Tail, options);
         var random = new Random(seed);
         string[] texts = ["a", "beta alpha", "a much longer run of words that has to wrap onto more lines somewhere else", "", "x y z", "WWWWWWWWWW", "two"];
-        string[] classes = ["", "red", "pad", "fc", "fx", "col", "gr", "clip", "h", "rel", "abs", "br", "in", "out", "under", "fill", "tf", "fl", "fr", "ib", "scroll", "wide"];
+        string[] classes = ["", "red", "pad", "fc", "fx", "col", "gr", "clip", "h", "rel", "abs", "br", "in", "out", "under", "fill", "tf", "fl", "fr", "ib", "scroll", "wide", "left", "turn"];
         for (int step = 0; step < 100; step++)
         {
-            string id = "t" + random.Next(15);
+            string id = "t" + random.Next(19);
             MutableNode n = Find(md, id);
             int what = random.Next(14);
             if (n.IsNull)
