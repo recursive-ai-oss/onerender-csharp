@@ -541,6 +541,9 @@ internal sealed partial class AnimationController : IStyleHolder
         }
     }
 
+    /// <summary>Set while the styles that follow a change of style sheets are taken: a running animation takes its frames from the rules again.</summary>
+    internal bool KeyframesMayHaveChanged { get; set; }
+
     // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
     internal bool Revisit(StyledTree tree, List<int> nodes, double now)
     {
@@ -644,7 +647,7 @@ internal sealed partial class AnimationController : IStyleHolder
             return;
         }
         // CSS Variables 1 section 3: var() in a keyframe is resolved against the element's computed values, so a running animation follows them.
-        bool keyframesMayDiffer = hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i)));
+        bool keyframesMayDiffer = KeyframesMayHaveChanged || (hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i))));
         UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);

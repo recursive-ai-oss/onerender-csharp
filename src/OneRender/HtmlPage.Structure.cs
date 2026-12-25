@@ -727,9 +727,15 @@ public sealed partial class HtmlPage
 
         SyncTopLayer(styles);
 
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        if (Motion is { } motion)
         {
-            _updater.InvalidateBoxes();
+            motion.KeyframesMayHaveChanged = newRules;
+            if (motion.RecalcPending(st, now, styles))
+            {
+                _updater.InvalidateBoxes();
+            }
+
+            motion.KeyframesMayHaveChanged = false;
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
@@ -806,6 +812,15 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
+            else if (PartsMadeAnew(st, node))
+            {
+                (again2 ??= []).Add(node);
+            }
+        }
+
+        if (st.PendingOverflowed)
+        {
+            AddControlsWithNewParts(st, ref again2);
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
@@ -945,6 +960,47 @@ public sealed partial class HtmlPage
         }
 
         return a.Content != b.Content || !a.ContentImage.Equals(b.ContentImage);
+    }
+
+    // The file selector button, the colour swatch and the date segments of an input are made from its style when it is built and have no
+    // element to compute a new style from: the input is built again when its style moves.
+    private static bool PartsMadeAnew(StyledTree st, int node)
+    {
+        if (st.KindOf(node) != (byte)StyledNodeKind.Element || st.SourceIndexOf(node) < 0 || st.OldStyleOf(node) == st.StyleOf(node)
+            || !st.TagNameOf(node).Equals("input", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // What the parts take from the input is what a box inside it inherits, and its appearance. A focus ring or a border of the input's
+        // own leaves them as they are, and keeps the state of an open picker.
+        StyleId was = st.OldStyleOf(node), now = st.StyleOf(node);
+        if (st.Styles.GetAnonymous(was, DisplayType.Block) == st.Styles.GetAnonymous(now, DisplayType.Block) && st.Styles[was].Appearance == st.Styles[now].Appearance)
+        {
+            return false;
+        }
+
+        for (int c = st.FirstChildOf(node); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.KindOf(c) == (byte)StyledNodeKind.Element && st.SourceIndexOf(c) < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Where more changed than the change list holds, every node is asked.
+    private static void AddControlsWithNewParts(StyledTree st, ref List<int>? into)
+    {
+        for (int i = 1; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && st.ParentOf(i) >= 0 && PartsMadeAnew(st, i))
+            {
+                (into ??= []).Add(i);
+            }
+        }
     }
 
     // The element to build again for a node whose boxes are made anew. A marker that shows a number takes it from the item's place, so a
