@@ -135,6 +135,7 @@ public sealed partial class DisplayList
         _depth = 0;
         _requiredMinor = 0;
         ReadsAroundRegion = false;
+        _spreads = false;
         IdSalt = 0;
         Clashes = 0;
         FrameSerial = 0;
