@@ -12,7 +12,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
+- A scroll container beside a float keeps room for its classic scrollbar: its content was laid out as wide as the room there, under the bar.
 - On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
+- A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
+- A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
