@@ -95,9 +95,9 @@ public sealed partial class HtmlPage
 
     // Whether a pseudo-element rule the comparison does not follow has something on this page to apply to under these styles. When none
     // does, the page can be kept although its sheets name one.
-    private bool UncomparedPseudoRulesApply(StyleSource styles, bool linesFollowed = false)
+    private bool UncomparedPseudoRulesApply(StyleSource styles)
     {
-        bool lineRules = _lineRules && !linesFollowed;
+        bool lineRules = _lineRules;
         if (_rulesBuiltWithBoxes || (_selectPartRules && HasSelect(styles.Document)) || (lineRules && (Styled.HasSplitText || Styled.HasLineSplit)))
         {
             return true;
@@ -133,9 +133,62 @@ public sealed partial class HtmlPage
 
     /// <summary>
     /// Whether a view in which any style may differ can be shown by computing every styled node again. First lines and letters are
-    /// followed by the mutation that asks.
+    /// followed by the mutation that asks; what no restyle follows is built again with <see cref="AddBuiltOnFullRestyle"/>. Scroll
+    /// buttons, markers and columns are boxes beside their element, which only a build of the page makes.
     /// </summary>
-    internal bool CanTakeFullRestyle(DocumentStyles view) => !Styled.HasSplitText && !UncomparedPseudoRulesApply(new StyleSource(view), linesFollowed: true);
+    internal bool CanTakeFullRestyle() => !_rulesBuiltWithBoxes && Styled.ScrollParts.Count == 0;
+
+    // The elements a restyle of everything has to build again: those whose generated content or marker is split into pictures and
+    // text, and the controls whose parts have rules of their own.
+    private void AddBuiltOnFullRestyle(StyledTree st, Document document, ref List<int>? into)
+    {
+        bool split = st.HasSplitText;
+        if (!split && !_fileButtonRules && !_selectPartRules)
+        {
+            return;
+        }
+
+        for (int i = 1; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i) || st.ParentOf(i) < 0)
+            {
+                continue;
+            }
+
+            var kind = (StyledNodeKind)st.KindOf(i);
+            if (split && kind is StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker && HoldsPicture(st, i))
+            {
+                (into ??= []).Add(st.ParentOf(i));
+            }
+            else if (kind == StyledNodeKind.Element && st.SourceIndexOf(i) >= 0)
+            {
+                Node node = document.GetNode(st.SourceIndexOf(i));
+                if ((_selectPartRules && node.LocalName == "select")
+                    || (_fileButtonRules && node.LocalName == "input" && string.Equals(node.GetAttribute("type"), "file", StringComparison.OrdinalIgnoreCase)))
+                {
+                    (into ??= []).Add(i);
+                }
+            }
+        }
+    }
+
+    private static bool HoldsPicture(StyledTree st, int node)
+    {
+        if (st.ReplacedOf(node) != ReplacedKind.None)
+        {
+            return true;
+        }
+
+        for (int c = st.FirstChildOf(node); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.ReplacedOf(c) != ReplacedKind.None)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private enum PseudoChange
     {
