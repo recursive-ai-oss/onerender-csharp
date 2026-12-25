@@ -62,6 +62,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A scrolled element keeps its scroll position when the page is built again around it, when nodes come and go before it, and while it or an ancestor has `display: none`; before, the position could be lost or go to another element. An element that is moved or removed starts at 0 again, and so does the document of a moved `iframe`, as in browsers.
 - Ctrl, Meta and Shift with Enter click a link or button, and the click carries the keys held.
 - An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.
 - After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.

@@ -39,13 +39,15 @@ public sealed partial class InteractivePage
     // container, or whose containers kept their size, does a scan of its container list and nothing else (no allocation).
     private void SettleContainers(CancellationToken ct)
     {
+        // Elements that got a box again take back the scroll positions they had.
+        _page.Scroll.Unpark(_page.Styled);
+
         // CSS Multicol 2: the column scroll markers are as many as the columns the layout made; when that changed, the page is built again with the
         // new count (the build counts the columns itself until they agree).
         if (_page.HasColumnMarkerHosts && _page.SyncColumnMarkers())
         {
             HtmlPage previous = _page;
             _page = Rebuilt(previous, CurrentView(), "column scroll markers", ct);
-            _page.Scroll.Remap(previous.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
             _controlsVersion = -1;
@@ -78,7 +80,6 @@ public sealed partial class InteractivePage
 
             HtmlPage before = _page;
             _page = Rebuilt(before, styles, "container sizes", ct);
-            _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
             return;

@@ -12,6 +12,25 @@ public sealed partial class InteractivePage
     // column, the column or -1, and where the container was scrolled to).
     private readonly Dictionary<int, (int Target, int Column, double X, double Y)> _scrollTargets = [];
 
+    // The containers, and the marked elements, are kept by their index in the document, which changes when its nodes are numbered anew.
+    private void RemapScrollTargets(ReadOnlySpan<int> oldToNew)
+    {
+        if (_scrollTargets.Count == 0)
+        {
+            return;
+        }
+
+        var old = new List<KeyValuePair<int, (int Target, int Column, double X, double Y)>>(_scrollTargets);
+        _scrollTargets.Clear();
+        foreach ((int container, (int target, int column, double x, double y)) in old)
+        {
+            if (container < oldToNew.Length && oldToNew[container] >= 0 && target < oldToNew.Length)
+            {
+                _scrollTargets[oldToNew[container]] = (target < 0 ? target : oldToNew[target], column, x, y);
+            }
+        }
+    }
+
     // Remembers that a marker made its target the container's current scroll target, with the container where it is now.
     private void SetCurrentScrollTarget(Node container, int target, int column)
     {

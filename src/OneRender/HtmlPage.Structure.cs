@@ -490,6 +490,7 @@ public sealed partial class HtmlPage
 
                 ForgetDetails(st, sn.Index);
                 int next = st.NextSiblingOf(sn.Index);
+                Scroll.Park(st, sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
@@ -1216,7 +1217,6 @@ public sealed partial class HtmlPage
             }
         }
 
-        List<(int Source, double X, double Y)>? held = null;
         foreach (int node in outer)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1248,7 +1248,7 @@ public sealed partial class HtmlPage
                 return Fail("animated element built again");
             }
 
-            Scroll.Hold(st, node, held ??= []);
+            Scroll.Park(st, node);
             ForgetDetails(st, node);
             int next = st.NextSiblingOf(node);
             st.Remove(st.Make(node));
@@ -1265,11 +1265,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (held is not null)
-        {
-            Scroll.Restore(st, held);
-        }
-
+        Scroll.Unpark(st);
         return !_front.NeedsCounters || Fail("counters");
     }
 
@@ -1782,6 +1778,7 @@ public sealed partial class HtmlPage
     private void RemoveStyled(StyledTree st, int node)
     {
         ForgetDetails(st, node);
+        Scroll.Park(st, node);
         st.Remove(st.Make(node));
     }
 

@@ -806,7 +806,6 @@ public sealed partial class InteractivePage
             // Always built again, also with no noscript yet: one inserted later must follow the new value.
             HtmlPage old = _page;
             Rebuild(default);
-            _page.Scroll.Remap(old.Styled, _page.Styled);
             SettleContainers(default);
             ClampScrollPositions();
             RefreshHover();

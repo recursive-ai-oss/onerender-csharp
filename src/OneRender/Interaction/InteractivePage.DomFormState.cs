@@ -401,6 +401,7 @@ public sealed partial class InteractivePage
             if (_feed is null)
             {
                 _feed = FormStateFeed.For(_bridge.Doc).Join(_bridge.Doc, _bridge.Snap);
+                _feed.Scroll = _page.Scroll;
             }
 
             return _feed;
