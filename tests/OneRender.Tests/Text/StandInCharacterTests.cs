@@ -58,4 +58,28 @@ public class StandInCharacterTests
         shaper.ShapeInto(run, "USB\u2011C\u00A0\u2007", request);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    // A letter typed with a separate accent is shaped as the letter the font has composed (canonical equivalence, UAX #15), in one cluster.
+    [Fact]
+    public void ALetterAndItsSeparateAccentAreTheComposedLetter()
+    {
+        var shaper = new TextShaper(FontProviders.CreateDefault().Catalog);
+        FontRequest request = TestFonts.Request("Liberation Sans");
+        ShapedText one = shaper.Shape("\u00E9", request), two = shaper.Shape("e\u0301", request);
+
+        Assert.Equal(one.GlyphIds.ToArray(), two.GlyphIds.ToArray());
+        Assert.Equal(2, Assert.Single(two.Clusters.ToArray()).TextLength);
+    }
+
+    // Hebrew points reach the font in one order, whatever order they were typed in.
+    [Fact]
+    public void HebrewPointsGiveTheSameGlyphsInEitherTypingOrder()
+    {
+        var shaper = new TextShaper(FontProviders.CreateDefault().Catalog);
+        FontRequest request = TestFonts.Request("Liberation Serif");
+        ShapedText dotFirst = shaper.Shape("\u05E9\u05C1\u05B8", request), vowelFirst = shaper.Shape("\u05E9\u05B8\u05C1", request);
+
+        Assert.Equal(dotFirst.GlyphIds.ToArray(), vowelFirst.GlyphIds.ToArray());
+        Assert.Equal(dotFirst.Width, vowelFirst.Width);
+    }
 }

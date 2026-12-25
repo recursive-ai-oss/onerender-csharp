@@ -954,7 +954,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken, everySplitAgain: newRules))
+        if (again2 is not null && !TryRebuildElements(st, view, again2, now, cancellationToken, everySplitAgain: newRules))
         {
             return false;
         }
@@ -1228,7 +1228,7 @@ public sealed partial class HtmlPage
 
         _front.CurrentStyles = styles;
         _recount = false;
-        if (!TryRebuildElements(st, styles, nodes, cancellationToken) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        if (!TryRebuildElements(st, styles, nodes, Motion?.Clock ?? 0, cancellationToken) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             return false;
         }
@@ -1241,7 +1241,7 @@ public sealed partial class HtmlPage
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     // Content split into pictures and text is followed only when every element that holds some is among them.
-    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
+    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, double now, CancellationToken cancellationToken, bool everySplitAgain = false)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {
@@ -1307,7 +1307,11 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (Motion?.MovesUnder(st, node) == true)
+            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.OnlyTransitionsUnder(st, node) != false)
+            {
+                Motion?.CancelUnder(st, node, now);
+            }
+            else if (Motion?.MovesUnder(st, node) == true)
             {
                 return Fail("animated element built again");
             }
