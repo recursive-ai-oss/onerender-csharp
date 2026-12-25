@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
