@@ -590,7 +590,21 @@ public sealed partial class InteractivePage
     {
         if (FocusRules.IsHtml(n, "button"))
         {
-            return !FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> t) || t.Equals("submit", StringComparison.OrdinalIgnoreCase) || !(t.Equals("button", StringComparison.OrdinalIgnoreCase) || t.Equals("reset", StringComparison.OrdinalIgnoreCase));
+            // HTML §4.10.6: without a type keyword a button submits only when it has neither command nor commandfor and is no child of a select.
+            if (FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> t))
+            {
+                if (t.Equals("submit", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (t.Equals("button", StringComparison.OrdinalIgnoreCase) || t.Equals("reset", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return !FocusRules.HasAttribute(n, "command") && !FocusRules.HasAttribute(n, "commandfor") && !(n.Parent.IsElement && FocusRules.IsHtml(n.Parent, "select"));
         }
 
         return FocusRules.IsHtml(n, "input") && FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> ty) && (ty.Equals("submit", StringComparison.OrdinalIgnoreCase) || ty.Equals("image", StringComparison.OrdinalIgnoreCase));
@@ -669,9 +683,9 @@ public sealed partial class InteractivePage
         _dcOutcome = InputOutcome.None;
         _dcToken = ct;
         Node toggled = label ? control : activation;
-        if (!toggled.IsNull && (IsCheckable(toggled) || label))
+        if (!toggled.IsNull)
         {
-            PrepareActivation(toggled, label);
+            PrepareActivation(toggled);
         }
 
         bool submitter = !label && IsSubmitter(activation);
@@ -766,7 +780,7 @@ public sealed partial class InteractivePage
         }
 
         // A control the listeners have just named has not been made ready for the click yet.
-        PrepareActivation(n, isLabel: true);
+        PrepareActivation(n);
         if (IsFocusableNode(n))
         {
             _dcOutcome |= SetFocus(n, FocusReason.PointingDevice, scroll: false);
@@ -774,28 +788,29 @@ public sealed partial class InteractivePage
     }
 
     // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
-    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
-    private void PrepareActivation(Node control, bool isLabel)
+    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click. Any other
+    // control is left alone: its activation behaviour, or its lack of one, is the host's (a text field a label names inside a link
+    // lets the link be followed).
+    private void PrepareActivation(Node control)
     {
-        if (!control.IsNull && IsCheckable(control))
+        if (control.IsNull || !IsCheckable(control))
         {
-            if (IsRadio(control))
-            {
-                foreach (Node r in RadioGroup(control))
-                {
-                    PushChecked(r);
-                }
-            }
-            else
-            {
-                PushChecked(control);
-            }
+            return;
         }
 
-        if (!control.IsNull)
+        if (IsRadio(control))
         {
-            RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
+            foreach (Node r in RadioGroup(control))
+            {
+                PushChecked(r);
+            }
         }
+        else
+        {
+            PushChecked(control);
+        }
+
+        RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
     }
 
     private void PushChecked(Node n)
@@ -885,6 +900,13 @@ public sealed partial class InteractivePage
     {
         Node form = _bridge.ToNode(formNode);
         Node submitter = _bridge.ToNode(submitterNode);
+
+        // OneHtml takes every button without a type for a submit button; one that is none submits nothing.
+        if (!submitter.IsNull && FocusRules.IsHtml(submitter, "button") && !IsSubmitter(submitter))
+        {
+            return false;
+        }
+
         if (form.IsNull || FocusRules.HasAttribute(form, "novalidate") || (!submitter.IsNull && FocusRules.HasAttribute(submitter, "formnovalidate")))
         {
             return true;

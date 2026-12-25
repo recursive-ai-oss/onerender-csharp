@@ -11,16 +11,21 @@ fail=0
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 fetch() { # url -> local cache path (one download per url)
   local p="$work/$(printf '%s' "$1" | sha256sum | cut -c1-16)"
-  [ -f "$p" ] || curl -sfL --retry 3 -o "$p" "$1"
+  if [ ! -f "$p" ]; then
+    curl -sSfL --retry 5 --retry-all-errors --connect-timeout 20 -o "$p.part" "$1" ||
+      { echo "FAIL download $1 (a network failure, not a wrong checksum)" >&2; return 1; }
+    mv "$p.part" "$p"
+  fi
   printf '%s' "$p"
 }
 while IFS=$'\t' read -r kind a b c d; do
   case "$kind" in
     archive)
-      got=$(sum "$(fetch "$a")")
+      dl=$(fetch "$a") || { fail=1; continue; }
+      got=$(sum "$dl")
       if [ "$got" = "$b" ]; then echo "ok   archive $a"; else echo "FAIL archive $a: $got"; fail=1; fi ;;
     file)
-      dl=$(fetch "$b")
+      dl=$(fetch "$b") || { fail=1; continue; }
       if [ "$c" != "-" ]; then
         mkdir -p "$dl.x"
         case "$b" in

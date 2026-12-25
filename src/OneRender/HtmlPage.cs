@@ -704,7 +704,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.StartDocument(incremental);
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking);
+            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking));
         }
 
         try
@@ -721,7 +721,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
         finally
         {
-            catalog.Resolver = savedResolver;
+            catalog.ScopeResolver(savedResolver);
         }
     }
 
@@ -821,10 +821,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
+        // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay, also
+        // those of frames that have no box for now.
+        styled.Frames ??= incremental ? previous?.Frames : null;
         if (styled.HasEmbedded)
         {
-            // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay.
-            styled.Frames ??= incremental ? previous?.Frames : null;
             styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth) { Interactive = incremental };
         }
 

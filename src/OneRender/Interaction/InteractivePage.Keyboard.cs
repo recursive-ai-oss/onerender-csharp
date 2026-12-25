@@ -234,13 +234,14 @@ public sealed partial class InteractivePage
             return outcome | partOutcome | FlushStates(cancellationToken);
         }
 
-        if (plain && ActivationKey(key, input.Down, _focused))
+        // Enter and Space click whatever modifiers are held, and the click carries them, so that the host can open a new tab.
+        if (ActivationKey(key, input.Down, _focused))
         {
-            outcome |= Activate(_focused, input.Time);
+            outcome |= Activate(_focused, input.Time, input.Modifiers);
         }
-        else if (input.Down && plain && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
+        else if (input.Down && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
         {
-            outcome |= PressDefaultButton(_focused, input.Time);
+            outcome |= PressDefaultButton(_focused, input.Time, input.Modifiers);
         }
         else if (input.Down && plain && !(!_focused.IsNull && FocusRules.IsTextEntry(_focused)))
         {
@@ -368,9 +369,9 @@ public sealed partial class InteractivePage
         && (t.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || t.Equals("radio", StringComparison.OrdinalIgnoreCase));
 
     // A keyboard-synthesized click has no pointer position (detail 0), as HTML's "fire a synthetic pointer event" says.
-    private InputOutcome Activate(Node target, double time)
+    private InputOutcome Activate(Node target, double time, KeyModifiers modifiers = KeyModifiers.None)
     {
-        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Time = time };
+        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Modifiers = modifiers, Time = time };
         PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);

@@ -443,6 +443,7 @@ public sealed partial class PagedDocument
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw, strideWidth);
         result._rootHidden = rootHidden;
         result._fragmentsLimited = pr.Limited;
+        result.ContentPages = pr.ContentPages;
         if (!root.IsNull)
         {
             foreach (KeyValuePair<string, int> kv in ParseRootCounters(styles.GetStyle(root).GetPropertyValue("counter-reset")))
@@ -459,6 +460,9 @@ public sealed partial class PagedDocument
     // boxes paint no background, border or margin content either.
     private bool _rootHidden;
     private bool _fragmentsLimited;
+
+    // The pages on which content of the document's own starts (0 for one page).
+    internal int ContentPages { get; private set; }
 
     // The counters the root element resets (the document's counters when the pages begin); names alone start at 0.
     private static Dictionary<string, int> ParseRootCounters(string raw)

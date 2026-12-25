@@ -10,8 +10,13 @@ namespace OneRender;
 public sealed partial class HtmlPage
 {
     // A page for the same document under a new cascade (another hover, focus or active element), keeping the host's scroll positions.
-    internal HtmlPage Rebuild(DocumentStyles styles, CancellationToken cancellationToken, double now = 0) =>
-        Build(Document, styles, Options, Scroll, null, cancellationToken, _updater is not null, Motion, Styled, now, double.NaN, Form, TextOverrides, ContentOverrides);
+    internal HtmlPage Rebuild(DocumentStyles styles, CancellationToken cancellationToken, double now = 0)
+    {
+        HtmlPage next = Build(Document, styles, Options, Scroll, null, cancellationToken, _updater is not null, Motion, Styled, now, double.NaN, Form, TextOverrides, ContentOverrides);
+        // The new page numbers its styled nodes anew, and the positions are kept by those numbers.
+        Scroll.Remap(Styled, next.Styled);
+        return next;
+    }
 
     internal PipelineUpdater? Updater => _updater;
 
@@ -567,7 +572,7 @@ public sealed partial class HtmlPage
         IFontResourceResolver? saved = catalog.Resolver;
         if (Options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking);
+            catalog.ScopeResolver(new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking));
         }
 
         try
@@ -576,7 +581,7 @@ public sealed partial class HtmlPage
         }
         finally
         {
-            catalog.Resolver = saved;
+            catalog.ScopeResolver(saved);
         }
     }
 
@@ -588,7 +593,7 @@ public sealed partial class HtmlPage
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking);
+            catalog.ScopeResolver(new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking));
         }
 
         try
@@ -597,7 +602,7 @@ public sealed partial class HtmlPage
         }
         finally
         {
-            catalog.Resolver = saved;
+            catalog.ScopeResolver(saved);
         }
     }
 

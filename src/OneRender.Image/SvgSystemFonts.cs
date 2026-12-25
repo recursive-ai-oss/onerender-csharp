@@ -17,9 +17,22 @@ internal static class SvgSystemFonts
 
     internal readonly record struct Face(SystemFontFace File, bool Emoji);
 
-    private static readonly Lazy<OneFont.FontFace[]> s_packaged = new(LoadPackaged, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static Lazy<OneFont.FontFace[]> s_packaged = NewPackaged();
     private static readonly List<(bool Inline, int Packages, Face[] Faces, OneImage.LoadOptions Options)> s_options = [];
     private static readonly Lock s_lock = new();
+
+    private static Lazy<OneFont.FontFace[]> NewPackaged() => new(LoadPackaged, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    // Lets go of the parsed fonts; a drawing that holds them goes on with them.
+    internal static void Release()
+    {
+        Volatile.Write(ref s_packaged, NewPackaged());
+        lock (s_lock)
+        {
+            s_options.Clear();
+            s_options.TrimExcess();
+        }
+    }
 
     // Whether a document has characters outside ASCII, written out or as character references: only those can need another font.
     internal static bool BeyondAscii(string markup) => markup.AsSpan().ContainsAnyExceptInRange((char)0, (char)0x7F) || markup.Contains("&#", StringComparison.Ordinal);
@@ -164,7 +177,7 @@ internal static class SvgSystemFonts
 
     private static bool Packaged(int cp)
     {
-        foreach (OneFont.FontFace face in s_packaged.Value)
+        foreach (OneFont.FontFace face in Volatile.Read(ref s_packaged).Value)
         {
             if (face.HasGlyph(cp))
             {

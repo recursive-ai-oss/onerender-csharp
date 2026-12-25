@@ -268,6 +268,9 @@ public sealed partial class StyledTree
 
     internal NodeChanges PendingKinds(int index) => (NodeChanges)(_chg[_chgList[index]] & 127);
 
+    /// <summary>What is pending for one node; nothing when the change set does not name it.</summary>
+    internal NodeChanges KindsOf(int node) => (NodeChanges)(_chg[node] & 127);
+
     /// <summary>Forgets the pending changes after the consumers have taken them.</summary>
     internal void ClearPending()
     {

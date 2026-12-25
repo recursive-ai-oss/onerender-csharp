@@ -161,7 +161,7 @@ public static class PageFragmentation
             blank = [false];
         }
 
-        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths) { Limited = fragmenter.PieceLimitHit };
+        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths) { Limited = fragmenter.PieceLimitHit, ContentPages = fragmenter.ContentPages };
     }
 
     /// <summary>
@@ -265,4 +265,7 @@ internal sealed class PaginationResult
 
     /// <summary>True when the limit on page fragments or on copies of fixed boxes was reached.</summary>
     public bool Limited { get; init; }
+
+    /// <summary>The pages on which content of the document's own starts (0 for one page); limits that grow with a document use it.</summary>
+    public int ContentPages { get; init; }
 }

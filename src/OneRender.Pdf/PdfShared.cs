@@ -67,6 +67,8 @@ internal sealed class PdfShared
     // Image tiles drawn one by one, over all pages.
     public int ImageTileDraws { get; set; }
 
+    public int ContentPages { get; set; }
+
     // Pictures of SVG items by what they depend on, so one that stands on every page is drawn once.
     public Dictionary<(string Markup, PaintColor Color, RectF Rect, int Width, int Height), PdfCreatedImage> SvgImages { get; } = [];
 

@@ -77,6 +77,33 @@ internal sealed partial class AnimationController : IStyleHolder
 
     internal bool ChangedBesideEffects => _changedBesideEffects;
 
+    // The elements with an effect that still changes over time.
+    internal List<ElementEffects> LiveEffects => _active;
+
+    private bool _movedBoxes;
+
+    // Whether the last tick may have moved a box or what cuts it: layout, a transform or a clip path, not paint or opacity alone.
+    internal bool MovedBoxes => _movedBoxes || _changedBesideEffects;
+
+    // Asked before the element is sampled, while a transition that ends in this tick still names its property.
+    private static bool MayMoveBoxes(ElementEffects e)
+    {
+        if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
+        {
+            return true;
+        }
+
+        foreach (PropertyId id in e.Touched)
+        {
+            if (id == PropertyId.ClipPath || (LevelOf(id) != MotionLevel.Paint && id != PropertyId.Opacity))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The token of the page build in progress; none outside one, so an update of a shown page is not stopped half way.
     internal CancellationToken Cancellation { get; set; }
 
@@ -446,7 +473,12 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             if ((tree.PendingKinds(k) & NodeChanges.Added) != 0)
             {
-                StartAdded(tree, tree.PendingNode(k), now, false);
+                int added = tree.PendingNode(k);
+                if (!WalkedWithParent(tree, added))
+                {
+                    StartAdded(tree, added, now, false);
+                }
+
                 continue;
             }
 
@@ -519,6 +551,14 @@ internal sealed partial class AnimationController : IStyleHolder
             _preserveRows = false;
             SortEvents();
         }
+    }
+
+    // Every node of an inserted subtree is pending as added, and the walk of the one above covers it: walking below each of them as well
+    // looks at a node once for every level above it. The parent is walked only while it is still in the tree.
+    private static bool WalkedWithParent(StyledTree tree, int node)
+    {
+        int up = tree.ParentOf(node);
+        return up >= 0 && (tree.KindsOf(up) & NodeChanges.Added) != 0 && (up == 0 || tree.ParentOf(up) >= 0);
     }
 
     // What a change added starts its animations as at a build; it has no earlier style, so no transitions (CSS Transitions 2 section 3).
@@ -814,12 +854,15 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         _changedEffects.Clear();
+        _movedBoxes = false;
         MotionLevel level = frame ? RunFrameStep() : MotionLevel.None;
         _changedBesideEffects = level != MotionLevel.None || _opsLevel != MotionLevel.None;
         for (int a = _active.Count - 1; a >= 0; a--)
         {
             ElementEffects e = _active[a];
+            bool mayMove = MayMoveBoxes(e);
             MotionLevel l = SampleElement(e, now, false);
+            _movedBoxes |= l == MotionLevel.Layout || (l != MotionLevel.None && mayMove);
             if (l == MotionLevel.Compositor && e.PassesUninherited)
             {
                 // A child that inherits opacity or a transform is not the layer that is patched.

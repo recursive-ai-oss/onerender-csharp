@@ -188,6 +188,13 @@ public sealed partial class FragmentTree
         }
     }
 
+    // What laying out a container's content writes on the container's own fragment: its used track sizes and its gap decorations.
+    internal void CopyOwnRecords(FragmentTree source, int s, int d)
+    {
+        CopyGapRules(source, s, d, 1);
+        CopyGridTracks(source, s, d, 1);
+    }
+
     private void CopyRange(FragmentTree source, int sourceParent, int n, int parent)
     {
         int s0 = sourceParent + 1;

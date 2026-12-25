@@ -38,6 +38,10 @@ internal sealed class FormStateFeed
         internal readonly List<MutableNode> Left = [];
         internal volatile bool AnyLeft;
 
+        // The elements removals took out of their place since the page last looked, noted once the page has a scroll position to lose.
+        internal readonly List<MutableNode> Removed = [];
+        internal Layout.ScrollState? Scroll;
+
         /// <summary>Whether the page has form state changes waiting, without taking them.</summary>
         internal bool HasPending(MutableDocument doc, WorkingSnapshot snapshot) => feed.HasPending(this, doc, snapshot);
 
@@ -52,6 +56,9 @@ internal sealed class FormStateFeed
                 feed.TakeLeft(this, into);
             }
         }
+
+        /// <summary>Moves the elements removed since the last call into <paramref name="into"/>.</summary>
+        internal void TakeRemoved(List<MutableNode> into) => feed.TakeRemoved(this, into);
 
         /// <summary>Stops delivering to the page.</summary>
         internal void Leave() => feed.Leave(this);
@@ -76,6 +83,7 @@ internal sealed class FormStateFeed
                 return;
             }
 
+            feed.NoteRemoved(removed);
             bool raised = feed.Forget(removed);
             bool modal = doc.GetFormState(removed, FormStateKind.Modal) is not null;
             bool popover = doc.GetFormState(removed, FormStateKind.PopoverOpen) is not null;
@@ -94,6 +102,29 @@ internal sealed class FormStateFeed
             {
                 feed.NoteLeft(removed);
             }
+        }
+    }
+
+    private void NoteRemoved(MutableNode element)
+    {
+        lock (_gate)
+        {
+            foreach (WeakReference<Subscription> w in _pages)
+            {
+                if (w.TryGetTarget(out Subscription? s) && s.Scroll is { Used: true })
+                {
+                    s.Removed.Add(element);
+                }
+            }
+        }
+    }
+
+    private void TakeRemoved(Subscription page, List<MutableNode> into)
+    {
+        lock (_gate)
+        {
+            into.AddRange(page.Removed);
+            page.Removed.Clear();
         }
     }
 

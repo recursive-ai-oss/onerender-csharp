@@ -388,6 +388,12 @@ public sealed partial class DisplayList
     /// <exception cref="DisplayListLimitException">The mask has <see cref="MaxMaskLayers"/> layers already.</exception>
     public void PushMaskLayer(ItemId id, MaskLayerMode mode, MaskCompositeOp op)
     {
+        // A rewrite that has already failed does not follow the scopes it opens, so there may be no mask here; its items are dropped.
+        if (Rewriting && _owFail)
+        {
+            return;
+        }
+
         if (_top < 0 || _items[_top].Kind != ItemKind.PushMask)
         {
             throw new DisplayListException("A mask layer must be directly inside a mask.");

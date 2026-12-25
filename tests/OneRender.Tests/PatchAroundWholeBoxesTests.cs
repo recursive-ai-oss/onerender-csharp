@@ -4,6 +4,7 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -45,14 +46,14 @@ public class PatchAroundWholeBoxesTests
     private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 };
 
     // A full paint that leaves the page's own record of what it last painted alone.
-    private static void Full(InteractivePage p, RetainedDisplayList list, in PaintOptions options)
+    internal static void Full(InteractivePage p, RetainedDisplayList list, in PaintOptions options)
     {
         p.Flush();
         PaintOptions framed = options with { Frames = p.Page.NestedFrames, Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Spelling = p.Page.Form.Spelling };
         new Painter().Paint(p.Page.Fragments, list, in framed);
     }
 
-    private static void Equal(InteractivePage p, DisplayList before, RetainedDisplayList retained, in PaintOptions options, string where)
+    internal static void Equal(InteractivePage p, DisplayList before, RetainedDisplayList retained, in PaintOptions options, string where)
     {
         var fresh = new RetainedDisplayList();
         Full(p, fresh, in options);
@@ -222,5 +223,78 @@ public class PatchAroundWholeBoxesTests
         }
 
         Assert.True(patched > 200, $"patched {patched}");
+    }
+
+    // Rows that come, go and move beside boxes painted from their parts, and beside frames, are followed in place.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void RowsThatComeAndGoBesideThemEqualAFullPaint(int seed)
+    {
+        var rng = new Random(seed);
+        const string Frame = "<iframe style='display:block;width:120px;height:30px' srcdoc='<p>inside a frame'></iframe><p>then <iframe style='width:60px;height:14px' srcdoc=x></iframe>";
+        var sets = Kinds.Where(k => k.Name != "sticky").Select(k => (k.Name, k.Markup)).Append(("frames", Frame)).Prepend(("plain", "<p>plain"))
+            .Append(("all", Frame + string.Concat(Kinds.Where(k => k.Name is "ellipsis" or "select" or "listbox" or "range").Select(k => k.Markup))));
+        var followed = new Dictionary<string, int>();
+        foreach ((string name, string features) in sets)
+        {
+            MutableDocument md = MutableDocument.Parse(Markup(features));
+            InteractivePage p = InteractivePage.Create(md, Options(), null);
+            var painter = new Painter();
+            var retained = new RetainedDisplayList();
+            var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+            p.Repaint(painter, retained, in options);
+            MutableNode body = md.Root.QuerySelector("body");
+            var added = new List<MutableNode>();
+            var log = new StringBuilder();
+            for (int step = 0; step < 60; step++)
+            {
+                var before = new RetainedDisplayList();
+                Full(p, before, in options);
+                retained.ClearDamage();
+                int op = rng.Next(6);
+                if (op <= 1 || added.Count == 0)
+                {
+                    MutableNode row = md.CreateElement("p");
+                    row.AppendChild(md.CreateTextNode("new " + step));
+                    string at = rng.Next(5) == 0 ? "top" : rng.Next(4) == 0 ? "o1" : "row" + rng.Next(12);
+                    body.InsertBefore(row, md.Root.QuerySelector("#" + at));
+                    added.Add(row);
+                }
+                else if (op == 2)
+                {
+                    int k = rng.Next(added.Count);
+                    added[k].Remove();
+                    added.RemoveAt(k);
+                }
+                else if (op == 3)
+                {
+                    Node element = p.Page.Document.GetElementById("row" + rng.Next(12));
+                    p.SetAttribute(element, "style", rng.Next(3) switch { 0 => "background:#cfc", 1 => "height:22px", _ => "" });
+                }
+                else if (op == 4)
+                {
+                    p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = rng.Next(300), Y = rng.Next(300), Time = step });
+                }
+                else
+                {
+                    Node element = p.Page.Document.GetElementById(rng.Next(2) == 0 ? "in" : "leg");
+                    if (!element.IsNull && element.LocalName != "option")
+                    {
+                        p.SetTextContent(element, "text " + rng.Next(1000));
+                    }
+                }
+
+                p.Flush();
+                p.Repaint(painter, retained, in options);
+                Equal(p, before.Current, retained, in options, $"{name} step {step}: {op} {log.Append(' ').Append(step).Append(':').Append(op).Append($"/m{painter.MappedPaints}p{painter.PatchedPaints}s{painter.ShiftedPaints}")}");
+            }
+
+            followed[name] = painter.MappedPaints;
+        }
+
+        Assert.True(followed["frames"] > 5 && followed["select"] > 5 && followed["ellipsis"] > 5, string.Join(", ", followed.Select(f => $"{f.Key} {f.Value}")));
     }
 }

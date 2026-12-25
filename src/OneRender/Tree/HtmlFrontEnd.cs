@@ -730,6 +730,11 @@ public sealed partial class HtmlFrontEnd
             ElementNamespace.Svg => tag.Equals("svg", StringComparison.Ordinal) ? ReplacedKind.Svg : ReplacedKind.None,
             _ => ReplacedKind.None,
         };
+        if (IsImageInput(element))
+        {
+            replaced = ReplacedKind.Image;
+        }
+
         _tree.SetElementInfo(idx, tag, replaced);
         if (_inSubtree && !_counting && GeneratedContent.MarkupCounts(element))
         {
@@ -873,7 +878,7 @@ public sealed partial class HtmlFrontEnd
             _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
-            string alt = element.GetAttribute("alt") ?? string.Empty;
+            string alt = IsImageInput(element) ? ImageButtonLabel(element).ToString() : element.GetAttribute("alt") ?? string.Empty;
             int at = alt.Length == 0 ? -1 : _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
             if (at >= 0)
             {

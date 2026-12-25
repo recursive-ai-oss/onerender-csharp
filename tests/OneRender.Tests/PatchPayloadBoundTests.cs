@@ -7,10 +7,15 @@ using Xunit;
 
 namespace OneRender.Tests;
 
+// Tests that count a thread's allocations over thousands of calls: nothing else allocates, or collects, while they count.
+[CollectionDefinition("AllocationCounts", DisableParallelization = true)]
+public sealed class AllocationCountsGroup;
+
 /// <summary>
 /// A patch that paints more or fewer items than before leaves the old ones' payload behind. The list is painted in full once that
 /// is over twice what it needs, so patching for as long as a page lives keeps it bounded.
 /// </summary>
+[Collection("AllocationCounts")]
 public class PatchPayloadBoundTests
 {
     [Fact]
@@ -29,8 +34,8 @@ public class PatchPayloadBoundTests
         p.Repaint(painter, retained, in options);
         long bound = (2 * retained.Current.PayloadSize) + 4096 + 1024;
         // The runtime's count for a thread is now and then a few kilobytes too high (less than one 8 KB allocation block) while other threads
-        // allocate a lot, also around code that allocates nothing. So the last 3000 repaints are counted in ten rounds: what a repaint really
-        // allocates comes back in every round, the runtime's error in few.
+        // allocate a lot, also around code that allocates nothing. So the class runs beside no other test, and the last 3000 repaints are
+        // counted in ten rounds: what a repaint really allocates comes back in every round, the runtime's error in few.
         var rounds = new long[10];
         for (int i = 0; i < 6000; i++)
         {

@@ -3219,7 +3219,7 @@ public sealed class HitTester
             // Block children that hold text. Children laid out side by side (flex and grid items, floats) share a vertical band, so a point
             // inside one child's box takes that child; otherwise the first child whose bottom is below the point (the point is in it or in the gap
             // before it), and among those sharing that band the one nearest the point horizontally.
-            int pick = -1, last = -1;
+            int pick = -1, last = -1, aside = -1;
             bool inside = false;
             double bestGap = double.PositiveInfinity;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
@@ -3230,16 +3230,25 @@ public sealed class HitTester
                     continue;
                 }
 
-                last = c;
                 Rect b = _tree.BorderBoxOf(c);
                 double top = _absY[c];
+                double left = _absX[c];
+                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
+
+                // A float or positioned box beside the point is no part of the run of blocks the point stands in: a tall one, early in
+                // the document, would otherwise take every gap between the paragraphs next to it.
+                if (gap > 0 && IsOutOfFlow(c))
+                {
+                    aside = c;
+                    continue;
+                }
+
+                last = c;
                 if (ay >= top + b.Height)
                 {
                     continue;
                 }
 
-                double left = _absX[c];
-                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
                 if (pick < 0)
                 {
                     pick = c;
@@ -3271,6 +3280,7 @@ public sealed class HitTester
 
             if (pick < 0)
             {
+                last = last >= 0 ? last : aside;
                 return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
             }
 
@@ -3283,6 +3293,18 @@ public sealed class HitTester
         }
 
         return false;
+    }
+
+    private bool IsOutOfFlow(int fragment)
+    {
+        int box = _tree.BoxOf(fragment);
+        if (box < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        return v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed;
     }
 
     // Among the block children of a fragment, the one whose text covers the point vertically (the nearest horizontally when several do), or -1.
@@ -3341,7 +3363,7 @@ public sealed class HitTester
             }
 
             double gap = ax < left ? left - ax : ax >= right ? ax - right : 0;
-            if (gap < bestGap)
+            if (gap < bestGap && !(gap > 0 && IsOutOfFlow(c)))
             {
                 pick = c;
                 bestGap = gap;

@@ -871,7 +871,7 @@ public sealed partial class InteractivePage
         _editOutcome = InputOutcome.None;
         ReadControlAttributes(_editElement, s);
         bool handled = s.HandleKey(_editHost!, in input);
-        if (!handled && input.Key == "Enter" && !s.Multiline && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0)
+        if (!handled && input.Key == "Enter" && !s.Multiline)
         {
             handled = true;
 
@@ -881,7 +881,7 @@ public sealed partial class InteractivePage
             if (FocusRules.HasAttribute(_editElement, "readonly") || _editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
             {
                 FireChangeIfNeeded(s, input.Time);
-                outcome |= _edit is null ? InputOutcome.None : ImplicitSubmit(input.Time, ct);
+                outcome |= _edit is null ? InputOutcome.None : ImplicitSubmit(input.Time, input.Modifiers, ct);
             }
         }
 
@@ -904,7 +904,7 @@ public sealed partial class InteractivePage
 
     // HTML §4.10.21.2 implicit submission: Enter in a text field presses the form's default button. A form with no submit button is
     // submitted from the form element itself, with no submitter, when at most one of its fields blocks that.
-    private InputOutcome ImplicitSubmit(double time, CancellationToken ct)
+    private InputOutcome ImplicitSubmit(double time, KeyModifiers modifiers, CancellationToken ct)
     {
         Node form = FormOwner(_editElement);
         if (form.IsNull)
@@ -915,18 +915,18 @@ public sealed partial class InteractivePage
         Node button = DefaultButton(form, out int blocking);
         if (!button.IsNull)
         {
-            return IsDisabledControl(button) ? InputOutcome.None : Activate(button, time);
+            return IsDisabledControl(button) ? InputOutcome.None : Activate(button, time, modifiers);
         }
 
         return blocking > 1 ? InputOutcome.None : SubmitFromForm(form, time, ct);
     }
 
     // Controls that are not text fields press the default button on Enter and do nothing in a form without one, as Chrome does.
-    private InputOutcome PressDefaultButton(Node control, double time)
+    private InputOutcome PressDefaultButton(Node control, double time, KeyModifiers modifiers)
     {
         Node form = FormOwner(control);
         Node button = form.IsNull ? default : DefaultButton(form, out _);
-        return button.IsNull || IsDisabledControl(button) ? InputOutcome.None : Activate(button, time);
+        return button.IsNull || IsDisabledControl(button) ? InputOutcome.None : Activate(button, time, modifiers);
     }
 
     private static bool PressesDefaultButtonOnEnter(Node n)

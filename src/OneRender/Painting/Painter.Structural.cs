@@ -299,7 +299,7 @@ public sealed partial class Painter
         return true;
     }
 
-    private static bool PlainJ(byte j) => (j & (JUnpatchable | JSpecial | JBelow | JDecoration | JOutline)) == 0;
+    private static bool PlainJ(byte j) => (j & (JUnpatchable | JSpecial | JBelow | JDecoration | JOutline | JWhole)) == 0;
 
     // The paint list a fragment's items stand in: the phase of the owner that paints it, or -1 when it has none this path knows.
     private long ListKeyOf(int f, bool old)
@@ -568,6 +568,19 @@ public sealed partial class Painter
         }
 
         _skipBackground = _skipBackground >= 0 ? MapFragment(_skipBackground) : -1;
+
+        // A frame's items are found by the fragment that shows it, and are painted again once the page around them is patched.
+        for (int k = 0; k < _painted.Count; k++)
+        {
+            int m = MapFragment(_painted[k].Fragment);
+            if (m < 0)
+            {
+                return MFail();
+            }
+
+            _painted[k] = _painted[k] with { Fragment = m };
+        }
+
         if (_sortCount > 0)
         {
             for (int k = 0; k < _sortCount; k++)
@@ -719,7 +732,7 @@ public sealed partial class Painter
         for (int guard = 0; a >= 0 && guard < 4096; a = _tree.ParentOf(a), guard++)
         {
             byte j = _jflags[a];
-            if ((j & (JSpecial | JBelow | JDecoration | JOutline)) != 0 || (a != 0 && (j & JUnpatchable) != 0) || _hid[a] != 0 || (_flags[a] & (FlagScroller | FlagSticky | FlagAnchor)) != 0)
+            if ((j & (JSpecial | JBelow | JDecoration | JOutline | JWhole)) != 0 || (a != 0 && (j & JUnpatchable) != 0) || _hid[a] != 0 || (_flags[a] & (FlagScroller | FlagSticky | FlagAnchor)) != 0)
             {
                 return false;
             }

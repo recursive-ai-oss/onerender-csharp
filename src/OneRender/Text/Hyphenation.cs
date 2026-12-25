@@ -43,10 +43,19 @@ public sealed class PatternHyphenator : IHyphenator
     private readonly int _right;
     private readonly string _primary;
 
-    private static readonly Lazy<PatternHyphenator> EnglishInstance = new(() => new PatternHyphenator("en", EnglishHyphenationPatterns.Data));
+    private static Lazy<PatternHyphenator> s_english = NewEnglish();
+
+    private static Lazy<PatternHyphenator> NewEnglish() => new(() => new PatternHyphenator("en", EnglishHyphenationPatterns.Data));
+
+    // Lets go of the patterns read so far; they are read again when text next needs them.
+    internal static void ReleaseBuiltInPatterns()
+    {
+        Volatile.Write(ref s_english, NewEnglish());
+        ((BuiltInHyphenator)BuiltIn).Release();
+    }
 
     /// <summary>The American English hyphenator that is used when the host supplies none. It serves every <c>en</c> language tag.</summary>
-    public static PatternHyphenator English => EnglishInstance.Value;
+    public static PatternHyphenator English => Volatile.Read(ref s_english).Value;
 
     /// <summary>
     /// The hyphenator used when the host supplies none: the patterns that ship with the engine, picked by the text's language. American English
@@ -249,7 +258,9 @@ internal sealed class BuiltInHyphenator : IHyphenator
 
     private readonly Lazy<PatternHyphenator?>[] _loaded = new Lazy<PatternHyphenator?>[Tags.Length];
 
-    public BuiltInHyphenator()
+    public BuiltInHyphenator() => Release();
+
+    public void Release()
     {
         for (int i = 0; i < Tags.Length; i++)
         {

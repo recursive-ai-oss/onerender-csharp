@@ -84,6 +84,13 @@ public sealed partial class InteractivePage
         return HandlePointerCore(in located, cancellationToken);
     }
 
+    /// <summary>
+    /// True when a listener of the page, or of a document in one of its frames, canceled the <c>pointerup</c>, <c>mouseup</c> or tap
+    /// <c>mouseup</c> of the last <see cref="HandlePointer"/>; false after any other input. Cancelling these stops nothing in the
+    /// engine, so it is not part of the outcome; a host with a default action of its own on a release asks here.
+    /// </summary>
+    public bool ReleaseDefaultPrevented { get; private set; }
+
     private InputOutcome HandlePointerCore(in PointerInput input, CancellationToken cancellationToken)
     {
         _holdReplaced++;
@@ -105,6 +112,7 @@ public sealed partial class InteractivePage
     private InputOutcome HandlePointerBody(in PointerInput input, CancellationToken cancellationToken)
     {
         FlushPending();
+        ReleaseDefaultPrevented = false;
         if (TryRoutePointerToFrame(in input, cancellationToken, out InputOutcome framed))
         {
             return framed | FlushStates(cancellationToken);
@@ -153,11 +161,17 @@ public sealed partial class InteractivePage
             return outcome | FlushStates(cancellationToken);
         }
 
-        _mediaMenuTookInput = false;
+        _mediaTookInput = false;
         outcome |= MediaPointer(in input, found, in hit);
-        if (_mediaMenuTookInput)
+        if (_mediaTookInput)
         {
-            _mediaMenuTookInput = false;
+            // The element still takes the focus from a press on its controls (not from one on a menu risen over something else); no listener hears of the press.
+            if (input.Action == PointerAction.Down && input.Button == 0 && !target.IsNull && IsMediaTag(target))
+            {
+                ReturnToWindow();
+                outcome |= SetFocus(FocusableAncestorOrSelf(Renode(target)), FocusReason.PointingDevice, scroll: false);
+            }
+
             return outcome | FlushStates(cancellationToken);
         }
 
@@ -778,7 +792,7 @@ public sealed partial class InteractivePage
     private InputOutcome PointerUp(Node target, Node realHit, PointerSlot? slot, bool touch, in PointerInput p)
     {
         int button = Math.Clamp(p.Button, 0, 4);
-        FirePointerOnly("pointerup", true, true, target, in p, default);
+        ReleaseDefaultPrevented = !FirePointerOnly("pointerup", true, true, target, in p, default);
         bool touchEndCanceled = touch && !FireTouch("touchend", slot, in p);
         // Only a tap is followed by the legacy mouse events and a click: not a contact that moved away, even one that came back.
         bool dragged = touch && slot is { Moved: true };
@@ -789,7 +803,7 @@ public sealed partial class InteractivePage
 
         if (!_suppressMouse && !InDisabledControl(target))
         {
-            FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
+            ReleaseDefaultPrevented |= !FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
         }
 
         InputOutcome outcome = button == 0 ? LightDismiss(Renode(target), in p, default) : InputOutcome.None;
@@ -850,7 +864,7 @@ public sealed partial class InteractivePage
                     }
 
                     target = Renode(target);
-                    FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
+                    ReleaseDefaultPrevented |= !FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
                 }
 
                 target = Renode(target);

@@ -33,7 +33,8 @@ public sealed partial class DisplayList
 
     /// <summary>
     /// Adds to <paramref name="damage"/> the root bounds of every <see cref="ItemKind.Image"/> item that draws <paramref name="image"/>:
-    /// plain images, tiled backgrounds, the pieces of a nine-slice border image, all of them. Use it when the host replaced the pixels
+    /// plain images, tiled backgrounds, the pieces of a nine-slice border image, all of them, and what follows from their pixels: the reach of
+    /// filters around them and the box of every backdrop filter over them. Use it when the host replaced the pixels
     /// behind a handle and kept the size: nothing is laid out or painted again, no item changes, and the call allocates nothing.
     /// </summary>
     /// <param name="image">The handle whose pixels changed.</param>
@@ -41,15 +42,22 @@ public sealed partial class DisplayList
     /// <returns>The number of items that draw the handle.</returns>
     public int InvalidateImage(ImageHandle image, DamageRegion? damage)
     {
+        DamageRegion? into = damage is not null && _spreads ? SpreadScratch : damage;
         int n = 0;
         for (int i = 0; i < _count; i++)
         {
             ref ItemRecord r = ref _items[i];
             if (r.Kind == ItemKind.Image && r.A == image.Value)
             {
-                damage?.Add(r.Device);
+                into?.Add(r.Device);
                 n++;
             }
+        }
+
+        if (damage is not null && into != damage)
+        {
+            SpreadDamage(into!);
+            damage.Add(into!);
         }
 
         return n;

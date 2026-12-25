@@ -18,6 +18,7 @@ internal sealed partial class PageEmitter
     private const double MaxShift = 9_999_999;
     private const int MaxImageTileDraws = 1 << 18;
     private const int MaxImageTileDrawsPerPage = 1024; // so that a patterned header stays on every page of a long document
+    private const int MaxImageTileDrawsPerContentPage = 8192; // two full boxes: a patterned page background stays on every page
 
     private enum Closer : byte
     {
