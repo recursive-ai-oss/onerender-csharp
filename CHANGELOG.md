@@ -65,6 +65,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - An element that moves under one whose class change shows it as its children (`display: contents`), and whose own display changes with it, was built twice. A later move of it left its old content behind, drawn twice.
 - An absolutely positioned or fixed box inside columns, placed against something outside them, adds to the scrollable area where the columns put it. It could give the page a scroll bar that leads to nothing.
+- A transform on an outermost inline `<svg>` (style attribute or `transform` attribute) is applied once, not once to the box and again to the drawing.
+- `vector-effect: non-scaling-stroke` now keeps the stroke width inside nested `<svg>` viewports and in `use` instances, with gradient strokes, clips and masks in place, and follows CSS `zoom`.
+- `<use>` now draws an element of an external SVG file named with `xlink:href`, and a file that arrives after the page was built shows up at `ImageAvailable()`.
 - A scrolled element keeps its scroll position when the page is built again around it, when nodes come and go before it, and while it or an ancestor has `display: none`; before, the position could be lost or go to another element. An element that is moved or removed starts at 0 again, and so does the document of a moved `iframe`, as in browsers.
 - A grid or flex container taken from the layout before keeps its gap decorations and its used track sizes.
 - Columns inside a table cell of a collapsed column no longer cut up the content laid out after it.
@@ -158,6 +161,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 2,000,000 layout fragments (`docs/untrusted-input.md`).
+  - Documents whose headers were cut off in 1.13.0 now need more memory: the largest we measured took about 1.1 GB, where 1.13.0 took 0.35 GB and left the headers out. Documents whose headers were complete need the same as before.
+  - If the copies bring a document above 1,048,576 drawn items, `HtmlPdf` throws `PdfRenderException`, as in 1.12.1; 1.13.0 wrote the PDF without the later headers. A tagged PDF of 1,000 pages with a header of 600 elements is above it; the same PDF with `Tagged = false` is written in full.
 - A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
 - Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
 
