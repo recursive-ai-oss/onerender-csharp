@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A change inside an element with a `::first-letter` or `::first-line` rule that scrolls, hides its overflow or holds a form control builds that element again, not the page.
+- A style sheet that adds, changes or removes an `@property` rule no longer builds the page again, and a page with `@property` rules is styled once, not twice, when it loads.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
