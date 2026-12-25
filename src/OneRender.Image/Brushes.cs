@@ -1,6 +1,8 @@
 using System.Numerics;
 using OneRender.Painting;
 using Brush = OneImage.Drawing.Brush;
+using Canvas = OneImage.Canvas;
+using Rgba32 = OneImage.Rgba32;
 
 namespace OneRender.Image;
 
@@ -373,6 +375,45 @@ internal sealed class ImageSamplerBrush : Brush
         g += d[p + 1] / 255f * al;
         b += d[p + 2] / 255f * al;
         a += al;
+    }
+}
+
+/// <summary>The pixels of a finished layer placed at a pixel offset; pixels outside the layer are transparent.</summary>
+/// <remarks>
+/// What an image brush over a snapshot of the layer paints, value for value. A snapshot keeps the layer's tiles until a finalizer runs, so
+/// every drawing until then would allocate them afresh; this reads a pooled copy, and the layer gives its tiles back when it is disposed.
+/// </remarks>
+internal sealed class LayerBrush(Rgba32[] pixels, int width, int height, int x, int y) : Brush
+{
+    // A copy of the layer's pixels, to give back to EffectArrays after the fill. Lengths are rounded up so that layers whose size changes a
+    // little from one drawing to the next, as under scrolling, still find an array.
+    public static Rgba32[] Take(Canvas layer)
+    {
+        Rgba32[] copy = EffectArrays<Rgba32>.Take((int)BitOperations.RoundUpToPowerOf2((uint)(layer.Width * layer.Height)));
+        layer.CopyTo<Rgba32>(copy, new OneImage.ImageRect(0, 0, layer.Width, layer.Height));
+        return copy;
+    }
+
+    public override void FillRow(int rowX, int rowY, Span<float> rgba)
+    {
+        const float scale = 1f / 255f;
+        rgba.Clear();
+        int row = rowY - y;
+        if ((uint)row >= (uint)height)
+        {
+            return;
+        }
+
+        ReadOnlySpan<Rgba32> source = pixels.AsSpan(row * width, width);
+        int count = rgba.Length / 4;
+        for (int i = Math.Max(0, x - rowX); i < count && rowX + i - x < width; i++)
+        {
+            Rgba32 p = source[rowX + i - x];
+            rgba[i * 4] = p.R * scale;
+            rgba[(i * 4) + 1] = p.G * scale;
+            rgba[(i * 4) + 2] = p.B * scale;
+            rgba[(i * 4) + 3] = p.A * scale;
+        }
     }
 }
 

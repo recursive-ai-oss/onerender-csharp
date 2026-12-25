@@ -111,6 +111,24 @@ public class SheetEditEqualityTests
         }
     }
 
+    // `<link rel=preload as=style onload="this.rel='stylesheet'">`, the common way to load a sheet late.
+    [Fact]
+    public void ARelThatChangesIsAppliedInPlace()
+    {
+        MutableDocument md = MutableDocument.Parse(Head.Replace("</head>", "<link rel=preload as=style href=1.css></head>", StringComparison.Ordinal) + Body.Replace("</body>", "<a href=x rel=next>link</a></body>", StringComparison.Ordinal));
+        InteractivePage p = InteractivePage.Create(md, Options());
+        MutableNode link = md.DocumentElement.FirstChild.LastChild, anchor = md.DocumentElement.LastChild.LastChild;
+        foreach (string rel in (string[])["stylesheet", "preload", "stylesheet", "alternate stylesheet", ""])
+        {
+            link.SetAttribute("rel", rel);
+            Same(p, md, "link rel " + rel);
+            anchor.SetAttribute("rel", "nofollow " + rel);
+            Same(p, md, "a rel " + rel);
+        }
+
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
     [Fact]
     public void PositionOptionRulesKeepThePageUnlessABoxNamesTheChangedOne()
     {

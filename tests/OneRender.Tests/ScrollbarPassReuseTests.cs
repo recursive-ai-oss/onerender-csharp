@@ -104,10 +104,11 @@ public class ScrollbarPassReuseTests
     [InlineData("display:grid;grid-template-columns:1fr 1fr", "", 320, 305)]
     public void AScrollingItemKeepsItsBarAndItsWidth(string container, string item, double outer, double inner)
     {
-        InteractivePage page = Edited(MutableDocument.Parse(
-            "<!DOCTYPE html><body style=margin:0><div style='height:200px;" + container + "'><div id=s style='overflow:auto;" + item + "'><div id=c style='height:300px'></div></div></div>"));
-        Assert.Equal(outer, page.GetBoundingClientRect(page.Page.Document.GetElementById("s")).Width);
-        Assert.Equal(inner, page.GetBoundingClientRect(page.Page.Document.GetElementById("c")).Width);
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><body style=margin:0><div style='height:200px;" + container + "'><div id=s style='overflow:auto;" + item + "'><div id=c style='height:300px'></div></div></div>");
+        InteractivePage page = Edited(md);
+        Assert.Equal(outer, page.GetBoundingClientRect(md.GetElementById("s")).Width);
+        Assert.Equal(inner, page.GetBoundingClientRect(md.GetElementById("c")).Width);
     }
 
     // Edits that add many boxes at once, so the records of the layout before have to grow, and that give boxes scroll bars or take

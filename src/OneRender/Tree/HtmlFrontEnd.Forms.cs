@@ -1961,7 +1961,8 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        if (string.IsNullOrEmpty(text))
+        // A drop-down keeps its text node also while it shows nothing: a later choice is written into it.
+        if (string.IsNullOrEmpty(text) && kind != ControlKind.SelectMenu)
         {
             return;
         }

@@ -1197,9 +1197,7 @@ public sealed partial class BlockLayoutEngine
                     v = LayoutUnits.Floor(v);
                 }
 
-                // CSS Overflow 3 section 3.2: a scrollbar comes out of a given width. Where the caller adds the gutters to the result as it
-                // adds padding, they are taken off here; the block path takes them off the content box itself.
-                return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : gutterInPadding ? v - GutterWidth(c.Index, in c.Values) : v);
+                return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             case LengthKind.MinContent:
                 GetIntrinsic(c, out v, out double unusedMax);
                 RatioContribution(c, in c.Values, ph, true, ref v, ref unusedMax);

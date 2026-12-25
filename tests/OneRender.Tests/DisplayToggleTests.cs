@@ -290,6 +290,52 @@ public class DisplayToggleTests
     private static string Under(InteractivePage p) =>
         p.HoveredElement is { IsNull: false } e ? e.LocalName + " " + e.GetAttribute("id") + " " + e.Index : "";
 
+    // Pseudo-element boxes that a checkbox's state brings: after it, inside what follows it, and anywhere with :has().
+    [Theory]
+    [InlineData("input:checked+label::after{content:' open'}a:hover::before{content:'>'}")]
+    [InlineData("a:hover::before{content:'>'}input:checked~section b::before{content:'in '}input:not(:checked)~section b::after{content:' out'}")]
+    [InlineData("a:hover::before{content:'>'}body:has(input:checked) h1::before{content:'seen '}")]
+    [InlineData("a:hover::before{content:'>'}input:indeterminate+label::before{content:'? '}input:checked+label::before{content:'! '}")]
+    [InlineData("a:hover::before{content:'>'}form:has(:checked)::before{content:'full '}")]
+    [InlineData("a:hover::before{content:'>'}label:has(+input:checked)::after{content:' next'}")]
+    [InlineData("a:hover::before{content:'>'}#wrap:not(:has(:checked))::before{content:'none '}")]
+    [InlineData("a:hover::before{content:'>'}li:nth-last-child(1 of :has(:checked))::before{content:'last '}")]
+    [InlineData("a:hover::before{content:'>'}#early:nth-last-child(2 of .pick,:checked)::before{content:'two '}")]
+    public void PseudoElementsThatACheckboxBringsEqualAFreshPage(string style)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>{style}</style><h1>Title</h1><form id=wrap><label>first</label><ul><li id=early class=pick>early</li><li><label>before</label><input id=c type=checkbox{(on ? " checked" : "")}><label>menu</label><section><p><b>x</b></p></section></li></ul></form><p><a href=#>a</a></p>";
+        MutableDocument md = MutableDocument.Parse(Html(false));
+        InteractivePage p = Make(md);
+        HtmlPage page = p.Page;
+        for (int i = 0; i < 4; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+
+        Assert.Same(page, p.Page);
+    }
+
+    // Slots show the siblings of a checkbox apart from it, and a host can look into its own tree.
+    [Theory]
+    [InlineData("a:hover::before{content:'>'}input:checked~b::before{content:'on '}", "<slot name=b></slot><p>between</p><slot name=i></slot>")]
+    [InlineData("a:hover::before{content:'>'}", "<style>:host(:has(:checked)) p::before{content:'in '}</style><p>own</p><slot name=i></slot><slot name=b></slot><input type=checkbox>")]
+    public void PseudoElementsInAndAroundAShadowTreeEqualAFreshPage(string style, string shadow)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>{style}</style><div><template shadowrootmode=open>{shadow}</template><input slot=i id=c type=checkbox{(on ? " checked" : "")}><b slot=b>bold</b></div><p><a href=#>a</a></p>";
+        MutableDocument md = MutableDocument.Parse(Html(false));
+        InteractivePage p = Make(md);
+        for (int i = 0; i < 4; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+    }
+
     [Fact]
     public void AnAnimationStartsWhenItsElementAppears()
     {
