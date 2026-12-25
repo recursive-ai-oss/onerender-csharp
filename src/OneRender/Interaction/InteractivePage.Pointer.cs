@@ -161,11 +161,17 @@ public sealed partial class InteractivePage
             return outcome | FlushStates(cancellationToken);
         }
 
-        _mediaMenuTookInput = false;
+        _mediaTookInput = false;
         outcome |= MediaPointer(in input, found, in hit);
-        if (_mediaMenuTookInput)
+        if (_mediaTookInput)
         {
-            _mediaMenuTookInput = false;
+            // The element still takes the focus from a press on its controls (not from one on a menu risen over something else); no listener hears of the press.
+            if (input.Action == PointerAction.Down && input.Button == 0 && !target.IsNull && IsMediaTag(target))
+            {
+                ReturnToWindow();
+                outcome |= SetFocus(FocusableAncestorOrSelf(Renode(target)), FocusReason.PointingDevice, scroll: false);
+            }
+
             return outcome | FlushStates(cancellationToken);
         }
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using OneRender.Image;
 using OneRender.Interaction;
 using RecursiveAI.OneHtml;
@@ -70,5 +71,58 @@ public class InputFaultTests
         Assert.Equal(reported, p.ReleaseDefaultPrevented);
         p.HandlePointer(Ix.Move(6, 6, 3));
         Assert.False(p.ReleaseDefaultPrevented);
+    }
+}
+
+/// <summary>An image button (<c>input type=image</c>) with an image, and with none to show.</summary>
+public class ImageButtonTests
+{
+    private static (double Width, double Height) Size(string attributes)
+    {
+        var options = new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) ;
+        InteractivePage p = InteractivePage.Create("<body style='font:16px sans-serif'><input type=image id=e " + attributes + ">", options);
+        var r = p.Layout.GetBoundingClientRect(Ix.Id(p, "e"));
+        return (r.Width, r.Height);
+    }
+
+    [Fact]
+    public void WithNoImageItIsAsWideAsItsAltTextOnOneLine()
+    {
+        (double one, double line) = Size("alt=b");
+        Assert.InRange(one, 4, 20);
+        Assert.InRange(line, 14, 24);
+        (double longer, double height) = Size("alt='b b b b b b b b' src=missing.png");
+        Assert.True(longer > 6 * one);
+        Assert.Equal(line, height);
+        Assert.Equal((0, 0), Size("alt=''"));
+        Assert.Equal((50, 40), Size("alt=b width=50 height=40"));
+        Assert.Equal((50, 40), Size("width=50 height=40"));
+    }
+}
+
+/// <summary>HTML: while the user agent's media controls are used, the page gets no user interaction events.</summary>
+public class MediaControlEventTests
+{
+    [Fact]
+    public void APressOnAControlReachesNoListenerAndOneOnThePictureDoes()
+    {
+        InteractivePage p = Ix.Page("<video id=v controls width=300 height=168 src=a.webm></video>");
+        var seen = new List<string>();
+        foreach (string type in new[] { "pointerdown", "mousedown", "pointerup", "mouseup", "click" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "v")), type, e => seen.Add(e.Type));
+        }
+
+        var play = p.GetMediaControls(Ix.Id(p, "v")).Single(c => c.Kind == MediaControlKind.PlayPause).Bounds;
+        double x = play.X + (play.Width / 2), y = play.Y + (play.Height / 2);
+        p.HandlePointer(Ix.Move(x, y, 1));
+        p.HandlePointer(Ix.Down(x, y, 2));
+        p.HandlePointer(Ix.Up(x, y, 3));
+        Assert.Empty(seen);
+        Assert.Equal("v", Ix.IdOf(p.FocusedElement));
+
+        p.HandlePointer(Ix.Down(150, 40, 1000));
+        p.HandlePointer(Ix.Up(150, 40, 1001));
+        Assert.Equal(["pointerdown", "mousedown", "pointerup", "mouseup", "click"], seen);
     }
 }

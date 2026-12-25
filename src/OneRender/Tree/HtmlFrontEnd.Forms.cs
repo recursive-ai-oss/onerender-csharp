@@ -810,8 +810,16 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // HTML §15.5.4 (input type=image): a replaced element whose width and height attributes are presentational hints for its size, also
-    // while there is no image to show.
+    // ComputedValues.BrokenImage of an image button with no image to show, which holds its alt text instead.
+    private const byte ImageButtonText = 6;
+
+    private static bool IsImageInput(Node element) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName.Equals("input", StringComparison.Ordinal)
+        && AttributeSpan(element, "type").Equals("image", StringComparison.OrdinalIgnoreCase);
+
+    // HTML rendering, images (input type=image): a replaced element whose width and height attributes are presentational hints for its
+    // size, also while there is no image to show. One that represents no image is a button holding the alternative text, about a line
+    // high and as wide as the text on one line.
     private StyleId AdjustImageInput(Node element, StyleId style)
     {
         StyleTable table = _tree.Styles;
@@ -826,6 +834,28 @@ public sealed partial class HtmlFrontEnd
         if (v.Height.IsAuto && element.GetAttribute("height") is { } h && TryParsePositive(h, out int ph))
         {
             v.Height = Length.FromPx(ph);
+            changed = true;
+        }
+
+        ReadOnlySpan<char> src = AttributeSpan(element, "src");
+        bool shows = v.ContentImage.Kind != ImageSourceKind.None
+            || (!src.IsEmpty && _tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, src, out _, out _));
+        if (!shows && !v.Display.IsNone)
+        {
+            if (AttributeSpan(element, "alt").IsEmpty)
+            {
+                v.BrokenImage = 4; // nothing to say: no natural size
+            }
+            else
+            {
+                v.BrokenImage = ImageButtonText;
+                v.TextWrapMode = TextWrapModeKind.NoWrap;
+                if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+                {
+                    v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                }
+            }
+
             changed = true;
         }
 
@@ -924,7 +954,7 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
-            if (IsHtmlTag(element, "input") && string.Equals(element.GetAttribute("type"), "image", StringComparison.OrdinalIgnoreCase))
+            if (IsImageInput(element))
             {
                 return AdjustImageInput(element, style);
             }

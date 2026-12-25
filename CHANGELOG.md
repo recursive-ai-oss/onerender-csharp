@@ -62,6 +62,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An `input type=image` shows its image, and without one its alt text as wide as the text, not a box of no width.
+- Presses and clicks on the controls of audio and video no longer reach the page.
 - A frame inserted into a page that had none takes pointer input before the page is painted again.
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
 - A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.

@@ -730,6 +730,11 @@ public sealed partial class HtmlFrontEnd
             ElementNamespace.Svg => tag.Equals("svg", StringComparison.Ordinal) ? ReplacedKind.Svg : ReplacedKind.None,
             _ => ReplacedKind.None,
         };
+        if (IsImageInput(element))
+        {
+            replaced = ReplacedKind.Image;
+        }
+
         _tree.SetElementInfo(idx, tag, replaced);
         if (_inSubtree && !_counting && GeneratedContent.MarkupCounts(element))
         {
@@ -867,7 +872,7 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && _tree.Styles[_tree.StyleOf(idx)].BrokenImage is 3 or 5)
+        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && _tree.Styles[_tree.StyleOf(idx)].BrokenImage is 3 or 5 or ImageButtonText)
         {
             // The broken image is a box holding its alt text, or nothing (see AdjustBrokenImage), not replaced content.
             _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
