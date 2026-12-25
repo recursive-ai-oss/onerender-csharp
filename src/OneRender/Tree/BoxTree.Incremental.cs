@@ -28,7 +28,7 @@ public sealed partial class BoxTree
 
     // The two below say that what is out of flow reaches outside the subtree; HazardOutOfFlow alone says only that something in it is out of flow.
     // An absolutely positioned box whose containing block lies above the subtree: cleared at a box that is that containing block.
-    private const byte HazardLooseAbsolute = 8;
+    internal const byte HazardLooseAbsolute = 8;
 
     // A float, a fixed, anchored or top-layer box: never cleared.
     private const byte HazardLoose = 16;
@@ -319,7 +319,10 @@ public sealed partial class BoxTree
     /// True when nothing below the box reaches outside it, whatever the box itself does: what a positioned box's own layout depends on, its place
     /// among the boxes around it left aside.
     /// </summary>
-    internal bool HoldsItsContent(int box)
+    internal bool HoldsItsContent(int box) => SelfContained(HazardBelow(box));
+
+    /// <summary>The hazards that what lies in the box leaves it with, the box's own place among the boxes around it left aside.</summary>
+    internal byte HazardBelow(int box)
     {
         byte below = 0;
         for (int c = _first[box]; c >= 0; c = _next[c])
@@ -332,7 +335,7 @@ public sealed partial class BoxTree
             below = (byte)(below & ~HazardLooseAbsolute);
         }
 
-        return SelfContained(below);
+        return below;
     }
 
     // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
@@ -359,7 +362,8 @@ public sealed partial class BoxTree
 
         ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
         byte h = 0;
-        if (v.Floating != FloatKind.None || v.Position == PositionKind.Fixed)
+        // float does not apply to a flex or grid item (CSS Flexbox 1 section 3, CSS Grid 2 section 6): it floats beside nothing outside the box.
+        if ((v.Floating != FloatKind.None && !IsFlexOrGridItem(b)) || v.Position == PositionKind.Fixed)
         {
             h |= HazardOutOfFlow | HazardLoose;
         }
@@ -380,6 +384,12 @@ public sealed partial class BoxTree
         }
 
         return h;
+    }
+
+    private bool IsFlexOrGridItem(int b)
+    {
+        int p = _parent[b];
+        return p >= 0 && (BoxKind)_kind[p] == BoxKind.Container && (FormattingContext)_ctx[p] is FormattingContext.Flex or FormattingContext.Grid;
     }
 
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
