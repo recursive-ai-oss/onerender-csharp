@@ -19,6 +19,7 @@ internal sealed class PdfShared
 
     /// <summary>The pictures of blurred box shadows already embedded, so equal shadows share one.</summary>
     internal Dictionary<PageEmitter.ShadowKey, PdfCreatedImage> ShadowImages { get; } = [];
+    internal Dictionary<PdfCreatedImage, PdfFormXObject> MaskedImages { get; } = [];
 
     public PdfShared(PdfDocumentWriter writer, PdfOutputOptions options, IImageResolver? images, DiagnosticBag diagnostics)
     {

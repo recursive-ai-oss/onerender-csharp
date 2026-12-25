@@ -60,6 +60,17 @@ internal sealed partial class PageEmitter
                         break;
                     }
 
+                case ItemKind.PushFilter:
+                    // Filter Effects 1 §15.1: an SVG filter paints inside its region, which can lie outside what it filters.
+                    for (int step = 0; step < it.FilterOpCount; step++)
+                    {
+                        if (it.GetFilterReference(step, out RectF region, out _, out _, out _, out _) is not null && !region.IsEmpty)
+                        {
+                            bounds = RectF.Union(bounds, region.Transform(stack[^1]));
+                        }
+                    }
+
+                    break;
                 case ItemKind.PopTransform:
                     if (stack.Count > 1)
                     {
@@ -203,7 +214,7 @@ internal sealed partial class PageEmitter
                 {
                     var sub = new DisplayList();
                     sub.PushTransform(ItemId.Of(uint.MaxValue, ushort.MaxValue, ushort.MaxValue), Matrix3x2.CreateTranslation(-b.X, -b.Y));
-                    DisplayListCopier.Copy(_list, from, to, sub);
+                    DisplayListCopier.Copy(_list, from, to, sub, new Vector2(-b.X, -b.Y));
                     sub.PopTransform();
                     RgbaImage pixels = DisplayListRasterizer.Render(
                         sub,
@@ -242,20 +253,7 @@ internal sealed partial class PageEmitter
             ClipShadow(in item, b);
         }
 
-        if (UnderSoftMask())
-        {
-            // ISO 32000-2 11.6.5.3: an image with a soft mask of its own, as these have, replaces the one in the graphics state. As a
-            // group it is masked whole.
-            PdfFormContentBuilder group = _s.Writer.BeginForm(new PdfRectangle(b.X, b.Y, b.Right, b.Bottom));
-            group.SetTransparencyGroup(true);
-            group.DrawImage(image, b.X, b.Y + b.Height, b.Width, -b.Height);
-            _b.DrawForm(group.Commit());
-        }
-        else
-        {
-            _b.DrawImage(image, b.X, b.Y + b.Height, b.Width, -b.Height);
-        }
-
+        DrawPicture(image, b.X, b.Y + b.Height, b.Width, -b.Height);
         if (shadow)
         {
             _b.Restore();
@@ -265,6 +263,9 @@ internal sealed partial class PageEmitter
         return true;
     }
 
+    // ISO 32000-2 11.6.5.3 and 11.6.4.3: there is one soft mask in the graphics state. An image with transparency of its own, or a
+    // gradient that sets one for its alpha, replaces the CSS mask in force; inside a transparency group it is composited first and the
+    // group is what gets masked.
     private bool UnderSoftMask()
     {
         for (int i = 0; i < _sp; i++)
@@ -276,6 +277,29 @@ internal sealed partial class PageEmitter
         }
 
         return false;
+    }
+
+    private void DrawPicture(PdfCreatedImage image, double x, double y, double width, double height)
+    {
+        if (!UnderSoftMask())
+        {
+            _b.DrawImage(image, x, y, width, height);
+            return;
+        }
+
+        // One group for each image, on the unit square, however often it is drawn (tiles).
+        if (!_s.MaskedImages.TryGetValue(image, out PdfFormXObject? group))
+        {
+            PdfFormContentBuilder fb = _s.Writer.BeginForm(new PdfRectangle(0, 0, 1, 1));
+            fb.SetTransparencyGroup(true);
+            fb.DrawImage(image, 0, 0, 1, 1);
+            _s.MaskedImages[image] = group = fb.Commit();
+        }
+
+        _b.Save();
+        _b.Transform(width, 0, 0, height, x, y);
+        _b.DrawForm(group);
+        _b.Restore();
     }
 
     // The work of making a picture: its pixels, and for a filtered or masked scope the effect itself, which the rasterizer pays for as
