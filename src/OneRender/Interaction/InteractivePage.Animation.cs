@@ -345,6 +345,7 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                list.SpreadDamage();
                 NotePainted(list, in options);
                 return list.Current.Count;
             }
@@ -364,12 +365,20 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                // The patch damaged item by item; filters and backdrop filters carry that further.
+                list.SpreadDamage();
                 NotePainted(list, in options);
                 return list.Current.Count;
             }
         }
 
         painter.Paint(fragments, list, in framed);
+        // A new frame may have been written into the list before it was painted again, which then finds nothing to compare.
+        if (swapped)
+        {
+            list.SpreadDamage();
+        }
+
         _page.Boxes.ClearTouched();
         _repaintPainter = painter;
         _repaintList = list;

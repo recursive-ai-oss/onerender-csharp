@@ -107,14 +107,21 @@ public sealed partial class DisplayList
         try
         {
             ShownWith(transforms, shown);
+            DamageRegion? into = damage is not null && _spreads ? SpreadScratch : damage;
             int found = 0;
             for (int i = 0; i < _count; i++)
             {
                 if (_items[i].Kind == ItemKind.Image && _items[i].A == image.Value)
                 {
-                    damage?.Add(shown[i].Device);
+                    into?.Add(shown[i].Device);
                     found++;
                 }
+            }
+
+            if (damage is not null && into != damage)
+            {
+                SpreadDamage(into!, shown);
+                damage.Add(into!);
             }
 
             return found;

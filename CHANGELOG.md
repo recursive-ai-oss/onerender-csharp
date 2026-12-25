@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
 - A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
 - `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
+- Damage now covers what a change shows through filters and backdrop filters: a canvas, video or animated picture that changed behind a frosted bar or under a blur no longer leaves old pixels beside it, and neither does any other change there.
 - A box that changes and has a transform, an opacity group, a clip or a scroll area of its own (a fade, a sliding panel) is painted again where it stands, not the whole page, and so is an inline block or positioned box whose shadow or background comes or goes.
 - A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.

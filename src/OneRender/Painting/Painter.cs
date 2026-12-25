@@ -2250,6 +2250,11 @@ public sealed partial class Painter
             return RepaintForScroll(retained);
         }
 
+        if (changed > 0)
+        {
+            retained.SpreadDamage();
+        }
+
         if (changed >= 0 && _journalValid && ReferenceEquals(_journalRetained, retained))
         {
             // What scrolled into view or out of it decides which animated images play.
@@ -2283,6 +2288,11 @@ public sealed partial class Painter
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
     {
         int changed = PatchScrollChecked(list, damage);
+        if (changed > 0 && damage is not null)
+        {
+            list.Spread(damage);
+        }
+
         return changed == CullExceeded ? -1 : changed;
     }
 
@@ -2556,6 +2566,11 @@ public sealed partial class Painter
             }
 
             changed++;
+        }
+
+        if (changed > 0)
+        {
+            retained.SpreadDamage();
         }
 
         return needsRepaint ? -1 : changed;
