@@ -104,6 +104,31 @@ exceptions.
 
 **A file that is not there yet.** When the lookup returns null, the host may answer true from `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`): the face then has the status loading, its remaining sources wait with it, and text is set in the next family of the list. `InteractivePage.FontArrived` asks every waiting face again.
 
+**Block period** (CSS Fonts 4 section 4.9). By default a waiting face's text is painted in the fallback at once. A host that shows pages can
+hold it back: it sets `HtmlPageOptions.FontBlocking` (or implements `IFontResourceResolver.IsBlocking`), which is given the file's address
+and the rule's `font-display` and answers true while the block period lasts. The engine has no clock, so the host does the timing, from when
+it began the download:
+
+| `font-display` | Block period to use |
+|---|---|
+| `block`, `auto` | 3 s |
+| `fallback`, `optional` | 100 ms or less |
+| `swap` | none; the engine does not ask |
+
+When an answer turns false, the host calls `InteractivePage.FontBlockEnded` (one call for any number of fonts) and paints again. It lays
+nothing out. When the file arrives, during the period or after it, the host calls `FontArrived` as before.
+
+While a period lasts:
+
+- the text is laid out in the fallback, so it takes its space, can be selected, hit and measured, and is in copied text and accessibility;
+- its glyphs, their shadows, emphasis marks and ellipsis are not painted; text decorations, backgrounds, borders and highlights are;
+- only characters that the waiting face would draw are held back: those in its `unicode-range` that no earlier face in `font-family` draws.
+  Browsers differ here: some hold back the whole of a text whose font list is waiting;
+- in inline SVG, all the text of a picture that names a waiting family is hidden, decorations included.
+
+Only `InteractivePage` (and the documents nested in it) asks. PDF and image rendering of documents paints all text. Paint with the page's own
+font provider (`Page.Options.Fonts`) in `PaintOptions.Fonts`.
+
 `FontLoader.Load(bytes, limits)` reads TrueType/OpenType, WOFF (zlib) and WOFF2 (Brotli, with the glyf/loca and hmtx
 transforms). `FontLimits` bounds input size (32 MiB), decoded size (64 MiB) and table count (256) before anything is
 allocated. Runtimes without a native Brotli (browser WebAssembly) report WOFF2 as `UnsupportedFormat` with a message.

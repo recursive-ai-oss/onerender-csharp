@@ -125,6 +125,9 @@ public readonly struct GlyphRun
     // The run stands upright in a vertical line (CSS Writing Modes 4 section 5.1): its positions are those of a line turned a quarter turn,
     // and the glyphs are drawn unturned.
     internal bool Upright { get; init; }
+
+    // The pending fonts the run's text waits for: it is not painted while one of them is in its block period.
+    internal Text.FontWait? Wait { get; init; }
 }
 
 /// <summary>A handle to a fragment of a <see cref="FragmentTree"/>. Cheap to copy; valid until the tree is cleared.</summary>

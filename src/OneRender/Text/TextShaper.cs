@@ -276,6 +276,56 @@ public sealed class TextShaper
                 attach = false;
             }
         }
+
+        if (_fonts.HasHeld)
+        {
+            KeepWaitingTextApart(text, list);
+        }
+    }
+
+    private int[] _heldStart = [];
+    private int[] _heldLength = [];
+    private ResolvedFace?[] _heldFace = [];
+
+    // Splits the segments where the pending faces a character would come from change (CSS Fonts 4 section 4.9).
+    private void KeepWaitingTextApart(ReadOnlySpan<char> text, ResolvedFontList list)
+    {
+        int count = _segCount;
+        if (_heldStart.Length < count)
+        {
+            _heldStart = new int[_segStart.Length];
+            _heldLength = new int[_segStart.Length];
+            _heldFace = new ResolvedFace?[_segStart.Length];
+        }
+
+        Array.Copy(_segStart, _heldStart, count);
+        Array.Copy(_segLength, _heldLength, count);
+        Array.Copy(_segFace, _heldFace, count);
+        _segCount = 0;
+        for (int s = 0; s < count; s++)
+        {
+            ResolvedFace face = _heldFace[s]!;
+            FontWait? wait = null;
+            for (int pos = _heldStart[s], end = pos + _heldLength[s]; pos < end;)
+            {
+                int length = Math.Clamp(TextSegmentation.GetGraphemeLength(text[pos..]), 1, end - pos);
+                // A cluster of invisible characters only goes with the one before it.
+                for (int i = 0; i < length;)
+                {
+                    int cp = CodePointAt(text, pos + i, out int used);
+                    if (!IsInvisible(cp))
+                    {
+                        wait = _fonts.WaitFor(list, cp, face.Entry);
+                        break;
+                    }
+
+                    i += used;
+                }
+
+                AddUnit(pos, length, wait is null ? face : face.Waiting(wait));
+                pos += length;
+            }
+        }
     }
 
     private ResolvedFace ChooseForCluster(ReadOnlySpan<char> cluster, int offset, ResolvedFontList list, ResolvedFace primary, ResolvedFace? previous)
