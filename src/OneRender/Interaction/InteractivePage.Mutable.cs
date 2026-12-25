@@ -673,10 +673,7 @@ public sealed partial class InteractivePage
         }
 
         StyleSource source = live is null ? new(view) : new(live);
-        // After a full recompute the cascade names no elements: every one of them may have changed.
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
-        bool everyStyle = step.Full || (sheets && !SheetsOnlyInNewShadowTrees(changes, to));
-        IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
         if (changes.IsApproximate)
@@ -695,10 +692,17 @@ public sealed partial class InteractivePage
             reason ??= fromSheets;
         }
 
+        // The cascade names the elements whose style or ::before, ::after or ::marker may differ, also when sheets changed; what the page reads
+        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none, and faces
+        // that came or went can move font-relative lengths of any element (CSS Values 4 section 6.1.1): every one of them may have changed.
+        bool newRules = sheets && !SheetsOnlyInNewShadowTrees(changes, to);
+        bool everyStyle = step.Full || (newRules && _page.SheetsChangedFonts);
+        IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
+
         bool applied = false;
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules);
             applied = r.Applied;
             reason = r.Reason;
         }
@@ -711,9 +715,11 @@ public sealed partial class InteractivePage
         // shown again after this flush. A page built again below shows it already.
         _topLayerLeft = applied && (_topLayerLeft || (_page.Form.TopLayerCount > 0 && changes.Moved.Count > 0));
 
+        // New rules can restyle what only painting reads (::selection, spelling marks), which no box that was touched shows.
+        _imagePaint |= newRules;
         if (applied)
         {
-            if (!everyStyle && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
+            if (!everyStyle && !newRules && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
             {
                 // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
                 // index of everything else as it was.

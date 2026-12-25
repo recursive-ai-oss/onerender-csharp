@@ -559,7 +559,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx);
+        !allowDetails && (_detailsWrap.ContainsKey(styledIdx) || _ranges.Contains(styledIdx));
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -2396,6 +2396,7 @@ public sealed partial class HtmlFrontEnd
         _detailsWrap.Remove(styledIdx);
         _fieldsetOrig.Remove(styledIdx);
         _wrapperOf.Remove(styledIdx);
+        _ranges.Remove(styledIdx);
     }
 
     /// <summary>True when the styled node is the wrapper that holds a details element's content.</summary>
