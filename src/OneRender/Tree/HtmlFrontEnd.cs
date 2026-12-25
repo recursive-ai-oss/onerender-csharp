@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Forms;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -594,6 +595,14 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
+        return DisplayNoneStyle(style);
+    }
+
+    // The adjustments that every element passes through copy a style in methods of their own: a method clears its large value locals on
+    // entry, and most elements are left as they are.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId DisplayNoneStyle(StyleId style)
+    {
         ComputedValues v = _tree.Styles[style];
         v.Display = DisplayType.None;
         return _tree.Styles.Derive(style, in v);

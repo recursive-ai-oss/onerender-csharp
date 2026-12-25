@@ -215,6 +215,9 @@ internal sealed class ElementEffects
 {
     public int Key;
     public int Stamp;
+
+    // The page's visual version after the last tick that changed this element and found that it cannot show; -1 otherwise.
+    public long UnseenAt = -1;
     public ComputedValues Base;
 
     /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>

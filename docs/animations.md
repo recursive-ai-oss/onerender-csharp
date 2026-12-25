@@ -21,6 +21,31 @@ Normative notes for the behavior in `Animation/` where the specifications leave 
 
 The controller keeps every animation as the timing state of Web Animations 1 §4.4 (start time, hold time, playback rate, pending task) shared by CSS animations, CSS transitions and script animations, so the same procedures serve all three; `script-runtime.md` lists the public operations. Order of effects within a property: base style, transitions, CSS animations by `animation-name`, script animations by creation. An animation is sampled with its local time = current time, so a CSS animation paused by `animation-play-state` is an animation with a hold time and no start time.
 
+## Scheduling frames
+
+`IsAnimating` is true while anything changes over time, seen or not. `NextAnimationFrameTime` says when a frame is needed, in the clock of `Advance`:
+
+| value | meaning | what the host does |
+|---|---|---|
+| no later than `AnimationTime` | something that can show is changing | draw every frame |
+| a later time | nothing visible changes before it; an animation starts, repeats, ends or sends an event then | call `Advance` at that time |
+| positive infinity | only a change of the page can make a frame necessary | wait for input, an edit, a scroll or a resize |
+
+Ask again after every `Advance`, input, edit, scroll, resize and change to an animation from script. After frames were left out, call `Advance` with the current time first, before passing input, editing, asking for styles or geometry, or painting: an animation is then at the position the clock gives it, and starts and transitions are timed from now. Events that fell due are sent in order of their times; several repeats in one step send one `animationiteration`.
+
+An animation or transition of an element is left out when its properties need no layout and one of these holds:
+
+- the element has no box under `display: none`;
+- it, or a box it stands in, has `opacity: 0` and it does not animate its own opacity;
+- the element and everything in it is `visibility: hidden` and `visibility` is not animated;
+- it only moves or sizes a background that has no image;
+- everything its box and the boxes in it draw is outside the viewport or cut off by a clipping ancestor, an empty box drawing nothing;
+- for `transform`, `translate`, `rotate` and `scale`: a disc about the transform origin that holds every position the values can give is outside. This needs translate, scale and rotate functions only, the same in every keyframe, easing that stays between 0 and 1, and `replace` composition.
+
+Everything else counts as visible: in particular a property that needs layout on an element with a box, a custom property, shapes inside SVG, filters and the top layer. An `IntersectionObserver` sees an element that moves only while unseen at the frames that are drawn.
+
+`VisualVersion` stays the same through an `Advance` that changed only animations nobody can see, by the same rules; the next repaint, whatever brings it, includes what they changed.
+
 ## Custom properties
 
 - **Transitions** (CSS Transitions 1 §2.1, Properties and Values API 1 §5.2). A custom property listed in `transition-property` (or covered by `all`, when registered) transitions when its computed value changes. A registered property interpolates when both values match the same component of its syntax (`<length>`, `<number>`, `<integer>`, `<percentage>`, `<length-percentage>`, `<angle>`, `<time>`, `<resolution>`, `<color>`, `<transform-function>`, `<transform-list>`, and lists of them with the same item count). Every other pair, and every unregistered property, changes discretely: the end value shows from 50% of the transition, and only with `transition-behavior: allow-discrete`. Unset reads as the empty string.

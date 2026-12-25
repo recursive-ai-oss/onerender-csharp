@@ -12,8 +12,9 @@ public sealed partial class BlockLayoutEngine
     // fragments again: its children depend on nothing but the root's own frame (widths, heights, flags) and on the box subtree.
     // When the root is opened, the engine compares its frame with what it recorded when it last laid the box out. On a match it
     // copies the earlier children fragments, restores the few frame values the children would have left behind, and goes on to
-    // close the box as usual. Subtrees that reach outside themselves (floats, out-of-flow positioning, columns, tables) are never
-    // reused; see BoxTree hazards.
+    // close the box as usual. A table cell is such a root too, and a whole table is copied with the box around it. Subtrees that reach
+    // outside themselves (floats, out-of-flow positioning, columns) are never reused, nor are table rows and row groups on their own;
+    // see BoxTree hazards.
     //
     // One record per box describes the box's fragments in the published tree. A layout that lays the box out again replaces the
     // record; a layout that copies it (or an ancestor) leaves it, because the copy is the same. Records written during a layout
@@ -58,6 +59,7 @@ public sealed partial class BlockLayoutEngine
         public double Pos;
         public double Neg;
         public ushort FlagsAdded;
+        public bool PercentChild;
     }
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
@@ -293,7 +295,8 @@ public sealed partial class BlockLayoutEngine
             && !IsLineClamp(c, in c.Values)
             && c.Values.Ext.TextBoxTrim == 0
             && !IsTurned(c)
-            && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
+            && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c))
+                || (c.Context == FormattingContext.TableCell && (c.Flags & BoxTraits.RubyPart) == 0))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
             && CopiesWhole(c)
             && _gridIntrinsicMode == 0
@@ -315,7 +318,9 @@ public sealed partial class BlockLayoutEngine
     }
 
     // Where a positioned box stands among the boxes around it does not reach into its own layout, so only what lies in it counts.
-    private byte ReuseHazard(Box c) => c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index);
+    // A table is laid out from its containing block's width and height and its own content like any block, so the box around it takes it along;
+    // only a table's own parts cannot be copied by themselves, and those are not eligible above.
+    private byte ReuseHazard(Box c) => (byte)((c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index)) & ~BoxTree.HazardTable);
 
     // A subtree copied with positioned boxes in it: their overflow was added after its root closed, and the root's record holds what it had then.
     private (int Fragment, Rect Overflow)[] _copiedOverflow = new (int, Rect)[16];
@@ -518,7 +523,9 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        if (hazard != 0)
+        // Positioned boxes copied along added their overflow to the boxes around the one copied, which has to be done again. A queued one does it
+        // itself, from its containing block.
+        if (hazard != 0 && ((hazard & BoxTree.HazardLooseAbsolute) == 0 || _queueHeld))
         {
             if (_copiedOverflowCount == _copiedOverflow.Length)
             {
@@ -528,7 +535,13 @@ public sealed partial class BlockLayoutEngine
             _copiedOverflow[_copiedOverflowCount++] = (f.Frag, prev.OverflowOf(pf));
         }
 
+        if ((_boxes.HazardOf(c.Index) & BoxTree.HazardTable) != 0)
+        {
+            CarryTableRecords(prev, pf);
+        }
+
         f.MemoHit = true;
+        f.PercentChild = e.PercentChild;
         f.Cursor = e.Cursor;
         // A flex container turns its height into a definite one while it closes.
         f.SpecH = e.SpecH;
@@ -555,6 +568,15 @@ public sealed partial class BlockLayoutEngine
         // The record still describes the copy.
         f.MemoRec = false;
         return true;
+    }
+
+    // What the box's children were laid out to is no longer what lies under it, so the next layout lays them out.
+    private void ForgetRecord(int box)
+    {
+        if (box < _m.Length)
+        {
+            _m[box].Valid = false;
+        }
     }
 
     private void MemoPut(int box, in MemoEntry entry)
@@ -594,6 +616,7 @@ public sealed partial class BlockLayoutEngine
             Pos = _pos,
             Neg = _neg,
             FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
+            PercentChild = t.PercentChild,
         };
         MemoPut(t.Box, in e);
         _stores++;

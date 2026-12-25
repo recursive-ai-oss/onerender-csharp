@@ -1,3 +1,4 @@
+using OneRender.Animation;
 using OneRender.Forms;
 using OneRender.Painting;
 
@@ -39,6 +40,37 @@ public sealed partial class InteractivePage
     /// </remarks>
     public long VisualVersion => CurrentVisualVersion(0);
 
+    // A tick that changed only what cannot show leaves the number as it is. That holds for an element that could not show before the tick
+    // either: the question was answered after the last one, and the number says nothing else has changed since.
+    private void KeepNumberForUnseen(AnimationController motion, MotionLevel level, long before)
+    {
+        bool unseen = level is MotionLevel.Compositor or MotionLevel.Paint && !motion.ChangedBesideEffects;
+        bool seenBefore = false;
+        _boxesLookedAt = 0;
+        List<ElementEffects> changed = motion.ChangedEffects;
+        for (int i = 0; i < changed.Count; i++)
+        {
+            ElementEffects e = changed[i];
+            seenBefore |= e.UnseenAt != before;
+            // Once one element shows, the rest need no look.
+            unseen = unseen && ((IEffectSight)this).CannotShow(e);
+            e.UnseenAt = unseen ? 0 : -1;
+        }
+
+        if (unseen && !seenBefore && changed.Count > 0)
+        {
+            // The painted list is behind by these elements; the next repaint brings them up to date.
+            _visualSeen = Stamp(0);
+            _unpainted = true;
+        }
+
+        long after = CurrentVisualVersion(0);
+        for (int i = 0; i < changed.Count; i++)
+        {
+            changed[i].UnseenAt = unseen ? after : -1;
+        }
+    }
+
     private long CurrentVisualVersion(int depth)
     {
         if (_disposed)
@@ -46,17 +78,7 @@ public sealed partial class InteractivePage
             return _visualVersion;
         }
 
-        ulong views = ViewsHash();
-        if (depth < NestedFrames.MaxHostDepth && _page.Styled.Frames is { } frames)
-        {
-            foreach (KeyValuePair<int, InteractivePage> live in frames.LivePages)
-            {
-                views = Mix(Mix(views, (ulong)live.Key), (ulong)live.Value.CurrentVisualVersion(depth + 1));
-            }
-        }
-
-        var now = new VisualStamp(
-            _page, _generation, _page.Fragments.Version, _page.Boxes.ChangeStamp, _page.Scroll.Version, _page.Form.Version, _visualEvents, views);
+        VisualStamp now = Stamp(depth);
         if (HasPendingChanges || !now.Equals(_visualSeen))
         {
             _visualSeen = now;
@@ -66,7 +88,22 @@ public sealed partial class InteractivePage
         return _visualVersion;
     }
 
-    private static ulong Mix(ulong h, ulong v) => (h ^ v) * 0x100000001B3UL;
+    private VisualStamp Stamp(int depth)
+    {
+        ulong views = ViewsHash();
+        if (depth < NestedFrames.MaxHostDepth && _page.Styled.Frames is { } frames)
+        {
+            foreach (KeyValuePair<int, InteractivePage> live in frames.LivePages)
+            {
+                views = Mix(Mix(views, (ulong)live.Key), (ulong)live.Value.CurrentVisualVersion(depth + 1));
+            }
+        }
+
+        return new VisualStamp(
+            _page, _generation, _page.Fragments.Version, _page.Boxes.ChangeStamp, _page.Scroll.Version, _page.Form.Version, _visualEvents, views);
+    }
+
+    private static ulong Mix(ulong h, ulong v) => StateHash.Mix(h, v);
 
     private static ulong Mix(ulong h, double v) => Mix(h, (ulong)BitConverter.DoubleToInt64Bits(v));
 
@@ -75,7 +112,7 @@ public sealed partial class InteractivePage
     // The views of the text being edited are changed in place, so they are compared by what they hold.
     private ulong ViewsHash()
     {
-        ulong h = 0xCBF29CE484222325UL;
+        ulong h = StateHash.Seed;
         if (_page.Form.ActiveView is { } e)
         {
             h = Mix(Mix(Mix(h, (ulong)e.SourceElement), (ulong)e.SelectionStart), (ulong)e.SelectionEnd);

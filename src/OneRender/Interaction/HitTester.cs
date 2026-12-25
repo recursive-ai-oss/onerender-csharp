@@ -3744,7 +3744,10 @@ public sealed class HitTester
     /// <param name="rect">A rectangle in absolute layout space, usually the fragment's border box.</param>
     /// <returns>The bounding box in viewport space.</returns>
     /// <exception cref="ArgumentException">The fragment is not in this tester's tree.</exception>
-    public Rect ToViewport(Fragment fragment, Rect rect)
+    public Rect ToViewport(Fragment fragment, Rect rect) => ToViewport(fragment, rect, ownTransform: true);
+
+    // Without its own transform: a rectangle already given in the space the fragment is placed in.
+    internal Rect ToViewport(Fragment fragment, Rect rect, bool ownTransform)
     {
         if (fragment.IsNull || !ReferenceEquals(fragment.Tree, _tree))
         {
@@ -3772,7 +3775,7 @@ public sealed class HitTester
                     y -= sy;
                 }
 
-                if ((_flags[a] & FlagTransform) != 0)
+                if ((_flags[a] & FlagTransform) != 0 && (ownTransform || !self))
                 {
                     ForwardTransform(a, ref x, ref y);
                 }
@@ -3849,6 +3852,19 @@ public sealed class HitTester
             x = ox;
             y = oy;
         }
+    }
+
+    // Whether a scroll container's content is shown away from where layout put it.
+    internal bool IsScrolledAway(int fragment)
+    {
+        EnsureAt(fragment);
+        if ((_flags[fragment] & FlagScrollable) == 0)
+        {
+            return false;
+        }
+
+        ScrollOffset(fragment, out double x, out double y);
+        return x != 0 || y != 0;
     }
 
     // ------------------------------------------------------------------ scrolling support

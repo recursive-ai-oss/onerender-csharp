@@ -13,6 +13,9 @@ public sealed partial class InteractivePage
     private AnimationEvent? _animationEvent;
     private int[] _patchBoxes = new int[64];
     private int _patchCount;
+    private int[] _patchListed = new int[64];
+    private int _patchRound;
+    private bool _unpainted;
     private MotionLevel _lastMotion;
     private PendingMotionEvent[] _eventBatch = new PendingMotionEvent[16];
 
@@ -83,7 +86,8 @@ public sealed partial class InteractivePage
         _lastTime = Math.Max(_lastTime, _motionNow);
         InputOutcome imageFrames = AdvanceImages(_motionNow);
         AnimationController? motion = _page.Motion;
-        if (!_carryPatch)
+        // Boxes changed where nobody could see are still owed to the list, so they stay until a repaint or a patch takes them.
+        if (!_carryPatch && !_unpainted)
         {
             _patchCount = 0;
         }
@@ -104,8 +108,14 @@ public sealed partial class InteractivePage
             return caret;
         }
 
+        long before = CurrentVisualVersion(0);
         MotionLevel level = motion.Tick(_motionNow);
         InputOutcome outcome = caret | ApplyMotionLevel(motion, level, cancellationToken) | _carryOutcome;
+        if (level != MotionLevel.None)
+        {
+            KeepNumberForUnseen(motion, level, before);
+        }
+
         _carryOutcome = InputOutcome.None;
         DispatchMotionEvents(motion);
         NoteFontFaces();
@@ -191,11 +201,24 @@ public sealed partial class InteractivePage
 
         BoxTree boxes = _page.Boxes;
         StyledTree styled = _page.Styled;
+        // Boxes kept from ticks before are not listed twice, so the list stays no longer than the page.
+        if (++_patchRound == int.MaxValue || _patchCount == 0)
+        {
+            Array.Clear(_patchListed);
+            _patchRound = 1;
+        }
+
+        for (int i = 0; i < _patchCount; i++)
+        {
+            Listed(_patchBoxes[i]) = _patchRound;
+        }
+
         for (int i = 0; i < nodes.Length; i++)
         {
             Box b = boxes.PrincipalBox(styled.Make(nodes[i]));
-            if (!b.IsNull)
+            if (!b.IsNull && Listed(b.Index) != _patchRound)
             {
+                Listed(b.Index) = _patchRound;
                 _patchBoxes[_patchCount++] = b.Index;
             }
         }
@@ -215,7 +238,19 @@ public sealed partial class InteractivePage
     {
         ArgumentNullException.ThrowIfNull(painter);
         ArgumentNullException.ThrowIfNull(list);
-        return _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount));
+        int patched = _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount));
+        _unpainted &= patched < 0;
+        return patched;
+    }
+
+    private ref int Listed(int box)
+    {
+        if (box >= _patchListed.Length)
+        {
+            Array.Resize(ref _patchListed, Math.Max(box + 1, _patchListed.Length * 2));
+        }
+
+        return ref _patchListed[box];
     }
 
     /// <summary>
@@ -356,6 +391,7 @@ public sealed partial class InteractivePage
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
+                _unpainted = false;
                 _imagePaint = false;
                 MediaAfterPaint(list);
                 if (list.Current.ImagesRewritten || _patchCount != 0)
@@ -371,6 +407,7 @@ public sealed partial class InteractivePage
 
         painter.Paint(fragments, list, in framed);
         _page.Boxes.ClearTouched();
+        _unpainted = false;
         _repaintPainter = painter;
         _repaintList = list;
         MediaAfterPaint(list);
