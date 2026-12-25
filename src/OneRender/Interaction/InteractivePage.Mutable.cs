@@ -605,6 +605,7 @@ public sealed partial class InteractivePage
             bool reload = gone is not null && _page.Styled.Frames?.Forget(gone) == true;
             if (reload)
             {
+                ReleaseGoneFrames();
                 _repaintList = null;
             }
 
@@ -630,7 +631,9 @@ public sealed partial class InteractivePage
         _styleStep = step;
         step = PendingStep() ?? NextStep(null, to, changes, ct);
         _styleStep = null;
-        return outcome | ApplyStep(step, ct);
+        outcome |= ApplyStep(step, ct);
+        ReleaseGoneFrames();
+        return outcome;
     }
 
     // Brings the page from the version it shows to the one the step's cascade is of.

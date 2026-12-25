@@ -29,6 +29,9 @@ public sealed partial class InteractivePage
 
         _disposed = true;
         DisposeMedia();
+        _page.Styled.Frames?.DisposeDocuments();
+        _pointerFrame = null;
+        _focusFrame = null;
         _feed?.Leave();
         _feed = null;
         _events.RemoveAllListeners();
