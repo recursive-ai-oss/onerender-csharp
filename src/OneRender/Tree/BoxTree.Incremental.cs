@@ -497,7 +497,7 @@ public sealed partial class BoxTree
         for (int k = 0; k < n; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
-            if ((kinds & (NodeChanges.TextStructure | NodeChanges.Children | NodeChanges.Added | NodeChanges.Removed)) != 0)
+            if ((kinds & (NodeChanges.TextStructure | NodeChanges.Added | NodeChanges.Removed)) != 0 && !structural && !MakesNoBox(st.PendingNode(k)))
             {
                 structural = true;
             }
@@ -513,7 +513,7 @@ public sealed partial class BoxTree
                         return BoxUpdate.Rebuilt;
                     }
 
-                    structural = true;
+                    structural |= !MakesNoBox(node);
                 }
             }
         }
@@ -573,6 +573,72 @@ public sealed partial class BoxTree
         }
 
         return layoutAny ? BoxUpdate.Patched : paintAny ? BoxUpdate.PatchedPaintOnly : BoxUpdate.None;
+    }
+
+    // Whether what happened to a node can neither add a box nor take one away: it has none, nothing below it has one, and it is not rendered
+    // now (CSS Display 3 §2.5: a display: none element and its descendants generate no boxes), as with a script or a style sheet that is
+    // inserted. A list of children that changed needs no look of its own: each child that came or went is in the change set itself.
+    // Run-ins are left out: whether one joins the block after it depends on what stands between them.
+    private bool MakesNoBox(int node)
+    {
+        StyledTree st = Styled;
+        if (_runInSeen || node == 0)
+        {
+            return false;
+        }
+
+        bool removed = IsDead(st, node), covered = false;
+        if (removed)
+        {
+            // Text taken out that had no box (collapsed white space, or inside what is hidden) leaves the others as they are.
+            if (st.KindOf(node) == (byte)StyledNodeKind.Element && !st.Styles[st.StyleOf(node)].Display.IsNone)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            bool hidden = false;
+            for (int a = node; a >= 0; a = st.ParentOf(a))
+            {
+                hidden |= st.KindOf(a) == (byte)StyledNodeKind.Element && st.Styles[st.StyleOf(a)].Display.IsNone;
+                covered |= a != node && (st.KindsOf(a) & NodeChanges.Added) != 0;
+            }
+
+            if (!hidden)
+            {
+                return false;
+            }
+        }
+
+        if (node < _nodeBox.Length && _nodeBox[node] >= 0)
+        {
+            return false;
+        }
+
+        // Under a node that is new to where it stands, the walk from that node looks at all of it once.
+        if (covered)
+        {
+            return true;
+        }
+
+        EnsureStack(st.Capacity);
+        int sp = 0;
+        _stack[sp++] = node;
+        while (sp > 0)
+        {
+            for (int c = st.FirstChildOf(_stack[--sp]); c >= 0; c = st.NextSiblingOf(c))
+            {
+                if (c < _nodeBox.Length && _nodeBox[c] >= 0)
+                {
+                    return false;
+                }
+
+                _stack[sp++] = c;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
