@@ -29,8 +29,8 @@ public sealed partial class FontCatalog
     private readonly List<string> _registeredOrder = [];
     private readonly Dictionary<GenericFamily, string> _generic = [];
     private readonly Dictionary<FontRequest, ResolvedFontList> _resolved = new(StyleComparer.Instance);
-    private readonly Dictionary<SystemFontFace, ResolvedFace> _systemFallback = [];
-    private readonly HashSet<(int, string?)> _noSystemFallback = [];
+    private readonly Dictionary<SystemFontFace, FaceEntry> _systemFallback = [];
+    private readonly HashSet<(int, string?, float, FontStyleKind)> _noSystemFallback = [];
     private int _nextId;
     private int _released;
     private int _nextListId;
@@ -424,13 +424,19 @@ public sealed partial class FontCatalog
         for (int i = 0; i < group.Length; i++)
         {
             FaceEntry e = group[i];
-            bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
-            // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
-            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
-            resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
+            resolved[i] = Matched(e, request);
         }
 
         slots.Add(new FontSlot(group, resolved, generic));
+    }
+
+    // A face as a request uses it, with what has to be synthesised (CSS Fonts 4, font-synthesis).
+    internal static ResolvedFace Matched(FaceEntry e, FontRequest request)
+    {
+        bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
+        // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
+        bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
+        return new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
     }
 
     private string ResolveGeneric(GenericFamily generic)
@@ -848,37 +854,38 @@ public sealed partial class FontCatalog
         return null;
     }
 
-    internal ResolvedFace? FindSystemFallback(int codePoint, string? language)
+    internal ResolvedFace? FindSystemFallback(int codePoint, ResolvedFontList list)
     {
+        FontRequest request = list.Request;
+        string? language = request.Language;
         ISystemFontProvider? provider = SystemFonts;
         if (string.IsNullOrEmpty(language))
         {
             language = null;
         }
 
-        if (provider is null || _noSystemFallback.Contains((codePoint, language)))
+        if (provider is null || _noSystemFallback.Contains((codePoint, language, request.Weight, request.Style)))
         {
             return null;
         }
 
-        SystemFontFace? sf = provider.FindFallback(codePoint, language);
+        SystemFontFace? sf = provider.FindFallback(codePoint, language, request.Weight, request.Style);
         if (sf is not null)
         {
-            if (!_systemFallback.TryGetValue(sf, out ResolvedFace? rf))
+            if (!_systemFallback.TryGetValue(sf, out FaceEntry? entry))
             {
                 if ((_nextId - _released) >= MaxFaces)
                 {
                     return null;
                 }
 
-                var entry = FaceEntry.FromSystem(_nextId++, sf);
-                rf = new ResolvedFace(entry, false, false, 0);
-                _systemFallback[sf] = rf;
+                entry = FaceEntry.FromSystem(_nextId++, sf);
+                _systemFallback[sf] = entry;
             }
 
-            if (rf.Entry.EnsureLoaded(this) && rf.Entry.HasGlyph(codePoint, this))
+            if (entry.EnsureLoaded(this) && entry.HasGlyph(codePoint, this))
             {
-                return rf;
+                return list.Installed(entry);
             }
         }
 
@@ -887,7 +894,7 @@ public sealed partial class FontCatalog
             _noSystemFallback.Clear();
         }
 
-        _noSystemFallback.Add((codePoint, language));
+        _noSystemFallback.Add((codePoint, language, request.Weight, request.Style));
         return null;
     }
 

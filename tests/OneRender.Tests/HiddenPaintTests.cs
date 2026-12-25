@@ -81,6 +81,42 @@ public class HiddenPaintTests
         }
     }
 
+    // The host's way: one retained list repainted after each change, which may patch it in place.
+    [Fact]
+    public void TheRetainedListFollowsVisibilitySwitches()
+    {
+        static string Body(string outer, string inner) =>
+            "<div id=o style='visibility:" + outer + "'><svg width=24 height=24><path id=p style='visibility:" + inner + "' d='M0 0H24V24Z'/></svg></div><p>after</p>";
+
+        InteractivePage page = Create(Body("visible", "inherit"), out MutableDocument document);
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(200, 200) { Images = s_images };
+        page.Repaint(painter, list, options);
+        foreach ((string outer, string inner) in new[] { ("hidden", "inherit"), ("hidden", "visible"), ("hidden", "inherit"), ("visible", "inherit"), ("visible", "hidden"), ("hidden", "inherit") })
+        {
+            Find(document.Root, "o").SetAttribute("style", "visibility:" + outer);
+            Find(document.Root, "p").SetAttribute("style", "visibility:" + inner);
+            page.Flush();
+            page.Repaint(painter, list, options);
+            var fresh = new DisplayList();
+            InteractivePage made = Create(Body(outer, inner), out _);
+            new Painter().Paint(made.Page.Fragments, fresh, options);
+            Assert.Equal(Kinds(fresh), Kinds(list.Current));
+        }
+    }
+
+    private static string Kinds(DisplayList list)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < list.Count; i++)
+        {
+            sb.Append(list[i].Kind).Append(' ').Append(list[i].RootBounds).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
     private static MutableNode Find(MutableNode from, string id)
     {
         for (MutableNode n = from.FirstChild; !n.IsNull; n = n.NextSibling)

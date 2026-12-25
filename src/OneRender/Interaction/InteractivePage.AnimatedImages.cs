@@ -45,6 +45,7 @@ public sealed partial class InteractivePage
         }
 
         _imagePaint = true;
+        _visualEvents++;
         return InputOutcome.Animated | InputOutcome.Relaid;
     }
 

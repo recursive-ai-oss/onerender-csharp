@@ -118,7 +118,9 @@ public sealed class SystemFontFace
 /// </summary>
 /// <remarks>
 /// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
-/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// another thread than the one that called the engine (see docs/untrusted-input.md). A drawing backend asks it too, for the characters of
+/// SVG text that the packaged fonts lack, from the thread that draws, which may be several at once
+/// (<c>ImageStore.ResolveAll</c>).
 /// </remarks>
 public interface ISystemFontProvider
 {
@@ -142,6 +144,19 @@ public interface ISystemFontProvider
     /// <param name="language">The BCP 47 language tag of the text (<c>ja</c>, <c>zh-Hans</c>), or null when none is known.</param>
     /// <returns>A face, or null. The default implementation ignores the language and calls <see cref="FindFallback(int)"/>.</returns>
     SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
+
+    /// <summary>
+    /// Finds an installed face for a character, preferring the one closest to the weight and style of the text (a bold Chinese face for bold
+    /// text). The engine calls this overload. A face lighter than a bold request is emboldened, and an upright one slanted for italic or
+    /// oblique, as <c>font-synthesis</c> allows; a variable face has its weight and slant axes set. None of that applies to a colour font.
+    /// </summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text, or null when none is known.</param>
+    /// <param name="weight">The computed <c>font-weight</c> of the text, 1 to 1000.</param>
+    /// <param name="style">The computed <c>font-style</c> of the text.</param>
+    /// <returns>A face, or null. Return the same instance for the same installed face. The default implementation ignores the weight and
+    /// style and calls <see cref="FindFallback(int, string?)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language, float weight, FontStyleKind style) => FindFallback(codePoint, language);
 
     /// <summary>
     /// Names the installed colour emoji font (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), or null when the host has none.
@@ -441,9 +456,9 @@ internal sealed class FaceEntry
 
         try
         {
-            // A face with a space sets U+202F as half of it, and one with a hyphen sets the non-breaking hyphen with it (see TextShaper), so it
-            // covers the character too and the text keeps its own font.
-            return Face!.HasGlyph(codePoint) || (codePoint == 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
+            // A face with a space sets the no-break spaces with it, and one with a hyphen the non-breaking hyphen (see TextShaper), so it
+            // covers those characters too and the text keeps its own font.
+            return Face!.HasGlyph(codePoint) || (codePoint is 0x00A0 or 0x2007 or 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
         }
         catch (FontFormatException)
         {

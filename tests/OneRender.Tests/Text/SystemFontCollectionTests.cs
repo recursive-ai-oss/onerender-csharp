@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Linq;
+using OneRender.TestSupport;
 using OneRender.Style;
 using OneRender.Text;
 
@@ -63,6 +64,46 @@ public sealed class SystemFontCollectionTests
             Asked.Add(language);
             return Faces.Find(f => f.Family == (language is not null && language.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "Fallback B" : "Fallback A"));
         }
+    }
+
+    private sealed class WeightedFonts(SystemFontFace regular, SystemFontFace bold) : ISystemFontProvider
+    {
+        public IReadOnlyList<SystemFontFace> GetFaces(string family) => [];
+
+        public SystemFontFace? FindByName(string name) => null;
+
+        public SystemFontFace? FindFallback(int codePoint) => throw new InvalidOperationException("the weighted overload is the one asked");
+
+        public SystemFontFace? FindFallback(int codePoint, string? language, float weight, FontStyleKind style) => weight >= 600 ? bold : regular;
+    }
+
+    // The only registered font has no lower-case letters, so the host is asked for one.
+    private static ResolvedFace Fallback(FontCatalog c, float weight, FontStyleKind style = FontStyleKind.Normal) =>
+        new TextShaper(c).Shape("x", TestFonts.Request("Only", weight: weight, style: style)).Segments[0].Face;
+
+    [Fact]
+    public void AFallbackFaceIsAskedForByWeightAndEmboldenedOrSlantedWhenItIsNotBoldOrItalic()
+    {
+        byte[] listed = ColorFontMaker.Colr(), symbols = TestFonts.Liberation("LiberationMono-Regular.ttf"), heavy = TestFonts.Liberation("LiberationMono-Bold.ttf");
+        var regular = new SystemFontFace("Fallback", 400, FontStyleKind.Normal, 100, null, null, () => symbols);
+        var bold = new SystemFontFace("Fallback", 700, FontStyleKind.Normal, 100, null, null, () => heavy);
+        FontCatalog Make(SystemFontFace heaviest)
+        {
+            var c = new FontCatalog(systemFonts: new WeightedFonts(regular, heaviest));
+            Assert.True(c.AddFont(listed, "Only", 400, FontStyleKind.Normal));
+            return c;
+        }
+
+        FontCatalog both = Make(bold);
+        Assert.Equal(700, Fallback(both, 700).WeightRange.Max);
+        Assert.False(Fallback(both, 700).SyntheticBold);
+        Assert.Equal(400, Fallback(both, 400).WeightRange.Max);
+
+        FontCatalog one = Make(regular);
+        Assert.False(Fallback(one, 400).SyntheticBold);
+        Assert.True(Fallback(one, 700).SyntheticBold);
+        Assert.False(Fallback(one, 400).SyntheticBold);
+        Assert.True(Fallback(one, 400, FontStyleKind.Italic).SyntheticItalic);
     }
 
     [Fact]

@@ -1052,6 +1052,9 @@ public sealed class RetainedDisplayList
     /// <summary>The committed list. Empty before the first <see cref="Commit"/>.</summary>
     public DisplayList Current => _front;
 
+    // How many lists were committed: tells whether someone else painted into this one.
+    internal int Commits { get; private set; }
+
     /// <summary>
     /// Everything that changed since <see cref="ClearDamage"/> was last called: the diffs of commits and the effect of patches.
     /// The first commit damages the whole list.
@@ -1087,6 +1090,7 @@ public sealed class RetainedDisplayList
         DisplayList.ComputeDamage(_front, _back, Damage);
         (_front, _back) = (_back, _front);
         _building = false;
+        Commits++;
     }
 
     /// <summary>Forgets the accumulated damage once the viewer has redrawn it.</summary>

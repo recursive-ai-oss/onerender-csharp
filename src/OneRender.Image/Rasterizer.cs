@@ -759,7 +759,7 @@ internal sealed partial class Rasterizer : IDisposable
                 }
 
                 _ct.ThrowIfCancellationRequested();
-                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store);
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm), _svgWork, _diagnostics, _ct, store, _list.SystemFonts ?? _options.SvgFontCatalog?.SystemFonts);
                 int bytes = tile?.Pixels.Length ?? 0;
                 _decodedBytes += bytes;
                 if (_svgTileBytes + bytes > MaxSvgTileBytes)

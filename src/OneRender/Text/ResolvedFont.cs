@@ -323,6 +323,27 @@ public sealed class ResolvedFontList
     /// </summary>
     public bool IsStale { get; internal set; }
 
+    private Dictionary<FaceEntry, ResolvedFace>? _installed;
+
+    // A fallback face of the host's as this request uses it: emboldened, slanted or set on its axes as a listed face would be. A colour
+    // font's pictures are left as they are.
+    internal ResolvedFace Installed(FaceEntry entry)
+    {
+        _installed ??= [];
+        if (!_installed.TryGetValue(entry, out ResolvedFace? face))
+        {
+            face = new ResolvedFace(entry, false, false, 0);
+            if (!TextShaper.IsColorFace(face))
+            {
+                face = FontCatalog.Matched(entry, Request);
+            }
+
+            _installed[entry] = face;
+        }
+
+        return face;
+    }
+
     private ResolvedFace? _primary;
     private bool _primaryDone;
 

@@ -403,6 +403,18 @@ public sealed partial class HtmlPage
                 movedStyled[i] = -1;
             }
 
+            // A row or cell that comes under a table with other attributes is made again where it arrives.
+            if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !n.Parent.IsNull && _front.TableHintsMove(movedStyled[i], st.FindBySource(n.Parent.Index) is { IsNull: false } to2 ? to2.Index : -1))
+            {
+                if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
+                {
+                    return Fail("moved between tables");
+                }
+
+                RemoveStyled(st, movedStyled[i]);
+                movedStyled[i] = -1;
+            }
+
             ops.Add((n.Index, movedStyled[i]));
         }
 
@@ -1015,6 +1027,43 @@ public sealed partial class HtmlPage
 
         _recount = false;
         return _front!.TryRecount(view, cancellationToken) || Fail("counters");
+    }
+
+    // A video or audio element whose size or controls changed is built again where it stands: nothing outside its box is made from them. The
+    // ones that are not shown have nothing to build. False when the page has to be built again.
+    internal bool TryRebuildMedia(StyleSource styles, List<int> sources, CancellationToken cancellationToken)
+    {
+        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasLineSplit)
+        {
+            return false;
+        }
+
+        StyledTree st = Styled;
+        var nodes = new List<int>(sources.Count);
+        foreach (int source in sources)
+        {
+            if (st.FindBySource(source) is { IsNull: false } shown)
+            {
+                nodes.Add(shown.Index);
+            }
+        }
+
+        if (nodes.Count == 0)
+        {
+            return true;
+        }
+
+        _front.CurrentStyles = styles;
+        _recount = false;
+        if (!TryRebuildElements(st, styles, nodes, cancellationToken) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        {
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        SettleTopLayer(styles);
+        return true;
     }
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.

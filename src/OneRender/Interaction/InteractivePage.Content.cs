@@ -793,12 +793,13 @@ public sealed partial class InteractivePage
         {
             _generation++;
             _imagesArrived = true;
+            _visualEvents++;
             if (!relaid)
             {
                 return outcome | InputOutcome.Relaid;
             }
 
-            _hits.Rebuild();
+            _hits.Invalidate();
             SettleContainers(cancellationToken);
             return outcome | InputOutcome.Relaid | ClampScrollPositions();
         }
