@@ -14,7 +14,7 @@ namespace OneRender.Image;
 /// <remarks>
 /// Each address is looked up once; a failure is remembered too. Pixels are decoded when first asked for and kept while they fit
 /// <see cref="MaxDecodedBytes"/>; the least recently used are dropped first and decoded again when needed. Not thread-safe, except that
-/// several threads may resolve handles at once.
+/// several threads may resolve handles at once (<see cref="ResolveAll"/> among them), which decodes different pictures at the same time.
 /// </remarks>
 public sealed partial class ImageStore : IImageSource, IImageResolver, IResourceResolver
 {

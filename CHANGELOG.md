@@ -6,6 +6,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
+- Shaping text for the first time allocates less.
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
+- Pictures appear sooner and take less memory to decode: they are decoded straight into their final buffers, and `ImageStore` no longer holds its lock while it decodes, so threads that resolve different pictures no longer wait for one another.
+- Opening, closing and removing a dialog, a popover or a full screen element no longer builds the whole page again: only the element, its `::backdrop` and what a modal blocks are brought up to date. Pages with `::backdrop` rules, and full restyles under an open dialog, stay in place too.
+- A style sheet added, changed or removed no longer builds the page again because generated content or a list marker mixes pictures with text, or because a select or file input has rules for its parts: those elements alone are built again.
+- Adding or removing a child or a legend of a `fieldset` builds that fieldset again, not the page.
+- A change of a `rel` attribute, as a preloaded style sheet switched on with `this.rel='stylesheet'`, no longer builds the page again.
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
+- A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
 - Loading and flushing a page allocate less: a flush after a change to a followed document no longer makes a second set of document-sized style tables, and clip paths, image lookups, background styles, pages with fragment links and changed style sheets make far fewer short-lived copies.
@@ -24,6 +34,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
 - A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
 - A fixed box inside a positioned box under a transformed ancestor belongs to that ancestor again, not to the viewport.
+- Drawing a page with group opacity, blend modes, 3D or `backdrop-filter` layers no longer leaves their pixels to the garbage collector: a strip with one such layer drawn again while scrolling allocated hundreds of kilobytes and now a few, with the same pixels.
+- Drawing a blurred shadow no longer leaves its working pixels to the garbage collector, so a strip of a page with one drawn again while scrolling allocates about a quarter of what it did, with the same pixels.
+- A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.
 - Removing or adding a row of a long list beside an empty row lays the margins at the list's edge out as a fresh page does.
 - Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.
 - A change of text, of hover or of a checkbox on a warm page no longer allocates a few hundred bytes while the runtime is busy compiling other code, or with tiered compilation off.
@@ -61,6 +74,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
+- `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 

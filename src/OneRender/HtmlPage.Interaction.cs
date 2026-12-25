@@ -121,6 +121,8 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        MarkTopLayerDirty();
+
         // A restyle of the whole tree records no old styles, so the display kinds are read before and after.
         byte[]? displays = checkAllDisplays ? DisplayKinds(st, ref _displayScratch) : null;
         List<int>? stale = null;
@@ -153,6 +155,8 @@ public sealed partial class HtmlPage
         {
             return false;
         }
+
+        SyncTopLayer(styles);
 
         // Another cascade may count another way, and a restyle of everything does not tell where.
         _recount = counts || (all && !viewportOnly && !containerPass && _front.UsesCounters && _front.CanRecount);
@@ -212,14 +216,14 @@ public sealed partial class HtmlPage
         {
             foreach (int node in stale)
             {
-                if (!CountsNothing(st, styles.ToSnapshot(), node))
+                if (!CountsNothing(st, styles, node))
                 {
                     return false;
                 }
             }
         }
 
-        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        if ((stale is not null && !TryRebuildElements(st, styles, stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;
@@ -228,6 +232,7 @@ public sealed partial class HtmlPage
         _front.CurrentStyles = styles;
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
+        SettleTopLayer(styles);
         return true;
     }
 
@@ -597,8 +602,8 @@ public sealed partial class HtmlPage
     /// shows or hides something (<c>:checked ~ menu</c>) builds only that element's boxes again.
     /// </summary>
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
-    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0) =>
-        TryRestyle(styles, changed, all: false, cancellationToken, now, controls: controls);
+    internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken, double now = 0, ReadOnlySpan<int> stateRoots = default) =>
+        TryRestyle(styles, changed, all: false, cancellationToken, now, stateRoots: stateRoots, controls: controls);
 
     /// <summary>
     /// Puts the text of an edited control on screen: its text nodes are updated and only what the new text changes is laid out again.

@@ -225,10 +225,10 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        OneImage.Image snapshot = layer.Snapshot();
-        Brush brush = Brush.FromImage(snapshot, OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
-        Path area = Path.Rectangle(region.X, region.Y, region.Width, region.Height);
-        _target.Fill(brush, area, false, IntersectionRule.NonZero, opacity, blend, plus ? AlphaComposition.Plus : AlphaComposition.SrcOver, false, null, _clip.Path, IntersectionRule.NonZero);
+        Rgba32[] pixels = LayerBrush.Take(layer);
+        Path area = RectPaths.Get(region.X, region.Y, region.Width, region.Height);
+        _target.Fill(new LayerBrush(pixels, layer.Width, layer.Height, region.X, region.Y), area, false, IntersectionRule.NonZero, opacity, blend, plus ? AlphaComposition.Plus : AlphaComposition.SrcOver, false, null, _clip.Path, IntersectionRule.NonZero);
+        EffectArrays<Rgba32>.Give(pixels);
     }
 
     private void PushGroup(int index, in DisplayItem it)
@@ -508,9 +508,10 @@ internal sealed partial class Rasterizer
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
         Write(tmp, px, region.Width, region.Height);
         EffectArrays<float>.Give(px);
-        Brush brush = Brush.FromImage(tmp.Snapshot(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
+        Rgba32[] pixels = LayerBrush.Take(tmp);
         Path shape = Shapes.RoundedRect(it.Rect, it.Radii);
-        _target.Fill(brush, shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
+        _target.Fill(new LayerBrush(pixels, region.Width, region.Height, region.X, region.Y), shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
+        EffectArrays<Rgba32>.Give(pixels);
     }
 
     // Reading and writing the region, flattening the layers under it, and the chain; a blur runs over the region padded by its reach.
@@ -1083,7 +1084,8 @@ internal sealed partial class Rasterizer
             // The layer, as the user-space rectangle it covers.
             Vector2 u0 = Vector2.Transform(Vector2.Zero, inv), u1 = Vector2.Transform(new Vector2(w, h), inv);
             string doc = SvgFilterDocument(filter, id, png, userToLayer, u0.X, u0.Y, u1.X - u0.X, u1.Y - u0.Y, w, h, bw, bh);
-            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoadOptions);
+            byte[] bytes = Encoding.UTF8.GetBytes(doc);
+            OneImage.Image image = OneImage.Image.Load(bytes, LoadOptionsFor(bytes));
             if (image.Width != w || image.Height != h)
             {
                 image = image.Resize(w, h, OneImage.Fit.Stretch);

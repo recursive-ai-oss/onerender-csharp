@@ -1038,9 +1038,9 @@ public sealed partial class StyledTree : IStyleHolder
     internal int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
     {
         int i = NewNode(kind, parent, style, -1);
-        if (i < 0)
+        if (i < 0 || before < 0)
         {
-            return -1;
+            return i;
         }
 
         // NewNode appended it as the last child; move it in front of `before`.

@@ -12,7 +12,7 @@ namespace OneRender.Tree;
 // letter is an inline (or floated) box like ::before.
 public sealed partial class HtmlFrontEnd
 {
-    private void AddFirstLetter(DocumentStyles styles, Node owner, int ownerIdx)
+    private void AddFirstLetter(StyleSource styles, Node owner, int ownerIdx)
     {
         if (owner.IsNull || owner.Kind != NodeKind.Element || ownerIdx < 0)
         {
@@ -254,7 +254,7 @@ public sealed partial class HtmlFrontEnd
     // before and after it, which can sit in different inline boxes). Out-of-flow boxes and display: none are skipped, block containers and
     // inline boxes are entered, and anything atomic (a replaced element, an inline-block, a table, a flex or grid container, a line break)
     // ends the search, because the line starts with it.
-    private void FindFirstLetterText(DocumentStyles styles, int ownerIdx, List<(int Node, int Start, int Length)> found)
+    private void FindFirstLetterText(StyleSource styles, int ownerIdx, List<(int Node, int Start, int Length)> found)
     {
         FirstLetterExtent.Phase phase = FirstLetterExtent.Phase.Start;
         int n = _tree.FirstChildOf(ownerIdx);

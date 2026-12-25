@@ -43,6 +43,22 @@ internal sealed partial class Rasterizer
     private static OneImage.LoadOptions? s_svgLoad;
     private static int s_svgLoadVersion = -1;
 
+    private static readonly OneImage.LoadOptions s_svgTextless = new()
+    {
+        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+    };
+
+    // Handing the fonts to the SVG engine reads and parses every packaged file (tens of megabytes with the opt-in packages), and most
+    // documents, icons above all, have no text: only one that may have text gets them.
+    internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document) => MayHaveText(document) ? SvgLoadOptions : s_svgTextless;
+
+    // XML element names are written out, so a text element shows as "<text" or "<prefix:text". A compressed or UTF-16 document, or one
+    // that declares entities, can hide it and is taken to have text.
+    internal static bool MayHaveText(ReadOnlySpan<byte> document) =>
+        document.IndexOf("<text"u8) >= 0 || document.IndexOf(":text"u8) >= 0 || document.IndexOf((byte)0) >= 0
+        || document.StartsWith((ReadOnlySpan<byte>)[0x1F, 0x8B]) || document.IndexOf("<!ENTITY"u8) >= 0;
+
     /// <summary>
     /// How inline SVG documents are loaded. Text in them is drawn with the packaged fonts and those of every opt-in fonts package
     /// registered when the options were made (the generic families map to Liberation Sans, Serif and Mono); the machine's own fonts are never used,
@@ -128,11 +144,11 @@ internal sealed partial class Rasterizer
     // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files; the document
     // itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
     // the process.
-    private OneImage.LoadOptions SvgOptionsFor(string markup)
+    private OneImage.LoadOptions SvgOptionsFor(string markup, ReadOnlySpan<byte> document)
     {
         if (!markup.Contains("<text", StringComparison.Ordinal))
         {
-            return SvgLoadOptions;
+            return LoadOptionsFor(document);
         }
 
         IReadOnlyList<ReadOnlyMemory<byte>>? files = _options.SvgFontFiles is { Count: > 0 } f ? f : null;
@@ -301,17 +317,9 @@ internal sealed partial class Rasterizer
             {
                 string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
                 byte[] bytes = Encoding.UTF8.GetBytes(sized);
-                OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-                Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
-                byte[] raw = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++)
-                {
-                    raw[i * 4] = px[i].R;
-                    raw[(i * 4) + 1] = px[i].G;
-                    raw[(i * 4) + 2] = px[i].B;
-                    raw[(i * 4) + 3] = px[i].A;
-                }
-
+                OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup, bytes), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+                byte[] raw = new byte[checked((int)(pw * ph) * 4)];
+                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, _ct);
                 img = new RgbaImage((int)pw, (int)ph, raw);
                 if (keep)
                 {
@@ -422,19 +430,11 @@ internal static class SvgRaster
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.LoadOptionsFor(bytes), ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             int count = (int)(pw * ph);
-            Span<Rgba32> px = store is null ? new Rgba32[count] : store.Rows(count);
             byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
-            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
+            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
             image.ReleaseDecodedPixels();
-            for (int i = 0; i < px.Length; i++)
-            {
-                raw[i * 4] = px[i].R;
-                raw[(i * 4) + 1] = px[i].G;
-                raw[(i * 4) + 2] = px[i].B;
-                raw[(i * 4) + 3] = px[i].A;
-            }
 
             if (SvgMarkup.RootBackground(markup, out float br, out float bg, out float bb, out float ba))
             {

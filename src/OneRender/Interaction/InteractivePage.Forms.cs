@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
@@ -493,12 +494,12 @@ public sealed partial class InteractivePage
     }
 
     // The second half of ApplyFormChange: the live cascade already holds the new state; the page restyles and relays out what it reached.
-    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false)
+    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false, int applied = 0)
     {
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow))
+        if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow, CheckboxRoots(count, applied)))
         {
             _page = Rebuilt(_page, CurrentView(), ct);
             _hits = NewHitTester(_page);
@@ -506,13 +507,80 @@ public sealed partial class InteractivePage
         }
         else
         {
-            _hits.Rebuild();
+            if (_page.LastRestyleRelaid)
+            {
+                _hits.RebuildForQueries();
+            }
+            else
+            {
+                _hits.StylesMoved();
+            }
+
             SettleContainers(ct);
         }
 
         _generation++;
         return InputOutcome.Relaid;
     }
+
+    // The elements a change of state can reach from, when that is known: a checkbox that is not required changes its own :checked and
+    // :indeterminate and nothing else, so selectors lead from it to what is inside it and after it (Selectors 4 section 15), unless a sheet
+    // looks back (:has, :nth-child of a selector), which the page knows. The siblings are the document's: slots and legends can show them
+    // elsewhere. Empty, for every other change (a radio unchecks its group, validity reaches forms), to look at the whole page.
+    private ReadOnlySpan<int> CheckboxRoots(int count, int applied)
+    {
+        _checkboxRoots.Clear();
+        if (count == 0 || applied < 0)
+        {
+            return default;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            Node n = _formScratch[i];
+            if (!FocusRules.IsHtml(n, "input") || !FocusRules.TryGetAttribute(n, "type", out ReadOnlySpan<char> type)
+                || !type.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || FocusRules.HasAttribute(n, "required"))
+            {
+                return default;
+            }
+        }
+
+        for (int i = 0; i < applied; i++)
+        {
+            int named = _domFormApply[i].Element.Index, at = 0;
+            while (at < count && _formScratch[at].Index != named)
+            {
+                at++;
+            }
+
+            if (at == count)
+            {
+                return default;
+            }
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            for (Node n = DocumentSnapshots.Current(_formScratch[i]); !n.IsNull; n = n.NextSibling)
+            {
+                if (n.IsElement)
+                {
+                    _checkboxRoots.Add(n.Index);
+                }
+            }
+        }
+
+        if (_checkboxRootArray.Length < _checkboxRoots.Count)
+        {
+            _checkboxRootArray = new int[_checkboxRoots.Capacity];
+        }
+
+        _checkboxRoots.CopyTo(_checkboxRootArray);
+        return new ReadOnlySpan<int>(_checkboxRootArray, 0, _checkboxRoots.Count);
+    }
+
+    private readonly List<int> _checkboxRoots = [];
+    private int[] _checkboxRootArray = [];
 
     // ------------------------------------------------------------------ activation
 
