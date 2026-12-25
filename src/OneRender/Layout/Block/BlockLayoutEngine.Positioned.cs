@@ -405,8 +405,9 @@ public sealed partial class BlockLayoutEngine
                 int f = _walk[k];
                 Rect r = _out.BorderBoxOf(f);
                 int p = _out.ParentOf(f);
-                _ox[f] = (p < 0 ? 0 : _ox[p]) + r.X;
-                _oy[f] = (p < 0 ? 0 : _oy[p]) + r.Y;
+                // A box laid out alone starts at the place it has in the page (zero in a layout of the page), so every sum below is the page's.
+                _ox[f] = (p < 0 ? _seedX : _ox[p]) + r.X;
+                _oy[f] = (p < 0 ? _seedY : _oy[p]) + r.Y;
                 _stamp[f] = _stampNo;
             }
         }
@@ -629,6 +630,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        if (a.Cb < 0 && !a.Fixed && _outerCb >= 0)
+        {
+            // The containing block lies above the box that is laid out alone (BlockLayoutEngine.Relayout.cs): its padding box in the page as it stands.
+            (cbx, cby, cbw, cbh, cbRtl) = (_outerCbX, _outerCbY, _outerCbW, _outerCbH, _outerCbRtl);
+        }
+
         double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
         bool gridPb = false;
         if (a.Cb >= 0)
@@ -1091,7 +1098,7 @@ public sealed partial class BlockLayoutEngine
         _ox[a.Frag] = ox + x;
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
-        _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        _cbOf[a.Frag] = a.Fixed || (a.Cb < 0 && _aloneRun) ? -2 : (a.Cb >= 0 ? a.Cb : 0);
         MoveToEffectInline(a, frag);
     }
 
@@ -1534,7 +1541,7 @@ public sealed partial class BlockLayoutEngine
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
             Box scroller = _boxes.Make(_out.BoxOf(target));
-            if ((target == 0 || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
+            if (((target == 0 && !_aloneRun) || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
                 && scroller.Values.Frame == FlowFrame.HorizontalTb)
             {
                 // CSS Overflow 3 §2.2: overflow past the inline-start edge cannot be scrolled to, so in a right-to-left scroller it never

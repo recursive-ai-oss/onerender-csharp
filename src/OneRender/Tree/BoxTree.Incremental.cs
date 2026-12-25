@@ -31,7 +31,7 @@ public sealed partial class BoxTree
     internal const byte HazardLooseAbsolute = 8;
 
     // A fixed, anchored or top-layer box: never cleared.
-    private const byte HazardLoose = 16;
+    internal const byte HazardLoose = 16;
 
     // A float that lines beside the subtree can meet: cleared at a box that starts a block formatting context, which holds its floats.
     internal const byte HazardFloat = 32;
@@ -42,7 +42,7 @@ public sealed partial class BoxTree
 
     // An svg with foreignObject content: that content is placed again after every layout, so a copy of it from an earlier one would stay
     // beside the new one. Never cleared.
-    private const byte HazardForeign = 128;
+    internal const byte HazardForeign = 128;
 
     /// <summary>True when layout of the subtree of a box with these hazards depends on nothing outside it and changes nothing outside it.</summary>
     internal static bool SelfContained(byte hazard) => (hazard & ~HazardOutOfFlow) == 0;
@@ -154,6 +154,10 @@ public sealed partial class BoxTree
         for (int i = 0; i < _dirtyCount; i++)
         {
             _dirty[_dirtyList[i]] = 0;
+            if (_dirtyList[i] < _changed.Length)
+            {
+                _changed[_dirtyList[i]] = 0;
+            }
         }
 
         _dirtyCount = 0;
@@ -215,8 +219,24 @@ public sealed partial class BoxTree
 
     private static bool HasBottomEdge(in ComputedValues v) => v.BorderBottomWidth != 0 || v.PaddingBottom.Kind != LengthKind.Px || v.PaddingBottom.Value != 0;
 
+    // Where each change is, for every dirty box and without a limit: 0 dirty only because something below it is, 1 it has other children, 2 it changed itself.
+    private byte[] _changed = new byte[64];
+
+    internal byte ChangeOf(int box) => box < _changed.Length ? _changed[box] : (byte)0;
+
+    private void NoteChange(int box, byte what)
+    {
+        if (box >= _changed.Length)
+        {
+            Array.Resize(ref _changed, Math.Max(box + 1, _dirty.Length));
+        }
+
+        _changed[box] = Math.Max(_changed[box], what);
+    }
+
     private void MarkOwnOnly(int box, bool childrenOnly = false, bool keepsFlow = true)
     {
+        NoteChange(box, childrenOnly ? (byte)1 : (byte)2);
         if (_ownCount == MaxOwnDirty)
         {
             _ownOverflow = true;
@@ -232,6 +252,11 @@ public sealed partial class BoxTree
     /// <summary>Marks a box and its ancestors as having a changed subtree.</summary>
     internal void MarkDirty(int box)
     {
+        if (ChangeOf(box) == 0)
+        {
+            NoteChange(box, 2);
+        }
+
         for (int b = box; b >= 0 && _dirty[b] == 0; b = _parent[b])
         {
             _dirty[b] = 1;
@@ -263,6 +288,7 @@ public sealed partial class BoxTree
         // The whole array: a build of fewer boxes must not leave a mark behind at an index a later patch hands out again, where it would
         // stop the walk that marks that box's ancestors.
         Array.Clear(_dirty);
+        Array.Clear(_changed);
         _dirtyCount = 0;
         ComputeHazards();
     }

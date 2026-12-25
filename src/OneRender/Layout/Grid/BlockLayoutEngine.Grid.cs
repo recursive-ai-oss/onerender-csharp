@@ -609,15 +609,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        _gridRowLength[it.Box] = want;
-
-        // What was measured below stays where no width there depends on a block size. Without this every layout measured all the text
-        // of every stretched item again, since the length is unknown until the rows are sized.
-        if (BlockSizeReachesWidths(b))
-        {
-            InvalidateIntrinsicSubtree(b);
-        }
-
+        ChangeRowLength(b, want);
         return true;
     }
 
@@ -662,18 +654,137 @@ public sealed partial class BlockLayoutEngine
 
     private static bool BlockLengthNeedsBasis(Length length) => length.IsPercentage || length.Kind == LengthKind.Stretch;
 
+    // ---- a grid item's own intrinsic sizes at the two row lengths it is measured at ----
+    //
+    // Every layout of a grid measures its items twice: before the rows are sized, when an item's row length is unknown, and after. Where a height can reach a width
+    // (an image, a percentage), the sizes of everything below the item were dropped at each change of the row length, so a layout of the grid measured all its
+    // items' content again although nothing in them had changed. The item now keeps its own figures for the length before, which come back when that length does;
+    // what is below it is dropped only when something goes in there at another length than those figures belong to (EnterItem).
+
+    private struct ItemSizes
+    {
+        public bool Held;    // the figures below are those of the item at row length Row
+        public bool Behind;  // what is kept below the item belongs to row length Below, not to the one the item has now
+        public bool Mixed;   // the item changed and what did not change below it kept figures of another row length: none of its own are kept from that
+        public double Row, Below, Min, Max, InnerMin, InnerMax;
+    }
+
+    private ItemSizes[] _alt = [];
+
+    // A size that was measured and dropped again: what the boxes around it were told is not known any more.
+    private bool[] _lost = [];
+
+    private void ForgetIntrinsic(int box)
+    {
+        if (box < _alt.Length)
+        {
+            ref ItemSizes a = ref _alt[box];
+            EnterItem(box);
+            a.Mixed = box < _gridRowLength.Length && !double.IsNaN(_gridRowLength[box]);
+            a.Held = false;
+            _lost[box] = false;
+        }
+
+        DropSizes(box);
+        _textMin[box] = double.NaN;
+        if (box < _gridRowLength.Length)
+        {
+            _gridRowLength[box] = double.NaN;
+        }
+    }
+
+    private void DropSizes(int box)
+    {
+        _minContent[box] = double.NaN;
+        _maxContent[box] = double.NaN;
+        if (box < _minInner.Length)
+        {
+            _minInner[box] = double.NaN;
+            _maxInner[box] = double.NaN;
+        }
+    }
+
+    private void ChangeRowLength(Box b, double want)
+    {
+        int box = b.Index;
+        double row = _gridRowLength[box];
+        _gridRowLength[box] = want;
+        if (!BlockSizeReachesWidths(b))
+        {
+            // What was measured stays where no width depends on a block size. Without this every layout measured all the text of every stretched item again, since the
+            // length is unknown until the rows are sized.
+            return;
+        }
+
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        ref ItemSizes a = ref _alt[box];
+        ItemSizes kept = a;
+        a.Held = !a.Mixed && !double.IsNaN(_minContent[box]);
+        a.Row = row;
+        a.Min = _minContent[box];
+        a.Max = _maxContent[box];
+        a.InnerMin = box < _minInner.Length ? _minInner[box] : double.NaN;
+        a.InnerMax = box < _maxInner.Length ? _maxInner[box] : double.NaN;
+        if (!a.Behind)
+        {
+            a.Below = row;
+        }
+
+        a.Behind = a.Mixed || Bits(a.Below) != Bits(want);
+        DropSizes(box);
+        if (kept.Held && Bits(kept.Row) == Bits(want))
+        {
+            _minContent[box] = kept.Min;
+            _maxContent[box] = kept.Max;
+            if (box < _minInner.Length)
+            {
+                _minInner[box] = kept.InnerMin;
+                _maxInner[box] = kept.InnerMax;
+            }
+        }
+    }
+
+    // The inside of a box is about to be measured or laid out: what is kept there has to be of the row length the box has.
+    private void EnterItem(int box)
+    {
+        if (box < _alt.Length && _alt[box].Behind)
+        {
+            _alt[box].Behind = false;
+            _alt[box].Mixed = false;
+            InvalidateIntrinsicBelow(_boxes.Make(box));
+        }
+    }
+
     private void InvalidateIntrinsicSubtree(Box b)
+    {
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        _lost[b.Index] |= !double.IsNaN(_minContent[b.Index]);
+        DropSizes(b.Index);
+        _alt[b.Index] = default;
+        InvalidateIntrinsicBelow(b);
+    }
+
+    private void InvalidateIntrinsicBelow(Box b)
     {
         int depth = 0;
         Box n = b;
         while (!n.IsNull)
         {
-            _minContent[n.Index] = double.NaN;
-            _maxContent[n.Index] = double.NaN;
-            if (n.Index < _minInner.Length)
+            if (n.Index != b.Index)
             {
-                _minInner[n.Index] = double.NaN;
-                _maxInner[n.Index] = double.NaN;
+                _lost[n.Index] |= !double.IsNaN(_minContent[n.Index]);
+                DropSizes(n.Index);
+                _alt[n.Index] = default;
             }
 
             if (!n.FirstChild.IsNull)
