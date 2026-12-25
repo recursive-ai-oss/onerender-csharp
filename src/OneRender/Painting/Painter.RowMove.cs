@@ -99,28 +99,28 @@ public sealed partial class Painter
         }
 
         GlyphRunView run = it.GlyphRun;
-        ulong h = 0xCBF29CE484222325UL;
-        h = Mix(h, run.FaceKey);
-        h = Mix(h, BitConverter.SingleToUInt32Bits(run.FontSize));
+        ulong h = StateHash.Seed;
+        h = StateHash.Mix(h, run.FaceKey);
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(run.FontSize));
         PaintColor c = run.Color;
-        h = Mix(h, BitConverter.SingleToUInt32Bits(c.R));
-        h = Mix(h, BitConverter.SingleToUInt32Bits(c.G));
-        h = Mix(h, BitConverter.SingleToUInt32Bits(c.B));
-        h = Mix(h, BitConverter.SingleToUInt32Bits(c.A));
-        h = Mix(h, BitConverter.SingleToUInt32Bits(run.Blur));
-        h = Mix(h, (run.RightToLeft ? 1UL : 0UL) | (run.SyntheticBold ? 2UL : 0UL));
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(c.R));
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(c.G));
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(c.B));
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(c.A));
+        h = StateHash.Mix(h, BitConverter.SingleToUInt32Bits(run.Blur));
+        h = StateHash.Mix(h, (run.RightToLeft ? 1UL : 0UL) | (run.SyntheticBold ? 2UL : 0UL));
         ReadOnlySpan<int> ids = run.GlyphIds, clusters = run.Clusters;
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
-        h = Mix(h, (ulong)ids.Length);
+        h = StateHash.Mix(h, (ulong)ids.Length);
         for (int i = 0; i < ids.Length; i++)
         {
-            h = Mix(h, ((ulong)(uint)ids[i] << 32) | (uint)clusters[i]);
-            h = Mix(h, ((ulong)BitConverter.SingleToUInt32Bits(xs[i]) << 32) | BitConverter.SingleToUInt32Bits(ys[i]));
+            h = StateHash.Mix(h, ((ulong)(uint)ids[i] << 32) | (uint)clusters[i]);
+            h = StateHash.Mix(h, ((ulong)BitConverter.SingleToUInt32Bits(xs[i]) << 32) | BitConverter.SingleToUInt32Bits(ys[i]));
         }
 
         foreach (char ch in run.Text)
         {
-            h = Mix(h, ch);
+            h = StateHash.Mix(h, ch);
         }
 
         snap.Item = item;
@@ -130,13 +130,6 @@ public sealed partial class Painter
         snap.Device = it.RootBounds;
         snap.Whole = _list.IsDrawnWhole(item);
         return true;
-    }
-
-    private static ulong Mix(ulong h, ulong v)
-    {
-        h ^= v;
-        h *= 0x100000001B3UL;
-        return h ^ (h >> 29);
     }
 
     // A stretch of a reshaped block is about to be replaced by the items built at the tail: when both are text only, they are compared for a move once the

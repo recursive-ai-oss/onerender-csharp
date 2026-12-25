@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text;
+using OneRender.Forms;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
@@ -200,5 +201,23 @@ public class VisualVersionTests
         var wider = new PaintOptions(420, 300) { Scroll = p.Page.Scroll };
         p.Repaint(painter, retained, in wider);
         Assert.NotSame(list, retained.Current);
+    }
+
+    // Two views that differ in the sign of two neighbouring values: a mixing step that leaves the top bit where it is gave both the same number.
+    [Fact]
+    public void ViewsThatDifferInTwoSignsGiveTwoNumbers()
+    {
+        using InteractivePage p = InteractivePage.Create(Html, Options());
+        p.Focus(p.Page.Document.GetElementById("text"));
+        p.Flush();
+        TextEditView view = p.Page.Form.ActiveView!;
+        view.ScrollX = 3;
+        view.LineHeight = 16;
+        long before = p.VisualVersion;
+        Assert.Equal(before, p.VisualVersion);
+
+        view.ScrollX = -3;
+        view.LineHeight = -16;
+        Assert.NotEqual(before, p.VisualVersion);
     }
 }

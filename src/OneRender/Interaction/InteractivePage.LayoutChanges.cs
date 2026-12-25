@@ -79,8 +79,6 @@ public sealed partial class InteractivePage
             public Rect Rect;
         }
 
-        private const ulong Seed = 0xCBF29CE484222325UL;
-
         private readonly InteractivePage _owner;
         // The records stand in an array, to be read and written in place; the free places of removed nodes are used again.
         private readonly Dictionary<ulong, int> _places = [];
@@ -281,7 +279,7 @@ public sealed partial class InteractivePage
                 below.Uncertain = true;
             }
 
-            ulong boxHash = Seed;
+            ulong boxHash = StateHash.Seed;
             Rect rect = default;
             below.Stuck |= !box.IsNull && v.Position == PositionKind.Sticky;
             bool held = i < _held.Length && _held[i] == _pass;
@@ -292,7 +290,7 @@ public sealed partial class InteractivePage
             ulong paint = 0;
             if (isText || !element)
             {
-                paint = Mix(Seed, (ulong)string.GetHashCode(st.TextOf(i)));
+                paint = StateHash.Mix(StateHash.Seed, st.TextOf(i));
             }
 
             // Generated text belongs to an element that shows without it: its release must change what the element paints.
@@ -344,7 +342,7 @@ public sealed partial class InteractivePage
                     }
 
                     e.Pass = _pass;
-                    e.Now = new Look { Box = Seed };
+                    e.Now = new Look { Box = StateHash.Seed };
                     e.Forced = false;
                     e.Uncertain = false;
                     _order.Add(place);
@@ -444,7 +442,7 @@ public sealed partial class InteractivePage
                     if (!any)
                     {
                         text.Pass = _pass;
-                        text.Hash = Seed;
+                        text.Hash = StateHash.Seed;
                     }
 
                     Add(At(tree, i), ref text.Hash, ref text.Rect, ref any);
@@ -551,15 +549,6 @@ public sealed partial class InteractivePage
             return any;
         }
 
-        // Each step spreads the high bits downwards: coordinates differ mostly there, and a plain multiply would let two differences cancel.
-        private static ulong Mix(ulong h, ulong v)
-        {
-            ulong x = (h ^ v) * 0x9E3779B97F4A7C15UL;
-            return x ^ (x >> 29);
-        }
-
-        private static ulong Mix(ulong h, double v) => Mix(h, (ulong)BitConverter.DoubleToInt64Bits(v));
-
         // Coordinates in steps of 1/256 px: a layout that shifts boxes can differ from one that places them afresh in the last bits.
         private static ulong Step(double v) => (ulong)(long)Math.Round(v * 256);
 
@@ -576,7 +565,7 @@ public sealed partial class InteractivePage
             ulong h = 0;
             if (st.ReplacedSourceOf(i) is { } replaced)
             {
-                h = Mix(Mix(Mix(Mix(Seed, (ulong)RuntimeHelpers.GetHashCode(replaced)), st.NaturalWidthOf(i)), st.NaturalHeightOf(i)), st.NaturalRatioOf(i));
+                h = Mix(Mix(Mix(Mix(StateHash.Seed, (ulong)RuntimeHelpers.GetHashCode(replaced)), st.NaturalWidthOf(i)), st.NaturalHeightOf(i)), st.NaturalRatioOf(i));
             }
 
             if (st.TryGetCanvasHandle(i, out Painting.ImageHandle canvas))
@@ -608,7 +597,7 @@ public sealed partial class InteractivePage
         // What can bring a box and everything below it into sight without moving it. The values are told apart by instance, so that reading
         // them formats no text; an animation changes a transform in place and counts that in its revision.
         private static ulong Effects(in ComputedValues v) =>
-            Mix(Mix(Mix(Mix(Mix(Mix(Mix(Mix(Seed, Of(v.Transform)), Of(v.Translate)), Of(v.Scale)), Of(v.Rotate)), Same(v.Filter)), Same(v.ClipPath)), Same(v.ClipRect)), Same(v.Mask));
+            Mix(Mix(Mix(Mix(Mix(Mix(Mix(Mix(StateHash.Seed, Of(v.Transform)), Of(v.Translate)), Of(v.Scale)), Of(v.Rotate)), Same(v.Filter)), Same(v.ClipPath)), Same(v.ClipRect)), Same(v.Mask));
 
         private static ulong Of(TransformSpec t) => t.IsNone ? 0 : Mix((ulong)RuntimeHelpers.GetHashCode(t), (ulong)t.Revision);
 

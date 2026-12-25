@@ -66,7 +66,7 @@ public sealed partial class InteractivePage
         return _visualVersion;
     }
 
-    private static ulong Mix(ulong h, ulong v) => (h ^ v) * 0x100000001B3UL;
+    private static ulong Mix(ulong h, ulong v) => StateHash.Mix(h, v);
 
     private static ulong Mix(ulong h, double v) => Mix(h, (ulong)BitConverter.DoubleToInt64Bits(v));
 
@@ -75,7 +75,7 @@ public sealed partial class InteractivePage
     // The views of the text being edited are changed in place, so they are compared by what they hold.
     private ulong ViewsHash()
     {
-        ulong h = 0xCBF29CE484222325UL;
+        ulong h = StateHash.Seed;
         if (_page.Form.ActiveView is { } e)
         {
             h = Mix(Mix(Mix(h, (ulong)e.SourceElement), (ulong)e.SelectionStart), (ulong)e.SelectionEnd);
