@@ -44,6 +44,7 @@ public class StructuralMarginEdgeTests
     [InlineData(Spaced + "*", 0)]
     [InlineData("*" + Spaced, 30)]
     [InlineData("*" + Spaced, -2)]
+    [InlineData("*" + Spaced + Empty, -2)]
     [InlineData(Spaced + "*", -1)]
     [InlineData(Spaced, -2)]
     [InlineData(Spaced, -1)]

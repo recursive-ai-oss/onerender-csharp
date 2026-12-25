@@ -610,9 +610,57 @@ public sealed partial class BlockLayoutEngine
         }
 
         _gridRowLength[it.Box] = want;
-        InvalidateIntrinsicSubtree(b);
+
+        // What was measured below stays where no width there depends on a block size. Without this every layout measured all the text
+        // of every stretched item again, since the length is unknown until the rows are sized.
+        if (BlockSizeReachesWidths(b))
+        {
+            InvalidateIntrinsicSubtree(b);
+        }
+
         return true;
     }
+
+    // Whether a block size can change an inline size somewhere in the box: a percentage or stretched height, an aspect ratio, a replaced
+    // box with a natural ratio that a flex or grid container can stretch, a wrapping column, columns or a turned writing mode.
+    private static bool BlockSizeReachesWidths(Box root)
+    {
+        Box n = root;
+        int depth = 0;
+        while (true)
+        {
+            ref readonly ComputedValues v = ref n.Values;
+            if (BlockLengthNeedsBasis(v.Height) || BlockLengthNeedsBasis(v.MinHeight) || BlockLengthNeedsBasis(v.MaxHeight) || v.AspectRatio > 0 || v.IsMulticol
+                || v.Frame != FlowFrame.HorizontalTb || v.OwnFrame != FlowFrame.HorizontalTb
+                || (n.Kind == BoxKind.Replaced && (depth == 0 || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid))
+                || (n.Context == FormattingContext.Flex && v.FlexWrap != FlexWrapKind.NoWrap && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse))
+            {
+                return true;
+            }
+
+            if (!n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                depth++;
+                continue;
+            }
+
+            while (depth > 0 && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                depth--;
+            }
+
+            if (depth == 0)
+            {
+                return false;
+            }
+
+            n = n.NextSibling;
+        }
+    }
+
+    private static bool BlockLengthNeedsBasis(Length length) => length.IsPercentage || length.Kind == LengthKind.Stretch;
 
     private void InvalidateIntrinsicSubtree(Box b)
     {

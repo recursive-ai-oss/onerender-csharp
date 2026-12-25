@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
@@ -475,12 +476,14 @@ public sealed partial class InteractivePage
         return InputOutcome.Relaid;
     }
 
-    // The controls a change of state can reach from, when that is known: a checkbox that is not required changes its own :checked and
-    // :indeterminate and nothing else, so selectors lead from it to what is inside it and after it (Selectors 4 section 15). Empty, for
-    // every other change (a radio unchecks its group, validity reaches forms), to look at the whole page.
+    // The elements a change of state can reach from, when that is known: a checkbox that is not required changes its own :checked and
+    // :indeterminate and nothing else, so selectors lead from it to what is inside it and after it (Selectors 4 section 15), unless a sheet
+    // looks back (:has, :nth-child of a selector), which the page knows. The siblings are the document's: slots and legends can show them
+    // elsewhere. Empty, for every other change (a radio unchecks its group, validity reaches forms), to look at the whole page.
     private ReadOnlySpan<int> CheckboxRoots(int count, int applied)
     {
-        if (count == 0 || count > _checkboxRoots.Length)
+        _checkboxRoots.Clear();
+        if (count == 0 || applied < 0)
         {
             return default;
         }
@@ -493,23 +496,44 @@ public sealed partial class InteractivePage
             {
                 return default;
             }
-
-            _checkboxRoots[i] = n.Index;
         }
 
-        var roots = new ReadOnlySpan<int>(_checkboxRoots, 0, count);
         for (int i = 0; i < applied; i++)
         {
-            if (!roots.Contains(_domFormApply[i].Element.Index))
+            int named = _domFormApply[i].Element.Index, at = 0;
+            while (at < count && _formScratch[at].Index != named)
+            {
+                at++;
+            }
+
+            if (at == count)
             {
                 return default;
             }
         }
 
-        return roots;
+        for (int i = 0; i < count; i++)
+        {
+            for (Node n = DocumentSnapshots.Current(_formScratch[i]); !n.IsNull; n = n.NextSibling)
+            {
+                if (n.IsElement)
+                {
+                    _checkboxRoots.Add(n.Index);
+                }
+            }
+        }
+
+        if (_checkboxRootArray.Length < _checkboxRoots.Count)
+        {
+            _checkboxRootArray = new int[_checkboxRoots.Capacity];
+        }
+
+        _checkboxRoots.CopyTo(_checkboxRootArray);
+        return new ReadOnlySpan<int>(_checkboxRootArray, 0, _checkboxRoots.Count);
     }
 
-    private readonly int[] _checkboxRoots = new int[8];
+    private readonly List<int> _checkboxRoots = [];
+    private int[] _checkboxRootArray = [];
 
     // ------------------------------------------------------------------ activation
 

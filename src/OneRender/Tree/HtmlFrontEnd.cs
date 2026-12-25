@@ -1065,33 +1065,6 @@ public sealed partial class HtmlFrontEnd
         return _tree.Styles.Derive(sid, in v);
     }
 
-    /// <summary>Whether an element of the styled tree is in the top layer and so has, or may get, a ::backdrop box beside it.</summary>
-    internal bool IsBackdropOwner(int node) => _backdrops.ContainsKey(node);
-
-    /// <summary>
-    /// Marks the ::backdrop boxes to be styled again after their elements were (they are siblings, so no inheritance reaches them).
-    /// False when a box would come or go, or an element is not the one it was made for; the page is then built again.
-    /// </summary>
-    internal bool TryMarkBackdrops(StyleSource styles)
-    {
-        foreach ((int owner, int box) in _backdrops)
-        {
-            int source = _tree.IsFreeSlot(owner) ? -1 : _tree.SourceIndexOf(owner);
-            if (source < 0 || _tree.Styles[_tree.StyleOf(owner)].TopLayerOrder <= 0 || (box >= 0 && _tree.IsFreeSlot(box))
-                || BackdropStyle(styles, styles.Document.GetNode(source), owner) is null != box < 0)
-            {
-                return false;
-            }
-
-            if (box >= 0)
-            {
-                _tree.MarkStyleDirty(box);
-            }
-        }
-
-        return true;
-    }
-
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
     private void AddDefaultSummary(Node element, int idx)
     {
