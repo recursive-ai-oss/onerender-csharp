@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- HTML inside an inline SVG's `foreignObject` could be painted twice, the copy sometimes beside the text, or disappear, after something else on the page changed.
 - `opacity`, `filter`, `mask` and `clip-path` of an outermost inline `<svg>` are applied once, and a masked `<svg>` is masked in PDF too.
 - An element that moves under one whose class change shows it as its children (`display: contents`), and whose own display changes with it, was built twice. A later move of it left its old content behind, drawn twice.
 - An absolutely positioned or fixed box inside columns, placed against something outside them, adds to the scrollable area where the columns put it. It could give the page a scroll bar that leads to nothing.
