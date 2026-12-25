@@ -16,6 +16,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
 - A script change after elements had been built again alone could leave a box at its old size, or make painting throw.
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
+- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
+- A video or audio element whose size or controls change is built again alone, not the page.
+- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.

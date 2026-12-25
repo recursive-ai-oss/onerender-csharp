@@ -417,4 +417,26 @@ public class CounterMutationTests
         AssertSameAsFresh(p, md, "remove");
         Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
+
+    // Sheets that reset every property say string-set: none, which sets no string (CSS Generated Content for Paged Media 3 section 1.1).
+    [Theory]
+    [InlineData("none")]
+    [InlineData("initial")]
+    public void AResetOfStringSetDoesNotKeepCountersFromBeingRecounted(string value)
+    {
+        (InteractivePage p, MutableDocument md) = Load(
+            "*{string-set:" + value + "}#list{counter-reset:k}li::before{counter-increment:k;content:counter(k) ' '}.hide{display:none}",
+            "<ul id=list><li id=a>a</li><li id=b>b</li><li>c</li></ul><div id=other><p>x</p></div>");
+        Find(md, "list").AppendChild(Element(md, "li", "new"));
+        AssertSameAsFresh(p, md, "insert");
+        Find(md, "a").SetAttribute("class", "hide");
+        AssertSameAsFresh(p, md, "hide");
+        Find(md, "a").SetAttribute("class", "");
+        AssertSameAsFresh(p, md, "show");
+        Find(md, "list").RemoveChild(Find(md, "b"));
+        AssertSameAsFresh(p, md, "remove");
+        Find(md, "other").AppendChild(Element(md, "div", "box"));
+        AssertSameAsFresh(p, md, "elsewhere");
+        Assert.True(p.PageRebuildCount == 0, p.LastPageRebuildReason);
+    }
 }

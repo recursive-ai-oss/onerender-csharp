@@ -203,7 +203,7 @@ public sealed partial class InteractivePage
             {
                 // A media query can change which elements are rendered, so styled node numbers can move; scroll positions follow their elements.
                 HtmlPage old = _page;
-                _page = Rebuilt(old, source.ToSnapshot(), cancellationToken);
+                _page = Rebuilt(old, source.ToSnapshot(), "environment", cancellationToken);
                 _page.Scroll.Remap(old.Styled, _page.Styled);
                 _hits = NewHitTester(_page);
                 _queries = new LayoutQueries(_page, _hits, this);
