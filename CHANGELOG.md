@@ -23,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.
 - Removing or adding a row of a long list beside an empty row lays the margins at the list's edge out as a fresh page does.
 - Line boxes are no longer sized with the font metrics of another style after the engine reused the storage of a dropped style or changed one in place for an animation.

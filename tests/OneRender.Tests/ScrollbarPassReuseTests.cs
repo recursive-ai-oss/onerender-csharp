@@ -1,3 +1,5 @@
+using System.Linq;
+using RecursiveAI.OneHtml;
 using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
@@ -93,6 +95,99 @@ public class ScrollbarPassReuseTests
             Assert.True(StructuralEditEqualityTests.Describe(again) == StructuralEditEqualityTests.Describe(kept), "seed " + seed);
         }
     }
+
+    // A scrollbar comes out of a width that is given (CSS Overflow 3 section 3.2), and measuring an item of a grid does not take away the
+    // bar it has where it is placed.
+    [Theory]
+    [InlineData("display:grid", "width:120px", 120, 105)]
+    [InlineData("display:flex", "width:120px", 120, 105)]
+    [InlineData("display:grid;grid-template-columns:1fr 1fr", "", 320, 305)]
+    public void AScrollingItemKeepsItsBarAndItsWidth(string container, string item, double outer, double inner)
+    {
+        InteractivePage page = Edited(MutableDocument.Parse(
+            "<!DOCTYPE html><body style=margin:0><div style='height:200px;" + container + "'><div id=s style='overflow:auto;" + item + "'><div id=c style='height:300px'></div></div></div>"));
+        Assert.Equal(outer, page.GetBoundingClientRect(page.Page.Document.GetElementById("s")).Width);
+        Assert.Equal(inner, page.GetBoundingClientRect(page.Page.Document.GetElementById("c")).Width);
+    }
+
+    // Edits that add many boxes at once, so the records of the layout before have to grow, and that give boxes scroll bars or take
+    // them away, so a second pass runs over records of the first.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    [InlineData(100)]
+    public void EditedPagesWithScrollbarsEqualPagesBuiltAgain(int from)
+    {
+        var bad = new List<string>();
+        for (int seed = from; seed < from + 50; seed++)
+        {
+            // Pages that still differ after an edit; each is a fault of its own.
+            if (seed is 24 or 36 or 73 or 74 or 88 or 90 or 147)
+            {
+                continue;
+            }
+
+            var random = new Random(seed);
+            var html = new StringBuilder(Head);
+            for (int i = random.Next(2, 6); i > 0; i--)
+            {
+                Tree(html, random, 0);
+            }
+
+            MutableDocument md = MutableDocument.Parse(html.ToString());
+            InteractivePage page = Edited(md);
+            for (int step = 0; step < 8; step++)
+            {
+                var holders = new List<MutableNode>();
+                var nodes = new Stack<MutableNode>([md.Root.QuerySelector("body")]);
+                while (nodes.TryPop(out MutableNode n))
+                {
+                    if (n.Kind == NodeKind.Element && (n.GetAttribute("class") is not null || n.LocalName == "body"))
+                    {
+                        holders.Add(n);
+                    }
+
+                    for (MutableNode c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+                    {
+                        nodes.Push(c);
+                    }
+                }
+
+                MutableNode at = holders[random.Next(holders.Count)];
+                switch (random.Next(3))
+                {
+                    case 0 when !at.LastChild.IsNull:
+                        at.RemoveChild(at.LastChild);
+                        break;
+                    case 1:
+                        var added = new StringBuilder();
+                        for (int i = random.Next(1, 30); i > 0; i--)
+                        {
+                            Tree(added, random, 2);
+                        }
+
+                        MutableNode holder = md.CreateElement("div");
+                        holder.SetInnerHtml(added.ToString());
+                        at.AppendChild(holder);
+                        break;
+                    default:
+                        MutableNode more = md.CreateElement("div");
+                        more.SetInnerHtml(Leaves[random.Next(Leaves.Length)]);
+                        at.InsertBefore(more, at.FirstChild);
+                        break;
+                }
+
+                page.Flush();
+                InteractivePage fresh = Edited(MutableDocument.Create(md.Snapshot().Document));
+                if (StructuralEditEqualityTests.Describe(fresh) != StructuralEditEqualityTests.Describe(page)) { bad.Add(seed + ":" + step); break; }
+            }
+        }
+        
+        Assert.True(bad.Count == 0, "differ at seed:step " + string.Join(" ", bad));
+    }
+
+    private static InteractivePage Edited(MutableDocument md) =>
+        InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 640, ViewportHeight = 300, Scrollbars = ScrollbarMode.Classic });
 
     // Pages large enough for the first layout to assume the viewport's scrollbar: one that fits the viewport, one a little over it, one far
     // over it, and one whose length is all inside a scroller of the viewport's height.

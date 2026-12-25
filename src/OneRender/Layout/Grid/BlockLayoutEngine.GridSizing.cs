@@ -2108,7 +2108,10 @@ public sealed partial class BlockLayoutEngine
         _absMl = ml;
         _absMr = mr;
         _absH = double.NaN;
+        // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
+        _trialNesting++;
         Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
+        _trialNesting--;
         _absForce = false;
         if (f.IsNull)
         {
