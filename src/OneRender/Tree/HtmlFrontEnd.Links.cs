@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
@@ -33,6 +34,14 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
+        return LinkStyle(element, style, parentStyle, visited, link);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId LinkStyle(Node element, StyleId style, StyleId parentStyle, bool visited, bool link)
+    {
+        StyleTable table = _tree.Styles;
+        bool forced = table.ForcedColors && link;
         ComputedValues v = table[style];
         bool dark = v.DarkScheme;
         SystemColorPalette? palette = table.SystemColors;

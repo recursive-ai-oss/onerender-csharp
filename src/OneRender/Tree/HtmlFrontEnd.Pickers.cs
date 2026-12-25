@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Forms;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -375,12 +376,16 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        ComputedValues v = _tree.Styles[style];
-        if (v.Display.IsNone || (v.Position != PositionKind.Static && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible))
-        {
-            return style;
-        }
+        ref readonly ComputedValues current = ref _tree.Styles[style];
+        return current.Display.IsNone || (current.Position != PositionKind.Static && current.OverflowX == OverflowKind.Visible && current.OverflowY == OverflowKind.Visible)
+            ? style
+            : OpenPickerStyle(style);
+    }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId OpenPickerStyle(StyleId style)
+    {
+        ComputedValues v = _tree.Styles[style];
         OpenPopupOwner(ref v);
         return _tree.Styles.Derive(style, in v);
     }
