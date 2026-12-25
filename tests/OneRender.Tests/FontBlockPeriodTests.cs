@@ -214,6 +214,25 @@ public class FontBlockPeriodTests
         Assert.Contains("framed", shown.Text(), StringComparison.Ordinal);
     }
 
+    // A face that waits for its file must cost what a failed one does: text is matched once, not again and again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TextBesideAWaitingFaceIsMatchedNoMoreOftenThanBesideAFailedOne(bool holds)
+    {
+        const string Paragraphs = "<p class=x>one two</p><p class=x>three four</p><p class=r>Five six</p><p class=x style='font-size:20px'>seven</p>";
+        long Matched(Host host)
+        {
+            HtmlPageOptions options = host.Options();
+            using InteractivePage page = InteractivePage.Create(Head + Paragraphs, options);
+            return ((TextFontProvider)options.Fonts).Shaper.Segmentations;
+        }
+
+        long failed = Matched(new Host { Failed = true });
+        long waiting = Matched(new Host { Holds = holds });
+        Assert.InRange(waiting, 1, failed);
+    }
+
     [Theory]
     [InlineData("x", "")]
     [InlineData("s", "Word word|")]
