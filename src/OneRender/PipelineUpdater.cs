@@ -64,6 +64,9 @@ internal sealed class PipelineUpdater
     /// <summary>Why the last attempt at laying out one contained subtree gave up.</summary>
     internal string? ContainedRefusal => _engine.ContainedRefusal;
 
+    /// <summary>Why the last layout that started at the changed boxes left the change to the page; <c>None</c> when it did not, or when none started there.</summary>
+    internal BlockLayoutEngine.Why FromChangeRefusal => _engine.LastWhy;
+
     /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up.</summary>
     internal string ContainedRefusalDetail => _engine.ContainedRefusalDetail;
 

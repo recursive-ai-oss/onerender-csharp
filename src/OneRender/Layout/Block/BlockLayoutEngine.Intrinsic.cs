@@ -214,6 +214,13 @@ public sealed partial class BlockLayoutEngine
             Grow(ref _gridRowLength, _minContent.Length);
         }
 
+        // A grid item's sizes at the other row length and the marks of sizes that were dropped go by box as well; a new box has neither.
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
         static void Grow(ref double[] values, int length)
         {
             if (values.Length < length)
@@ -243,6 +250,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         Array.Fill(_gridRowLength, double.NaN);
+        Array.Clear(_alt);
+        Array.Clear(_lost);
+        if (_keepMeasures)
+        {
+            // The measurements that stay may have come from sizes that are dropped here, and this pass does not ask for those again.
+            if (_lost.Length < _minContent.Length)
+            {
+                Array.Resize(ref _alt, _minContent.Length);
+                Array.Resize(ref _lost, _minContent.Length);
+            }
+
+            for (int i = 0; i < boxCount; i++)
+            {
+                _lost[i] = !double.IsNaN(_minContent[i]);
+            }
+        }
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
@@ -449,6 +472,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnterItem(root.Index);
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {

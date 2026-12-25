@@ -67,6 +67,11 @@ public class FlexGridEditEqualityTests
         }
     }
 
+    // As many more seeds as ONERENDER_EDIT_SEEDS asks for.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsEqualAFreshPage(int seed) => RandomEditsEqualAFreshPage(seed);
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

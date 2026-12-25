@@ -52,6 +52,11 @@ public class IncrementalEqualityTests
         Assert.DoesNotContain("in-place paints 0", stats);
     }
 
+    // As many more sessions as ONERENDER_EDIT_SEEDS asks for: calm pages, churn and fresh style values by the seed's bits.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditSessionsEqualAFreshBuild(int seed) => _ = Run(40000 + seed, 1, 220, 36, calm: (seed & 1) != 0, churn: (seed & 2) != 0, fresh: (seed & 4) != 0);
+
     [Fact]
     public void LargerPagesWithFewerEdits()
     {

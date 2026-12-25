@@ -548,6 +548,8 @@ public sealed class EditSession
                 .Append(it.ParentIndex.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
 
+        // The fragment dump leaves out what scrolls.
+        sb.Append("--scroll--\n").Append(ScrollRanges.Describe(page.Fragments, page.ViewportWidth, page.ViewportHeight));
         return sb.ToString();
     }
 

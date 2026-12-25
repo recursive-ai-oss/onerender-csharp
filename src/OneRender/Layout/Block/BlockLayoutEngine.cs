@@ -223,6 +223,12 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool MemoRec;
         public bool MemoHit; // the children were copied from the earlier layout, already in their final places
         public MemoKey MemoKey;
+
+        // The layout from the change (BlockLayoutEngine.Relayout.cs): the inputs of an independent box are noted when it opens, and its answer when it closes.
+        public bool Asked;
+        public double AskW;
+        public double AskH;
+        public MemoKey AskKey;
     }
 
     /// <inheritdoc />
@@ -365,6 +371,10 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     {
         _out = output;
         _inMiniRun = false;
+        _aloneRun = false;
+        _seedX = _seedY = 0;
+        _outerCb = -1;
+        _measureNesting = 0;
         _recording = false;
         _boxes = boxes;
         _fonts = input.Fonts;

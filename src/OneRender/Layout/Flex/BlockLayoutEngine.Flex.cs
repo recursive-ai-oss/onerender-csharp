@@ -208,7 +208,7 @@ public sealed partial class BlockLayoutEngine
     private int[] _absBoxes = new int[16];
     private int _absTop;
 
-    private void PrepareFlex(int boxCount)
+    private void PrepareFlex(int boxCount, bool again = false)
     {
         _fxCount = 0;
         _itemTop = 0;
@@ -219,7 +219,7 @@ public sealed partial class BlockLayoutEngine
         _flexBudget = FlexBudgetBase + FlexBudgetPerBox * boxCount;
         _budgetReported = false;
         // Measurements are kept between layouts for boxes whose subtree did not change (see FlexMemoLive); anything else starts over.
-        if (++_memoGen == int.MaxValue)
+        if (!again && ++_memoGen == int.MaxValue)
         {
             Array.Clear(_memo);
             Array.Clear(_memoKill);
@@ -238,7 +238,10 @@ public sealed partial class BlockLayoutEngine
             GrowMemoKill(boxCount);
             for (int i = 0; i < _boxes.DirtyCount; i++)
             {
-                _memoKill[_boxes.DirtyAt(i)] = _memoGen - 1;
+                if (!_aloneRun || IsAtOrBelow(_boxes, _boxes.DirtyAt(i), _aloneRoot))
+                {
+                    _memoKill[_boxes.DirtyAt(i)] = _memoGen - 1;
+                }
             }
         }
 
@@ -844,6 +847,10 @@ public sealed partial class BlockLayoutEngine
         return _pctBlock[box] ? ch : double.NaN;
     }
 
+    private static bool ReadsBlockPercent(in ComputedValues v) =>
+        v.Height.IsPercentage || v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage || v.Height.Kind == LengthKind.Stretch
+        || v.Top.IsPercentage || v.Bottom.IsPercentage || v.FlexBasis.IsPercentage || v.RowGap.IsPercentage;
+
     private void ComputePctBlock()
     {
         int n = _boxes.Count;
@@ -884,9 +891,7 @@ public sealed partial class BlockLayoutEngine
             Box b = _boxes.Make(i);
             if (b.Kind is BoxKind.Container or BoxKind.Replaced)
             {
-                ref readonly ComputedValues v = ref b.Values;
-                if (v.Height.IsPercentage || v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage || v.Height.Kind == LengthKind.Stretch
-                    || v.Top.IsPercentage || v.Bottom.IsPercentage || v.FlexBasis.IsPercentage || v.RowGap.IsPercentage)
+                if (ReadsBlockPercent(in b.Values))
                 {
                     _pctBlock[i] = true;
                 }
@@ -960,6 +965,19 @@ public sealed partial class BlockLayoutEngine
 
     private void MemoStore(int box, double w, double h, double cw, double ch, double resH, double resBase, double x = 0, double y = double.NaN)
     {
+        if (_shallowRoot >= 0)
+        {
+            // An item that stands in for itself may not have known its answer (_shallowMiss); nothing said there is a measurement.
+            return;
+        }
+
+        if (_lastAsk >= 0 && _lastAskBox == box && _asks[_lastAsk].Height == resH && Bits(_asks[_lastAsk].Baseline) == Bits(resBase))
+        {
+            ref AskRec q = ref _asks[_lastAsk];
+            (q.Kept, q.KeepW, q.KeepH, q.KeepCW, q.KeepCH, q.KeepX, q.KeepY) = (true, w, h, cw, ch, x, y);
+        }
+
+        _lastAsk = -1;
         ch = PctKey(box, ch);
         if ((_memoUsed + 1) * 2 > _memo.Length)
         {

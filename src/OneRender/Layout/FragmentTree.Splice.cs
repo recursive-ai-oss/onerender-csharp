@@ -13,11 +13,13 @@ public sealed partial class FragmentTree
     private int _garbageRuns;
     private int[] _spliceStack = new int[128];
 
-    // Fragments that hold records outside the columns (table borders, gap rules, grid tracks) are never overwritten in place.
-    private bool HasSideData(int i) =>
+    // Fragments that hold records outside the columns (table borders, gap rules, grid tracks) are never overwritten in place. Only a caller that
+    // asks for it writes over the track sizes of a grid (OverwriteGridTracks); each longer list leaves its old slots behind, so a tree that has
+    // gathered very many is not written over any more.
+    private bool HasSideData(int i, bool tracks) =>
         (_tbCount > 0 && i < _tbIndex.Length && _tbIndex[i] >= 0)
         || (_grTotal > 0 && i < _grCount.Length && _grCount[i] != 0)
-        || (_gtTotal > 0 && i < _gtCount.Length && _gtCount[i] != 0);
+        || (tracks ? _gtTotal > 1 << 20 : _gtTotal > 0 && i < _gtCount.Length && _gtCount[i] != 0);
 
     private void PushPair(ref int sp, int d, int s)
     {
@@ -32,9 +34,10 @@ public sealed partial class FragmentTree
 
     /// <summary>
     /// True when the subtree below fragment <paramref name="dst"/> of this tree and the whole tree <paramref name="src"/> (rooted at its fragment 0) have the same shape:
-    /// the same fragments of the same kinds and boxes in the same order, and none of them holds a table, gap or grid record.
+    /// the same fragments of the same kinds and boxes in the same order, and none of them holds a table, gap or grid record. With <paramref name="tracks"/>
+    /// the track sizes of a grid do not count: the caller's splice writes them over as well.
     /// </summary>
-    internal bool CanSplice(FragmentTree src, int dst)
+    internal bool CanSplice(FragmentTree src, int dst, bool tracks = false)
     {
         if (src._count == 0 || (uint)dst >= (uint)_count)
         {
@@ -47,7 +50,7 @@ public sealed partial class FragmentTree
         {
             int s = _spliceStack[--sp];
             int d = _spliceStack[--sp];
-            if (_kind[d] != src._kind[s] || _box[d] != src._box[s] || HasSideData(d) || src.HasSideData(s))
+            if (_kind[d] != src._kind[s] || _box[d] != src._box[s] || HasSideData(d, tracks) || src.HasSideData(s, tracks))
             {
                 return false;
             }
@@ -72,10 +75,15 @@ public sealed partial class FragmentTree
     /// <summary>
     /// Writes what <paramref name="src"/> laid out for a box over the fragments below <paramref name="dst"/> (see <see cref="CanSplice"/>), in place, so every other fragment keeps its index.
     /// The fragment <paramref name="dst"/> itself is not changed. <paramref name="delta"/> receives the fragments whose values differ.
+    /// With <paramref name="more"/> the splice is a further one of the same layout: the list goes on and the version stays.
     /// </summary>
-    internal void Splice(FragmentTree src, int dst, LayoutDelta delta)
+    internal void Splice(FragmentTree src, int dst, LayoutDelta delta, bool more = false)
     {
-        delta.Reset(true);
+        if (!more)
+        {
+            delta.Reset(true);
+        }
+
         AnyScrollShift |= src.AnyScrollShift;
         AnyHidden |= src.AnyHidden;
         int sp = 0;
@@ -99,6 +107,7 @@ public sealed partial class FragmentTree
         }
 
         TakeBaseline(src, dst, delta);
+        OverwriteGridTracks(src, 0, dst);
         if (!SameOverflowAs(dst, src, 0))
         {
             // The box clips, so only its own scrollable area changed (a field's text growing past its edge).
@@ -115,7 +124,11 @@ public sealed partial class FragmentTree
             delta.Add(dst, LayoutDelta.OverflowOnly);
         }
 
-        _version++;
+        if (!more)
+        {
+            _version++;
+        }
+
         SpliceRoot = dst;
         SpliceVersion = _version;
         if (_garbageGlyphs > 4096 + (_glyphCount - _garbageGlyphs) || _garbageRuns > 1024 + (_runCount - _garbageRuns))
@@ -165,6 +178,7 @@ public sealed partial class FragmentTree
         _lineEdge[d] = src._lineEdge[s];
         _srcOf[d] = -1;
         OverwriteEdges(src, s, d);
+        OverwriteGridTracks(src, s, d);
 
         int rs = src._run[s], rd = _run[d];
         if (rs < 0)
@@ -281,7 +295,7 @@ public sealed partial class FragmentTree
 
         GlyphRun a = _runs[ra], b = o._runs[rb];
         return ReferenceEquals(a.Face, b.Face) && ReferenceEquals(a.Wait, b.Wait) && a.FontSize == b.FontSize && a.TextStart == b.TextStart && a.TextLength == b.TextLength
-            && a.RightToLeft == b.RightToLeft && a.GlyphCount == b.GlyphCount
+            && a.RightToLeft == b.RightToLeft && a.GlyphCount == b.GlyphCount && a.SyntheticBold == b.SyntheticBold && a.SyntheticSlant == b.SyntheticSlant && a.Upright == b.Upright
             && new ReadOnlySpan<int>(_glyphId, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<int>(o._glyphId, b.GlyphStart, b.GlyphCount))
             && new ReadOnlySpan<double>(_glyphX, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<double>(o._glyphX, b.GlyphStart, b.GlyphCount))
             && new ReadOnlySpan<double>(_glyphY, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<double>(o._glyphY, b.GlyphStart, b.GlyphCount))
