@@ -295,7 +295,7 @@ A `DisplayList` pools all of its storage: items, numbers, paths, gradient stops,
 | distinct faces per list | 4,096 | `DisplayListLimitException` |
 | strings per list | 1,048,576 | `DisplayListLimitException` |
 | damage rectangles | 16 | merged into one |
-| gradient tiles and repeated `border-image` edge pieces a painter draws one by one | 196,608 per paint, the whole document in PDF (a gradient piece of an edge with more than 128 counts as 32) | the gradient layer is filled with its average colour, the edge is stretched; diagnostic |
+| gradient tiles and repeated `border-image` edge pieces a painter draws one by one | 524,288 per paint, the whole document in PDF (a gradient piece of an edge with more than 128 counts as 32); gradient tiles also stop 4,096 short of the gradients a list holds | the gradient layer is filled with its average colour, the edge is stretched; diagnostic |
 
 A gradient layer that repeats more than 4,096 times with tiles under a device pixel is filled with the average of its stop colours.
 | coordinates | finite, within ±1e9 | `ArgumentOutOfRangeException` |

@@ -61,7 +61,7 @@ before queries. A token given to an update of a page already shown does not inte
 | Dashes or dots round one box | 100,000 when drawing to pixels | the border is drawn solid, with a `LimitExceeded` diagnostic |
 | One SVG document | 8,388,608 characters | not drawn, with a `LimitExceeded` diagnostic |
 | SVG paths in one picture or PDF | `MaxSvgPathWork`: an estimate from the markup, one for each pixel row a path segment crosses, eight in a document that strokes, sixteen a dash, in CSS px; documents of at most 20,000 are not counted; in a PDF every page has the whole allowance and an SVG that repeats is drawn once | the SVG that does not fit is drawn without dashes, else without strokes, else not at all, with a `LimitExceeded` diagnostic |
-| Background and `border-image` tiles | 196,608 gradient fills a paint; 262,144 image tiles and 1,024 a page in a PDF | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
+| Background and `border-image` tiles | 524,288 gradient fills and `border-image` pieces a paint, of them at most 258,048 gradient tiles (a list holds 262,144 gradients); in a PDF 262,144 image tiles, plus 1,024 for each page and 8,192 more for each page on which content of the document's own starts (none more for pages written from your own display lists) | average colour, stretched or left out, with a `LimitExceeded` diagnostic |
 | One display list | 1,048,576 items, and limits on glyphs, text and paths | `DisplayListLimitException` from the low-level API; `RasterizationException` from `HtmlRender`, `PdfRenderException` from `HtmlPdf` |
 
 ## Effect work

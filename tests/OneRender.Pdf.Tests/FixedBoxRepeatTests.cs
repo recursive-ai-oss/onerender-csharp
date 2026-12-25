@@ -49,3 +49,30 @@ public class FixedBoxRepeatTests
         Assert.True(output.ToArray().Length < 8_000_000);
     }
 }
+
+/// <summary>A patterned background stays on every page of a long document.</summary>
+public class LongPatternTests
+{
+    private static void EveryPageIsDrawn(string css, int pages)
+    {
+        string html = "<!DOCTYPE html><style>body{margin:0}div{break-after:page;" + css + "}</style>" + string.Concat(Enumerable.Repeat("<div></div>", pages));
+        using var output = new MemoryStream();
+        HtmlPdfResult result = HtmlPdf.ToPdf(html, output, new HtmlPdfOptions { Output = new PdfOutputOptions { Compress = false, Tagged = false, LeaveOpen = true } });
+
+        Assert.DoesNotContain(result.Diagnostics, d => d.Message.Contains("tiles", StringComparison.Ordinal));
+        using PdfDocument doc = PdfDocument.Open(output.ToArray());
+        int[] sizes = [.. doc.Pages.Select(p => p.ContentStreams.Sum(c => c.GetDecodedBytes().Length))];
+        Assert.Equal(pages, sizes.Length);
+        Assert.All(sizes, s => Assert.True(s > sizes[0] / 2));
+    }
+
+    [Fact]
+    public void ATiledImageIsDrawnOnAllPages() => EveryPageIsDrawn(
+        "width:640px;height:960px;background:url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='8' height='8' fill='red'/></svg>\")",
+        300);
+
+    [Fact]
+    public void ATiledGradientIsDrawnOnAllPages() => EveryPageIsDrawn(
+        "width:600px;height:600px;background:radial-gradient(circle,#f00 30%,transparent 31%);background-size:20px 20px",
+        250);
+}

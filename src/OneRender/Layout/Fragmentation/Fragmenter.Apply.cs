@@ -1397,6 +1397,9 @@ internal sealed partial class Fragmenter
         return false;
     }
 
+    /// <summary>The pages on which content of the document's own starts, counted by the last page fragmentation of two pages or more.</summary>
+    internal int ContentPages { get; private set; }
+
     // Counts the pages on which a leaf of the flow starts (text, a picture, a box with nothing in it), leaving fixed boxes out.
     private int RepeatAllowance(in PlanRecord plan, CancellationToken ct)
     {
@@ -1453,6 +1456,7 @@ internal sealed partial class Fragmenter
             c = c >= 0 ? _t.NextSiblingOf(c) : -1;
         }
 
+        ContentPages = found;
         return (int)Math.Min(MaxRepeatedFragments, RepeatedFragments + ((long)RepeatedFragmentsPerPage * found));
     }
 
