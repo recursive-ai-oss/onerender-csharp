@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
+- A restyle of the whole page no longer gives the alt text of a broken image the style of the image, which built the image again each time.
 - A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
 - A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
 - A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
@@ -55,6 +57,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
+- A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.
+- Text is no longer extremely slow to lay out while a web font it names is still loading.
+- A `position: fixed` box inside a stacking context that is clipped (a scrolling fixed panel, say) no longer covers boxes of that context with a higher z-index, or later at the same one, in painting and in hit tests.
+- Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
+- Content in a vertical writing mode was turned a second time when a layout reused it: after an edit, and on any page with a viewport scroll bar. Boxes, painting and the values `getComputedStyle` and size reads report came out with their axes swapped.
 - Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
 - Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
@@ -110,6 +118,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Text waiting for a web font in its block period can be held back: with `HtmlPageOptions.FontBlocking` (or `IFontResourceResolver.IsBlocking`), a shown page lays it out in the fallback and does not paint its glyphs, and `InteractivePage.FontBlockEnded` paints it when the period is over, without layout (CSS Fonts 4 section 4.9). Hosts that set nothing paint the fallback at once, as before.
 - `InteractivePage.VisualVersion`, a number that changes with every change of what a repaint would paint, so that a host can tell whether to repaint without painting.
 - `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
 - `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.

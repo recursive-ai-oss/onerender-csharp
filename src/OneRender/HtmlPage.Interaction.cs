@@ -210,6 +210,15 @@ public sealed partial class HtmlPage
 
                 (stale ??= []).Add(RebuiltFor(st, node));
             }
+            else if (PartsMadeAnew(st, node))
+            {
+                (stale ??= []).Add(node);
+            }
+        }
+
+        if (st.PendingOverflowed)
+        {
+            AddControlsWithNewParts(st, ref stale);
         }
 
         if (displays is not null && DisplayKindsDiffer(st, displays))
@@ -558,7 +567,7 @@ public sealed partial class HtmlPage
         IFontResourceResolver? saved = catalog.Resolver;
         if (Options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking);
         }
 
         try
@@ -579,7 +588,7 @@ public sealed partial class HtmlPage
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking);
         }
 
         try

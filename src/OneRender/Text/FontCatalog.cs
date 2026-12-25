@@ -318,6 +318,9 @@ public sealed partial class FontCatalog
     /// </summary>
     public void ClearFontFaces()
     {
+        HasHeld = false;
+        _waits.Clear();
+        _hiddenSvg.Clear();
         FeatureValues = null;
         PaletteRules = null;
         int removed = 0;
@@ -1022,6 +1025,7 @@ public sealed partial class FontCatalog
             {
                 // The sources are tried in order, so the ones after this one wait with it.
                 entry.Waiting = true;
+                Hold(entry, src.Value, rule.BaseUrl);
                 return null;
             }
 

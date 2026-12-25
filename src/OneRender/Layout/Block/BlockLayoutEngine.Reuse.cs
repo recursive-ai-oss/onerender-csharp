@@ -48,6 +48,9 @@ public sealed partial class BlockLayoutEngine
         public double RatioH;
         public double FirstBaseline;
         public double InflowEnd;
+        public double InflowEndX;
+        public double InflowStartX;
+        public double InflowStartY;
         public double OvL;
         public double OvT;
         public double OvR;
@@ -289,12 +292,17 @@ public sealed partial class BlockLayoutEngine
             && c.Kind == BoxKind.Container
             && !IsLineClamp(c, in c.Values)
             && c.Values.Ext.TextBoxTrim == 0
+            && !IsTurned(c)
             && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
             && CopiesWhole(c)
             && _gridIntrinsicMode == 0
             && _sp < 50_000;
     }
+
+    // What a box in a vertical writing mode holds is laid out in its flow's own frame and turned into the page's axes when the flow root
+    // closes (CSS Writing Modes 4 section 7.1). An earlier tree holds it turned already, so a copy would be turned a second time.
+    private static bool IsTurned(Box c) => c.Values.OwnFrame != FlowFrame.HorizontalTb;
 
     // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks; one whose containing block lies further out
     // is queued again (see BlockLayoutEngine.Requeue.cs). A box whose scroll bars depend on what overflows it is laid out again, since positioned boxes
@@ -454,7 +462,7 @@ public sealed partial class BlockLayoutEngine
 
         HardLineMemo? m = null;
         _hardLines?.TryGetValue(c.Index, out m);
-        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine;
+        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine && !IsTurned(c);
         if (usable)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
@@ -529,6 +537,9 @@ public sealed partial class BlockLayoutEngine
         f.RatioH = e.RatioH;
         f.FirstBaseline = e.FirstBaseline;
         f.InflowEnd = e.InflowEnd;
+        f.InflowEndX = e.InflowEndX;
+        f.InflowStartX = e.InflowStartX;
+        f.InflowStartY = e.InflowStartY;
         f.OvL = e.OvL;
         f.OvT = e.OvT;
         f.OvR = e.OvR;
@@ -573,13 +584,16 @@ public sealed partial class BlockLayoutEngine
             RatioH = t.RatioH,
             FirstBaseline = t.FirstBaseline,
             InflowEnd = t.InflowEnd,
+            InflowEndX = t.InflowEndX,
+            InflowStartX = t.InflowStartX,
+            InflowStartY = t.InflowStartY,
             OvL = t.OvL,
             OvT = t.OvT,
             OvR = t.OvR,
             OvB = t.OvB,
             Pos = _pos,
             Neg = _neg,
-            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild)),
+            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
         };
         MemoPut(t.Box, in e);
         _stores++;

@@ -71,6 +71,25 @@ public class LooseBoxReuseTests
         Assert.True(p.Page.Updater!.ReusedSubtrees >= 8, "reused " + p.Page.Updater.ReusedSubtrees);
     }
 
+    // What a scroll container adds after its content (CSS Overflow 3 section 2.2) depends on where that content ends, which is known from laying it
+    // out: a copy of it has to keep that.
+    [Theory]
+    [InlineData("<div class=sc><div class=rel style=left:40px;width:200px>shifted</div></div>")]
+    [InlineData("<div class='sc abs' style=left:0><div class=rel style=left:40px;width:200px>shifted</div></div>")]
+    [InlineData("<div class='sc fx'><div style=flex:none;width:120px;margin-right:9px>one</div><div class=rel style=flex:none;width:120px;left:30px>two</div></div>")]
+    [InlineData("<div class='sc fx' style=flex-direction:column-reverse><div style=flex:none;height:40px>one</div><div style=flex:none;height:40px>two</div></div>")]
+    [InlineData("<div class='sc fx' style=flex-direction:row-reverse><div style=flex:none;width:120px>one</div><div style=flex:none;width:120px>two</div></div>")]
+    [InlineData("<div class='sc gr' style=grid-template-columns:140px_140px><div>one</div><div class=rel style=left:30px>two</div></div>")]
+    [InlineData("<div class='sc gr abs' style=left:0;grid-template-columns:140px_140px><div>one</div><div>two</div></div>")]
+    public void AScrollerTakenFromTheLayoutBeforeScrollsAsFarAsALaidOne(string scroller)
+    {
+        (InteractivePage p, MutableDocument md) = Load("<style>.sc{overflow:auto;width:150px;height:60px;padding:4px 12px 7px 5px}</style><div class=rel style=height:90px>"
+            + scroller.Replace('_', ' ') + "</div>" + Tail, Options());
+        Find(md, "t14").SetAttribute("class", "fl");
+        AssertSameAsFresh(p, md, "float");
+        Assert.True(p.Page.Updater!.ReusedSubtrees >= 1, "reused " + p.Page.Updater.ReusedSubtrees);
+    }
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]

@@ -1,6 +1,7 @@
 using OneRender.Image;
 using OneRender.Interaction;
 using Xunit;
+using System.Collections.Generic;
 
 namespace OneRender.Tests;
 
@@ -32,5 +33,26 @@ public class BrokenImageAltTests
     {
         InteractivePage p = Page("align-self:flex-start;flex:none");
         Assert.Equal("18px", Value(p, "height"));
+    }
+
+    // The text's box has a style of its own, which a restyle of every node must give it again.
+    [Fact]
+    public void RestylingEveryNodeKeepsTheStylesOfTheImageAndItsText()
+    {
+        InteractivePage p = Page("align-self:flex-start;flex:none");
+        var styled = p.Page.Styled;
+        var image = styled.Root;
+        Assert.False(image.IsNull);
+        var before = new List<OneRender.Style.StyleId>();
+        for (int i = 0; i < styled.Count; i++)
+        {
+            before.Add(styled.Make(i).Style);
+        }
+
+        styled.RestyleAll();
+        for (int i = 0; i < styled.Count; i++)
+        {
+            Assert.Equal(before[i], styled.Make(i).Style);
+        }
     }
 }

@@ -1151,7 +1151,10 @@ public sealed partial class StyledTree
         {
             case StyledNodeKind.Text:
                 // A text control's placeholder is its second text node and keeps its own colour; every other text takes the parent's style.
-                next = _styler is not null && p >= 0 && IsPlaceholderNode(p, n, parentStyle) ? _styler.ComputeOther(this, n, parentStyle) : parentStyle;
+                next = _styler is not null && p >= 0 && IsPlaceholderNode(p, n, parentStyle) ? _styler.ComputeOther(this, n, parentStyle)
+                    // The alt text of a broken image is in an anonymous inline box: what the image's style says about the image is not the text's.
+                    : p >= 0 && Styles[parentStyle].BrokenImage == 3 ? Styles.GetAnonymous(parentStyle, DisplayType.Inline)
+                    : parentStyle;
                 break;
             case StyledNodeKind.Marker:
                 next = _styler is not null ? _styler.ComputeOther(this, n, parentStyle) : Styles.GetAnonymous(parentStyle, DisplayType.Inline);

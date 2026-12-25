@@ -190,7 +190,7 @@ public sealed partial class FragmentTree
             new ReadOnlySpan<int>(src._glyphId, r.GlyphStart, r.GlyphCount),
             new ReadOnlySpan<double>(src._glyphX, r.GlyphStart, r.GlyphCount),
             new ReadOnlySpan<double>(src._glyphY, r.GlyphStart, r.GlyphCount),
-            new ReadOnlySpan<int>(src._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
+            new ReadOnlySpan<int>(src._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright, r.Wait);
         if (rd >= 0)
         {
             _garbageRuns++;
@@ -280,7 +280,7 @@ public sealed partial class FragmentTree
         }
 
         GlyphRun a = _runs[ra], b = o._runs[rb];
-        return ReferenceEquals(a.Face, b.Face) && a.FontSize == b.FontSize && a.TextStart == b.TextStart && a.TextLength == b.TextLength
+        return ReferenceEquals(a.Face, b.Face) && ReferenceEquals(a.Wait, b.Wait) && a.FontSize == b.FontSize && a.TextStart == b.TextStart && a.TextLength == b.TextLength
             && a.RightToLeft == b.RightToLeft && a.GlyphCount == b.GlyphCount
             && new ReadOnlySpan<int>(_glyphId, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<int>(o._glyphId, b.GlyphStart, b.GlyphCount))
             && new ReadOnlySpan<double>(_glyphX, a.GlyphStart, a.GlyphCount).SequenceEqual(new ReadOnlySpan<double>(o._glyphX, b.GlyphStart, b.GlyphCount))
@@ -358,7 +358,7 @@ public sealed partial class FragmentTree
                 Array.Copy(_glyphX, g.GlyphStart, gx, at, g.GlyphCount);
                 Array.Copy(_glyphY, g.GlyphStart, gy, at, g.GlyphCount);
                 Array.Copy(_glyphCluster, g.GlyphStart, gc, at, g.GlyphCount);
-                runs[m] = new GlyphRun(g.Face, g.FontSize, at, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright };
+                runs[m] = new GlyphRun(g.Face, g.FontSize, at, g.GlyphCount, g.TextStart, g.TextLength, g.RightToLeft) { SyntheticBold = g.SyntheticBold, SyntheticSlant = g.SyntheticSlant, Upright = g.Upright, Wait = g.Wait };
                 at += g.GlyphCount;
             }
 
