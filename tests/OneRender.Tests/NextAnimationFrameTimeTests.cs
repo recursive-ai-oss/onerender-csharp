@@ -173,6 +173,111 @@ public class NextAnimationFrameTimeTests
 
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.True(sum > 0);
+
+        // Nor do the frames a host still draws.
+        double time = 100;
+        for (int i = 0; i < 3000; i++)
+        {
+            p.Advance(time += 16);
+        }
+
+        long version = p.VisualVersion;
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 600; i++)
+        {
+            p.Advance(time += 16);
+            sum += p.VisualVersion;
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(version, p.VisualVersion);
+    }
+
+    [Theory]
+    [InlineData("animation:slide 1s infinite;background:none")]
+    [InlineData("visibility:hidden;animation:move 1s infinite")]
+    [InlineData("opacity:0;animation:move 1s infinite")]
+    [InlineData("margin-top:3000px;animation:spin 1s infinite")]
+    [InlineData("margin-top:-900px;animation:paint 1s infinite")]
+    public void TheVisualVersionStaysWhileNothingShows(string style)
+    {
+        InteractivePage p = Run($"<div style='{Box}{style}'></div><p>text</p>");
+        p.Advance(120);
+        long version = p.VisualVersion;
+        for (int i = 1; i <= 200; i++)
+        {
+            p.Advance(120 + (i * 16));
+            Assert.Equal(version, p.VisualVersion);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void APictureRepaintedByTheNumberEqualsAFullPaint(int seed)
+    {
+        var rng = new Random(seed);
+        InteractivePage p = Run("<div id=w><div id=a style='width:50px;height:50px;background:red;animation:move .7s infinite'></div>"
+            + "<div id=b style='width:50px;height:50px;background:red;animation:paint 1s infinite alternate'></div>"
+            + "<div id=c style='margin-top:600px;width:40px;height:40px;background:green;animation:spin 1s infinite'></div>"
+            + "<div id=d style='margin-top:20px;width:40px;height:40px;background:green;animation:fade 1s 3'></div></div><p style='height:900px'>tall</p>");
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+        double time = 100;
+        long painted = -1;
+        int kept = 0;
+        string[] ids = ["w", "a", "b", "c", "d"];
+        for (int step = 0; step < 300; step++)
+        {
+            Node element = p.Page.Document.GetElementById(ids[rng.Next(ids.Length)]);
+            switch (rng.Next(12))
+            {
+                case 0:
+                    p.ScrollViewportTo(0, rng.Next(2) == 0 ? 0 : rng.Next(800));
+                    break;
+                case 1:
+                    p.SetAttribute(element, "class", rng.Next(2) == 0 ? "x" : "");
+                    break;
+                case 2:
+                    string extra = new[] { "", "visibility:hidden", "opacity:0", "margin-left:900px" }[rng.Next(4)];
+                    p.SetAttribute(p.Page.Document.GetElementById("w"), "style", extra);
+                    break;
+                default:
+                    time += rng.Next(1, 90);
+                    break;
+            }
+
+            p.Advance(time);
+            kept += p.VisualVersion == painted ? 1 : 0;
+            if (p.VisualVersion != painted)
+            {
+                p.Repaint(painter, list, in options);
+                painted = p.VisualVersion;
+            }
+
+            // What is shown is compared, which is all that lies in the viewport.
+            Assert.True(Shown(list.Current) == Shown(Full(p, in options)), $"seed {seed}, step {step}");
+        }
+
+        Assert.True(kept > 20, $"only {kept} steps without a repaint");
+    }
+
+    private static DisplayList Full(InteractivePage p, in PaintOptions options)
+    {
+        var list = new RetainedDisplayList();
+        new Painter().Paint(p.Page.Fragments, list, in options);
+        return list.Current;
+    }
+
+    private static string Shown(DisplayList list)
+    {
+        var image = DisplayListRasterizer.Render(list, 400, 300, new RasterOptions());
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Pixels));
     }
 
     private static (InteractivePage Page, StringBuilder Seen) Logged(string body)

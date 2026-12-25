@@ -102,6 +102,12 @@ public sealed partial class InteractivePage : IEffectSight
 
     bool IEffectSight.CannotShow(ElementEffects e)
     {
+        // A paint with scroll positions of the host's own shows other places than the ones measured here.
+        if (_paintedOptions.Scroll is { } scroll && !ReferenceEquals(scroll, _page.Scroll))
+        {
+            return false;
+        }
+
         // A custom property can be read by any declaration of the element or below it.
         if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
         {
@@ -339,6 +345,12 @@ public sealed partial class InteractivePage : IEffectSight
     {
         Fragment own = _page.Fragments.FragmentOf(root);
         if (own.IsNull || !own.NextOfBox.IsNull || root.Values.HasOffsetPath)
+        {
+            return false;
+        }
+
+        // Where it is now comes first: an element in view shows, and needs no look at the rest.
+        if (TryInk(root, own, out Rect current) && InArea(own, _hits.ToViewport(own, current), SeenArea()))
         {
             return false;
         }
