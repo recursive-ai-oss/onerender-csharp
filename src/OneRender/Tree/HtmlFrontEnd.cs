@@ -445,9 +445,10 @@ public sealed partial class HtmlFrontEnd
             return 0;
         }
 
-        // The row groups take rows and anything else a table's content model lets through like any other parent: what the table's attributes give its cells (cellpadding,
-        // border) is read from the nearest table when a cell is made, so a row made later gets it too.
-        return element.LocalName is "table" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
+        // Tables, row groups, rows and column groups take children like any other parent: the boxes of the whole table are generated again from the styled
+        // nodes (anonymous rows and cells included, CSS 2 section 17.2.1), and what the table's attributes give its cells (cellpadding, border) is read from
+        // the nearest table when a cell is made, so a row made later gets it too.
+        return element.LocalName is "fieldset" or "legend" or "details" ? -1 : 1;
     }
 
     // Which descendants a build makes follows the cascaded display: an animation or transition writes its own into the row after the build.
@@ -558,7 +559,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        _cellPadding.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -1724,6 +1725,13 @@ public sealed partial class HtmlFrontEnd
         ref readonly ComputedValues v0 = ref _tree.Styles[_tree.StyleOf(idx)];
         ComputedValues v = v0;
         bool changed = false;
+        if (isTable)
+        {
+            // The slot may have held another table before.
+            _cellPadding.Remove(idx);
+            _tableBorder.Remove(idx);
+        }
+
         foreach (Attr a in element.Attributes)
         {
             ReadOnlySpan<char> name = a.LocalName;
@@ -2181,6 +2189,27 @@ public sealed partial class HtmlFrontEnd
 
         value = new Length(percent ? LengthKind.Percent : LengthKind.Px, n);
         return true;
+    }
+
+    /// <summary>
+    /// True when a row group, row or cell that moves from its styled parent to <paramref name="newParent"/> comes under a table whose attributes give
+    /// cells something else: its styles carry the old table's padding and borders, so it has to be made again.
+    /// </summary>
+    internal bool TableHintsMove(int styledIdx, int newParent)
+    {
+        if ((_cellPadding.Count == 0 && _tableBorder.Count == 0) || _tree.KindOf(styledIdx) != (byte)StyledNodeKind.Element
+            || _tree.TagNameOf(styledIdx) is not ("tbody" or "thead" or "tfoot" or "tr" or "td" or "th"))
+        {
+            return false;
+        }
+
+        int from = NearestTable(styledIdx);
+        int to = newParent >= 0 && _tree.KindOf(newParent) == (byte)StyledNodeKind.Element && _tree.TagNameOf(newParent) == "table" ? newParent
+            : newParent >= 0 ? NearestTable(newParent) : -1;
+        return from != to && (PaddingOf(from) != PaddingOf(to) || BorderOf(from) != BorderOf(to));
+
+        double PaddingOf(int table) => table >= 0 && _cellPadding.TryGetValue(table, out double p) ? p : -1;
+        int BorderOf(int table) => table >= 0 && _tableBorder.TryGetValue(table, out int b) ? b : -1;
     }
 
     private readonly Dictionary<int, double> _cellPadding = [];
