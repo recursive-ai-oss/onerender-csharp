@@ -840,7 +840,7 @@ public sealed partial class HtmlPage
 
         if (again2 is not null)
         {
-            Motion?.RefollowChanged(st);
+            Motion?.RefollowRebuilt(st);
         }
 
         if (!Recount(view, cancellationToken))

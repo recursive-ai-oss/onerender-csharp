@@ -233,7 +233,7 @@ internal sealed partial class AnimationController
 
             int parent = tree.ParentOf(e.NodeIndex);
             var declarations = new OneHtmlSource();
-            declarations.Reset(_styles.GetStyle(node, overrides));
+            declarations.Reset(_styles.GetStyle(node, overrides), inheritUndeclared: true); // inherits what its parent shows
             source = table.ComputeDetached(declarations, parent < 0 ? default : tree.StyleOf(parent), parent >= 0);
         }
 
@@ -348,7 +348,8 @@ internal sealed partial class AnimationController
         for (int f = 0; f < nodes.Length; f++)
         {
             int d = nodes[f];
-            if (d >= tree.Count)
+            // An element with effects of its own has no row here.
+            if (d >= tree.Count || !e.FollowerResolved[f])
             {
                 continue;
             }
@@ -367,7 +368,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                declarations.Reset(_styles.GetStyle(node, overrides!));
+                declarations.Reset(_styles.GetStyle(node, overrides!), inheritUndeclared: true);
                 source = table.ComputeDetached(declarations, tree.StyleOf(tree.ParentOf(d)), true);
             }
             else

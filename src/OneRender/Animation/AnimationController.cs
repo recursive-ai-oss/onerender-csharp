@@ -105,6 +105,7 @@ internal sealed partial class AnimationController : IStyleHolder
         }
     }
     private bool _sameTable;
+    private readonly List<ElementEffects> _refollow = [], _orphans = [], _feed = [];
     private readonly int[] _propStamp = new int[Properties.Count];
     private int _propStampValue;
 
@@ -392,6 +393,9 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         _pendingRemoval.Clear();
+        _followStamp++;
+        _orphans.Clear();
+        Refollow(tree, false, all: true);
         if (ScriptAnimationCount > 0)
         {
             AttachMissingScripts();
@@ -501,6 +505,8 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             _preserveRows = true;
             StartAdded(tree, root, Clock, true);
+            _followStamp++;
+            Refollow(tree, MarkOutermost(tree, root));
             _preserveRows = false;
             SortEvents();
         }
@@ -538,7 +544,8 @@ internal sealed partial class AnimationController : IStyleHolder
     // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
     internal bool Revisit(StyledTree tree, List<int> nodes, double now)
     {
-        bool touched = false;
+        bool touched = false, follow = false;
+        _followStamp++;
         foreach (int node in nodes)
         {
             int key = KeyOf(tree, node);
@@ -550,7 +557,10 @@ internal sealed partial class AnimationController : IStyleHolder
             bool had = already is not null;
             RecalcNode(tree, node, null, true, tree.StyleOf(node), now);
             touched |= had || _effects.ContainsKey(key);
+            follow |= MarkOutermost(tree, node);
         }
+
+        Refollow(tree, follow);
 
         SortEvents();
         return touched;
@@ -567,7 +577,9 @@ internal sealed partial class AnimationController : IStyleHolder
 
         int key = KeyOf(tree, i);
         _effects.TryGetValue(key, out ElementEffects? e);
-        ref readonly ComputedValues after = ref tree.Styles[tree.StyleOf(i)];
+        // A node looked at again without a restyle still shows its row; its cascaded style is the one kept.
+        bool shownRow = e is { HasRow: true } && _sameTable && tree.StyleOf(i).Equals(e.Row);
+        ref readonly ComputedValues after = ref shownRow ? ref e!.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         bool wantsTransitions = HasTransitionsConfigured(in after);
         bool wantsAnimations = after.HasAnimations;
         if (e is null && !wantsTransitions && !wantsAnimations)
@@ -590,7 +602,9 @@ internal sealed partial class AnimationController : IStyleHolder
         e.NodeIndex = i;
         bool hadRow = e.HasRow && _sameTable;
         ComputedValues baseValues = after;
-        e.Base = baseValues;
+        e.Cascaded = baseValues;
+        e.Fed.Clear();
+        e.FedAnimated.Clear();
 
         ComputedValues before = default;
         bool hasBefore = false;
@@ -612,6 +626,8 @@ internal sealed partial class AnimationController : IStyleHolder
             hasBefore = true;
         }
 
+        InheritAnimated(tree, i, ref baseValues, ref before, hasBefore);
+        e.Base = baseValues;
         if (after.Display.IsNone)
         {
             // CSS Transitions 2 §3.1 / CSS Display 4 §2.7: an element with display: none runs no animations and no transitions, except
@@ -642,11 +658,7 @@ internal sealed partial class AnimationController : IStyleHolder
             // restyle that led here already gave the element and its followers their cascaded styles.
             if (e.HasRow && _sameTable)
             {
-                if (_preserveRows)
-                {
-                    RestoreFollowers(tree, e);
-                }
-
+                RestoreFollowers(tree, e);
                 ReleaseRows(tree.Styles, e);
             }
 
@@ -669,13 +681,11 @@ internal sealed partial class AnimationController : IStyleHolder
 
             e.Row = row;
             e.HasRow = true;
+            ForgetFollowers(e); // rows of a table that is gone
         }
         else
         {
-            if (_preserveRows)
-            {
-                RestoreFollowers(tree, e);
-            }
+            RestoreFollowers(tree, e);
 
             if (_preserveRows && AllocateRow(table, in e.Base, out StyleId fresh))
             {
@@ -688,15 +698,12 @@ internal sealed partial class AnimationController : IStyleHolder
                 _mustRebuild |= _preserveRows;
                 table.MutableRow(e.Row) = e.Base;
             }
-
-            ReleaseFollowerRows(table, e);
         }
 
         // The row and the followers hold cascaded values again (of a new table after a rebuild), so the next sample resolves them even when
         // the running custom values are the ones it saw last.
         e.CustomApplied = false;
         RebuildTouched(e);
-        BuildFollowers(tree, e, node);
         tree.ReplaceStyle(node, e.Row);
         if (!_active.Contains(e))
         {
@@ -714,10 +721,16 @@ internal sealed partial class AnimationController : IStyleHolder
             Release(table, row);
         }
 
+        ForgetFollowers(e);
+    }
+
+    private static void ForgetFollowers(ElementEffects e)
+    {
         e.FollowerRows = [];
         e.FollowerNodes = [];
         e.FollowerMasks = [];
         e.FollowerOriginals = [];
+        e.FollowerResolved = [];
     }
 
     private void ReleaseRows(StyleTable table, ElementEffects e)
@@ -766,6 +779,12 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             ElementEffects e = _active[a];
             MotionLevel l = SampleElement(e, now, false);
+            if (l == MotionLevel.Compositor && e.PassesUninherited)
+            {
+                // A child that inherits opacity or a transform is not the layer that is patched.
+                l = MotionLevel.Paint;
+            }
+
             if (l == MotionLevel.Compositor)
             {
                 if (_compositorCount == _compositorNodes.Length)
@@ -789,6 +808,14 @@ internal sealed partial class AnimationController : IStyleHolder
                     for (int f = 0; f < followers.Length; f++)
                     {
                         AddChanged(followers[f]);
+                    }
+
+                    foreach (ElementEffects fed in _feed)
+                    {
+                        foreach (int follower in fed.FollowerNodes)
+                        {
+                            AddChanged(follower);
+                        }
                     }
                 }
 
