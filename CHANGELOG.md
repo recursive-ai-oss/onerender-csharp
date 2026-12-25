@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Pictures appear sooner and take less memory to decode: they are decoded straight into their final buffers, and `ImageStore` no longer holds its lock while it decodes, so threads that resolve different pictures no longer wait for one another.
 - Opening, closing and removing a dialog, a popover or a full screen element no longer builds the whole page again: only the element, its `::backdrop` and what a modal blocks are brought up to date. Pages with `::backdrop` rules, and full restyles under an open dialog, stay in place too.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
 - A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
@@ -58,6 +59,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 

@@ -302,16 +302,8 @@ internal sealed partial class Rasterizer
                 string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, dst.Width, dst.Height, it.SvgColor));
                 byte[] bytes = Encoding.UTF8.GetBytes(sized);
                 OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
-                Rgba32[] px = image.ToArray<Rgba32>(0, _ct);
-                byte[] raw = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++)
-                {
-                    raw[i * 4] = px[i].R;
-                    raw[(i * 4) + 1] = px[i].G;
-                    raw[(i * 4) + 2] = px[i].B;
-                    raw[(i * 4) + 3] = px[i].A;
-                }
-
+                byte[] raw = new byte[checked((int)(pw * ph) * 4)];
+                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, _ct);
                 img = new RgbaImage((int)pw, (int)ph, raw);
                 if (keep)
                 {
@@ -424,17 +416,9 @@ internal static class SvgRaster
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions, ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             int count = (int)(pw * ph);
-            Span<Rgba32> px = store is null ? new Rgba32[count] : store.Rows(count);
             byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
-            image.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
+            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
             image.ReleaseDecodedPixels();
-            for (int i = 0; i < px.Length; i++)
-            {
-                raw[i * 4] = px[i].R;
-                raw[(i * 4) + 1] = px[i].G;
-                raw[(i * 4) + 2] = px[i].B;
-                raw[(i * 4) + 3] = px[i].A;
-            }
 
             if (SvgMarkup.RootBackground(markup, out float br, out float bg, out float bb, out float ba))
             {
