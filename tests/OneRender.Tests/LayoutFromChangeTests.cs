@@ -118,6 +118,20 @@ public class LayoutFromChangeTests
         StructuralEditEqualityTests.AssertSameAsFresh(page, md, "hidden", Options(ScrollbarMode.Hidden));
     }
 
+    // A fixed box in a transformed box stands against that box, which takes the overflow of the fixed box.
+    [Theory]
+    [InlineData("fx")]
+    [InlineData("fc")]
+    public void TheTextOfAFixedBoxInATransformedBoxChangesThatBoxsOverflow(string kind)
+    {
+        InteractivePage page = Load("<div class='tf " + kind + "'>moved<div id=m class='fix nw' style='bottom:-40px;right:-30px;width:40px;height:10px'>a text far wider than the box</div></div><p>after</p>", out MutableDocument md);
+        foreach (string text in (string[])["x", "a text wider than the box is"])
+        {
+            SetText(md, "m", text);
+            StructuralEditEqualityTests.AssertSameAsFresh(page, md, text, Options(ScrollbarMode.Hidden));
+        }
+    }
+
     // A float reaches out of the block it stands in without being in that block's overflow. When the box beside that block gives its overflow back, what is
     // left of the parent's overflow is the float's.
     [Fact]

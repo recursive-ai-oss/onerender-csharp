@@ -1907,7 +1907,14 @@ public sealed partial class BlockLayoutEngine
                 ref readonly ComputedValues cv = ref boxes.Make(output.BoxOf(c)).Values;
                 if (cv.Position == PositionKind.Fixed)
                 {
-                    break;
+                    // Against the viewport a fixed box adds nothing to any box. In a transformed box it stands against that box, as an absolutely
+                    // positioned box stands against its block, and what it adds there has changed.
+                    if (FixedToThePage(boxes, output, c))
+                    {
+                        break;
+                    }
+
+                    return Fail(Why.OverflowAbsolute, output.BoxOf(c));
                 }
 
                 Rect bb = output.BorderBoxOf(c);
@@ -2145,6 +2152,27 @@ public sealed partial class BlockLayoutEngine
         {
             // The rectangle keeps a width, not an edge: a whole pass would hand up the unrounded edge.
             return Fail(Why.OverflowRounding);
+        }
+
+        return true;
+    }
+
+    // True when no box above the fragment holds fixed boxes (a transform, a filter): the viewport does.
+    private static bool FixedToThePage(BoxTree boxes, FragmentTree t, int f)
+    {
+        for (int p = t.ParentOf(f); p > 0; p = t.ParentOf(p))
+        {
+            int box = t.BoxOf(p);
+            if ((FragmentKind)t.KindOf(p) != FragmentKind.Box || box < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref boxes.Make(box).Values;
+            if (v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
         }
 
         return true;
