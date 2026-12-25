@@ -102,6 +102,15 @@ public class LooseBoxReuseTests
         Assert.True(p.Page.Updater!.ReusedSubtrees >= 1, "reused " + p.Page.Updater.ReusedSubtrees);
     }
 
+    // The positioned box stops reaching out of the scroll box, so the boxes around that one no longer scroll to where it was.
+    [Fact]
+    public void APositionedBoxThatStopsReachingOutLeavesNothingToScrollTo()
+    {
+        (InteractivePage p, MutableDocument md) = Load("<div class=rel><div class=scroll><div id=i><p>menu</p><div class=under>entries</div></div></div></div>", Options());
+        Find(md, "i").SetAttribute("class", "rel");
+        AssertSameAsFresh(p, md, "held");
+    }
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]
@@ -115,6 +124,8 @@ public class LooseBoxReuseTests
     [InlineData(10, true)]
     [InlineData(11, true)]
     [InlineData(12, true)]
+    [InlineData(44, false)]
+    [InlineData(50, true)]
     public void RandomEditsEqualAFreshPage(int seed, bool classic)
     {
         var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 300, Scrollbars = classic ? ScrollbarMode.Classic : ScrollbarMode.Hidden };
