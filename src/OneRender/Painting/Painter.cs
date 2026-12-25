@@ -194,6 +194,7 @@ public sealed partial class Painter
     private double[] _baseY = new double[64];
 
     private long[] _sortKeys = new long[64];
+    private readonly ClipEscapes _escapes = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int[] _deferOrder = new int[64];
@@ -243,6 +244,7 @@ public sealed partial class Painter
     private const byte PatchAnimOpacityKind = 6;
     private const byte PatchAnchorShiftKind = 7;
     private const int PartAnchorShift = 36;
+    private const int PartMovedFixed = 61;
 
     private struct PatchEntry
     {
@@ -305,6 +307,7 @@ public sealed partial class Painter
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
+        public bool PreUndo;
 
         // A scroll scope that culls: what lies outside [CullLo, CullHi] (content coordinates) is not painted; see Painter.Cull.
         public bool CullOn;
@@ -485,6 +488,7 @@ public sealed partial class Painter
 
             Array.Clear(_boxOrdinal, 0, boxCount);
             _sortCount = 0;
+            _escapes.Clear();
         }
         else
         {
@@ -1109,7 +1113,7 @@ public sealed partial class Painter
         int rank = TopLayerRankOf(fragment);
         if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
         {
-            z = (int)(uint)_phaseOf[escape];
+            _escapes.Add(fragment, escape);
         }
 
         if (rank > 0)
@@ -1185,6 +1189,7 @@ public sealed partial class Painter
 
     private void LinkSorted()
     {
+        _escapes.Apply(_tree, _contextFor, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
 
         // The sort scrambles equal keys, and a box split over thousands of pages has thousands of pieces with one key. Pieces are
@@ -1211,7 +1216,7 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int escape = IsTopLayer(f) ? -1 : ClipEscape(f);
+            int escape = _escapes.TargetOf(f);
             int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? f : escape);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
@@ -1544,8 +1549,12 @@ public sealed partial class Painter
                 // Stacking-context children come from further up the tree than their parent, so the clips of the
                 // containing blocks between are applied around them.
                 ulong mask = 0;
-                int clips = phaseNow is PhaseNegative or PhaseZero or PhasePositive && !IsTopLayer(entry) ? PushDeferredClips(entry, _stack[top].Fragment, out mask) : 0;
+                bool deferred = phaseNow is PhaseNegative or PhaseZero or PhasePositive && !IsTopLayer(entry);
+                // Before the clips: they belong to the fixed box around the entry, which stays put too.
+                bool undone = deferred && MovedIntoFixed(entry) && PushFixedTransform(Id2(entry, PartMovedFixed, 0));
+                int clips = deferred ? PushDeferredClips(entry, _stack[top].Fragment, out mask) : 0;
                 PushFrame(ref sp, entry, clips);
+                _stack[sp - 1].PreUndo = undone;
                 _stack[sp - 1].PreMask = mask;
             }
             else if (entry >= 2 * _n)
@@ -1828,6 +1837,12 @@ public sealed partial class Painter
             }
 
             _list.PopClip();
+            _scopes--;
+        }
+
+        if (_stack[top].PreUndo)
+        {
+            _list.PopTransform();
             _scopes--;
         }
 
@@ -2131,7 +2146,12 @@ public sealed partial class Painter
                 return false;
             }
 
-            int beside = ClipEscape(x);
+            if (MovedIntoFixed(x))
+            {
+                return true;
+            }
+
+            int beside = _escapes.TargetOf(x);
             x = _tree.ParentOf(beside < 0 ? x : beside);
             if (x < 0)
             {
@@ -2139,6 +2159,25 @@ public sealed partial class Painter
             }
 
             if (IsFixedBox(x) && !HasTransformedAncestor(x))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A box drawn outside the fixed box that holds it (see ClipEscapes) has to undo the viewport's scroll itself. A fixed box does that anyway.
+    private bool MovedIntoFixed(int f)
+    {
+        if (_escapes.TargetOf(f) < 0 || IsFixedBox(f))
+        {
+            return false;
+        }
+
+        for (int c = ContainingBlockOf(f), steps = 0; c >= 0 && steps < MaxClipSteps; c = ContainingBlockOf(c), steps++)
+        {
+            if (IsFixedBox(c) && !HasTransformedAncestor(c))
             {
                 return true;
             }
