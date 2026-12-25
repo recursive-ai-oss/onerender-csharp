@@ -61,6 +61,9 @@ public sealed partial class InteractivePage
     private IMediaHost? _mediaHost;
     private bool _mediaPaint;
     private bool _mediaRelayout;
+
+    // The media elements whose size or controls changed since the last relayout.
+    private readonly HashSet<HtmlMediaElement> _mediaChanged = [];
     private HtmlMediaElement? _mediaHover;
     private HtmlMediaElement? _mediaDrag;
     private int _mediaDragPart = -1;
@@ -175,7 +178,32 @@ public sealed partial class InteractivePage
         }
 
         _mediaRelayout = false;
-        _carriedOutcome |= ApplyFormChangeStyled(0, default, rebuild: true);
+        var sources = new List<int>(_mediaChanged.Count);
+        foreach (HtmlMediaElement m in _mediaChanged)
+        {
+            Node node = MediaNode(m);
+            if (!node.IsNull)
+            {
+                sources.Add(node.Index);
+            }
+        }
+
+        _mediaChanged.Clear();
+        sources.Sort();
+        _motionNow = Math.Max(_motionNow, _lastTime);
+        StyleSource styles = _live is not null ? new(_live) : new(CurrentView());
+        if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRebuildMedia(styles, sources, default))
+        {
+            _hits.Rebuild();
+            SettleContainers(default);
+            _generation++;
+            _carriedOutcome |= InputOutcome.Relaid;
+        }
+        else
+        {
+            _carriedOutcome |= Rebuild(default, "media element");
+            SettleContainers(default);
+        }
         _viewStale = true;
     }
 
@@ -299,7 +327,7 @@ public sealed partial class InteractivePage
 
     internal void MediaRelayout(HtmlMediaElement m)
     {
-        _ = m;
+        _mediaChanged.Add(m);
         _mediaRelayout = true;
         MarkMediaPaint();
     }

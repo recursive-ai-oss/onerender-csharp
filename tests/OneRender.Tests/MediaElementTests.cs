@@ -429,4 +429,56 @@ public class MediaElementTests
         double mean = sum / (px.Length * 3);
         Assert.True(mean < 3, reference + " mean difference " + mean);
     }
+
+    // A size or a controls change builds the media element again alone; the page equals one built again as a whole.
+    [Fact]
+    public void SizeAndControlsChangesBuildTheElementAloneAndEqualAWholeBuild()
+    {
+        const string Body = "<p>above <span>text</span></p><video id=v src=a.webm></video><p>between</p><audio id=a src=b.webm controls></audio>"
+            + "<div style=\"height:40px;overflow:auto\"><video id=w src=c.webm style=\"width:50%\"></video></div><video id=hid src=d.webm style=display:none></video><p>below</p>";
+        (InteractivePage p, Host host, _) = Make(Body);
+        (InteractivePage q, Host other, _) = Make(Body);
+        q.DisableInPlaceRestyle = true;
+        var random = new Random(3);
+        string[] ids = ["v", "a", "w", "hid"];
+        p.Advance(1);
+        q.Advance(1);
+        for (int step = 0; step < 40; step++)
+        {
+            string id = ids[random.Next(ids.Length)];
+            int what = random.Next(3), width = 100 + 20 * random.Next(8);
+            foreach ((InteractivePage page, Host h) in new[] { (p, host), (q, other) })
+            {
+                HtmlMediaElement m = page.GetMedia(Ix.Id(page, id))!;
+                if (what == 0)
+                {
+                    m.Controls = !m.Controls;
+                }
+                else if (what == 1)
+                {
+                    h.Players.LastOrDefault(x => x.Url.EndsWith(m.CurrentSrc, StringComparison.Ordinal) && !x.Disposed)?.Sink.Metadata(10, width, width / 2);
+                }
+                else
+                {
+                    m.Load();
+                }
+
+                page.Advance(step + 2);
+            }
+
+            Assert.Equal(q.Page.Styled.Dump() + q.Page.Boxes.Dump() + q.Page.Fragments.Dump(), p.Page.Styled.Dump() + p.Page.Boxes.Dump() + p.Page.Fragments.Dump());
+            var a = new DisplayList();
+            var b = new DisplayList();
+            p.Page.Paint(a);
+            q.Page.Paint(b);
+            Assert.Equal(b.Count, a.Count);
+            for (int k = 0; k < a.Count; k++)
+            {
+                Assert.Equal((b[k].Kind, b[k].ContentHash, b[k].ContextHash, b[k].RootBounds), (a[k].Kind, a[k].ContentHash, a[k].ContextHash, a[k].RootBounds));
+            }
+        }
+
+        Assert.True(p.PageRebuildCount == 0, p.LastPageRebuildReason);
+        Assert.True(q.PageRebuildCount > 0);
+    }
 }

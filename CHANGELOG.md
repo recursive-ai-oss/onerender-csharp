@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
+- A video or audio element whose size or controls change is built again alone, not the page.
+- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
 - Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
 - A color change on a cell, row, column or row group of a table with collapsed borders lays the table out again, so borders that take their color from it no longer keep the old one.
 - With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.

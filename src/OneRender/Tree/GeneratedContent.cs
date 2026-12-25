@@ -328,6 +328,24 @@ internal sealed class GeneratedContent
         return use;
     }
 
+    // CSS Generated Content for Paged Media 3 section 1.1: `string-set: none` sets nothing, and the property does not inherit, so the CSS-wide
+    // keywords set nothing either. Sheets that reset every property name it so.
+    private static bool SetsStrings(ReadOnlySpan<char> value)
+    {
+        value = value.Trim();
+        foreach (string keyword in s_noStrings)
+        {
+            if (value.Equals(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static readonly string[] s_noStrings = ["none", "initial", "unset", "inherit", "revert", "revert-layer"];
+
     // Walks the rules with an explicit stack: nesting depth is the author's. Values are searched as written, so a function or keyword that
     // reaches content through a custom property counts too.
     private static SheetUse DeclaredUse(Stylesheet sheet)
@@ -348,7 +366,7 @@ internal sealed class GeneratedContent
                 {
                     use |= SheetUse.Counters;
                 }
-                else if (node.NameEqualsIgnoreCase("string-set"))
+                else if (node.NameEqualsIgnoreCase("string-set") && SetsStrings(node.ValueText))
                 {
                     use |= SheetUse.Strings;
                 }
