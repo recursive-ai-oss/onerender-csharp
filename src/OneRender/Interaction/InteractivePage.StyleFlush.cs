@@ -516,6 +516,8 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    // None of these three inherits, so an element with no declaration of one has its initial value (0s, none) and needs no reading: a
+    // computed value is written out as text each time it is asked for, and this asks of every restyled element.
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
     {
         if (old is null || now is null)
@@ -523,15 +525,22 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if ((HasTime(now.GetComputedValue("transition-duration")) || HasTime(now.GetComputedValue("transition-delay"))) && !old.ValueEquals(now))
+        if ((HasTime(now, "transition-duration") || HasTime(now, "transition-delay")) && !old.ValueEquals(now))
         {
             return true;
+        }
+
+        if (!now.IsDeclared("animation-name"))
+        {
+            return false;
         }
 
         string names = now.GetComputedValue("animation-name");
         return names != "none" && (old.GetComputedValue("animation-name") != names
             || (old.GetComputedValue("display") == "none") != (now.GetComputedValue("display") == "none"));
     }
+
+    private static bool HasTime(ComputedStyle style, string property) => style.IsDeclared(property) && HasTime(style.GetComputedValue(property));
 
     // A computed list of times: anything but zeros.
     private static bool HasTime(string times)
