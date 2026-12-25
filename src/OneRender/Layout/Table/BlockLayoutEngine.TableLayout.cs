@@ -159,6 +159,7 @@ public sealed partial class BlockLayoutEngine
                 _out.Truncate(mark);
                 MemoTruncate(mark.Count);
                 _frag.DropPlansFrom(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
                 _absCount = absMark;
             }
 
@@ -447,6 +448,7 @@ public sealed partial class BlockLayoutEngine
                 // The positioned boxes the discarded cells queued point at fragments that no longer exist; the redo queues them again.
                 _out.Truncate(rowsMark);
                 MemoTruncate(_out.Count);
+                _frag.DropPlansFrom(_out.Count);
                 _absCount = Math.Min(_absCount, rowsAbs);
                 goto RedoRows;
             }
@@ -822,6 +824,7 @@ public sealed partial class BlockLayoutEngine
         {
             _out.Truncate(collapsedMark);
             MemoTruncate(_out.Count);
+            _frag.DropPlansFrom(_out.Count);
             ForgetRecord(cb.Index);
             _absCount = Math.Min(_absCount, savedAbs);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;

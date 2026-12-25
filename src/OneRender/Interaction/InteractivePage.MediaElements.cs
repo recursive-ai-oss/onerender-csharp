@@ -409,11 +409,22 @@ public sealed partial class InteractivePage
 
     // Called with every pointer input before the element hooks run: tracks the pointer over the controls, presses, drags the sliders and
     // activates a button on release. The click event itself still goes through the ordinary path.
-    // Set when the pointer is over an open menu that lies outside its element: the input is the menu's alone.
-    private bool _mediaMenuTookInput;
+    // HTML §4.8.11.13: while the user agent's own controls are being used, the page gets no user interaction events. Set for an input
+    // that is the controls' alone: a press on one and everything until its release, and input to a menu of theirs.
+    private bool _mediaTookInput;
+    private bool _mediaPress;
 
     private InputOutcome MediaPointer(in PointerInput input, bool found, in HitResult hit)
     {
+        if (_mediaPress)
+        {
+            // A release the host never sent ends with the next press, or the next input with no button down.
+            bool released = input.Action is PointerAction.Cancel || (input.Action is PointerAction.Up && input.Button == 0);
+            bool lost = input.Action is PointerAction.Down || (input.Action is PointerAction.Move && input.Buttons == MouseButtons.None);
+            _mediaPress = !released && !lost;
+            _mediaTookInput = !lost;
+        }
+
         if (_page.Form.MediaCount == 0 && _mediaDrag is null)
         {
             return InputOutcome.None;
@@ -457,7 +468,7 @@ public sealed partial class InteractivePage
                     _mediaOriginY = otop;
                     outsideW = ol.W;
                     outsideH = ol.H;
-                    _mediaMenuTookInput = true;
+                    _mediaTookInput = true;
                     break;
                 }
             }
@@ -516,8 +527,11 @@ public sealed partial class InteractivePage
         bool barVisible = !under.IsVideo || under.Paused || under.Ended || !under.BarHidden || under.Menu != MediaMenuKind.None;
         MediaLayout layout = LayoutOf(under, cw, ch, VolumeOpen(under));
         int part = barVisible ? (int)layout.HitTest(lx, ly) : -1;
+        bool press = input.Action == PointerAction.Down && input.Button == 0;
         if (under.Menu != MediaMenuKind.None && MediaMenuPointer(under, in input, lx, ly, cw, ch, part == (int)MediaPart.Overflow))
         {
+            _mediaTookInput = true;
+            _mediaPress |= press;
             return InputOutcome.None;
         }
 
@@ -538,6 +552,11 @@ public sealed partial class InteractivePage
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             under.PressWasPart = part >= 0 || dismissed;
+            if (part >= 0)
+            {
+                _mediaTookInput = _mediaPress = true;
+            }
+
             if (part >= 0 && under.ControlsEnabled && !(part == (int)MediaPart.Fullscreen && under.FullscreenRefused) || part == (int)MediaPart.Overflow)
             {
                 under.PartPress = part;

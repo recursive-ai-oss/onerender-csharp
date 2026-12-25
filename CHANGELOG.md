@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
+- Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
 - Adding elements to a page costs a few percent less: an element with no transition or animation, and no control, link or other special case, no longer pays for copies of its computed style.
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
@@ -64,6 +66,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A grid or flex container taken from the layout before keeps its gap decorations and its used track sizes.
+- Columns inside a table cell of a collapsed column no longer cut up the content laid out after it.
+- An `input type=image` shows its image, and without one its alt text as wide as the text, not a box of no width.
+- Presses and clicks on the controls of audio and video no longer reach the page.
 - A frame inserted into a page that had none takes pointer input before the page is painted again.
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
 - A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
