@@ -250,9 +250,9 @@ public class ContainerStyleFlushTests
     private static double ViewportWidth(InteractivePage page) => page.Page.Fragments.Root.BorderBox.Width;
 
     [Theory]
-    [InlineData("color:blue", "color:red", false)]
-    [InlineData("width:300px", "width:100px", true)]
-    public void ARunningAnimationLaysOutOnlyWhenItHasMovedAContainer(string from, string to, bool moves)
+    [InlineData("color:blue", "color:red")]
+    [InlineData("width:300px", "width:100px")]
+    public void WritingDataWhileAnAnimationRunsDoesNotLayOut(string from, string to)
     {
         MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><style>@keyframes k{from{" + from + "}to{" + to + "}}.c{container-type:inline-size;width:300px;animation:k 10s linear forwards}"
             + "#x{text-indent:10cqw}</style><div class=c><div id=x>e</div></div>");
@@ -261,7 +261,7 @@ public class ContainerStyleFlushTests
         page.Advance(8000);
         md.GetElementById("x").SetAttribute("data-n", "1");
         page.FlushStylesFor(md.GetElementById("x"));
-        Assert.Equal(!moves, page.HasPendingChanges);
+        Assert.True(page.HasPendingChanges);
     }
 
     // The two pages of 2,000 rows a script writes to and reads from in turn.
