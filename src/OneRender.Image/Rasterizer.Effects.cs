@@ -1083,7 +1083,8 @@ internal sealed partial class Rasterizer
             // The layer, as the user-space rectangle it covers.
             Vector2 u0 = Vector2.Transform(Vector2.Zero, inv), u1 = Vector2.Transform(new Vector2(w, h), inv);
             string doc = SvgFilterDocument(filter, id, png, userToLayer, u0.X, u0.Y, u1.X - u0.X, u1.Y - u0.Y, w, h, bw, bh);
-            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoadOptions);
+            byte[] bytes = Encoding.UTF8.GetBytes(doc);
+            OneImage.Image image = OneImage.Image.Load(bytes, LoadOptionsFor(bytes));
             if (image.Width != w || image.Height != h)
             {
                 image = image.Resize(w, h, OneImage.Fit.Stretch);
