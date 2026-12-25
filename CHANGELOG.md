@@ -31,6 +31,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
 - Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
