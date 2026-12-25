@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new frame of an animated picture is written into the retained list instead of painting the whole page again.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.

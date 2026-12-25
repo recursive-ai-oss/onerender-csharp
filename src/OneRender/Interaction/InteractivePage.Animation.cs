@@ -316,25 +316,35 @@ public sealed partial class InteractivePage
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
+        // An animated image that moved on is written into the list first; what else changed is patched as usual.
+        bool framesStand = !_imagePaint || (same && painter.TrySwapImageFrames(list, framed.Images));
+        bool swapped = _imagePaint && framesStand;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
-        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint && !imagesMoved)
+        if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
             if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
             {
-                // Only a caret and highlight rectangle were rewritten: no image moved, so the host has nothing new to hear.
+                // Only a caret and highlight rectangle were rewritten, and perhaps frames: the host hears of frames, as which of them it draws decides what plays.
                 MediaAfterPaint(list);
+                if (swapped)
+                {
+                    _imagePaint = false;
+                    ReportImageVisibility(painter, list);
+                }
+
                 return list.Current.Count;
             }
 
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            list.Current.ImagesRewritten = false;
+            list.Current.ImagesRewritten = swapped;
             if ((painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                     || painter.TryRepaintUnit(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan))
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
+                _imagePaint = false;
                 MediaAfterPaint(list);
                 if (list.Current.ImagesRewritten || _patchCount != 0)
                 {
