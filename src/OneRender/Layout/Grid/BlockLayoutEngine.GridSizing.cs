@@ -1866,6 +1866,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true, gutterInPadding: true);
+            if (v.BoxSizing != BoxSizingKind.BorderBox && !isSubgridInline && GutterWidth(it.Box, in v) is var gutter and > 0)
+            {
+                // CSS Overflow 3 section 3.2: a scrollbar comes out of a given width, and `ph` holds it.
+                cwv = DropGutter(v.Width, cwv, gutter);
+                maxW = DropGutter(v.MaxWidth, maxW, gutter);
+                minW = DropGutter(v.MinWidth, minW, gutter);
+            }
             _calcSizeAuto = double.NaN;
             if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
             {
@@ -2108,7 +2115,10 @@ public sealed partial class BlockLayoutEngine
         _absMl = ml;
         _absMr = mr;
         _absH = double.NaN;
+        // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
+        _trialNesting++;
         Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
+        _trialNesting--;
         _absForce = false;
         if (f.IsNull)
         {
