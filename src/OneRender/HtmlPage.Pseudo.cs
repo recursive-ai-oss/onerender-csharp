@@ -31,7 +31,7 @@ public sealed partial class HtmlPage
             }
 
             Stylesheet sheet = info.Sheet;
-            _sheetsReachBack |= (sheet.Mentions(":has(") || sheet.Mentions(":nth-")) && PseudoRulesReachBack(sheet);
+            _sheetsReachBack |= (sheet.Mentions(":has(") || sheet.Mentions(":nth-")) && ReachesBack(sheet);
             foreach (string name in s_builtWithBoxes)
             {
                 _rulesBuiltWithBoxes |= sheet.Mentions(name);
@@ -44,6 +44,25 @@ public sealed partial class HtmlPage
         }
 
         _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules;
+    }
+
+    // A parsed sheet does not change, and the rules are read at every edit: each sheet is walked once.
+    private Dictionary<Stylesheet, bool>? _reachBack;
+
+    private bool ReachesBack(Stylesheet sheet)
+    {
+        _reachBack ??= [];
+        if (!_reachBack.TryGetValue(sheet, out bool reaches))
+        {
+            if (_reachBack.Count >= 256)
+            {
+                _reachBack.Clear();
+            }
+
+            _reachBack[sheet] = reaches = PseudoRulesReachBack(sheet);
+        }
+
+        return reaches;
     }
 
     // Whether a rule for a pseudo-element selects through :has() or :nth-child(… of …), in its own selector or in one around it: then a state
