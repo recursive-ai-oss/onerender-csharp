@@ -5,6 +5,7 @@ using OneRender.Painting;
 using OneRender.TestSupport;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -160,6 +161,38 @@ public class FormStateStyleTests
         Assert.False(p.IsIndeterminate(Ix.Id(p, "c1")));
         Assert.True(p.IsChecked(Ix.Id(p, "c1")));
         AssertEqualsFresh(p, none, "click on an indeterminate box");
+    }
+
+    // The live styles of one edit are carried to the next: what they keep for ::before must follow the checked box and the edits.
+    [Fact]
+    public void GeneratedTextFollowsFormStateAcrossEdits()
+    {
+        const string Rules = "<style>p::before{content:'off '}input:checked ~ p::before{content:'on '}.loud p::before{content:'loud '}.loud input:checked ~ p::before{content:'both '}</style>";
+        static string Markup(string cls, bool ticked, string more) => "<div id=d class='" + cls + "'><input id=c type=checkbox" + (ticked ? " checked" : string.Empty) + "><p>one</p>" + more + "</div>";
+        static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400 };
+        MutableDocument doc = MutableDocument.Parse(Rules + Markup(string.Empty, false, string.Empty));
+        InteractivePage p = InteractivePage.Create(doc, Options());
+        p.SetChecked(p.NodeOf(doc.GetElementById("c")), true);
+        string more = string.Empty, cls = string.Empty;
+        for (int step = 0; step < 6; step++)
+        {
+            if (step % 2 == 0)
+            {
+                cls = cls.Length == 0 ? "loud" : string.Empty;
+                doc.GetElementById("d").SetAttribute("class", cls);
+            }
+            else
+            {
+                more += "<p>two</p>";
+                MutableNode added = doc.CreateElement("p");
+                added.AppendChild(doc.CreateTextNode("two"));
+                doc.GetElementById("d").AppendChild(added);
+            }
+
+            p.Flush();
+            InteractivePage fresh = InteractivePage.Create(MutableDocument.Parse(Rules + Markup(cls, true, more)), Options());
+            Assert.Equal(Describe(fresh), Describe(p));
+        }
     }
 
     [Fact]
