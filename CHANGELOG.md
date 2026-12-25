@@ -53,7 +53,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
 - A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.
+- Text is no longer extremely slow to lay out while a web font it names is still loading.
+- A `position: fixed` box inside a stacking context that is clipped (a scrolling fixed panel, say) no longer covers boxes of that context with a higher z-index, or later at the same one, in painting and in hit tests.
 - Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
+- Content in a vertical writing mode was turned a second time when a layout reused it: after an edit, and on any page with a viewport scroll bar. Boxes, painting and the values `getComputedStyle` and size reads report came out with their axes swapped.
 - Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
 - Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.

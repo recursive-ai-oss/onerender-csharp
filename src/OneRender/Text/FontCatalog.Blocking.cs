@@ -8,6 +8,7 @@ public sealed partial class FontCatalog
 
     private readonly List<FaceEntry> _blocked = [];
     private readonly List<FontWait> _waits = [];
+    private readonly List<FaceEntry> _found = [];
     private readonly Dictionary<string, string> _hiddenSvg = new(StringComparer.Ordinal);
 
     // Set for the collection of a page that is shown and can be told that a period ended. Documents (PDF, images) never leave text out.
@@ -80,24 +81,25 @@ public sealed partial class FontCatalog
     // holds it (CSS Fonts 4 section 5.3). Null when there are none.
     internal FontWait? WaitFor(ResolvedFontList list, int codePoint, FaceEntry chosen)
     {
-        List<FaceEntry>? found = null;
+        List<FaceEntry> found = _found;
+        found.Clear();
         foreach (FontSlot slot in list.Slots)
         {
             foreach (FaceEntry e in slot.Group)
             {
                 if (ReferenceEquals(e, chosen))
                 {
-                    return found is null ? null : Intern(found);
+                    return found.Count == 0 ? null : Intern(found);
                 }
 
                 if (e.Held && e.InRange(codePoint))
                 {
-                    (found ??= []).Add(e);
+                    found.Add(e);
                 }
             }
         }
 
-        return found is null ? null : Intern(found);
+        return found.Count == 0 ? null : Intern(found);
     }
 
     private FontWait Intern(List<FaceEntry> faces)
