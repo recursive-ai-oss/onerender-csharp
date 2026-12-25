@@ -1,3 +1,4 @@
+using System.Linq;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Style;
@@ -197,6 +198,13 @@ internal sealed class OneHtmlSource : DeclarationSource
     // element holding its text, CSS Pseudo-Elements 4 section 2.2): inherited properties it does not declare itself take the parent's value here.
     private bool _inheritUndeclared;
 
+    // Everything read for each element, by number: a lookup by name at every read is measurable while a page is styled.
+    private static readonly CascadeProperty[] Longhands = [.. Enumerable.Range(0, Properties.Count).Select(i => new CascadeProperty(Properties.NameOf((PropertyId)i)))];
+    private static readonly CascadeProperty[] Shorthands = [.. ShorthandFallbacks.Names.Where(n => !ShorthandFallbacks.IsExpandedByCascade(n)).Select(n => new CascadeProperty(n))];
+    private static readonly CascadeProperty LegacyUserSelect = new("-webkit-user-select");
+    private static readonly CascadeProperty WritingMode = new("writing-mode");
+    private static readonly CascadeProperty Direction = new("direction");
+
     public void Reset(ComputedStyle? style, bool inheritUndeclared = false)
     {
         _style = style;
@@ -216,14 +224,9 @@ internal sealed class OneHtmlSource : DeclarationSource
         ApplyLogicalCornerShapes(style);
 
         // The cascade keeps these shorthands whole; expand the ones that were declared so the longhands can be computed.
-        foreach (string shorthand in ShorthandFallbacks.Names)
+        foreach (CascadeProperty property in Shorthands)
         {
-            if (ShorthandFallbacks.IsExpandedByCascade(shorthand))
-            {
-                continue;
-            }
-
-            StyleValue? sv = style.GetValue(shorthand);
+            StyleValue? sv = property.ValueIn(style);
             if (sv is null || sv.IsInitial || sv.Tokens.IsEmpty)
             {
                 continue;
@@ -235,7 +238,7 @@ internal sealed class OneHtmlSource : DeclarationSource
             }
 
             _scratch.Clear();
-            if (!ShorthandFallbacks.Expand(shorthand, sv.Tokens, _scratch))
+            if (!ShorthandFallbacks.Expand(property.Name, sv.Tokens, _scratch))
             {
                 continue;
             }
@@ -250,7 +253,7 @@ internal sealed class OneHtmlSource : DeclarationSource
             {
                 // The cascade ranks a shorthand and its longhands as unrelated properties, so which of the two came later is decided here
                 // (CSS Cascade 4 section 6: the later declaration of equal rank wins, and a shorthand sets every longhand it names).
-                StyleValue? longhand = style.GetValue(Properties.NameOf(id));
+                StyleValue? longhand = Longhands[(int)id].ValueIn(style);
                 int later = Later(sv.Source, Properties.NameOf(id));
                 if (later > 0)
                 {
@@ -333,8 +336,8 @@ internal sealed class OneHtmlSource : DeclarationSource
     // longhands they stand for are filled in here, from the element's own writing mode and direction.
     private void ApplyLogicalCornerShapes(ComputedStyle style)
     {
-        string wm = style.GetValue("writing-mode")?.Text ?? "horizontal-tb";
-        bool rtl = string.Equals(style.GetValue("direction")?.Text, "rtl", StringComparison.OrdinalIgnoreCase);
+        string wm = WritingMode.ValueIn(style)?.Text ?? "horizontal-tb";
+        bool rtl = string.Equals(Direction.ValueIn(style)?.Text, "rtl", StringComparison.OrdinalIgnoreCase);
         for (int k = 0; k < LogicalCorners.Length; k++)
         {
             StyleValue? sv = style.GetValue(LogicalCorners[k]);
@@ -436,7 +439,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         // CSS Cascade 5 section 6.4: a logical and a physical declaration of the same property compete by order. Within one rule or style
         // attribute the later declaration wins; across rules the physical one keeps the place it has always had.
-        StyleValue? physical = style.GetValue(Properties.NameOf(id));
+        StyleValue? physical = Longhands[(int)id].ValueIn(style);
         if (physical is not null && !physical.IsInitial && !physical.IsInherited && !physical.Tokens.IsEmpty
             && physical.Source is { } ps && source.Source is { } ls && ps.Kind == ls.Kind && ps.Owner.Equals(ls.Owner) && ps.Rule.Equals(ls.Rule)
             && ls.Declaration.Range.Start > ps.Declaration.Range.Start)
@@ -469,41 +472,42 @@ internal sealed class OneHtmlSource : DeclarationSource
     // CSS Compatibility section 3: -webkit-user-select is an alias of user-select, so the two compete as one property. OneHtml's cascade keeps them
     // apart, so the declaration that wins is chosen here: importance, then origin, then the later declaration of one rule or style attribute;
     // across different rules the standard spelling keeps the place it has always had.
-    private string DeclaredName(PropertyId id)
+    private CascadeProperty Declared(PropertyId id)
     {
+        CascadeProperty own = Longhands[(int)id];
         if (id != PropertyId.UserSelect || _style is null)
         {
-            return Properties.NameOf(id);
+            return own;
         }
 
-        RecursiveAI.OneHtml.Css.DeclarationSource? standard = _style.GetValue("user-select")?.Source;
-        RecursiveAI.OneHtml.Css.DeclarationSource? legacy = _style.GetValue("-webkit-user-select")?.Source;
+        RecursiveAI.OneHtml.Css.DeclarationSource? standard = own.ValueIn(_style)?.Source;
+        RecursiveAI.OneHtml.Css.DeclarationSource? legacy = LegacyUserSelect.ValueIn(_style)?.Source;
         if (legacy is null)
         {
-            return "user-select";
+            return own;
         }
 
         if (standard is null)
         {
-            return "-webkit-user-select";
+            return LegacyUserSelect;
         }
 
         if (standard.IsImportant != legacy.IsImportant)
         {
-            return standard.IsImportant ? "user-select" : "-webkit-user-select";
+            return standard.IsImportant ? own : LegacyUserSelect;
         }
 
         if (standard.Origin != legacy.Origin)
         {
-            return standard.Origin > legacy.Origin ? "user-select" : "-webkit-user-select";
+            return standard.Origin > legacy.Origin ? own : LegacyUserSelect;
         }
 
         if (standard.Kind == legacy.Kind && standard.Owner.Equals(legacy.Owner) && standard.Rule.Equals(legacy.Rule) && legacy.Declaration.Range.Start > standard.Declaration.Range.Start)
         {
-            return "-webkit-user-select";
+            return LegacyUserSelect;
         }
 
-        return "user-select";
+        return own;
     }
 
     public override string? SheetUrl(PropertyId id)
@@ -513,8 +517,7 @@ internal sealed class OneHtmlSource : DeclarationSource
             return null;
         }
 
-        string name = DeclaredName(id);
-        StyleValue? sv = _style.GetValue(name);
+        StyleValue? sv = Declared(id).ValueIn(_style);
         if ((sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty) && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
         {
             return _urlOverride[(int)id]; // the longhand came from an expanded shorthand: that declaration's sheet
@@ -523,7 +526,7 @@ internal sealed class OneHtmlSource : DeclarationSource
         return sv?.Source?.SheetUrl;
     }
 
-    public override SpecifiedValue GetSpecified(PropertyId id) => _style is null ? default : _style.GetSpecified(DeclaredName(id));
+    public override SpecifiedValue GetSpecified(PropertyId id) => _style is null ? default : Declared(id).SpecifiedIn(_style);
 
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
     {
@@ -533,13 +536,13 @@ internal sealed class OneHtmlSource : DeclarationSource
             return GetHostScope(out value);
         }
 
-        string name = DeclaredName(id);
-        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
+        CascadeProperty property = Declared(id);
+        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !property.IsDeclaredIn(_style) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
         {
             return ValueOrigin.Unset;
         }
 
-        StyleValue? sv = _style?.GetValue(name);
+        StyleValue? sv = _style is null ? null : property.ValueIn(_style);
         bool declared = sv is not null && !sv.IsInitial && !sv.IsInherited && !sv.Tokens.IsEmpty && !_logicalWins[(int)id];
         if (!declared && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
         {
@@ -560,7 +563,7 @@ internal sealed class OneHtmlSource : DeclarationSource
         if (id is PropertyId.LineHeight or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent or PropertyId.TabSize
                 or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.TextAlign
                 or PropertyId.BorderSpacing or PropertyId.TextShadow or PropertyId.TextUnderlineOffset or PropertyId.TextEmphasisStyle
-            && _style is not null && !_style.IsDeclared(name))
+            && _style is not null && !property.IsDeclaredIn(_style))
         {
             // The cascade hands a descendant the ancestor's specified text. Values with relative lengths (em, a line-height percentage)
             // inherit as the ancestor's computed value (CSS Values 4 §7.1), not as text to resolve against the descendant's own font.
@@ -571,7 +574,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         if (sv.IsInitial || sv.Tokens.IsEmpty)
         {
-            if (_style is not null && Properties.IsInherited(id) && !_style.IsDeclared(name))
+            if (_style is not null && Properties.IsInherited(id) && !property.IsDeclaredIn(_style))
             {
                 // Nothing in the cascade declared this inherited property for the element or an ancestor, but an ancestor may have set it
                 // through a shorthand that was expanded here (white-space, for one): CSS Cascade 4 §7.3 gives such an element its

@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- With OneHtml 1.15, a `var()` value that is invalid once substituted still takes its unset value, but no longer raises an `InvalidValue` diagnostic.
+- A change that moves only custom properties, such as a theme variable set on the root, no longer computes or lays out again the elements that differ in nothing else.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
@@ -29,6 +31,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.

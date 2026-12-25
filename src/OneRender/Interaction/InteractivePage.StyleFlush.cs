@@ -24,6 +24,9 @@ public sealed partial class InteractivePage
         public required IReadOnlyList<int> Restyled;
         public required IReadOnlyList<int>? PseudoMayDiffer;
 
+        // Those of Restyled whose styles differ from the page's in custom properties at most, ascending.
+        public required IReadOnlyList<int> CustomOnly;
+
         // What the latest cascade alone restyled.
         public required RestyleResult Last;
 
@@ -260,10 +263,12 @@ public sealed partial class InteractivePage
         bool full = rs.FullRecompute || (prior?.Full ?? false);
         IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;
         IReadOnlyList<int>? pseudo = rs.PseudoElementsMayDiffer;
+        IReadOnlyList<int> customOnly = full ? [] : rs.CustomPropertiesOnly;
         if (prior is not null && !full)
         {
             var map = new int[from.Document.NodeCount];
             from.MapTo(to, map);
+            customOnly = CustomOnlySince(restyled, customOnly, prior, map);
             restyled = Union(restyled, prior.Restyled, map);
             pseudo = prior.PseudoMayDiffer is null ? pseudo : Union(pseudo ?? [], prior.PseudoMayDiffer, map);
         }
@@ -276,11 +281,39 @@ public sealed partial class InteractivePage
             Full = full,
             Restyled = restyled,
             PseudoMayDiffer = pseudo,
+            CustomOnly = customOnly,
             Last = rs,
             PageSnapshot = _snap!,
             PageView = pageView,
             PageLive = _live,
         };
+    }
+
+    // An element restyled by more than one cascade differs in custom properties only when each cascade that restyled it says so.
+    private static int[] CustomOnlySince(IReadOnlyList<int> now, IReadOnlyList<int> nowCustom, StyleStep earlier, int[] map)
+    {
+        var set = new SortedSet<int>(nowCustom);
+        var others = new HashSet<int>(now);
+        others.ExceptWith(nowCustom);
+        var earlierCustom = new HashSet<int>(earlier.CustomOnly);
+        foreach (int i in earlier.Restyled)
+        {
+            if (i >= map.Length || map[i] < 0)
+            {
+                continue;
+            }
+
+            if (!earlierCustom.Contains(i))
+            {
+                set.Remove(map[i]);
+            }
+            else if (!others.Contains(map[i]))
+            {
+                set.Add(map[i]);
+            }
+        }
+
+        return [.. set];
     }
 
     private static int[] Union(IReadOnlyList<int> now, IReadOnlyList<int> earlier, int[] map)
@@ -438,6 +471,11 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private static readonly CascadeProperty TransitionDuration = new("transition-duration");
+    private static readonly CascadeProperty TransitionDelay = new("transition-delay");
+    private static readonly CascadeProperty AnimationName = new("animation-name");
+    private static readonly CascadeProperty ComputedDisplay = new("display");
+
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
     {
         if (old is null || now is null)
@@ -445,14 +483,14 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if ((HasTime(now.GetComputedValue("transition-duration")) || HasTime(now.GetComputedValue("transition-delay"))) && !old.ValueEquals(now))
+        if ((HasTime(TransitionDuration.ComputedIn(now)) || HasTime(TransitionDelay.ComputedIn(now))) && !old.ValueEquals(now))
         {
             return true;
         }
 
-        string names = now.GetComputedValue("animation-name");
-        return names != "none" && (old.GetComputedValue("animation-name") != names
-            || (old.GetComputedValue("display") == "none") != (now.GetComputedValue("display") == "none"));
+        string names = AnimationName.ComputedIn(now);
+        return names != "none" && (AnimationName.ComputedIn(old) != names
+            || (ComputedDisplay.ComputedIn(old) == "none") != (ComputedDisplay.ComputedIn(now) == "none"));
     }
 
     // A computed list of times: anything but zeros.
