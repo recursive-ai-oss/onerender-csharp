@@ -32,7 +32,7 @@ public static class FontProviders
         var catalog = new FontCatalog(resolver, new PackagedAliases(), systemFonts);
         foreach (FontFaceInfo info in DefaultFonts.Faces)
         {
-            catalog.AddFont(info.ReadAllBytes(), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
+            catalog.AddFont(SharedFonts.Bytes(info), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
         }
 
         AddOptionalPackages(catalog);
@@ -70,7 +70,7 @@ public static class FontProviders
             {
                 if (!string.Equals(lastFile, info.FileName, StringComparison.Ordinal))
                 {
-                    bytes = info.ReadAllBytes();
+                    bytes = SharedFonts.Bytes(info);
                     lastFile = info.FileName;
                 }
 
@@ -104,7 +104,7 @@ public static class FontProviders
 
             if (!present)
             {
-                catalog.AddFont(info.ReadAllBytes(), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
+                catalog.AddFont(SharedFonts.Bytes(info), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
             }
         }
     }

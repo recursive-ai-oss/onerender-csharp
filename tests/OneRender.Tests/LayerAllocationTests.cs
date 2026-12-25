@@ -14,6 +14,8 @@ public class LayerAllocationTests
     [InlineData("opacity:.5")]
     [InlineData("mix-blend-mode:multiply")]
     [InlineData("backdrop-filter:invert(1)")]
+    [InlineData("box-shadow:0 4px 16px black")]
+    [InlineData("filter:blur(3px)")]
     public void ALayerDrawnAgainAllocatesLittle(string style)
     {
         var fonts = FontProviders.CreateDefault();

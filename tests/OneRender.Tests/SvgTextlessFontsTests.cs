@@ -30,4 +30,23 @@ public sealed class SvgTextlessFontsTests
         RgbaImage drawn = HtmlRender.ToImage("<body style='margin:0'>" + Svg, new HtmlRenderOptions { Width = 8, Height = 8 });
         Assert.Equal([255, 0, 0, 255], drawn.Pixels.AsSpan(0, 4).ToArray());
     }
+
+    // The arrow is in none of the three generic families, so it comes from the fallback face registered last.
+    [Theory]
+    [InlineData("sans-serif")]
+    [InlineData("No Such Family")]
+    public void ACharacterTheFamilyLacksComesFromTheFallbackFace(string family)
+    {
+        string svg = "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><text x='4' y='30' font-size='30' font-family='" + family + "'>\u2794</text></svg>";
+        OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(svg), Rasterizer.SvgLoadOptions);
+        byte[] pixels = new byte[40 * 40 * 4];
+        image.CopyPixelsTo(pixels, new OneImage.ImageRect(0, 0, 40, 40));
+        int ink = 0;
+        for (int i = 3; i < pixels.Length; i += 4)
+        {
+            ink += pixels[i] > 0 ? 1 : 0;
+        }
+
+        Assert.True(ink > 100, $"{ink} pixels");
+    }
 }

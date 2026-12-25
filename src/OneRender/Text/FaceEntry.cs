@@ -17,7 +17,8 @@ public interface IFontResourceResolver
     /// <summary>Returns the bytes of a font resource.</summary>
     /// <param name="url">The URL exactly as written in the <c>src</c> descriptor (it may be relative).</param>
     /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null. Resolve <paramref name="url"/> against it.</param>
-    /// <returns>The file contents, or null when the resource does not exist or cannot be read.</returns>
+    /// <returns>The file contents, or null when the resource does not exist or cannot be read. The array is not copied: it is read for as long
+    /// as the font is in use, so do not change it after returning it.</returns>
     byte[]? LoadFont(string url, string? baseUrl);
 
     /// <summary>

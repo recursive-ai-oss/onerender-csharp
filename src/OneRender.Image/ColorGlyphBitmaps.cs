@@ -24,7 +24,7 @@ public static class ColorGlyphBitmaps
         {
             OneImage.Image img = OneImage.Image.Load(png.ToArray());
             byte[] raw = new byte[checked(img.Width * img.Height * 4)];
-            img.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, img.Width, img.Height));
+            img.CopyPixelsTo(raw, new OneImage.ImageRect(0, 0, img.Width, img.Height));
 
             return new RgbaImage(img.Width, img.Height, raw);
         }

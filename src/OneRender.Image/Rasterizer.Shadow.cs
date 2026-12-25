@@ -222,12 +222,12 @@ internal sealed partial class Rasterizer
             layer.Fill(white ? lo : hi, shape, true, IntersectionRule.NonZero, 1f, OneImage.BlendMode.Normal, OneImage.AlphaComposition.Src, false, m);
         }
 
-        // Blurred where it lies, not from a snapshot: a snapshot keeps the layer's tiles until a finalizer runs, so every drawing until then
-        // allocates its tiles afresh. A clip over the whole layer gives the replaced ones back to the pool at once.
-        layer.Clip(RectPaths.Get(0, 0, region.Width, region.Height), image => image.GaussianBlur(sigma, sigma, false), antialias: false);
-        _ct.ThrowIfCancellationRequested();
+        // Blurred from a view, not a snapshot: a snapshot keeps the layer's tiles until a finalizer runs, so every drawing until then
+        // allocates its tiles afresh.
+        OneImage.Image blurred = layer.AsImage().GaussianBlur(sigma, sigma, false);
         Rgba32[] px = EffectArrays<Rgba32>.Take(region.Width * region.Height);
-        layer.CopyTo<Rgba32>(px, new OneImage.ImageRect(0, 0, region.Width, region.Height), _ct);
+        blurred.CopyPixelsTo<Rgba32>(px, new OneImage.ImageRect(0, 0, region.Width, region.Height), 0, _ct);
+        blurred.ReleaseDecodedPixels();
         byte[] mask = EffectArrays<byte>.Take(px.Length);
         for (int i = 0; i < px.Length; i++)
         {

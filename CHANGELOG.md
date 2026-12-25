@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
+- The packaged fonts are held in memory once for both page text and SVG text, not once for each: with SVG text in use a process holds about 16 MB less with the default fonts, and about 63 MB less with the CJK and emoji packages.
+- A strip of a text page drawn again allocates about a third of what it did.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.

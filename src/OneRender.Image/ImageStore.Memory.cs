@@ -569,7 +569,7 @@ public sealed partial class ImageStore
         byte[] raw = Rent(checked(width * height * 4));
         if (!banded || (long)width * height < BandedPixels)
         {
-            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new ImageRect(0, 0, width, height), 0, cancellationToken);
+            image.CopyPixelsTo(raw, new ImageRect(0, 0, width, height), 0, cancellationToken);
         }
         else
         {
@@ -578,7 +578,7 @@ public sealed partial class ImageStore
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int n = Math.Min(rows, height - y);
-                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw.AsSpan(y * width * 4, width * n * 4)), new ImageRect(0, y, width, n), false, 0, cancellationToken);
+                image.CopyPixelsTo(raw.AsSpan(y * width * 4, width * n * 4), new ImageRect(0, y, width, n), false, 0, cancellationToken);
             }
         }
 
