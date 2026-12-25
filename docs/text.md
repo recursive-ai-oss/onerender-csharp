@@ -43,7 +43,7 @@ Providers, catalogs and shapers are single-thread objects. The happy path is `On
   reported as flags on `ResolvedFace` for paint; the text service never alters glyph outlines or advances.
 - `local()` consults only the host's `ISystemFontProvider` (off by default); it never sees the registered faces.
 - Installed faces may sit in a font collection (`.ttc`/`.otc`): `SystemFontFace.FaceIndex` selects the face, and the same index applies when `local()` finds the face. The size and table limits are the ones a single font gets. Collections stay invalid as `url()` web fonts.
-- Fallback for a character no listed family covers asks `ISystemFontProvider.FindFallback(codePoint, language)` with the request's language tag (null when none). The default implementation calls the one-argument method. The "no face" memo is keyed by (code point, language).
+- Fallback for a character no listed family covers asks `ISystemFontProvider.FindFallback(codePoint, language, weight, style)` with the request's language tag (null when none), weight and style. Its default calls the two-argument method, whose default calls the one-argument one. The face gets synthetic bold or italic and variation axis values as a listed face would, unless it is a colour font. The "no face" memo is keyed by (code point, language, weight, style).
 - A generic keyword or well-known name maps through `IFontFamilyAliases` to a target family; the target is looked up as an `@font-face` family, then a registered family, then an installed family.
 - Computed-value conversion (`TextFontProvider.GetRequest`): a `font-size` of 0 or less becomes 0.001 px, weight is clamped to
   1–1000. The request cache holds 4096 distinct font property sets and is cleared when full.
