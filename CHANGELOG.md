@@ -12,6 +12,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
 - A restyle of the whole page no longer gives the alt text of a broken image the style of the image, which built the image again each time.
 - A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
+- After an edit, a rule that starts or stops to apply to the placeholder, a slider part, a progress or meter part, a file button, a colour swatch or the content of a `details` element shows, although nothing else about the element changed.
 - A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
 - A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
@@ -60,6 +61,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
 - Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.
 - The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
 - A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.

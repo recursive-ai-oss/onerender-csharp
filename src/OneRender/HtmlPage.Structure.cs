@@ -698,6 +698,11 @@ public sealed partial class HtmlPage
             }
         }
 
+        if (pseudoMayDiffer is { Count: > 0 } && !fullRestyle)
+        {
+            UpdateParts(st, styles, oldView, oldToNew, pseudoMayDiffer, ref stalePseudo);
+        }
+
         foreach ((Node element, int styled) in fields ?? [])
         {
             // An element built again above already shows it, and its old slot is free.
