@@ -5,13 +5,24 @@ namespace OneRender.Interaction;
 
 public sealed partial class InteractivePage
 {
+    /// <summary>
+    /// How many times the page was built again as a whole after it was made: by a flush (see <see cref="MutationRebuildCount"/>), by a state,
+    /// control, media, container, viewport or environment change.
+    /// </summary>
+    public int PageRebuildCount { get; private set; }
+
+    /// <summary>Why the page was last built again as a whole, or null while it never was. Unlike <see cref="LastMutationRebuildReason"/> it is kept by later changes taken in place. The text is for diagnostics and may change.</summary>
+    public string? LastPageRebuildReason { get; private set; }
+
     /// <summary>How often the cascade was given new container sizes after the page was made (the builds' own passes not counted).</summary>
     internal int ContainerRestyleCount { get; private set; }
 
     // Builds the page again from `styles`. A build that found other container sizes than those styles hold moved the cascade on, and later
     // restyles start from the cascade the new page shows.
-    private HtmlPage Rebuilt(HtmlPage old, DocumentStyles styles, CancellationToken ct)
+    private HtmlPage Rebuilt(HtmlPage old, DocumentStyles styles, string reason, CancellationToken ct)
     {
+        PageRebuildCount++;
+        LastPageRebuildReason = reason;
         HtmlPage next = old.Rebuild(styles, ct, _motionNow);
         if (next.ContainerStyles is { } sized)
         {
@@ -33,7 +44,7 @@ public sealed partial class InteractivePage
         if (_page.HasColumnMarkerHosts && _page.SyncColumnMarkers())
         {
             HtmlPage previous = _page;
-            _page = Rebuilt(previous, CurrentView(), ct);
+            _page = Rebuilt(previous, CurrentView(), "column scroll markers", ct);
             _page.Scroll.Remap(previous.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
@@ -61,12 +72,12 @@ public sealed partial class InteractivePage
             _viewStale = false;
             if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
                 continue;
             }
 
             HtmlPage before = _page;
-            _page = Rebuilt(before, styles, ct);
+            _page = Rebuilt(before, styles, "container sizes", ct);
             _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);

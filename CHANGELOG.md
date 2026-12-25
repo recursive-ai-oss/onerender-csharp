@@ -8,6 +8,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A new frame of an animated picture is written into the retained list instead of painting the whole page again.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
+- Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
+- A color change on a cell, row, column or row group of a table with collapsed borders lays the table out again, so borders that take their color from it no longer keep the old one.
+- With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.
+- A style change no longer compares every property of an element with `transition: all` when nothing but a running transition differs, and elements whose styles stayed the same cost no allocation.
+- Reading a size or position after a change costs much less on large pages: the element and its ancestors are read, not the whole tree. The hit tester walks the tree and builds its index when a hit test asks.
+- A change inside an element with a `::first-letter` or `::first-line` rule that scrolls, hides its overflow or holds a form control builds that element again, not the page.
+- A style sheet that adds, changes or removes an `@property` rule no longer builds the page again, and a page with `@property` rules is styled once, not twice, when it loads.
+- A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
+- A script change after elements had been built again alone could leave a box at its old size, or make painting throw.
+- A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
+- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
+- A video or audio element whose size or controls change is built again alone, not the page.
+- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
@@ -16,7 +29,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A style sheet added, changed or removed no longer builds the page again because generated content or a list marker mixes pictures with text, or because a select or file input has rules for its parts: those elements alone are built again.
 - Adding or removing a child or a legend of a `fieldset` builds that fieldset again, not the page.
 - A change of a `rel` attribute, as a preloaded style sheet switched on with `this.rel='stylesheet'`, no longer builds the page again.
-- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
 - A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
@@ -31,6 +43,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
+- Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
+- COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
+- The non-breaking hyphen (U+2011) in a font that lacks it is drawn as that font's hyphen, not as a wide gap. No line breaks at it, and copied and extracted text keep U+2011.
+- A no-break space or figure space in a font that lacks it keeps the text in that font and is as wide as in Chrome (the space, and the digit zero), not as in a fallback font.
+- Descendants of an animated or transitioning element keep inheriting its values when they are styled again. A descendant that starts an animation of its own, on hover for instance, no longer goes back to the plain value (a button under a panel that an animation had made visible stopped being painted and clickable), one with a `transition` inherits an ancestor's animation, `inherit` follows properties such as an animated `opacity`, a cancelled animation leaves no value behind, and unregistered custom properties that an animation drives read as inherited.
+- An element shown or hidden by an ancestor's class and moved before the same flush gets or loses its boxes; it kept the old ones, so a shown element stayed invisible.
+- A flush that moves an element above its own ancestor no longer throws.
+- `keyCode` follows the keyboard layout for letters, digits and unshifted punctuation (the key labelled Z on a German keyboard gives 90), reports 229 during composition, and gives the number pad and F13 to F24 their own values.
+- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
+- Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
@@ -75,6 +98,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
+- `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.

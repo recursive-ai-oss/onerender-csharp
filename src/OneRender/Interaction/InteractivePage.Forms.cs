@@ -501,7 +501,7 @@ public sealed partial class InteractivePage
         _motionNow = Math.Max(_motionNow, _lastTime);
         if (rebuild || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct, _motionNow, CheckboxRoots(count, applied)))
         {
-            _page = Rebuilt(_page, CurrentView(), ct);
+            _page = Rebuilt(_page, CurrentView(), "control state", ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -509,7 +509,7 @@ public sealed partial class InteractivePage
         {
             if (_page.LastRestyleRelaid)
             {
-                _hits.RebuildForQueries();
+                _hits.Invalidate();
             }
             else
             {
@@ -1323,11 +1323,11 @@ public sealed partial class InteractivePage
         return next >= 0 ? next : NextEnabledOption(select, target, -step);
     }
 
-    private InputOutcome Rebuild(CancellationToken ct)
+    private InputOutcome Rebuild(CancellationToken ct, [System.Runtime.CompilerServices.CallerMemberName] string reason = "")
     {
         FeedTemporalValues();
         _motionNow = Math.Max(_motionNow, _lastTime);
-        _page = Rebuilt(_page, CurrentView(), ct);
+        _page = Rebuilt(_page, CurrentView(), reason, ct);
         if (!_focused.IsNull)
         {
             // The rebuilt page's tree starts without the focus marks; put them back for readers of the tree's states.
@@ -1707,7 +1707,7 @@ public sealed partial class InteractivePage
 
     // Keys on a focused select (HTML §4.10.7, and what Chrome does): arrows change the choice of a closed drop-down, Space and Alt+Down
     // open it; in the open list arrows move the highlight, Enter and Space choose it and Escape closes the list.
-    private bool TrySelectKey(string key, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
+    private bool TrySelectKey(string key, string shortcutKey, KeyModifiers mods, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
         Node select = _focused;
@@ -1721,7 +1721,7 @@ public sealed partial class InteractivePage
         bool command = (mods & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (command || (mods & KeyModifiers.Alt) != 0 && !alt)
         {
-            if (command && key is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
+            if (command && shortcutKey is "a" or "A" && FocusRules.HasAttribute(select, "multiple"))
             {
                 outcome = RangeSelect(select, 0, OptionCount(select) - 1, false, ct);
                 return true;

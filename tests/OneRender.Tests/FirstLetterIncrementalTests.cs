@@ -135,6 +135,51 @@ public class FirstLetterIncrementalTests
     }
 
     [Fact]
+    public void AFirstLetterBlockThatScrollsOrHoldsAControlIsBuiltAgainAloneAndKeepsItsState()
+    {
+        const string Body = "<style>.box::first-letter{font-size:200%}.box{width:150px;height:36px;overflow:hidden}"
+            + "#tall{overflow:auto}.gone{display:none}</style><div id=tall class=box><p id=words>one two three four five six seven eight nine ten, and then on until the box has far more to show than fits it at once</p></div>"
+            + "<div id=form class=box><span id=label>name</span><input id=in><textarea id=area></textarea></div><span id=cut class=box>cut</span><p id=after>after</p>";
+        var md = MutableDocument.Parse(MutableHead + Body);
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.ScrollTo(Find(md, "tall"), new ScrollToOptions { Top = 25 });
+        p.Focus(p.NodeOf(Find(md, "in")));
+        p.InsertText("typed");
+        var random = new Random(7);
+        string[] ids = ["words", "label", "cut", "after"];
+        for (int step = 0; step < 30; step++)
+        {
+            MutableNode target = Find(md, ids[random.Next(ids.Length)]);
+            if (random.Next(2) == 0)
+            {
+                target.SetTextContent("words " + step + " that wrap onto a second line and a third one too, then a fourth, a fifth and a sixth one");
+            }
+            else
+            {
+                target.SetAttribute("class", target.GetAttribute("class") == "big" ? "red" : "big");
+            }
+
+            p.Flush();
+            Assert.Equal(25, p.Layout.ScrollTop(p.NodeOf(Find(md, "tall"))));
+            Assert.Equal(Find(md, "in"), p.MutableNodeOf(p.FocusedElement));
+            AssertSameAsFresh(p, md, "step " + step, settle: page =>
+            {
+                page.ScrollTo(Ix.Id(page, "tall"), new ScrollToOptions { Top = 25 });
+                page.Focus(Ix.Id(page, "in"));
+                if (page.GetValue(Ix.Id(page, "in")) != "typed")
+                {
+                    page.InsertText("typed");
+                }
+
+                page.ScrollTo(Ix.Id(page, "form"), new ScrollToOptions { Top = 0 });
+                page.Page.Scroll.SetViewportOffset(0, 0);
+            });
+        }
+
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
+    [Fact]
     public void AStyleSheetAddedToAFirstLetterPageIsFollowedInPlace()
     {
         (InteractivePage p, MutableDocument md) = LoadMutable();

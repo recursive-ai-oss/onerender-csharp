@@ -41,7 +41,6 @@ public sealed partial class InteractivePage
             return;
         }
 
-        _hits.EnsureBuilt();
         FragmentTree tree = _page.Fragments;
         if (tree.Count == 0)
         {
@@ -111,13 +110,14 @@ public sealed partial class InteractivePage
 
         for (int f = 0; f < tree.Count; f++)
         {
-            if (!_hits.IsSnapContainer(f))
+            if (tree.IsDead(f))
             {
                 continue;
             }
 
+            // The style is asked first: the hit tester would read the chain of every fragment.
             Box box = tree.Make(f).Box;
-            if (box.IsNull || box.Node.IsNull)
+            if (box.IsNull || box.Values.ScrollSnapType == ScrollSnapAxis.None || !_hits.IsSnapContainer(f) || box.Node.IsNull)
             {
                 continue;
             }
@@ -479,7 +479,6 @@ public sealed partial class InteractivePage
     {
         int count = _anchorCount;
         _anchorCount = 0;
-        _hits.EnsureBuilt();
         FragmentTree tree = _page.Fragments;
         for (int i = 0; i < count; i++)
         {
@@ -539,7 +538,6 @@ public sealed partial class InteractivePage
     // nearest snap position, unless a smooth scroll is moving it.
     private void ResnapAll(int count)
     {
-        _hits.EnsureBuilt();
         FragmentTree tree = _page.Fragments;
         if (tree.Count == 0)
         {
@@ -567,7 +565,9 @@ public sealed partial class InteractivePage
 
         for (int f = 0; f < tree.Count; f++)
         {
-            if (_hits.IsSnapContainer(f) && !HasSnapRecord(count, false, tree.Make(f).Box.Node))
+            // The style is asked first: the hit tester would read the chain of every fragment.
+            Fragment candidate = tree.Make(f);
+            if (!tree.IsDead(f) && !candidate.Box.IsNull && candidate.Box.Values.ScrollSnapType != ScrollSnapAxis.None && _hits.IsSnapContainer(f) && !HasSnapRecord(count, false, tree.Make(f).Box.Node))
             {
                 ResnapNearest(false, f);
             }

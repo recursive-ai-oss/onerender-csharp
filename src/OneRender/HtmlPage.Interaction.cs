@@ -128,9 +128,15 @@ public sealed partial class HtmlPage
         List<int>? stale = null;
         if (comparePseudo)
         {
-            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
+            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, changed, ref stale);
         }
-        else if (containerPass || numbered)
+        else if (containerPass && _containerRulesReachGenerated)
+        {
+            // A query can bring or take a ::before, ::after or ::marker box of an element whose own style it leaves alone: what is in the resized containers is asked.
+            ComparePseudoBoxesAfterStateChange(st, styles, ChangedContainers.ToArray(), changed, ref stale);
+        }
+
+        if (!comparePseudo && (containerPass || numbered))
         {
             // A custom property or a list property that changed can reach a pseudo-element's content without any rule for it changing.
             foreach (int index in changed)

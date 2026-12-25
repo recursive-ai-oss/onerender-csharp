@@ -243,7 +243,9 @@ public sealed partial class BoxTree
             _hazard = new byte[size];
         }
 
-        Array.Clear(_dirty, 0, _count);
+        // The whole array: a build of fewer boxes must not leave a mark behind at an index a later patch hands out again, where it would
+        // stop the walk that marks that box's ancestors.
+        Array.Clear(_dirty);
         _dirtyCount = 0;
         ComputeHazards();
     }

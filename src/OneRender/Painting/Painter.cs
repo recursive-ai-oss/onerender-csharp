@@ -346,6 +346,7 @@ public sealed partial class Painter
         _list = list;
         _boxes = fragments.Boxes;
         _lastTree = fragments;
+        ShareSystemFonts(list, options.Fonts, options.Images);
         bool remapped = list.RemapClashes;
         list.RemapClashes = true;
         try

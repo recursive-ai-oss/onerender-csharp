@@ -192,6 +192,39 @@ public sealed partial class BlockLayoutEngine
     // Grid items whose rows are fixed lengths: the length their percentage heights resolve against (Grid 2 §6.2), NaN elsewhere.
     private double[] _gridRowLength = [];
 
+    // Makes room for added boxes and keeps what was measured: a new box has nothing yet.
+    private void GrowIntrinsicCache(int boxCount)
+    {
+        int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
+        if (_minContent.Length < boxCount)
+        {
+            Grow(ref _minContent, size);
+            Grow(ref _maxContent, size);
+            Grow(ref _textMin, size);
+            Grow(ref _textMax, size);
+            if (_minInner.Length > 0)
+            {
+                Grow(ref _minInner, size);
+                Grow(ref _maxInner, size);
+            }
+        }
+
+        if (_gridRowLength.Length < boxCount)
+        {
+            Grow(ref _gridRowLength, _minContent.Length);
+        }
+
+        static void Grow(ref double[] values, int length)
+        {
+            if (values.Length < length)
+            {
+                int had = values.Length;
+                Array.Resize(ref values, length);
+                Array.Fill(values, double.NaN, had, length - had);
+            }
+        }
+    }
+
     private void PrepareIntrinsicCache(int boxCount)
     {
         if (_minContent.Length < boxCount)

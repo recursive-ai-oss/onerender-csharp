@@ -152,7 +152,7 @@ public sealed partial class InteractivePage
             {
                 updater.InvalidateBoxes();
                 updater.UpdateBoxesAndLayout(ct);
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
@@ -168,7 +168,7 @@ public sealed partial class InteractivePage
         page.Boxes.Build(ct);
         ILayoutEngine engine = _options.Layout ?? new BlockLayoutEngine();
         engine.Layout(page.Boxes, new LayoutInput(_options.ViewportWidth, _options.ViewportHeight, _options.Fonts) { Scrollbars = _options.EffectiveScrollbars }, page.Fragments, ct);
-        _hits.Rebuild();
+        _hits.Invalidate();
         _generation++;
     }
 

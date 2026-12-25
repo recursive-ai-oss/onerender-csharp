@@ -31,7 +31,7 @@ public sealed partial class HtmlPage
             }
 
             Stylesheet sheet = info.Sheet;
-            _sheetsReachBack |= sheet.Mentions(":has(") || (sheet.Mentions(":nth-") && SelectsNthOf(sheet));
+            _sheetsReachBack |= (sheet.Mentions(":has(") || sheet.Mentions(":nth-")) && ReachesBack(sheet);
             foreach (string name in s_builtWithBoxes)
             {
                 _rulesBuiltWithBoxes |= sheet.Mentions(name);
@@ -46,22 +46,46 @@ public sealed partial class HtmlPage
         _pseudoComparable = styles.HasInteractivePseudoElementRules && !_rulesBuiltWithBoxes && !_selectPartRules && !_lineRules && !_fileButtonRules;
     }
 
-    // Whether a selector counts only the siblings that match another (`:nth-child(2 of :checked)`, Selectors 4 section 14.4.1), so a state
-    // can move what an earlier sibling is. An "of" anywhere after ":nth-" counts, which can only say yes too often.
-    private static bool SelectsNthOf(Stylesheet sheet)
+    // A parsed sheet does not change, and the rules are read at every edit: each sheet is walked once.
+    private Dictionary<Stylesheet, bool>? _reachBack;
+
+    private bool ReachesBack(Stylesheet sheet)
     {
-        var stack = new Stack<CssNode>();
+        _reachBack ??= [];
+        if (!_reachBack.TryGetValue(sheet, out bool reaches))
+        {
+            if (_reachBack.Count >= 256)
+            {
+                _reachBack.Clear();
+            }
+
+            _reachBack[sheet] = reaches = PseudoRulesReachBack(sheet);
+        }
+
+        return reaches;
+    }
+
+    // Whether a rule for a pseudo-element selects through :has() or :nth-child(… of …), in its own selector or in one around it: then a state
+    // change can give or take a ::before, ::after or ::marker anywhere. Such selectors on elements alone reach no further than the cascade says:
+    // it names the elements whose styles they moved.
+    private static bool PseudoRulesReachBack(Stylesheet sheet)
+    {
+        var stack = new Stack<(CssNode Node, bool Reaches, bool Pseudo)>();
         foreach (CssNode rule in sheet.Rules)
         {
-            stack.Push(rule);
+            stack.Push((rule, false, false));
         }
 
         while (stack.Count > 0)
         {
-            CssNode node = stack.Pop();
+            (CssNode node, bool reaches, bool pseudo) = stack.Pop();
             ReadOnlySpan<char> prelude = node.PreludeText;
             int nth = prelude.IndexOf(":nth-", StringComparison.OrdinalIgnoreCase);
-            if (nth >= 0 && prelude[nth..].Contains("of", StringComparison.OrdinalIgnoreCase))
+            reaches |= prelude.Contains(":has(", StringComparison.OrdinalIgnoreCase) || (nth >= 0 && prelude[nth..].Contains("of", StringComparison.OrdinalIgnoreCase));
+            // Selectors 4 section 3.6: ::before and the others that CSS 2 had may be written with one colon.
+            pseudo |= prelude.Contains("::", StringComparison.Ordinal) || prelude.Contains(":before", StringComparison.OrdinalIgnoreCase)
+                || prelude.Contains(":after", StringComparison.OrdinalIgnoreCase) || prelude.Contains(":first-l", StringComparison.OrdinalIgnoreCase);
+            if (reaches && pseudo)
             {
                 return true;
             }
@@ -70,7 +94,7 @@ public sealed partial class HtmlPage
             {
                 foreach (CssNode inner in node.Rules)
                 {
-                    stack.Push(inner);
+                    stack.Push((inner, reaches, pseudo));
                 }
             }
         }
@@ -288,8 +312,9 @@ public sealed partial class HtmlPage
     }
 
     // The elements whose pseudo-element boxes a state change can move: those whose state changed, what is inside them and what follows them
-    // (descendant and sibling combinators). With :has() in a sheet, or with no such list, every element.
-    private void ComparePseudoBoxesAfterStateChange(StyledTree st, StyleSource styles, ReadOnlySpan<int> stateRoots, ref List<int>? stale)
+    // (descendant and sibling combinators), and those whose own styles changed, wherever they are. With a pseudo-element rule that selects
+    // through :has(), or with no list of states, every element.
+    private void ComparePseudoBoxesAfterStateChange(StyledTree st, StyleSource styles, ReadOnlySpan<int> stateRoots, ReadOnlySpan<int> changed, ref List<int>? stale)
     {
         var stack = new Stack<int>();
         var queued = new HashSet<int>();
@@ -325,21 +350,43 @@ public sealed partial class HtmlPage
                 {
                     stack.Push(c);
                 }
-                else if (st.KindOf(c) == (byte)StyledNodeKind.Text && st.SourceIndexOf(c) < 0 && st.Styles[st.StyleOf(node)].Control != ControlKind.None)
+            }
+
+            ComparePseudoBoxesAt(st, styles, node, ref stale);
+        }
+
+        // An element reached through :has() is in none of those places; what is inside it and changed with it is listed itself.
+        if (!stateRoots.IsEmpty && !_sheetsReachBack)
+        {
+            foreach (int source in changed)
+            {
+                StyledNode n = st.FindBySource(source);
+                if (!n.IsNull && !seen.Contains(n.Index))
                 {
-                    st.MarkStyleDirty(c); // a placeholder takes its colour from the control's ::placeholder rules
+                    ComparePseudoBoxesAt(st, styles, n.Index, ref stale);
                 }
             }
+        }
+    }
 
-            if (st.KindOf(node) == (byte)StyledNodeKind.Element && _front is not null && _front.ScrollbarMoved(st, styles, node))
+    private void ComparePseudoBoxesAt(StyledTree st, StyleSource styles, int node, ref List<int>? stale)
+    {
+        for (int c = st.FirstChildOf(node); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.KindOf(c) == (byte)StyledNodeKind.Text && st.SourceIndexOf(c) < 0 && st.Styles[st.StyleOf(node)].Control != ControlKind.None)
             {
-                st.MarkStyleDirty(node);
+                st.MarkStyleDirty(c); // a placeholder takes its colour from the control's ::placeholder rules
             }
+        }
 
-            if (st.KindOf(node) == (byte)StyledNodeKind.Element && st.SourceIndexOf(node) >= 0 && ComparePseudoBoxes(st, styles, node, false) == PseudoChange.Rebuild)
-            {
-                (stale ??= []).Add(node);
-            }
+        if (st.KindOf(node) == (byte)StyledNodeKind.Element && _front is not null && _front.ScrollbarMoved(st, styles, node))
+        {
+            st.MarkStyleDirty(node);
+        }
+
+        if (st.KindOf(node) == (byte)StyledNodeKind.Element && st.SourceIndexOf(node) >= 0 && ComparePseudoBoxes(st, styles, node, false) == PseudoChange.Rebuild)
+        {
+            (stale ??= []).Add(node);
         }
     }
 }

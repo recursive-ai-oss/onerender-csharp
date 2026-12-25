@@ -721,17 +721,18 @@ public sealed partial class InteractivePage
             }
             else
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
 
             LastMutationRebuildReason = null;
         }
         else
         {
+            reason ??= "not applied in place";
             MutationRebuildCount++;
             LastMutationRebuildReason = reason;
             HtmlPage old = _page;
-            _page = Rebuilt(old, source.ToSnapshot(), ct);
+            _page = Rebuilt(old, source.ToSnapshot(), reason, ct);
             _page.Scroll.Remap(old.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);

@@ -671,7 +671,7 @@ public sealed partial class InteractivePage : IDisposable
             // paint reads (a background on :hover) left every fragment where it was, and the index with it, unless the stacking order moved.
             if (_page.LastRestyleRelaid)
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
@@ -681,7 +681,7 @@ public sealed partial class InteractivePage : IDisposable
         else
         {
             HtmlPage before = _page;
-            _page = Rebuilt(_page, _live is not null ? CurrentView() : styles.ToSnapshot(), ct);
+            _page = Rebuilt(_page, _live is not null ? CurrentView() : styles.ToSnapshot(), edit ? "edit" : "state change", ct);
             if (edit)
             {
                 // Scroll positions follow their elements into the new tree.
@@ -714,7 +714,7 @@ public sealed partial class InteractivePage : IDisposable
         else
         {
             HtmlPage before = _page;
-            _page = Rebuilt(_page, CurrentView(), ct);
+            _page = Rebuilt(_page, CurrentView(), "text change", ct);
             _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);

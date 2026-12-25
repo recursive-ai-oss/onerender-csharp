@@ -121,7 +121,7 @@ internal sealed partial class AnimationController
             if (!inheritsKnown)
             {
                 inheritsKnown = true;
-                inherits = Registry().TryGetValue(name, out CustomRegistration reg) && reg.Inherits;
+                inherits = !Registry().TryGetValue(name, out CustomRegistration reg) || reg.Inherits; // an unregistered one inherits
             }
 
             int parent = tree.ParentOf(n);
@@ -161,7 +161,8 @@ internal sealed partial class AnimationController
             }
         }
 
-        if (!any)
+        // Elements that share their custom properties before and after have none that changed.
+        if (!any || ReferenceEquals(beforeCustom, afterCustom))
         {
             return;
         }

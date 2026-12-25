@@ -66,11 +66,6 @@ public sealed partial class HtmlPage
             return "counter style rules";
         }
 
-        if (!was.Properties.Equals(now.Properties, StringComparison.Ordinal))
-        {
-            return "registered properties";
-        }
-
         // Position options are read from the rules at layout time. A rule that changed under a box that names it leaves no trace in the
         // box's style, so only a build notices; other boxes take the new rules when they are next laid out.
         PositionTryRules? options = PositionTryRules.Scan(after, after.Context.Media, cancellationToken);
@@ -243,15 +238,14 @@ public sealed partial class HtmlPage
         return named is not null && motion.Revisit(st, named, now);
     }
 
-    private readonly record struct SheetRules(List<string> Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
+    private readonly record struct SheetRules(List<string> Fonts, string CounterStyles, Dictionary<string, string> Keyframes)
     {
-        private static readonly string[] s_words = ["@font-", "@counter-style", "@property", "keyframes"];
+        private static readonly string[] s_words = ["@font-", "@counter-style", "keyframes"];
 
         public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
         {
             var fonts = new List<string>();
             var counters = new StringBuilder();
-            var properties = new StringBuilder();
             var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
             var stack = new Stack<(IEnumerator<CssNode> Rules, string Conditions)>();
             foreach (StyleSheetInfo info in styles.Sheets)
@@ -300,10 +294,6 @@ public sealed partial class HtmlPage
                     {
                         counters.Append(conditions).Append(node.Raw);
                     }
-                    else if (node.NameEqualsIgnoreCase("property"))
-                    {
-                        properties.Append(node.Raw);
-                    }
                     else if (node.HasBlock && stack.Count < MaxSheetRuleDepth)
                     {
                         stack.Push((node.Rules.GetEnumerator(), conditions + node.Name + " " + node.PreludeText.ToString() + "\n"));
@@ -311,7 +301,7 @@ public sealed partial class HtmlPage
                 }
             }
 
-            return new SheetRules(fonts, counters.ToString(), properties.ToString(), keyframes);
+            return new SheetRules(fonts, counters.ToString(), keyframes);
         }
 
         public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)

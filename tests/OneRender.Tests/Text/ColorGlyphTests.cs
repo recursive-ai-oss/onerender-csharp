@@ -79,6 +79,30 @@ public class ColorGlyphTests
         Assert.True(rr < 10 && rb < 10, $"{rr},{rg},{rb}");
     }
 
+    // The source is a green box, the backdrop a yellow box under its left half: what shows on each side tells the operator.
+    [Theory]
+    [InlineData(0, "white", "white")] // clear
+    [InlineData(1, "green", "green")] // src
+    [InlineData(2, "yellow", "white")] // dest
+    [InlineData(3, "green", "green")] // src-over
+    [InlineData(4, "yellow", "green")] // dest-over
+    [InlineData(5, "green", "white")] // src-in
+    [InlineData(6, "yellow", "white")] // dest-in
+    [InlineData(7, "white", "green")] // src-out
+    [InlineData(8, "white", "white")] // dest-out
+    [InlineData(9, "green", "white")] // src-atop
+    [InlineData(10, "yellow", "green")] // dest-atop
+    [InlineData(11, "white", "green")] // xor
+    public void Version1CompositeOperatorsKeepTheirShareOfEachSide(int mode, string left, string right)
+    {
+        static (int, int, int) Colour(string name) => name == "green" ? (0, 160, 0) : name == "yellow" ? (255, 220, 0) : (255, 255, 255);
+
+        RgbaImage img = Render(ColorFontMaker.Colr(mode), "E");
+
+        Assert.Equal(Colour(left), Px(img, 25, 30));
+        Assert.Equal(Colour(right), Px(img, 75, 30));
+    }
+
     [Fact]
     public void AGlyphWithoutColourDataTakesTheTextColour()
     {
