@@ -1707,11 +1707,21 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            bool inside = false;
+            // The block it stood against is a box above it that held positioned boxes then and whose padding box is the recorded rectangle. The rectangle
+            // alone does not say which box: one that fills a positioned box has the same, and holds nothing.
+            bool asItWas = box >= 0 && boxes.ChangeOf(box) < 2 && !LeftTheTree(boxes, box);
+            bool inside = false, maybe = false;
             for (int p = output.ParentOf(f); p >= 0 && !inside; p = p == dst ? -1 : output.ParentOf(p))
             {
                 Origin(output, p, out double cx, out double cy);
-                inside = WasPlacedAgainst(output, f, p, cx, cy);
+                if (!WasPlacedAgainst(output, f, p, cx, cy))
+                {
+                    continue;
+                }
+
+                Held held = HeldBefore(boxes, output, f, p, asItWas);
+                inside = held == Held.Yes;
+                maybe |= held == Held.Unknown;
             }
 
             if (inside)
@@ -1719,7 +1729,26 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            // Its block is outside when the recorded rectangle reaches out of the box laid out alone (a block inside may, too; then this asks for more than it needs).
+            if (maybe)
+            {
+                // A box inside with this rectangle changed itself, so what it held before is not known. It was the block, or a box around it with
+                // the same rectangle was: when no box outside could have been, the block was inside whichever it was.
+                bool outside = false;
+                for (int q = output.ParentOf(dst); q >= 0 && !outside; q = output.ParentOf(q))
+                {
+                    Origin(output, q, out double qx, out double qy);
+                    outside = WasPlacedAgainst(output, f, q, qx, qy) && (q == 0 ? IsThePagesBlock(boxes, output.ContainingRectOf(f)) : HeldBefore(boxes, output, f, q, asItWas) != Held.No);
+                }
+
+                if (outside)
+                {
+                    return Fail(Why.OuterAbsolute);
+                }
+
+                continue;
+            }
+
+            // Its block is outside.
             for (int p = output.ParentOf(dst); p >= 0; p = output.ParentOf(p))
             {
                 Origin(output, p, out double cx, out double cy);
@@ -1728,9 +1757,20 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
+                Held held = HeldBefore(boxes, output, f, p, asItWas);
+                if (held == Held.Unknown)
+                {
+                    return Fail(Why.OuterAbsolute);
+                }
+
+                if (held == Held.No)
+                {
+                    continue;
+                }
+
                 Origin(output, f, out double ox, out double oy);
                 Edges was;
-                if (box >= 0 && boxes.ChangeOf(box) < 2 && !LeftTheTree(boxes, box))
+                if (asItWas)
                 {
                     // The box is as it was: what it added, moved by its transform and cut by its own clipping.
                     Added(boxes, output, f, ox - cx, oy - cy, out was);
@@ -1757,6 +1797,79 @@ public sealed partial class BlockLayoutEngine
         }
 
         return true;
+    }
+
+    // The initial containing block is as large as the viewport, less its scroll bars when they take room.
+    private bool IsThePagesBlock(BoxTree boxes, Rect at)
+    {
+        (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(boxes);
+        return at.Width <= _icbW + 0.01 && at.Width >= _icbW - barWidth - 0.01 && (double.IsNaN(_icbH) || (at.Height <= _icbH + 0.01 && at.Height >= _icbH - barHeight - 0.01));
+    }
+
+    private enum Held : byte
+    {
+        No,
+        Yes,
+        Unknown,
+    }
+
+    // Whether the box of fragment p was the containing block of the positioned box of old fragment f, whose recorded rectangle is p's padding box. A box
+    // that did not change itself holds what its style says. One that did may have held something else before: not known (the caller then looks whether
+    // a box outside could have been the block). The page's root holds whatever
+    // nothing below it does. Where the old box's own style is gone (asItWas is false) it may have been fixed, and a fixed box stands against a
+    // transformed box further out, not against a positioned one: not known when such a box with the same rectangle lies above.
+    private Held HeldBefore(BoxTree boxes, FragmentTree output, int f, int p, bool asItWas)
+    {
+        if (p == 0)
+        {
+            return Held.Yes;
+        }
+
+        int pb = output.BoxOf(p);
+        if ((FragmentKind)output.KindOf(p) != FragmentKind.Box || pb < 0)
+        {
+            return Held.No;
+        }
+
+        if (boxes.ChangeOf(pb) >= 2 || LeftTheTree(boxes, pb))
+        {
+            return Held.Unknown;
+        }
+
+        ref readonly ComputedValues v = ref boxes.Make(pb).Values;
+        bool holdsFixed = v.CreatesTransformContext || v.CreatesFilterContainingBlock;
+        bool holdsAbsolute = holdsFixed || v.Position != PositionKind.Static || v.WillChangePosition;
+        if (asItWas)
+        {
+            int box = output.BoxOf(f);
+            return (boxes.Make(box).Values.Position == PositionKind.Fixed ? holdsFixed : holdsAbsolute) ? Held.Yes : Held.No;
+        }
+
+        if (holdsFixed || !holdsAbsolute)
+        {
+            return holdsFixed ? Held.Yes : Held.No;
+        }
+
+        for (int q = output.ParentOf(p); q > 0; q = output.ParentOf(q))
+        {
+            int qb = output.BoxOf(q);
+            if ((FragmentKind)output.KindOf(q) != FragmentKind.Box || qb < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues qv = ref boxes.Make(qb).Values;
+            if (qv.CreatesTransformContext || qv.CreatesFilterContainingBlock || boxes.ChangeOf(qb) >= 2)
+            {
+                Origin(output, q, out double qx, out double qy);
+                if (WasPlacedAgainst(output, f, q, qx, qy))
+                {
+                    return Held.Unknown;
+                }
+            }
+        }
+
+        return Held.Yes;
     }
 
     // ---- overflow, carried up ----

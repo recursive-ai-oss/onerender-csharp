@@ -91,6 +91,20 @@ public class LayoutFromChangeTests
         }
     }
 
+    // A box that fills a positioned box has the same rectangle, and is not the containing block of what stands out of the flow in it.
+    [Theory]
+    [InlineData("scroll")]
+    [InlineData("fc")]
+    [InlineData("fx")]
+    public void AMenuInABoxThatFillsItsContainingBlockTakesItsOverflowBack(string filler)
+    {
+        InteractivePage page = Load("<div class=rel><div class='h " + filler + "'>in<div id=m class=abs style='top:100%;left:0;width:260px;height:320px'>menu</div></div></div><p>after</p>", out MutableDocument md);
+        SetClass(md, "m", "hid");
+        StructuralEditEqualityTests.AssertSameAsFresh(page, md, "hidden", Options(ScrollbarMode.Hidden));
+        SetClass(md, "m", "abs");
+        StructuralEditEqualityTests.AssertSameAsFresh(page, md, "shown", Options(ScrollbarMode.Hidden));
+    }
+
     // A float reaches out of the block it stands in without being in that block's overflow. When the box beside that block gives its overflow back, what is
     // left of the parent's overflow is the float's.
     [Fact]
