@@ -406,6 +406,16 @@ public sealed partial class HtmlPage
             ops.Add((n.Index, movedStyled[i]));
         }
 
+        // The nodes that keep their styled node where they arrive, by their source index.
+        HashSet<int>? moved = null;
+        foreach ((int newIndex, int existing) in ops)
+        {
+            if (existing >= 0)
+            {
+                (moved ??= []).Add(newIndex);
+            }
+        }
+
         ops.Sort(static (a, b) => b.NewIndex.CompareTo(a.NewIndex));
         DocumentStyles view = styles.ToSnapshot();
         foreach ((int newIndex, int existing) in ops)
@@ -724,12 +734,14 @@ public sealed partial class HtmlPage
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
-            if ((kinds & NodeChanges.Style) == 0 || (kinds & (NodeChanges.Added | NodeChanges.Removed)) != 0)
+            int node = st.PendingNode(k);
+            // What was added has no earlier style to compare with; a node that moved is noted as added and has one, and may show or hide with it.
+            if ((kinds & NodeChanges.Style) == 0
+                || ((kinds & (NodeChanges.Added | NodeChanges.Removed)) != 0 && (IsDead(st, node) || moved?.Contains(st.SourceIndexOf(node)) != true)))
             {
                 continue;
             }
 
-            int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             // Which quotation mark a quote shows runs through the document, as counters do.
             if (QuotesChanged(st, node))
@@ -1790,6 +1802,15 @@ public sealed partial class HtmlPage
 
         if (idx >= 0)
         {
+            // One batch can turn a node and its ancestor around; until the other has moved, the new parent is still inside this one.
+            for (int up = parentStyled.Index; up >= 0; up = st.ParentOf(up))
+            {
+                if (up == idx)
+                {
+                    return Fail("moved above an ancestor");
+                }
+            }
+
             st.Move(st.Make(idx), parentStyled, st.Make(before));
             return true;
         }

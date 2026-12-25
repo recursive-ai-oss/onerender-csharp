@@ -513,7 +513,7 @@ internal sealed class TextEditSession
 
         if (ctrl && !alt)
         {
-            switch (key)
+            switch (k.ShortcutKey)
             {
                 case "a":
                 case "A":

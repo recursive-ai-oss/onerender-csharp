@@ -1144,6 +1144,8 @@ public sealed partial class BlockLayoutEngine
         double a = _minContent[c.Index], b = _maxContent[c.Index];
         double ph = FixedPadding(c.Index, in v);
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        // What a given width holds besides the content: padding and border in the border box, and the scrollbar either way.
+        double gutters = borderBox ? 0 : GutterWidth(c.Index, in v);
         Length w = v.Width;
         if (v.ControlInnerPadding > 0 && w.IsPercentage)
         {
@@ -1154,7 +1156,7 @@ public sealed partial class BlockLayoutEngine
         switch (w.Kind)
         {
             case LengthKind.Px:
-                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value);
+                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters);
                 break;
             case LengthKind.MinContent:
                 b = a;
@@ -1168,7 +1170,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.FitContentPx:
                 // CSS Sizing 3 §5.1: fit-content(L) is min(max-content, max(min-content, L)) for both contributions; a percentage argument
                 // is cyclic here, so the width counts as auto (the default branch).
-                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value)));
+                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters)));
                 break;
         }
 
@@ -1179,7 +1181,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MaxWidth.IsPx)
         {
-            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
+            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value - gutters);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
@@ -1191,7 +1193,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MinWidth.IsPx)
         {
-            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
+            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
         }
