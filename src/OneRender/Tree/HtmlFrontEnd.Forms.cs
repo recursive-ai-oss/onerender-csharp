@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Forms;
 using OneRender.Interaction;
 using OneRender.Style;
@@ -852,9 +853,15 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        ComputedValues v = current;
-        v.InertAttribute = attr;
-        v.Inert = attr || blocked;
+        return InertStyle(style, attr, attr || blocked);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId InertStyle(StyleId style, bool attribute, bool inert)
+    {
+        ComputedValues v = _tree.Styles[style];
+        v.InertAttribute = attribute;
+        v.Inert = inert;
         return _tree.Styles.Derive(style, in v);
     }
 
@@ -874,13 +881,15 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        ComputedValues v = _tree.Styles[style];
         int rank = TopLayerRank.Element(order);
-        if (v.Display.IsNone || v.TopLayerOrder == rank)
-        {
-            return style;
-        }
+        ref readonly ComputedValues current = ref _tree.Styles[style];
+        return current.Display.IsNone || current.TopLayerOrder == rank ? style : TopLayerStyle(style, rank);
+    }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId TopLayerStyle(StyleId style, int rank)
+    {
+        ComputedValues v = _tree.Styles[style];
         v.TopLayerOrder = rank;
         return _tree.Styles.Derive(style, in v);
     }
@@ -893,9 +902,7 @@ public sealed partial class HtmlFrontEnd
             if (FocusRules.TryGetAttribute(element, "contenteditable", out ReadOnlySpan<char> editable)
                 && (editable.IsEmpty || editable.Equals("true", StringComparison.OrdinalIgnoreCase) || editable.Equals("plaintext-only", StringComparison.OrdinalIgnoreCase)))
             {
-                ComputedValues ev = _tree.Styles[style];
-                ev.EditingHost = true;
-                style = _tree.Styles.Derive(style, in ev);
+                style = EditingHostStyle(style);
             }
 
             if (IsHtmlTag(element, "option"))
@@ -911,11 +918,9 @@ public sealed partial class HtmlFrontEnd
             if ((IsHtmlTag(element, "audio") && !MediaHasControls(element)) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
             {
                 // HTML §15.4: audio without controls and embed without an address or a type render nothing; an embed that names a type keeps its box.
-                ComputedValues hv = _tree.Styles[style];
-                if (!hv.Display.IsNone)
+                if (!_tree.Styles[style].Display.IsNone)
                 {
-                    hv.Display = DisplayType.None;
-                    return _tree.Styles.Derive(style, in hv);
+                    return DisplayNoneStyle(style);
                 }
             }
 
@@ -938,6 +943,21 @@ public sealed partial class HtmlFrontEnd
             return IsRenderedLegend(_current, element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle, !IsHtmlTag(element.Parent, "fieldset")) : style;
         }
 
+        return AdjustControl(element, kind, style, parentStyle);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId EditingHostStyle(StyleId style)
+    {
+        ComputedValues v = _tree.Styles[style];
+        v.EditingHost = true;
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    // Apart from AdjustWidgetStyle, which most elements leave without a control's large values to clear.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId AdjustControl(Node element, ControlKind kind, StyleId style, StyleId parentStyle)
+    {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         if (v.Display.IsNone)
@@ -1289,6 +1309,12 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
+        return SplitFieldsetBox(idx, style);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId SplitFieldsetBox(int idx, StyleId style)
+    {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         // A subgrid fieldset keeps its own grid: the parent grid's tracks reach its items only through the fieldset itself (Grid 2 §9).
