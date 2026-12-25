@@ -24,6 +24,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
+- A fixed box inside a positioned box under a transformed ancestor belongs to that ancestor again, not to the viewport.
 - Drawing a page with group opacity, blend modes, 3D or `backdrop-filter` layers no longer leaves their pixels to the garbage collector: a strip with one such layer drawn again while scrolling allocated hundreds of kilobytes and now a few, with the same pixels.
 - Drawing a blurred shadow no longer leaves its working pixels to the garbage collector, so a strip of a page with one drawn again while scrolling allocates about a quarter of what it did, with the same pixels.
 - A row added after an empty row at the end of a list no longer leaves the margin of an earlier row below the list.

@@ -1214,7 +1214,9 @@ public sealed partial class Painter
             pushedClip = true;
         }
 
-        bool pushedFixed = fixedToViewport && PushFixedTransform(Id2(f, 5, i));
+        // Inside a fixed box the scroll is already undone.
+        bool pushedFixed = fixedToViewport && !(IsFixedBox(f) && !HasTransformedAncestor(f)) && !ScrollUndoneAround(f)
+            && PushFixedTransform(Id2(f, 5, i));
 
         // The filter acts on the scaled, tiled image and what it spreads is cut by the painting area (the clip above).
         bool pushedFilter = false;
