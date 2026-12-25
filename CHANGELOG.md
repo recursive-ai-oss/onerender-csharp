@@ -42,6 +42,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - An element shown or hidden by an ancestor's class and moved before the same flush gets or loses its boxes; it kept the old ones, so a shown element stayed invisible.
 - A flush that moves an element above its own ancestor no longer throws.
 - `keyCode` follows the keyboard layout for letters, digits and unshifted punctuation (the key labelled Z on a German keyboard gives 90), reports 229 during composition, and gives the number pad and F13 to F24 their own values.
+- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
+- Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
