@@ -133,7 +133,7 @@ public sealed partial class HtmlPage
         else if (containerPass && _containerRulesReachGenerated)
         {
             // A query can bring or take a ::before, ::after or ::marker box of an element whose own style it leaves alone: what is in the resized containers is asked.
-            ComparePseudoBoxesAfterStateChange(st, styles, ChangedContainers.ToArray(), ref stale);
+            ComparePseudoBoxesAfterStateChange(st, styles, ChangedContainers.ToArray(), changed, ref stale);
         }
 
         if (!comparePseudo && (containerPass || numbered))
