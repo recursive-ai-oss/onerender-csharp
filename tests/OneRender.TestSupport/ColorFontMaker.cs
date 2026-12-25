@@ -138,11 +138,12 @@ public static class ColorFontMaker
     /// <summary>
     /// A font of 1000 units per em with glyphs that are full-advance boxes: <c>A</c> a version 0 colour glyph (blue left half, red right half,
     /// then a quarter-height strip in the text colour), <c>B</c> a version 1 glyph with a horizontal linear gradient, <c>C</c> a radial gradient
-    /// under a scale transform, <c>D</c> a sweep gradient, <c>E</c> a version 1 glyph from layers composited with multiply, and
+    /// under a scale transform, <c>D</c> a sweep gradient, <c>E</c> a version 1 glyph of a green box composited over a yellow left half (multiply unless another mode is asked for), and
     /// <c>F</c> a plain box (no colour data). Palette 0 is blue, red, green, yellow.
     /// </summary>
+    /// <param name="compositeMode">The COLR composite mode of glyph <c>E</c>; 23 is multiply.</param>
     /// <returns>A font file.</returns>
-    public static byte[] Colr()
+    public static byte[] Colr(int compositeMode = 23)
     {
         var fb = new FontBuilder(1000) { FamilyName = "ColrTest" };
         int whole = fb.AddGlyph(Box(0, 0, 1000, 800), 1000); // 1
@@ -168,7 +169,7 @@ public static class ColorFontMaker
         byte[] cpal = Concat(U16(0), U16(4), U16(1), U16(4), U32(14), U16(0), [255, 0, 0, 255, 0, 0, 255, 255, 0, 160, 0, 255, 0, 220, 255, 255]);
         // Version 0 records: A is three layers.
         byte[] v0 = Concat(U16(0), U16(1), U32(14), U32(20), U16(3), U16(a), U16(0), U16(3), U16(left), U16(0), U16(right), U16(1), U16(strip), U16(0xFFFF));
-        byte[] colr = BuildColr1(v0, b, c, d, e, whole, left);
+        byte[] colr = BuildColr1(v0, b, c, d, e, whole, left, compositeMode);
         return SetTables(font, ("CPAL", cpal), ("COLR", colr));
     }
 
@@ -188,7 +189,7 @@ public static class ColorFontMaker
         return [.. result];
     }
 
-    private static byte[] BuildColr1(byte[] v0, int b, int c, int d, int e, int whole, int left)
+    private static byte[] BuildColr1(byte[] v0, int b, int c, int d, int e, int whole, int left, int compositeMode)
     {
         // A color line: pad, stops (offset, palette index, alpha).
         static byte[] Line(int extend, params (float O, int Pal, float A)[] stops)
@@ -222,7 +223,7 @@ public static class ColorFontMaker
         byte[] solidYellow = Concat([2], U16(3), F14(1f));
         byte[] gAll = Node(Concat([10, 0, 0, 0], U16(whole)), (1, solidGreen));
         byte[] gYellowLeft = Node(Concat([10, 0, 0, 0], U16(left)), (1, solidYellow));
-        byte[] pe = Node(Concat([32, 0, 0, 0, 23, 0, 0, 0]), (1, gAll), (5, gYellowLeft));
+        byte[] pe = Node(Concat([32, 0, 0, 0, (byte)compositeMode, 0, 0, 0]), (1, gAll), (5, gYellowLeft));
 
         // Lists. The base glyph list holds A..E's graphs for B..E (A has only version 0 records).
         var paints = new List<byte[]> { pb, pc, pd, pe };

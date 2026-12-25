@@ -48,6 +48,17 @@ public class ColorGlyphPdfTests
         Assert.Contains("B", Support.AllText(pdf), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(5, @"\bgs\b")] // src-in is a soft mask over the vector fill
+    [InlineData(7, @"\bDo\b")] // src-out has no vector form: the glyph's composite is a picture
+    [InlineData(11, @"\bDo\b")]
+    public void Version1CompositeByAlphaIsMaskedAndItsTextStays(int mode, string operation)
+    {
+        byte[] pdf = Pdf(ColorFontMaker.Colr(mode), "ColrTest", "E", out string content);
+        Assert.Matches(new Regex(operation), content);
+        Assert.Contains("E", Support.AllText(pdf), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SbixGlyphIsAPictureAndItsTextStays()
     {
