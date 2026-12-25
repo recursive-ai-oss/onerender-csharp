@@ -58,6 +58,7 @@ public sealed partial class BlockLayoutEngine
         BaselineRule,       // which child a box above takes its baseline from is not known
         OverflowTransform,  // the overflow to carry is of a transformed box, and a pass over the page moves only a part of it
         ShapeSeveral,       // several stop boxes, and one of them came out with other fragments than it had (the painter takes one reshaped box per layout)
+        Dearer,             // laying the box out alone costs more than laying out the page (CheaperAlone)
         Count,
     }
 
@@ -746,10 +747,11 @@ public sealed partial class BlockLayoutEngine
 
                 RevertBars(boxes);
                 AttemptGivenUp(asks, memos);
-                // What the box hands outward changed: the next independent box above it takes the change. Anything else would not come out better there.
+                // What the box hands outward changed: the next independent box above it takes the change. Anything else would not come out better there,
+                // and a box that is dearer alone than the page lies in boxes that are dearer still.
                 int climbed = _stops[i].Climbed + 1;
                 _absorbed = false;
-                if (_why is Why.Anchors or Why.Bars or Why.Inputs || climbed > MaxClimb || !AddStop(boxes, boxes.ParentOf(_stops[i].Box), climbed))
+                if (_why is Why.Anchors or Why.Bars or Why.Inputs or Why.Dearer || climbed > MaxClimb || !AddStop(boxes, boxes.ParentOf(_stops[i].Box), climbed))
                 {
                     ok = false;
                     break;
@@ -1048,12 +1050,18 @@ public sealed partial class BlockLayoutEngine
             return Fail(Why.NoFragment);
         }
 
+        // First, since the other checks walk the box as well: a box that is left to the page is the largest there is.
+        AskedRec asked = AskedBefore(b.Index);
+        if (!CheaperAlone(boxes, b.Index, in asked))
+        {
+            return Fail(Why.Dearer);
+        }
+
         if (!SubtreeAllowsContainment(boxes, b))
         {
             return Fail(Why.Anchors);
         }
 
-        AskedRec asked = AskedBefore(b.Index);
         if (asked.Count > MaxAsks)
         {
             return Fail(Why.TooManyQuestions);
@@ -1094,9 +1102,9 @@ public sealed partial class BlockLayoutEngine
         for (int a = asked.Count == 0 ? -1 : asked.Ask; a >= 0; a = _asks[a].Next)
         {
             AskRec q = _asks[a];
-            if (q.Mode == asked.Mode && Bits(q.W) == Bits(asked.W) && Bits(q.H) == Bits(asked.H) && q.Key.Equals(asked.Key))
+            if (AskedAsLaidOut(in q, in asked))
             {
-                // Asked as it is finally laid out; that is compared below.
+                // That is compared below.
                 continue;
             }
 
@@ -1197,6 +1205,66 @@ public sealed partial class BlockLayoutEngine
         s.Reshaped = reshaped;
         return true;
     }
+
+    // A question with the inputs of the box's final layout: the final layout answers it.
+    private static bool AskedAsLaidOut(in AskRec q, in AskedRec asked) => q.Mode == asked.Mode && Bits(q.W) == Bits(asked.W) && Bits(q.H) == Bits(asked.H) && q.Key.Equals(asked.Key);
+
+    // The size up to which a box is laid out alone whatever the page holds (the difference is then less than what a layout costs before it reaches its
+    // first box), and what laying out one box costs, counted in boxes taken from the layout before.
+    private const int AlwaysAlone = 64;
+    private const int LaidOutCost = 8;
+
+    /// <summary>
+    /// Whether laying the box out alone costs less than laying out the page: what each side lays out again, and what each side takes from the layout before.
+    /// A run over the box lays out the boxes that changed or cannot be taken and copies the rest into a spare tree; there is one run for every
+    /// question the page asked the box and one for good, and then every fragment is compared with the one it had and written over it, which on
+    /// recorded pages cost twice what the copy did. The page lays out what it cannot take, the changed boxes among it, and copies the rest once.
+    /// So a box with most of the page in it is left to the page, unless the page would lay out much that the box does not hold.
+    /// The walk over the page ends as soon as the answer is known.
+    /// </summary>
+    private bool CheaperAlone(BoxTree boxes, int root, in AskedRec asked)
+    {
+        int held = 0;
+        for (int b = root; b >= 0; b = NextBox(boxes, b, root, true))
+        {
+            held++;
+        }
+
+        if (held <= AlwaysAlone)
+        {
+            return true;
+        }
+
+        int runs = 1;
+        for (int a = asked.Count == 0 ? -1 : asked.Ask; a >= 0; a = _asks[a].Next)
+        {
+            if (!AskedAsLaidOut(in _asks[a], in asked))
+            {
+                runs++;
+            }
+        }
+
+        int laidOut = 0;
+        for (int b = root; b >= 0;)
+        {
+            bool taken = b != root && TakenWhole(boxes, b);
+            laidOut += taken ? 0 : 1;
+            b = NextBox(boxes, b, root, !taken);
+        }
+
+        long alone = (runs * ((long)laidOut * LaidOutCost + held)) + (2L * held), page = boxes.LiveBoxes;
+        for (int b = 0; b >= 0 && page < alone;)
+        {
+            bool taken = b != 0 && TakenWhole(boxes, b);
+            page += taken ? 0 : LaidOutCost;
+            b = NextBox(boxes, b, 0, !taken);
+        }
+
+        return page >= alone;
+    }
+
+    // A layout takes the box with all it holds from the layout before, without going into it.
+    private bool TakenWhole(BoxTree boxes, int b) => !boxes.IsDirty(b) && _m[b].Valid && _m[b].Gen >= _base && CopiesWhole(boxes.Make(b));
 
     // A grid measures the box before its rows are sized and after: both figures are what it was told.
     private bool SameAtOtherRowLength(Box b, in ItemSizes old)
