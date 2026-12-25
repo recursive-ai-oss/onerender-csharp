@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
 - A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.

@@ -9,6 +9,9 @@ namespace OneRender;
 
 public sealed partial class HtmlPage
 {
+    // Set by the page's host while something follows text nodes themselves (design mode, a selected range): a replaced one is then removed and placed.
+    internal bool KeepTextNodes { get; set; }
+
     // Why the last mutation was not applied in place (null when it was); read by tests and diagnostics.
     internal string? MutationFallbackReason { get; private set; }
 
@@ -149,11 +152,20 @@ public sealed partial class HtmlPage
         _recount = _countAfterSheets;
         _countAfterSheets = false;
 
+        // A text node taken out with another put in its place keeps its styled node and box, and only its characters may differ.
+        List<(int Styled, Node Old, MutableNode Now)>? replacedText = ReplacedText(changes, from, to);
+        HashSet<MutableNode>? kept = null;
+        foreach ((_, Node old, MutableNode put) in replacedText ?? [])
+        {
+            (kept ??= []).Add(from.ToMutable(old));
+            kept.Add(put);
+        }
+
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
         foreach (RemovedNode r in changes.Removed)
         {
-            StyledNode sn = from.Contains(r.Node) ? st.FindBySource(from.ToNode(r.Node).Index) : default;
+            StyledNode sn = from.Contains(r.Node) && kept?.Contains(r.Node) != true ? st.FindBySource(from.ToNode(r.Node).Index) : default;
             if (!sn.IsNull)
             {
                 removedStyled.Add(sn.Index);
@@ -183,6 +195,12 @@ public sealed partial class HtmlPage
         st.RemapSource(doc, oldToNew, doc.NodeCount);
         Document = doc;
         Motion?.RemapKeys(oldToNew);
+        foreach ((int styled, _, MutableNode put) in replacedText ?? [])
+        {
+            st.RebindText(styled, to.ToNode(put).Index);
+            textStyled.Add((styled, put));
+        }
+
         if (_updater is null || _front is null)
         {
             return Fail("no incremental pipeline");
@@ -361,7 +379,7 @@ public sealed partial class HtmlPage
         foreach (InsertedNode ins in changes.Inserted)
         {
             Node n = to.ToNode(ins.Node);
-            if (!n.IsNull)
+            if (!n.IsNull && kept?.Contains(ins.Node) != true)
             {
                 insertedRoot.Add(n.Index);
             }
@@ -1761,6 +1779,67 @@ public sealed partial class HtmlPage
     {
         MutationFallbackReason = reason;
         return false;
+    }
+
+    // The text nodes of a change that stand where a removed text node stood: same parent, same neighbours, and characters on both sides. None where
+    // something follows the node itself (an editing host, a selection) or where the text is split into more than its own box.
+    private List<(int Styled, Node Old, MutableNode Now)>? ReplacedText(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
+    {
+        StyledTree st = Styled;
+        if (changes.Removed.Count == 0 || changes.Inserted.Count == 0 || KeepTextNodes || _updater is null || _front is null || _lineRules || st.HasLineSplit
+            || _front.HasShadowContent)
+        {
+            return null;
+        }
+
+        Dictionary<(MutableNode Parent, MutableNode? Previous, MutableNode? Next), Node>? gone = null;
+        foreach (RemovedNode r in changes.Removed)
+        {
+            Node old = from.Contains(r.Node) ? from.ToNode(r.Node) : default;
+            if (!old.IsNull && old.Kind == NodeKind.Text && !old.Parent.IsNull && !old.Data.IsEmpty)
+            {
+                (gone ??= [])[Place(from, old)] = old;
+            }
+        }
+
+        if (gone is null)
+        {
+            return null;
+        }
+
+        List<(int, Node, MutableNode)>? found = null;
+        foreach (InsertedNode i in changes.Inserted)
+        {
+            Node n = to.ToNode(i.Node);
+            if (n.IsNull || n.Kind != NodeKind.Text || n.Parent.IsNull || n.Data.IsEmpty || !gone.Remove(Place(to, n), out Node old) || InEditingHost(n.Parent))
+            {
+                continue;
+            }
+
+            int styled = TextStyledOf(st, old.Index);
+            if (styled >= 0 && st.ParentOf(styled) >= 0 && st.SourceIndexOf(st.ParentOf(styled)) == old.Parent.Index)
+            {
+                (found ??= []).Add((styled, old, i.Node));
+            }
+        }
+
+        return found;
+
+        static (MutableNode, MutableNode?, MutableNode?) Place(WorkingSnapshot snapshot, Node n) =>
+            (snapshot.ToMutable(n.Parent), n.PreviousSibling.IsNull ? null : snapshot.ToMutable(n.PreviousSibling), n.NextSibling.IsNull ? null : snapshot.ToMutable(n.NextSibling));
+
+        static bool InEditingHost(Node element)
+        {
+            for (Node a = element; !a.IsNull; a = a.Parent)
+            {
+                if (a.IsElement && Interaction.FocusRules.IsEditingHost(a))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private static int TextStyledOf(StyledTree st, int sourceIndex)
