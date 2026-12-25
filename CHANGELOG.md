@@ -170,6 +170,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A `position: fixed` image, inline SVG, canvas, video, iframe, embed or object was not on every printed page; it is now repeated like other fixed boxes.
 - Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
 
+### Known issues
+
+- `HtmlPdf.ToPdf` throws `ArgumentOutOfRangeException` when an element has an SVG filter, `filter: url(#id)`; 1.12.1 does too. Until the next version, leave the filter out in print, for example `@media print { .card { filter: none } }`. The filter functions, such as `blur()` and `drop-shadow()`, do not throw.
+
 ## [1.13.0] - 2026-12-25
 
 ### Added
