@@ -786,7 +786,7 @@ public sealed class TextShaper
                 }
 
                 ShapingOptions? shapeOptions = upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options);
-                ReadOnlySpan<char> piece = text.Slice(start, length);
+                ReadOnlySpan<char> piece = StandIns(text.Slice(start, length), face.Face);
                 TextShaping.ShapeRun(piece, face.Face, _shaped, rtl, shapeOptions);
                 ShapedRun shaped = _shaped;
                 if (!upright)
@@ -882,6 +882,30 @@ public sealed class TextShaper
         }
 
         run.Finish(rtl);
+    }
+
+    private char[] _standIns = [];
+
+    // U+2011 is U+2010 with no line break at it (its compatibility decomposition, UnicodeData.txt), and most fonts have only the latter.
+    // A font without it shapes U+2010 instead: one code unit for one, so clusters stay put, and only the glyphs change. The run keeps the
+    // text as written, which is what line breaking, copying and searching read.
+    private ReadOnlySpan<char> StandIns(ReadOnlySpan<char> piece, FontFace face)
+    {
+        const char NoBreakHyphen = '\u2011', Hyphen = '\u2010';
+        if (!piece.Contains(NoBreakHyphen) || face.GetGlyphIndex(NoBreakHyphen) != 0 || face.GetGlyphIndex(Hyphen) == 0)
+        {
+            return piece;
+        }
+
+        if (_standIns.Length < piece.Length)
+        {
+            _standIns = new char[Math.Max(piece.Length, _standIns.Length * 2)];
+        }
+
+        Span<char> copy = _standIns.AsSpan(0, piece.Length);
+        piece.CopyTo(copy);
+        copy.Replace(NoBreakHyphen, Hyphen);
+        return copy;
     }
 
     // ---- the shaped glyphs of one segment, as the emission loop reads them ----------------------------------------------------------
