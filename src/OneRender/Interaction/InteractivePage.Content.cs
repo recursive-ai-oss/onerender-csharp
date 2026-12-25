@@ -788,6 +788,7 @@ public sealed partial class InteractivePage
     public InputOutcome ImageAvailable(CancellationToken cancellationToken = default)
     {
         InputOutcome outcome = FlushStates(cancellationToken);
+        _imageArrivals++;
         HtmlPage before = _page;
         if (!DisableInPlaceRestyle && before.TryImagesAvailable(new StyleSource(CurrentView()), cancellationToken, out bool relaid))
         {
