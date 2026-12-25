@@ -915,7 +915,12 @@ public sealed partial class Painter
         byte flags = _flags[x];
         int owner = _ownerFor[x], context = _contextFor[x];
         long phase = _phaseOf[x];
+        // What the full walk learnt about the box from what it holds, which is not visited again here.
+        bool inside = _blendInside[x], contentLater = _contentLater[x], bordersLater = _bordersLater[x];
         VisitCore(x, false);
+        _blendInside[x] |= inside;
+        _contentLater[x] |= contentLater;
+        _bordersLater[x] |= bordersLater;
         if (_flags[x] != flags || _ownerFor[x] != owner || _contextFor[x] != context || _phaseOf[x] != phase)
         {
             return Fail();
@@ -985,8 +990,9 @@ public sealed partial class Painter
 
         int tail = _list.Count;
         // Whether the items may come out in another number is known only for plain boxes and text; the rest must come out as they were.
-        // A box painted as a unit is one of them while entering it opens no scope (RewriteScoped tells).
-        bool plain = !PaintsEditingState(x);
+        // A box painted as a unit is one of them while it has no scope of its own, neither as it stands (RewriteScoped tells) nor as it was painted: the items
+        // that open a scope cannot be taken out apart from the ones that close it.
+        bool plain = ((_flags[x] & FlagAtomic) == 0 || (_jflags[x] & JUnpatchable) == 0) && !PaintsEditingState(x);
         _list.BeginRewrite(start, oldCount, damage, plain);
         int entries = _patchCount;
         if ((_flags[x] & FlagAtomic) != 0)

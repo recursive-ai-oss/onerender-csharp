@@ -999,6 +999,7 @@ public sealed partial class DisplayList
         Grow(ref previous._seen, previous._count);
         Array.Clear(previous._seen, 0, previous._count);
         int maxOld = -1;
+        DamageRegion into = next._spreads ? SpreadScratch : damage;
         for (int i = 0; i < next._count; i++)
         {
             ref ItemRecord n = ref next._items[i];
@@ -1010,7 +1011,7 @@ public sealed partial class DisplayList
             int j = previous.Find(n.Id);
             if (j < 0)
             {
-                damage.Add(n.Device);
+                into.Add(n.Device);
                 continue;
             }
 
@@ -1025,8 +1026,8 @@ public sealed partial class DisplayList
 
             if (!same || !inOrder)
             {
-                damage.Add(p.Device);
-                damage.Add(n.Device);
+                into.Add(p.Device);
+                into.Add(n.Device);
             }
         }
 
@@ -1034,8 +1035,14 @@ public sealed partial class DisplayList
         {
             if (previous._seen[j] == 0 && previous._items[j].Id != 0)
             {
-                damage.Add(previous._items[j].Device);
+                into.Add(previous._items[j].Device);
             }
+        }
+
+        if (into != damage)
+        {
+            next.SpreadDamage(into);
+            damage.Add(into);
         }
     }
 }
@@ -1089,7 +1096,7 @@ public sealed class RetainedDisplayList
         }
 
         _back.Validate();
-        _back.DamageSince(_front, Damage);
+        DisplayList.ComputeDamage(_front, _back, Damage);
         (_front, _back) = (_back, _front);
         _building = false;
         Commits++;

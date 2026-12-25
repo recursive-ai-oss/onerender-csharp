@@ -13,6 +13,7 @@ public sealed partial class DisplayList
         public ulong Content;
         public ulong Ctx;
         public RectF Device;
+        public PushState Outside; // set for a filter scope only: the state around it
     }
 
     // Set on a push whose state is not the recorded one.
@@ -44,6 +45,7 @@ public sealed partial class DisplayList
         {
             previous.ShownWith(previousTransforms, before);
             next.ShownWith(nextTransforms, after);
+            DamageRegion into = next._spreads ? SpreadScratch : damage;
             Array.Clear(seen, 0, previous._count);
             int maxOld = -1;
             for (int i = 0; i < next._count; i++)
@@ -57,7 +59,7 @@ public sealed partial class DisplayList
                 int j = previous.Find(n.Id);
                 if (j < 0)
                 {
-                    damage.Add(after[i].Device);
+                    into.Add(after[i].Device);
                     continue;
                 }
 
@@ -71,8 +73,8 @@ public sealed partial class DisplayList
 
                 if (!same || !inOrder)
                 {
-                    damage.Add(before[j].Device);
-                    damage.Add(after[i].Device);
+                    into.Add(before[j].Device);
+                    into.Add(after[i].Device);
                 }
             }
 
@@ -80,8 +82,14 @@ public sealed partial class DisplayList
             {
                 if (!seen[j] && previous._items[j].Id != 0)
                 {
-                    damage.Add(before[j].Device);
+                    into.Add(before[j].Device);
                 }
+            }
+
+            if (into != damage)
+            {
+                next.SpreadDamage(into, after);
+                damage.Add(into);
             }
         }
         finally
@@ -139,6 +147,11 @@ public sealed partial class DisplayList
         {
             ref ItemRecord rec = ref _items[i];
             shown[i] = new Shown { Content = rec.ContentHash, Ctx = rec.CtxHash, Device = rec.Device };
+            if (rec.Kind == ItemKind.PushFilter)
+            {
+                shown[i].Outside = StateOf(rec.Parent);
+            }
+
         }
 
         if (transforms.IsEmpty)
@@ -183,6 +196,10 @@ public sealed partial class DisplayList
                 {
                     states[rec.State] = ComputePush(i, parent);
                     mark[i] = Moved;
+                    if (rec.Kind == ItemKind.PushFilter)
+                    {
+                        shown[i].Outside = parent;
+                    }
                 }
                 else if (!IsPop(rec.Kind))
                 {

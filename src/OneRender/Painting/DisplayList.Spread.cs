@@ -9,35 +9,24 @@ public sealed partial class DisplayList
     // Whether the list holds anything of that kind: without it, damage is left exactly as it is.
     private bool _spreads;
 
-    // Areas collected apart, so that damage already widened is not widened again by the next call.
-    private DamageRegion? _spreadScratch;
+    // Areas collected apart, so that damage already widened is not widened again by the next call. One per thread: threads may compare the same lists.
+    [ThreadStatic]
+    private static DamageRegion? t_spreadScratch;
 
-    private DamageRegion SpreadScratch
+    private static DamageRegion SpreadScratch
     {
         get
         {
-            _spreadScratch ??= new DamageRegion();
-            _spreadScratch.Clear();
-            return _spreadScratch;
+            t_spreadScratch ??= new DamageRegion();
+            t_spreadScratch.Clear();
+            return t_spreadScratch;
         }
     }
 
     internal void Spread(DamageRegion damage) => SpreadDamage(damage);
 
-    // What changed since another list, widened.
-    internal void DamageSince(DisplayList previous, DamageRegion damage)
-    {
-        DamageRegion into = _spreads ? SpreadScratch : damage;
-        ComputeDamage(previous, this, into);
-        if (into != damage)
-        {
-            SpreadDamage(into);
-            damage.Add(into);
-        }
-    }
-
     // Adds to the damage every other area whose pixels follow from it. Items are read in paint order, so what one effect adds is seen by those
-    // painted after it and around it. With <paramref name="shown"/> the boxes are those under the host's own matrices, and clips are not applied.
+    // painted after it and around it. With <paramref name="shown"/> the boxes and clips are those under the host's own matrices.
     private void SpreadDamage(DamageRegion damage, Shown[]? shown = null)
     {
         if (!_spreads || damage.IsEmpty || damage.MoveCount != 0)
@@ -77,7 +66,7 @@ public sealed partial class DisplayList
                 }
             }
 
-            PushState outside = StateOf(filter.Parent);
+            PushState outside = shown is null ? StateOf(filter.Parent) : shown[push].Outside;
             float reach = _num[filter.Num] > 0f ? _num[filter.Num] + 1f : 0f;
             RectF region = FilterRegionOf(filter.Num, in outside);
             if (!region.IsEmpty)
@@ -85,7 +74,7 @@ public sealed partial class DisplayList
                 // An SVG filter may move what it reads anywhere in its region.
                 if (Meets(damage, content) || Meets(damage, region))
                 {
-                    Widen(damage, shown is null ? RectF.Intersect(Inflate(region, outside.Expand), outside.Clip) : region);
+                    Widen(damage, RectF.Intersect(Inflate(region, outside.Expand), outside.Clip));
                 }
             }
 
@@ -104,8 +93,7 @@ public sealed partial class DisplayList
             {
                 if (!RectF.Intersect(was[k], content).IsEmpty)
                 {
-                    RectF wide = Inflate(was[k], reach);
-                    Widen(damage, shown is null ? RectF.Intersect(wide, outside.Clip) : wide);
+                    Widen(damage, RectF.Intersect(Inflate(was[k], reach), outside.Clip));
                 }
             }
         }
