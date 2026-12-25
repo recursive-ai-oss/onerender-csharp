@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
@@ -63,6 +64,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
+- Container queries and container units are evaluated again while an animation or a transition changes the size of a query container.
 - PDF: images with transparency, image backgrounds, image borders and gradients with translucent stops keep the CSS mask they are under.
 - `HtmlPdf.ToPdf` no longer throws for an element with `filter: url(#...)`, and the picture it writes reaches as far as the filter draws.
 - HTML inside an inline SVG's `foreignObject` could be painted twice, the copy sometimes beside the text, or disappear, after something else on the page changed.
