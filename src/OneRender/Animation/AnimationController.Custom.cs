@@ -121,7 +121,7 @@ internal sealed partial class AnimationController
             if (!inheritsKnown)
             {
                 inheritsKnown = true;
-                inherits = Registry().TryGetValue(name, out CustomRegistration reg) && reg.Inherits;
+                inherits = !Registry().TryGetValue(name, out CustomRegistration reg) || reg.Inherits; // an unregistered one inherits
             }
 
             int parent = tree.ParentOf(n);

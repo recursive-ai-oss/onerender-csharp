@@ -27,6 +27,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Descendants of an animated or transitioning element keep inheriting its values when they are styled again. A descendant that starts an animation of its own, on hover for instance, no longer goes back to the plain value (a button under a panel that an animation had made visible stopped being painted and clickable), one with a `transition` inherits an ancestor's animation, `inherit` follows properties such as an animated `opacity`, a cancelled animation leaves no value behind, and unregistered custom properties that an animation drives read as inherited.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
 - A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
