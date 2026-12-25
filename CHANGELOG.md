@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.
 - A change inside an element with a `::first-letter` or `::first-line` rule that scrolls, hides its overflow or holds a form control builds that element again, not the page.
 - A style sheet that adds, changes or removes an `@property` rule no longer builds the page again, and a page with `@property` rules is styled once, not twice, when it loads.
 - A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
