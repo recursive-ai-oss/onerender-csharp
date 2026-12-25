@@ -38,7 +38,8 @@ public sealed partial class Painter
     /// </summary>
     internal bool TrySwapImageFrames(RetainedDisplayList retained, IImageSource? images)
     {
-        if (images is null || _askedOverflow || _painted.Count != 0 || !ReferenceEquals(_journalRetained, retained) || !_journalValid)
+        // Pictures inside frames are no concern here: the patch that follows paints each frame again, or the page is painted in full.
+        if (images is null || _askedOverflow || !ReferenceEquals(_journalRetained, retained) || !_journalValid)
         {
             return false;
         }
