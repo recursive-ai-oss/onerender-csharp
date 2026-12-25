@@ -2525,7 +2525,10 @@ public sealed partial class Painter
     /// <param name="retained">The retained list holding the last painted frame.</param>
     /// <param name="boxes">Indexes of the boxes whose animated values changed.</param>
     /// <returns>The number of items patched, or -1 when an animated transform changed between planar and perspective and the list must be painted again.</returns>
-    public int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes)
+    public int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes) => PatchAnimated(retained, boxes, default);
+
+    // The same, where `quiet` lists boxes among them whose items are kept up to date without damage: what they changed cannot show.
+    internal int PatchAnimated(RetainedDisplayList retained, ReadOnlySpan<int> boxes, ReadOnlySpan<int> quiet)
     {
         ArgumentNullException.ThrowIfNull(retained);
         if (_lastTree is null || _patchCount == 0)
@@ -2544,7 +2547,7 @@ public sealed partial class Painter
         _boxes = _lastTree.Boxes;
         try
         {
-            return PatchAnimatedCore(retained, boxes);
+            return PatchAnimatedCore(retained, boxes, quiet);
         }
         finally
         {
@@ -2553,7 +2556,7 @@ public sealed partial class Painter
         }
     }
 
-    private int PatchAnimatedCore(RetainedDisplayList retained, ReadOnlySpan<int> boxes)
+    private int PatchAnimatedCore(RetainedDisplayList retained, ReadOnlySpan<int> boxes, ReadOnlySpan<int> quiet)
     {
         _animStampValue++;
         for (int i = 0; i < boxes.Length; i++)
@@ -2567,15 +2570,26 @@ public sealed partial class Painter
             _animStamp[b] = _animStampValue;
         }
 
+        // A box marked with the negative stamp is patched without damage.
+        foreach (int b in quiet)
+        {
+            if ((uint)b < (uint)_animStamp.Length && _animStamp[b] == _animStampValue)
+            {
+                _animStamp[b] = -_animStampValue;
+            }
+        }
+
         int changed = 0;
         bool needsRepaint = false;
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
             {
                 continue;
             }
+
+            DamageRegion? damage = _animStamp[e.Box] < 0 ? null : retained.Damage;
 
             ref readonly ComputedValues v = ref _boxes.Make(e.Box).Values;
             if (e.Kind == PatchAnimTransformKind)
@@ -2591,17 +2605,17 @@ public sealed partial class Painter
 
                 if (perspective)
                 {
-                    retained.Current.PatchTransform3D(new ItemId(e.Id), m, retained.Damage);
+                    retained.Current.PatchTransform3D(new ItemId(e.Id), m, damage);
                 }
                 else
                 {
                     float w = m.M44;
-                    retained.Current.PatchTransform(new ItemId(e.Id), new Matrix3x2(m.M11 / w, m.M12 / w, m.M21 / w, m.M22 / w, m.M41 / w, m.M42 / w), retained.Damage);
+                    retained.Current.PatchTransform(new ItemId(e.Id), new Matrix3x2(m.M11 / w, m.M12 / w, m.M21 / w, m.M22 / w, m.M41 / w, m.M42 / w), damage);
                 }
             }
             else
             {
-                retained.PatchOpacity(new ItemId(e.Id), (float)Math.Clamp(v.Opacity, 0.0, 1.0));
+                retained.Current.PatchOpacity(new ItemId(e.Id), (float)Math.Clamp(v.Opacity, 0.0, 1.0), damage);
             }
 
             changed++;

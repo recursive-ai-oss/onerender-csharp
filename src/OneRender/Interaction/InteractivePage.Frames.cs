@@ -459,5 +459,22 @@ public sealed partial class InteractivePage
         return InputOutcome.Animated | InputOutcome.Relaid;
     }
 
+    // Called after the frames advanced.
+    private bool FramesMovedBoxes()
+    {
+        if (_page.Styled.Frames is { } frames)
+        {
+            foreach (KeyValuePair<int, InteractivePage> live in frames.LivePages)
+            {
+                if (live.Value.LastAdvanceMovedBoxes)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     private bool FramesAnimating => _page.Styled.Frames is { } frames && frames.IsAnimating;
 }

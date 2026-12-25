@@ -2,6 +2,7 @@ using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
+using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
 using Xunit;
 
@@ -11,6 +12,7 @@ namespace OneRender.Tests;
 /// <see cref="InteractivePage.NextAnimationFrameTime"/> asks for frames only while an animation can show, and a page that left frames out is
 /// the same as one that drew them all.
 /// </summary>
+[Collection("AllocationCounts")]
 public class NextAnimationFrameTimeTests
 {
     private const string Keys = "@keyframes move{to{transform:translateX(50px)}}@keyframes spin{to{transform:rotate(360deg)}}"
@@ -164,14 +166,8 @@ public class NextAnimationFrameTimeTests
     {
         InteractivePage p = Run($"<div style='{Box}visibility:hidden;animation:move 1s infinite'></div>"
             + $"<div style='{Box}margin-top:2000px;animation:spin 1s infinite'></div><div style='{Box}margin-top:2000px;animation:paint 1s infinite'></div>");
-        double sum = p.NextAnimationFrameTime;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
-        {
-            sum += p.NextAnimationFrameTime;
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        double sum = 0;
+        Allocation.AssertZero(() => sum += p.NextAnimationFrameTime, "asking", warmup: 100, iterations: 1000);
         Assert.True(sum > 0);
 
         // Nor do the frames a host still draws.
@@ -182,14 +178,13 @@ public class NextAnimationFrameTimeTests
         }
 
         long version = p.VisualVersion;
-        before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 600; i++)
-        {
-            p.Advance(time += 16);
-            sum += p.VisualVersion;
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocation.AssertZero(
+            () =>
+            {
+                p.Advance(time += 16);
+                sum += p.VisualVersion;
+            },
+            "a frame of animations nobody can see", iterations: 600);
         Assert.Equal(version, p.VisualVersion);
     }
 
@@ -278,6 +273,99 @@ public class NextAnimationFrameTimeTests
     {
         var image = DisplayListRasterizer.Render(list, 400, 300, new RasterOptions());
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Pixels));
+    }
+
+    [Theory]
+    [InlineData("animation:paint 1s linear infinite", "", false)]
+    [InlineData("animation:fade 1s linear infinite", "", false)]
+    [InlineData("animation:move 1s linear infinite", "", true)]
+    [InlineData("animation:wide 1s linear infinite", "", true)]
+    [InlineData("animation:paint 1s linear infinite", "animation:wide 1s linear infinite", true)]
+    [InlineData("animation:paint 1s linear infinite", "animation:move 1s linear infinite", true)]
+    public void AFrameThatOnlyRepaintsMovesNoBox(string first, string second, bool moves)
+    {
+        InteractivePage p = Run($"<div style='{Box}{first}'></div><div style='{Box}{second}'></div>");
+        InputOutcome outcome = p.Advance(300);
+        Assert.True(outcome.HasFlag(InputOutcome.Animated));
+        Assert.Equal(moves, p.LastAdvanceMovedBoxes);
+        p.Advance(300);
+        Assert.False(p.LastAdvanceMovedBoxes);
+    }
+
+    [Fact]
+    public void AnEditLaidOutByAdvanceAndATransitionThatEndsMoveBoxes()
+    {
+        InteractivePage p = Run($"<div id=a style='{Box}transition:transform .1s'></div>");
+        Node a = p.Page.Document.GetElementById("a");
+        p.SetAttribute(a, "style", Box + "transition:transform .1s;transform:translateX(9px)");
+        p.Advance(150);
+        p.Advance(900);
+        Assert.True(p.LastAdvanceMovedBoxes);
+        p.Advance(950);
+        Assert.False(p.LastAdvanceMovedBoxes);
+    }
+
+    [Theory]
+    [InlineData("margin-top:3000px;animation:spin 1s linear infinite")]
+    [InlineData("margin-top:400px;animation:spin 1s linear infinite")]
+    [InlineData("margin-top:400px;animation:move 1s linear infinite")]
+    [InlineData("margin-top:400px;animation:paint 1s linear infinite")]
+    [InlineData("margin-top:400px;animation:fade 1s linear infinite")]
+    [InlineData("margin-top:400px;box-shadow:0 0 2px red;animation:glow 1s linear infinite")]
+    public void BelowTheViewportLeavesNoDamageAndIsRightWhenScrolledTo(string style)
+    {
+        InteractivePage p = Run($"<style>@keyframes glow{{to{{box-shadow:0 0 8px blue}}}}</style><div style='{Box}{style}'></div><p style='height:4000px'>x</p>");
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+        p.Repaint(painter, list, in options);
+        double time = 100;
+        p.Advance(time += 16);
+        p.Repaint(painter, list, in options);
+        list.ClearDamage();
+        long version = p.VisualVersion;
+        for (int i = 0; i < 40; i++)
+        {
+            InputOutcome outcome = p.Advance(time += 16);
+            if ((outcome & InputOutcome.Relaid) != 0)
+            {
+                p.Repaint(painter, list, in options);
+            }
+            else if ((outcome & InputOutcome.Animated) != 0)
+            {
+                p.PatchAnimations(painter, list);
+            }
+
+            Assert.Equal(version, p.VisualVersion);
+            Assert.True(list.Damage.IsEmpty, $"damage at frame {i}: {(list.Damage.IsEmpty ? default : list.Damage[0])}");
+        }
+
+        p.ScrollViewportTo(0, style.Contains("3000", StringComparison.Ordinal) ? 2900 : 300);
+        p.Repaint(painter, list, in options);
+        Assert.Equal(Shown(Full(p, in options)), Shown(list.Current));
+        p.Advance(time += 16);
+        p.Repaint(painter, list, in options);
+        Assert.Equal(Shown(Full(p, in options)), Shown(list.Current));
+    }
+
+    // Effects that do not change at every frame must not take turns at moving the number after something else did.
+    [Fact]
+    public void AfterAnotherChangeUnseenAnimationsAreQuietAtOnce()
+    {
+        InteractivePage p = Run($"<p id=t>a</p><div style='{Box}margin-top:900px;animation:paint 1s steps(3) infinite'></div>"
+            + $"<div style='{Box}animation:paint 1.3s steps(5) infinite;visibility:hidden'></div>");
+        double time = 100;
+        for (int round = 0; round < 3; round++)
+        {
+            p.SetAttribute(p.Page.Document.GetElementById("t"), "style", round % 2 == 0 ? "color:red" : "");
+            p.Advance(time += 16);
+            long version = p.VisualVersion;
+            for (int i = 0; i < 300; i++)
+            {
+                p.Advance(time += 16);
+                Assert.Equal(version, p.VisualVersion);
+            }
+        }
     }
 
     private static (InteractivePage Page, StringBuilder Seen) Logged(string body)

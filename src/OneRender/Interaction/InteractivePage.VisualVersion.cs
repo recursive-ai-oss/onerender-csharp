@@ -40,24 +40,44 @@ public sealed partial class InteractivePage
     /// </remarks>
     public long VisualVersion => CurrentVisualVersion(0);
 
-    // A tick that changed only what cannot show leaves the number as it is. That holds for an element that could not show before the tick
-    // either: the question was answered after the last one, and the number says nothing else has changed since.
+    // Which elements cannot show as things stand, asked before a tick moves them: what is on screen now has their present values.
+    private void LookBeforeTick(AnimationController motion, long version)
+    {
+        _boxesLookedAt = 0;
+        List<ElementEffects> live = motion.LiveEffects;
+        for (int i = 0; i < live.Count; i++)
+        {
+            ElementEffects e = live[i];
+            if (e.LookedAt != version)
+            {
+                e.LookedAt = version;
+                e.Unseen = ((IEffectSight)this).CannotShow(e);
+            }
+        }
+    }
+
+    // A tick that changed only what could not show before it and cannot after leaves the number as it is.
     private void KeepNumberForUnseen(AnimationController motion, MotionLevel level, long before)
     {
-        bool unseen = level is MotionLevel.Compositor or MotionLevel.Paint && !motion.ChangedBesideEffects;
-        bool seenBefore = false;
+        // A find or a spelling view is taken again at the next repaint after any change of style, which moves the number then; a page with
+        // one moves it now.
+        bool all = level is MotionLevel.Compositor or MotionLevel.Paint && !motion.ChangedBesideEffects && _find is null && _spellHost is null;
         _boxesLookedAt = 0;
         List<ElementEffects> changed = motion.ChangedEffects;
         for (int i = 0; i < changed.Count; i++)
         {
             ElementEffects e = changed[i];
-            seenBefore |= e.UnseenAt != before;
-            // Once one element shows, the rest need no look.
-            unseen = unseen && ((IEffectSight)this).CannotShow(e);
-            e.UnseenAt = unseen ? 0 : -1;
+            bool was = e.LookedAt == before && e.Unseen;
+            e.Unseen = level != MotionLevel.Layout && ((IEffectSight)this).CannotShow(e);
+            e.LookedAt = -1;
+            all &= was && e.Unseen;
+            if (was && e.Unseen)
+            {
+                NoteQuiet(e);
+            }
         }
 
-        if (unseen && !seenBefore && changed.Count > 0)
+        if (all && changed.Count > 0)
         {
             // The painted list is behind by these elements; the next repaint brings them up to date.
             _visualSeen = Stamp(0);
@@ -65,9 +85,25 @@ public sealed partial class InteractivePage
         }
 
         long after = CurrentVisualVersion(0);
+        _quietVersion = after;
         for (int i = 0; i < changed.Count; i++)
         {
-            changed[i].UnseenAt = unseen ? after : -1;
+            changed[i].LookedAt = after;
+        }
+
+        // Where nothing showed a change, the answers for the elements that stood still hold as well.
+        if (after == before)
+        {
+            return;
+        }
+
+        List<ElementEffects> live = motion.LiveEffects;
+        for (int i = 0; i < live.Count; i++)
+        {
+            if (live[i].LookedAt != after)
+            {
+                live[i].LookedAt = -1;
+            }
         }
     }
 

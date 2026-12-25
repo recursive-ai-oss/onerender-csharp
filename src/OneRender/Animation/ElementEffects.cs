@@ -216,8 +216,11 @@ internal sealed class ElementEffects
     public int Key;
     public int Stamp;
 
-    // The page's visual version after the last tick that changed this element and found that it cannot show; -1 otherwise.
-    public long UnseenAt = -1;
+    // Whether what the effects do could show when they were last looked at, and the page's visual version then. The answer holds while the
+    // number does: nothing else has changed.
+    public long LookedAt = -1;
+
+    public bool Unseen;
     public ComputedValues Base;
 
     /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>
