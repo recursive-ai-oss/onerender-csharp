@@ -1078,6 +1078,43 @@ public sealed partial class HtmlPage
         return _front!.TryRecount(view, cancellationToken) || Fail("counters");
     }
 
+    // A video or audio element whose size or controls changed is built again where it stands: nothing outside its box is made from them. The
+    // ones that are not shown have nothing to build. False when the page has to be built again.
+    internal bool TryRebuildMedia(StyleSource styles, List<int> sources, CancellationToken cancellationToken)
+    {
+        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasLineSplit)
+        {
+            return false;
+        }
+
+        StyledTree st = Styled;
+        var nodes = new List<int>(sources.Count);
+        foreach (int source in sources)
+        {
+            if (st.FindBySource(source) is { IsNull: false } shown)
+            {
+                nodes.Add(shown.Index);
+            }
+        }
+
+        if (nodes.Count == 0)
+        {
+            return true;
+        }
+
+        _front.CurrentStyles = styles;
+        _recount = false;
+        if (!TryRebuildElements(st, styles, nodes, cancellationToken) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        {
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        SettleTopLayer(styles);
+        return true;
+    }
+
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     // Content split into pictures and text is followed only when every element that holds some is among them.
     private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
