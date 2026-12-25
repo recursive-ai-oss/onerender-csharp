@@ -150,6 +150,9 @@ internal struct MediaLayout
         return l;
     }
 
+    /// <summary>Whether the controls take a press at a point in the content box: anywhere on audio, on a video from the button row down.</summary>
+    public readonly bool Covers(double x, double y) => x >= 0 && x < W && y < H && y >= (Audio ? 0 : Play.Y);
+
     /// <summary>The part under a point in the content box, or <see cref="MediaPart.None"/>.</summary>
     public readonly MediaPart HitTest(double x, double y)
     {

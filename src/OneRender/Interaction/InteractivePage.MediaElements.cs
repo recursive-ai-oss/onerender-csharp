@@ -552,7 +552,8 @@ public sealed partial class InteractivePage
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             under.PressWasPart = part >= 0 || dismissed;
-            if (part >= 0)
+            // The whole of an audio element, and a video's bar with the gaps between its parts, is the controls' own.
+            if (part >= 0 || (barVisible && layout.Covers(lx, ly)))
             {
                 _mediaTookInput = _mediaPress = true;
             }

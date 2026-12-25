@@ -35,6 +35,22 @@ public class ActivationFaultTests
     }
 
     [Theory]
+    [InlineData(KeyModifiers.Control)]
+    [InlineData(KeyModifiers.Alt)]
+    [InlineData(KeyModifiers.Meta)]
+    public void SpaceClicksAButtonAndEnterSubmitsFromAFieldWithAKeyHeld(KeyModifiers modifiers)
+    {
+        InteractivePage p = Ix.Page("<form id=f><input id=i><button id=b>b</button></form>");
+        var clicks = new List<KeyModifiers>();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "b")), "click", e => { clicks.Add(((MouseEvent)e).Modifiers); e.PreventDefault(); });
+        p.Focus(Ix.Id(p, "b"));
+        Press(p, " ", modifiers);
+        p.Focus(Ix.Id(p, "i"));
+        Press(p, "Enter", modifiers);
+        Assert.Equal([modifiers, modifiers], clicks);
+    }
+
+    [Theory]
     [InlineData("<button id=b commandfor=d command=show-modal>b</button>")]
     [InlineData("<button id=b commandfor=d>b</button>")]
     [InlineData("<button id=b command=show-modal>b</button>")]
