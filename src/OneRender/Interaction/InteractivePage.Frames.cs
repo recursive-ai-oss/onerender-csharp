@@ -97,6 +97,23 @@ public sealed partial class InteractivePage
         return _page.NestedFrames.TryGetLive(node, f.BorderBox.Width - b.Horizontal - p.Horizontal, f.BorderBox.Height - b.Vertical - p.Vertical, out frame);
     }
 
+    // A page that no element shows any more is not held for the pointer or the keyboard until the next input asks.
+    private void ReleaseGoneFrames()
+    {
+        if (_pointerFrame is not null && IsGone(_pointerFrame, _pointerHolder))
+        {
+            _pointerFrame = null;
+        }
+
+        if (_focusFrame is not null && IsGone(_focusFrame, _focusHolder))
+        {
+            _focusFrame = null;
+        }
+    }
+
+    private bool IsGone(InteractivePage frame, Node holder) =>
+        _page.Styled.Frames is not { } frames || (!frames.Holds(frame) && !(frames.Full && StillShows(frame, holder)));
+
     private bool StillShows(InteractivePage frame, Node holder)
     {
         Node now = Renode(holder);
@@ -181,6 +198,7 @@ public sealed partial class InteractivePage
         }
 
         _pointerFrame = null;
+        ReleaseGoneFrames();
         _repaintList = null;
         _generation++;
         return InputOutcome.Relaid;
