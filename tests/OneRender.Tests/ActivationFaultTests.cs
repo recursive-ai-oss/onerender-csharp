@@ -1,11 +1,12 @@
 using OneRender.Interaction;
+using RecursiveAI.OneHtml;
 using Xunit;
 using KeyModifiers = OneRender.Interaction.KeyModifiers;
 using MouseEvent = OneRender.Interaction.MouseEvent;
 
 namespace OneRender.Tests;
 
-/// <summary>Clicks that keys make: who is clicked, what the click carries and what it runs.</summary>
+/// <summary>Clicks that keys and buttons make: who is clicked, what the click carries and what it runs.</summary>
 public class ActivationFaultTests
 {
     private static void Press(InteractivePage p, string key, KeyModifiers modifiers)
@@ -29,5 +30,38 @@ public class ActivationFaultTests
         p.Focus(Ix.Id(p, id));
         Press(p, "Enter", modifiers);
         Assert.Equal([modifiers], clicks);
+    }
+
+    [Theory]
+    [InlineData("<button id=b commandfor=d command=show-modal>b</button>")]
+    [InlineData("<button id=b commandfor=d>b</button>")]
+    [InlineData("<button id=b command=show-modal>b</button>")]
+    public void AButtonWithACommandAndNoTypeNeitherSubmitsNorRunsInAForm(string button)
+    {
+        InteractivePage p = Ix.Page("<form id=f>" + button + "<input id=i name=q></form><dialog id=d>d</dialog>");
+        int submits = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "f")), "submit", e => { submits++; e.PreventDefault(); });
+        p.Click(Ix.Id(p, "b"), 0);
+        p.Focus(Ix.Id(p, "i"));
+        var clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "b")), "click", _ => clicks++);
+        Press(p, "Enter", KeyModifiers.None);
+
+        // The form has no submit button, so Enter in its one field submits the form itself; the button is not pressed.
+        Assert.Equal(1, submits);
+        Assert.Equal(0, clicks);
+        Assert.False(p.IsModalElement(Ix.Id(p, "d")));
+    }
+
+    [Fact]
+    public void ImplicitSubmissionPassesOverACommandButton()
+    {
+        InteractivePage p = Ix.Page("<form id=f><input id=i><button id=c commandfor=d command=show-modal>c</button><button id=s>s</button></form><dialog id=d>d</dialog>");
+        var clicked = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "f")), "click", e => clicked.Add(Ix.IdOf(e.Target.Node)));
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "f")), "submit", e => e.PreventDefault());
+        p.Focus(Ix.Id(p, "i"));
+        Press(p, "Enter", KeyModifiers.None);
+        Assert.Equal(["s"], clicked);
     }
 }
