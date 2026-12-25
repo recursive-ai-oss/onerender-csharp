@@ -30,9 +30,6 @@ public sealed partial class InteractivePage
         // What the latest cascade alone restyled.
         public required RestyleResult Last;
 
-        // That cascade started from the styles the page shows: it says all that differs from them.
-        public required bool FromPage;
-
         // The page as it was when the step was made: a step whose page has moved on (a state change, a flush) is of no use.
         public required WorkingSnapshot PageSnapshot;
         public required DocumentStyles PageView;
@@ -334,7 +331,6 @@ public sealed partial class InteractivePage
             PseudoMayDiffer = pseudo,
             CustomOnly = customOnly,
             Last = rs,
-            FromPage = prior is null,
             PageSnapshot = _snap!,
             PageView = pageView,
             PageLive = _live,

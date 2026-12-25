@@ -664,16 +664,7 @@ public sealed partial class InteractivePage
         // The restyle's styles hold the interaction state and the form overrides of the nodes that stayed, and are read as they are. Live styles
         // hold arrays the size of the document, so they are made when a state next changes, and here only when the page keeps form state for them.
         DocumentStyles view = step.Styles;
-        LiveDocumentStyles? live = null;
-        if (_page.Form.HasStyleState)
-        {
-            // The live styles of the page are carried over, which keeps what was computed for the elements the cascade did not restyle. That
-            // takes the cascade from them to these styles: after several style-only flushes they are made anew.
-            live = _live is not null && step.FromPage && ReferenceEquals(step.Last.Styles, view) && ReferenceEquals(_live.Document, from.Document)
-                ? LiveDocumentStyles.Rebase(_live, step.Last, from, to, ct).Styles
-                : LiveDocumentStyles.Create(view);
-        }
-
+        LiveDocumentStyles? live = _page.Form.HasStyleState ? LiveDocumentStyles.Create(view) : null;
         _view = view;
         _live = live;
         _viewStale = live is not null;
