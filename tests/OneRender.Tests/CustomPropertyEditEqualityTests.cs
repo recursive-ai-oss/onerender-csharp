@@ -63,7 +63,7 @@ public class CustomPropertyEditEqualityTests
             ComputedStyle? s = a.ComputedSourceOf(x), f = b.ComputedSourceOf(y);
             string node = where + ": " + a.TagNameOf(x) + " " + (StyledNodeKind)a.KindOf(x);
             Assert.True(s is null ? f is null : f is not null && s.ValueEquals(f), node + " computed style");
-            foreach (string name in (string[])["--c", "--w", "--gap", "--t", "--mode", "--unused"])
+            foreach (string name in (string[])["--c", "--w", "--gap", "--t", "--mode", "--unused", "--n", "--p", "--q"])
             {
                 Assert.True(a.TryGetCustom(x, name, out string v) == b.TryGetCustom(y, name, out string w) && v == w, node + " " + name + ": " + v);
             }
@@ -111,6 +111,103 @@ public class CustomPropertyEditEqualityTests
         }
 
         target.SetAttribute("class", string.Join(' ', names));
+    }
+
+    // Rules that read custom properties where no element's computed style shows it: other pseudo-elements, parts, keyframes, container units.
+    private const string PseudoSheet =
+        "#t::first-line{letter-spacing:var(--n,0px)}#f::first-letter{font-size:var(--n,18px)}.ink::first-line{color:var(--c)}.box::first-letter{font-size:var(--n,20px);color:var(--c)}::selection{color:var(--c)}" +
+        "details::details-content{padding-left:var(--gap);color:var(--c)}summary::marker{color:var(--c)}" +
+        "input[type=file]::file-selector-button{margin-right:var(--gap)}dialog::backdrop{background:var(--c)}" +
+        "#q{container-type:inline-size}.cq{width:calc(var(--n,10px)*1 + 5cqw);border:1px solid}.tag::after{content:var(--t) ' ' counter(list-item)}" +
+        "@keyframes v{from{color:var(--c)}to{color:var(--c)}}.anim{animation:v 10s linear -5s paused}#b::before{content:var(--t);width:calc(var(--gap) + 2cqw)}";
+
+    private const string PseudoBody = "<details open><summary>sum</summary>held</details><input type=file><dialog open>dialog</dialog>";
+
+    private static readonly string[] Arriving =
+    [
+        ":root{--c:#070}", ":root{--w:300px}", ":root{--gap:6px;--t:'z'}", ":root{--n:40px}", ":root{--unused:7}", ":root{--q:1}", ".ink{--c:#700}", "#q{--n:25px}",
+        ":root{--mode:on}", ":root{--d:flex;--z:2}", "html{--c:#007;line-height:1.5}", ":root{--c:#770}.plain{letter-spacing:2px}", ":root{--unused:8}.box{margin-top:4px}",
+        "@property --p{syntax:'<length>';inherits:false;initial-value:7px}.plain{margin-left:var(--p)}", "@property --q{syntax:'<number>';inherits:true;initial-value:3}",
+        "@property --n{syntax:'<length>';inherits:true;initial-value:12px}:root{--unused:9}", "@property --c{syntax:'<color>';inherits:false;initial-value:#0a0}",
+        ".plain::before{content:var(--t)}:root{--unused:4}", ".box::first-line{color:var(--w)}", ".ink::first-letter{color:var(--c)}:root{--c:#909}",
+        "::-webkit-scrollbar{width:var(--gap)}:root{--gap:11px}", "input::placeholder{letter-spacing:var(--gap)}",
+    ];
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ArrivingSheetsThatSetCustomPropertiesEqualAFreshPage(bool motion, bool pseudo)
+    {
+        int kept = 0;
+        for (int seed = 0; seed < 16; seed++)
+        {
+            var rng = new Random(seed);
+            string html = "<!DOCTYPE html><html><head><style>" + Sheet + (motion ? Motion : string.Empty) + (pseudo ? PseudoSheet : string.Empty) + "</style></head><body>" +
+                Body + (pseudo ? PseudoBody : string.Empty);
+            MutableDocument md = MutableDocument.Parse(html);
+            InteractivePage p = InteractivePage.Create(md, Options());
+            MutableNode head = md.Root.QuerySelector("head");
+            var sheets = new List<MutableNode>();
+            var log = new List<string>();
+            for (int step = 0; step < 14; step++)
+            {
+                if (sheets.Count > 0 && rng.Next(4) == 0)
+                {
+                    int i = rng.Next(sheets.Count);
+                    sheets[i].Remove();
+                    sheets.RemoveAt(i);
+                    log.Add("remove " + i);
+                }
+                else
+                {
+                    string css = Arriving[rng.Next(Arriving.Length)];
+                    MutableNode style = md.CreateElement("style");
+                    style.AppendChild(md.CreateTextNode(css));
+                    head.AppendChild(style);
+                    sheets.Add(style);
+                    log.Add(css);
+                }
+
+                if (rng.Next(3) == 0)
+                {
+                    Edit(md, rng);
+                    log.Add("edit");
+                }
+
+                string where = $"seed {seed}: {string.Join(" | ", log)}";
+                p.Flush();
+                kept += p.LastKeptStyles;
+                double later = 100_000 * ((seed * 100) + step + 1);
+                StructuralEditEqualityTests.AssertSameAsFresh(p, md, where, Options(), motion ? x => x.Advance(later) : null);
+                SameSources(p, md, where);
+                SameList(p, md, where);
+            }
+        }
+
+        Assert.True(kept > 100, "elements kept: " + kept);
+    }
+
+    [Fact]
+    public void ASheetThatAddsCustomPropertiesComputesNoElementAgain()
+    {
+        var html = new StringBuilder("<!DOCTYPE html><html><head><style>:root{--a:1}div{color:#123}</style></head><body>");
+        for (int i = 0; i < 1000; i++)
+        {
+            html.Append("<div><span>x</span></div>");
+        }
+
+        MutableDocument md = MutableDocument.Parse(html.ToString());
+        InteractivePage p = InteractivePage.Create(md, Options());
+        p.Flush();
+        MutableNode style = md.CreateElement("style");
+        style.AppendChild(md.CreateTextNode(":root{--b:2}"));
+        md.Root.QuerySelector("head").AppendChild(style);
+        p.Flush();
+        Assert.True(p.LastKeptStyles >= 2000, "elements kept: " + p.LastKeptStyles);
+        Assert.False(p.Page.LastRestyleRelaid);
+        SameSources(p, md, "sheet");
     }
 
     [Theory]
