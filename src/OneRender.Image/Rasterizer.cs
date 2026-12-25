@@ -268,7 +268,7 @@ internal sealed partial class Rasterizer : IDisposable
     {
         bool full = (region.X == 0 && region.Y == 0 && region.Width == _surfaceW && region.Height == _surfaceH) || (_off != (0, 0) || _width != _surfaceW || _height != _surfaceH);
         PaintColor bg = _options.Background;
-        Path regionPath = Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+        Path regionPath = RectPaths.Get(region.X, region.Y, region.Width, region.Height);
         if (full)
         {
             _root.Fill(ToRgba(bg), 1f, OBlend.Normal, AlphaComposition.Src);
@@ -675,14 +675,14 @@ internal sealed partial class Rasterizer : IDisposable
             RectF dev = rect.Transform(_ctm);
             if (_clip.Path is null)
             {
-                _clip = dev.IsEmpty ? EmptyClip : new ClipState(Path.Rectangle(dev.X, dev.Y, dev.Width, dev.Height), true, dev, false);
+                _clip = dev.IsEmpty ? EmptyClip : new ClipState(RectPaths.Get(dev.X, dev.Y, dev.Width, dev.Height), true, dev, false);
                 return;
             }
 
             if (_clip.IsRect)
             {
                 RectF r = RectF.Intersect(_clip.Rect, dev);
-                _clip = r.IsEmpty ? EmptyClip : new ClipState(Path.Rectangle(r.X, r.Y, r.Width, r.Height), true, r, false);
+                _clip = r.IsEmpty ? EmptyClip : new ClipState(RectPaths.Get(r.X, r.Y, r.Width, r.Height), true, r, false);
                 return;
             }
         }
@@ -1033,7 +1033,7 @@ internal sealed partial class Rasterizer : IDisposable
                     return;
                 }
 
-                Path clip = _clip.Path ?? Path.Rectangle(region.X, region.Y, region.Width, region.Height);
+                Path clip = _clip.Path ?? RectPaths.Get(region.X, region.Y, region.Width, region.Height);
                 if (!PayForBlurredShape(region))
                 {
                     return;

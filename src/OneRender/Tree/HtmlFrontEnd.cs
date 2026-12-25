@@ -21,7 +21,7 @@ public sealed partial class HtmlFrontEnd
     private GeneratedContent? _gc;
     private bool _gcConfigured;
     private bool _running;
-    private DocumentStyles? _styles;
+    private StyleSource _styles;
 
     /// <summary>
     /// The table that carries targets (the counters in scope at elements with an id, and their pages) between builds of one document, or
@@ -46,7 +46,7 @@ public sealed partial class HtmlFrontEnd
         _gc ??= new GeneratedContent();
         if (!_gcConfigured)
         {
-            _gc.Configure(_styles!, References ?? _ownRefs, _use);
+            _gc.Configure(_styles.ToSnapshot(), References ?? _ownRefs, _use);
             _gcConfigured = true;
         }
 
@@ -172,7 +172,7 @@ public sealed partial class HtmlFrontEnd
     }
 
     // Runs the work stack from frame `top` until it is empty: every child of the frames on it becomes a styled node.
-    private void RunFrames(DocumentStyles styles, int top, CancellationToken cancellationToken)
+    private void RunFrames(StyleSource styles, int top, CancellationToken cancellationToken)
     {
         int counter = 0;
         while (top >= 0)
@@ -373,11 +373,11 @@ public sealed partial class HtmlFrontEnd
     /// <see cref="Build"/> would have made them: used when an element is inserted into a page that is kept. Returns the element's styled
     /// index, or -1 when it made no node (a limit was hit).
     /// </summary>
-    internal int BuildSubtree(DocumentStyles styles, Node element, int parentIdx, CancellationToken cancellationToken)
+    internal int BuildSubtree(StyleSource styles, Node element, int parentIdx, CancellationToken cancellationToken)
     {
         _styles = styles;
         _current = styles;
-        _gc?.UseStyles(styles);
+        _gc?.UseStyles(styles.ToSnapshot());
         _columnStyles.Clear();
         _svgCopies.Clear();
         // Item numbers count from the start of the list being built; a node slot a list used before must not carry its count over.
@@ -432,10 +432,10 @@ public sealed partial class HtmlFrontEnd
     /// children are not part of the tree (the element is <c>display: none</c>), -1 the element's content is built specially (a control, replaced
     /// content, a fieldset, a table part) so the page must be built again. A <c>button</c> takes its children like any element.
     /// </summary>
-    internal int ChildPlacement(int styledIdx, Node element)
+    internal int ChildPlacement(int styledIdx, Node element, bool splitAllowed = false)
     {
         ControlKind control = element.Namespace == ElementNamespace.Html ? Classify(element) : ControlKind.None;
-        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || (control != ControlKind.None && !HoldsOrdinaryContent(element, control)) || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        if ((_tree.HasSplitText && !splitAllowed && !CascadedDisplayIsNone(styledIdx)) || element.Namespace != ElementNamespace.Html || (control != ControlKind.None && !HoldsOrdinaryContent(element, control)) || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
         {
             return -1;
         }
@@ -556,9 +556,9 @@ public sealed partial class HtmlFrontEnd
         return had != now.HasValue || (had && !was.Equals(now!.Value));
     }
 
-    /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
+    /// <summary>True when the front end keeps side state for the styled node (table hints, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        _cellPadding.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -703,7 +703,7 @@ public sealed partial class HtmlFrontEnd
     private bool ShouldDescend(int idx) =>
         _tree.ReplacedOf(idx) == ReplacedKind.None && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_noDescend;
 
-    private int AddElement(DocumentStyles styles, Node element, int parentIdx, int depth)
+    private int AddElement(StyleSource styles, Node element, int parentIdx, int depth)
     {
         ComputedStyle cs = styles.GetStyle(element);
         int idx = Create(StyledNodeKind.Element, cs, parentIdx, element.Index);
@@ -891,7 +891,7 @@ public sealed partial class HtmlFrontEnd
 
             if (replaced == ReplacedKind.Svg)
             {
-                AddSvg(new StyleSource(styles), element, idx);
+                AddSvg(styles, element, idx);
                 return idx;
             }
 
@@ -1024,18 +1024,19 @@ public sealed partial class HtmlFrontEnd
 
     // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
     // and above everything under it. It is a sibling after the element, so it never takes part in the element's own overflow, clip or scroll.
-    private void AddBackdrop(DocumentStyles styles, Node element, int idx, int parentIdx)
+    private void AddBackdrop(StyleSource styles, Node element, int idx, int parentIdx)
     {
         if (_tree.Styles[_tree.StyleOf(idx)].TopLayerOrder <= 0 || parentIdx < 0)
         {
             return;
         }
 
-        int box = BackdropStyle(new StyleSource(styles), element, idx) is { } style ? _tree.NewNode(StyledNodeKind.Element, parentIdx, style, -1) : -1;
+        int box = BackdropStyle(styles, element, idx) is { } style ? _tree.NewNode(StyledNodeKind.Element, parentIdx, style, -1) : -1;
         _backdrops[idx] = box;
         if (box >= 0)
         {
             _backdropOwners[box] = idx;
+            _tree.SetComputedSource(box, styles.GetPseudoStyle(element, PseudoElementKind.Backdrop)); // what it declares itself
         }
     }
 
@@ -1062,33 +1063,6 @@ public sealed partial class HtmlFrontEnd
         v.MarginTop = v.MarginRight = v.MarginBottom = v.MarginLeft = Length.FromPx(0);
         v.TopLayerOrder = rank - 1;
         return _tree.Styles.Derive(sid, in v);
-    }
-
-    /// <summary>Whether an element of the styled tree is in the top layer and so has, or may get, a ::backdrop box beside it.</summary>
-    internal bool IsBackdropOwner(int node) => _backdrops.ContainsKey(node);
-
-    /// <summary>
-    /// Marks the ::backdrop boxes to be styled again after their elements were (they are siblings, so no inheritance reaches them).
-    /// False when a box would come or go, or an element is not the one it was made for; the page is then built again.
-    /// </summary>
-    internal bool TryMarkBackdrops(StyleSource styles)
-    {
-        foreach ((int owner, int box) in _backdrops)
-        {
-            int source = _tree.IsFreeSlot(owner) ? -1 : _tree.SourceIndexOf(owner);
-            if (source < 0 || _tree.Styles[_tree.StyleOf(owner)].TopLayerOrder <= 0 || (box >= 0 && _tree.IsFreeSlot(box))
-                || BackdropStyle(styles, styles.Document.GetNode(source), owner) is null != box < 0)
-            {
-                return false;
-            }
-
-            if (box >= 0)
-            {
-                _tree.MarkStyleDirty(box);
-            }
-        }
-
-        return true;
     }
 
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
@@ -1472,7 +1446,7 @@ public sealed partial class HtmlFrontEnd
         return text.Length == 0 ? MarkerKind.None : MarkerKind.Text;
     }
 
-    private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
+    private void AddPseudo(StyleSource styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
     {
         // Without a declared content there is no box (CSS Content 3 section 2), and a utility framework declares custom properties on
         // every ::before and ::after: asking first spares computing a style that is only thrown away.
@@ -1488,13 +1462,13 @@ public sealed partial class HtmlFrontEnd
     // beforeIdx, when not -1, is the child of ownerIdx the box goes in front of; _madePseudo is the new node's index after a true return.
     private int _madePseudo = -1;
 
-    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1, int beforeIdx = -1)
+    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, StyleSource styles = default, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1, int beforeIdx = -1)
     {
         _madePseudo = -1;
         StyleId sid = Resolve(cs, _tree.StyleOf(styleParentIdx >= 0 ? styleParentIdx : ownerIdx), true, false);
-        if (kind is StyledNodeKind.ScrollButton or StyledNodeKind.ScrollButtonSibling && styles is not null)
+        if (kind is StyledNodeKind.ScrollButton or StyledNodeKind.ScrollButtonSibling && !styles.IsNull)
         {
-            sid = ScrollButtonLook(sid, cs, owner, pseudo, new StyleSource(styles));
+            sid = ScrollButtonLook(sid, cs, owner, pseudo, styles);
         }
 
         ref readonly ComputedValues v = ref _tree.Styles[sid];
@@ -1533,7 +1507,7 @@ public sealed partial class HtmlFrontEnd
                 // CSS Lists 3 section 3: a pseudo-element with display: list-item is a list item, so it has a marker of its own, first in its box;
                 // its text then comes after the marker, as a child of its own.
                 // ::before::marker and ::after::marker style it (CSS Pseudo 4 section 4.1: the marker of a pseudo-element that is a list item).
-                ComputedStyle? mk = styles?.GetPseudoStyle(owner, pseudo == PseudoElementKind.Before ? PseudoElementKind.BeforeMarker : PseudoElementKind.AfterMarker);
+                ComputedStyle? mk = styles.IsNull ? null : styles.GetPseudoStyle(owner, pseudo == PseudoElementKind.Before ? PseudoElementKind.BeforeMarker : PseudoElementKind.AfterMarker);
                 if (!TryCreateRichMarker(mk, idx, owner, depth + 1))
                 {
                     if (mk is null)
@@ -2387,7 +2361,13 @@ public sealed partial class HtmlFrontEnd
     // from it, not from the details.
     private readonly Dictionary<int, int> _detailsWrap = [];
 
-    internal void ForgetDetailsContent(int styledIdx) => _detailsWrap.Remove(styledIdx);
+    // What the build keeps beside a node that leaves the tree: a later node may take its slot.
+    internal void ForgetDetailsContent(int styledIdx)
+    {
+        _detailsWrap.Remove(styledIdx);
+        _fieldsetOrig.Remove(styledIdx);
+        _wrapperOf.Remove(styledIdx);
+    }
 
     /// <summary>True when the styled node is the wrapper that holds a details element's content.</summary>
     internal bool IsDetailsContent(int styledIdx) => _detailsWrap.TryGetValue(styledIdx, out int owner) && _tree.ParentOf(styledIdx) == owner;

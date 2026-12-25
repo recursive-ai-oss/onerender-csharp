@@ -15,6 +15,7 @@ public sealed partial class BlockLayoutEngine
         public int Cb; // containing block fragment, -1 for the initial containing block
         public int CbBoxPlus1; // a positioned inline box (box index + 1) whose fragment becomes the containing block once the line has made it; 0 for none
         public bool Fixed;
+        public int Tf; // the transformed ancestor that holds fixed boxes inside this one, -1 for none
         public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
@@ -315,6 +316,7 @@ public sealed partial class BlockLayoutEngine
             Parent = -1,
             Frag = placeholder.Index,
             Cb = -1,
+            Tf = -1,
             Fixed = fixedBox,
             StaticEnd = _icbW,
         };
@@ -339,6 +341,7 @@ public sealed partial class BlockLayoutEngine
             Frag = placeholder.Index,
             Cb = fixedBox || topLayer ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
             Fixed = fixedBox,
+            Tf = topLayer ? -1 : f.TfFrag,
             ParentRtl = (f.Flags & FrameFlags.Rtl) != 0,
             StaticStart = staticStart,
             StaticEnd = staticEnd,
@@ -965,7 +968,9 @@ public sealed partial class BlockLayoutEngine
             _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
         }
 
+        _tfOverride = a.Tf;
         RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
+        _tfOverride = -1;
         _absPre = -1;
         _absForce = false;
         _absLimits = false;

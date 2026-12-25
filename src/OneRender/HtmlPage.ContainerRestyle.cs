@@ -138,31 +138,54 @@ public sealed partial class HtmlPage
         return false;
     }
 
-    // Whether an element built again (it came, went or holds other boxes) takes no part in any numbering: no element inside it that could be
-    // a list item or count, and no counter of its own or of its ::before and ::after.
-    private static bool CountsNothing(StyledTree st, DocumentStyles styles, int node)
+    // Whether an element built again (it came, went or holds other boxes) takes no part in any numbering outside it: it is no list item
+    // that comes or goes, every list item inside it belongs to a list that is inside it too, and no element or ::before and ::after in it
+    // has a counter or a quotation mark of its own.
+    private static bool CountsNothing(StyledTree st, StyleSource styles, int node)
     {
         int source = st.SourceIndexOf(node);
-        if (source < 0)
+        if (source < 0 || st.Styles[st.StyleOf(node)].Display.IsListItem != st.Styles[st.OldStyleOf(node)].Display.IsListItem)
         {
             return false;
         }
 
-        Node element = styles.Document.GetNode(source);
-        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        // A list item built by itself does not know its place in its list, so it may only show a marker that says nothing about it.
+        ref readonly ComputedValues own = ref st.Styles[st.StyleOf(node)];
+        if (own.Display.IsListItem && (own.ListStyleTypeIsString || own.ListStyleType is not ("disc" or "circle" or "square" or "none")))
         {
-            if (c.IsElement)
+            return false;
+        }
+
+        var stack = new Stack<(Node Element, bool InList)>();
+        stack.Push((styles.Document.GetNode(source), false));
+        while (stack.Count > 0)
+        {
+            (Node element, bool inList) = stack.Pop();
+            ComputedStyle style = styles.GetStyle(element);
+            bool isList = element.Namespace == ElementNamespace.Html && element.LocalName is "ul" or "ol" or "menu";
+            if (element.IsShadowHost || Counts(style, isList) || Counts(styles.GetPseudoStyle(element, PseudoElementKind.Before), false)
+                || Counts(styles.GetPseudoStyle(element, PseudoElementKind.After), false)
+                // The element asked about keeps its own place in the list around it.
+                || (!inList && element.Index != source && style.GetPropertyValue("display").Contains("list-item", StringComparison.Ordinal)))
             {
                 return false;
             }
+
+            for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.IsElement)
+                {
+                    stack.Push((c, inList || isList));
+                }
+            }
         }
 
-        return !element.IsShadowHost && Counts(styles.GetStyle(element)) is false
-            && Counts(styles.GetPseudoStyle(element, PseudoElementKind.Before)) is false
-            && Counts(styles.GetPseudoStyle(element, PseudoElementKind.After)) is false;
+        return true;
 
-        static bool Counts(ComputedStyle? s) => s is not null
-            && (s.GetPropertyValue("counter-reset") is not ("none" or "") || s.GetPropertyValue("counter-increment") is not ("none" or "")
+        // HTML's own sheet starts the item count at each list (rendering section, lists).
+        static bool Counts(ComputedStyle? s, bool isList) => s is not null
+            && ((s.GetPropertyValue("counter-reset") is var reset && reset is not ("none" or "") && !(isList && reset.StartsWith("list-item", StringComparison.Ordinal) && !reset.Contains(',', StringComparison.Ordinal) && reset.Split(' ').Length <= 2))
+                || s.GetPropertyValue("counter-increment") is not ("none" or "")
                 || s.GetPropertyValue("counter-set") is not ("none" or "") || s.GetPropertyValue("content").Contains("quote", StringComparison.Ordinal)
                 || s.GetPropertyValue("content").Contains("counter", StringComparison.Ordinal));
     }

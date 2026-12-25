@@ -1,5 +1,6 @@
 using OneRender.Style;
 using OneRender.Tree;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Animation;
 
@@ -73,6 +74,11 @@ internal sealed partial class AnimationController
 
             bool follows = FollowsParent(tree, table, d, e, inherited, path.Peek().Mask, out ulong mask) && (!e.CustomDriven || (mask == all && FollowsCustom(tree, d, e)));
             StyleId original = tree.StyleOf(d);
+
+            // What the node declares itself it does not take. Below an animated custom property the walk goes on as if it did: the element
+            // is resolved again from its own declarations there, which also keeps them.
+            ulong takes = follows && inherited.Length != 0 ? mask & ~DeclaredOwn(tree, d, inherited) : mask;
+            follows &= inherited.Length == 0 || takes != 0 || e.CustomDriven;
             if (follows && !e.CustomDriven && table.IsPrivateRow(original))
             {
                 // It already has a row of its own, for what it animates itself or what another ancestor gives it: the inherited
@@ -82,7 +88,7 @@ internal sealed partial class AnimationController
                 nodes.Add(d);
                 rows.Add(default);
                 originals.Add(default);
-                masks.Add(mask);
+                masks.Add(takes);
             }
             else if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
@@ -90,7 +96,7 @@ internal sealed partial class AnimationController
                 nodes.Add(d);
                 rows.Add(row);
                 originals.Add(original);
-                masks.Add(mask);
+                masks.Add(takes);
             }
             else
             {
@@ -100,7 +106,7 @@ internal sealed partial class AnimationController
             int child = follows ? tree.FirstChildOf(d) : -1;
             if (child >= 0)
             {
-                path.Push((d, mask));
+                path.Push((d, e.CustomDriven ? mask : takes));
                 d = child;
                 continue;
             }
@@ -293,6 +299,49 @@ internal sealed partial class AnimationController
         mask = taken;
         return inherited.Length == 0 || taken != 0;
     }
+
+    // The properties of `inherited`, as bits, that the node has a declared value of its own for. Inheritance only gives a value to what the
+    // cascade left without one (CSS Cascade 4 §7), so this is asked of the cascade: a declared value may well equal the parent's.
+    private static ulong DeclaredOwn(StyledTree tree, int d, PropertyId[] inherited)
+    {
+        ComputedStyle? style = tree.ComputedSourceOf(d);
+        ulong own = 0;
+        for (int i = 0; i < inherited.Length; i++)
+        {
+            if (style is null ? tree.BuilderDeclares(d, inherited[i]) : Declares(style, inherited[i]))
+            {
+                // The mask holds 64 properties; past that a descendant takes all or nothing.
+                own |= i < 64 ? 1UL << i : ulong.MaxValue;
+            }
+        }
+
+        return own;
+    }
+
+    private static bool Declares(ComputedStyle style, PropertyId id)
+    {
+        // `inherit` and `unset` hand over the parent's value, and `revert` does unless a lower origin declares one, which then differs from
+        // the parent's and is kept for that reason.
+        string name = Properties.NameOf(id);
+        SpecifiedValue specified = style.GetSpecified(name);
+        if (specified.Kind == SpecifiedKind.None || (specified.Kind == SpecifiedKind.CssWide && specified.Keyword != CssWideKeyword.Initial)
+            || style.GetValue(name) is not { } value)
+        {
+            return false;
+        }
+
+        return id switch
+        {
+            // CSS Color 4 §4.5: for `color` itself, currentcolor means inherit.
+            PropertyId.Color => !value.Text.Trim().Equals("currentcolor", StringComparison.OrdinalIgnoreCase),
+            // A font size in em or percent is a share of the parent's and moves with it.
+            PropertyId.FontSize => !IsShareOfParent(value.Text.AsSpan().Trim()),
+            _ => true,
+        };
+    }
+
+    private static bool IsShareOfParent(ReadOnlySpan<char> size) =>
+        size.EndsWith("%") || (size.EndsWith("em", StringComparison.OrdinalIgnoreCase) && !size.EndsWith("rem", StringComparison.OrdinalIgnoreCase));
 
     private static bool Touches(ElementEffects e, PropertyId[] properties)
     {

@@ -270,7 +270,7 @@ public sealed class HitTester
     {
         int n = _tree.Count;
         LastRefreshWhy = (n > 0 ? 0 : 1) + (_tree.SpliceVersion == _tree.Version ? 0 : 2) + (_builtVersion == _tree.Version - 1 ? 0 : 4);
-        if (n > 0 && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
+        if (n > 0 && !_indexPending && _tree.SpliceVersion == _tree.Version && _builtVersion == _tree.Version - 1)
         {
             bool done = _tree.ShiftVersion == _tree.Version ? ShiftEnabled && RefreshShifted(_tree.SpliceRoot)
                 : _tree.ReshapeVersion == _tree.Version ? RefreshReshaped(_tree.SpliceRoot) : n == _built && RefreshBelow(_tree.SpliceRoot);
@@ -840,6 +840,14 @@ public sealed class HitTester
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()
     {
+        RebuildForQueries();
+        EnsureIndex();
+    }
+
+    // Rebuild without the spatial index, which only a hit test and the in-place refresh read: a script that changes a page and measures it
+    // would build it every time for nothing. The next hit test builds it.
+    internal void RebuildForQueries()
+    {
         int n = _tree.Count;
         _built = n;
         _builtVersion = _tree.Version;
@@ -908,7 +916,20 @@ public sealed class HitTester
             AddEntry(context, z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive), f);
         }
 
-        BuildIndex(n);
+        _indexPending = true;
+    }
+
+    private bool _indexPending;
+
+    private void EnsureIndex()
+    {
+        if (!_indexPending)
+        {
+            return;
+        }
+
+        _indexPending = false;
+        BuildIndex(_built);
         _treeUsedAtBuild = _treeUsed;
         _infUsedAtBuild = _infUsed;
     }
@@ -919,6 +940,7 @@ public sealed class HitTester
         AllocateScratch(64);
         _built = -1;
         _builtVersion = -1;
+        _indexPending = false;
         _sortCount = 0;
         _tb = Array.Empty<double>();
         _treeUsed = 0;
@@ -1516,6 +1538,7 @@ public sealed class HitTester
         }
 
         EnsureBuilt();
+        EnsureIndex();
 
         if (_tree.Count == 0)
         {
@@ -2413,7 +2436,7 @@ public sealed class HitTester
         }
 
         double sx = 0, sy = 0;
-        bool underFixed = false;
+        bool underFixed = (_flags[a] & FlagFixed) != 0;
         for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
         {
             bool inside = false;
@@ -2428,6 +2451,8 @@ public sealed class HitTester
 
             if (inside)
             {
+                // The scrollers from here up move both boxes, but a fixed box up here still keeps the anchor still in the viewport.
+                underFixed |= InFixedChain(s);
                 break;
             }
 
@@ -2496,7 +2521,7 @@ public sealed class HitTester
             }
 
             port = new Rect(0, 0, _vw, _vh);
-            if (_vpRange.CanScroll && _scroll is not null)
+            if (_vpRange.CanScroll && _scroll is not null && !InFixedChain(a))
             {
                 sx = _vpRange.ClampX(_scroll.ViewportX);
                 sy = _vpRange.ClampY(_scroll.ViewportY);
@@ -3732,6 +3757,20 @@ public sealed class HitTester
     {
         EnsureBuilt();
         return _containing[fragment];
+    }
+
+    // IsFixedToViewport for use while the index is being built.
+    private bool InFixedChain(int fragment)
+    {
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the fragment is, or sits in, a fixed box whose containing block is the viewport, so that scrolling the viewport does not move it.</summary>

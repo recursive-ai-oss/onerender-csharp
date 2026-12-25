@@ -35,19 +35,20 @@ public sealed partial class HtmlPage
         "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
         "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
         "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
-        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "rel", "required", "reversed", "role", "rows", "rowspan",
+        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "required", "reversed", "role", "rows", "rowspan",
         "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
         "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
         "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
     }, StringComparer.Ordinal);
 
     // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
-    // nothing reads, popover while no element is in the top layer, and value for the elements that do not show it.
-    private bool BoxesIgnore(Node element, string name) =>
+    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), and value for the elements that do not show it.
+    private static bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
             || !s_readAttributes.Contains(name)
-            || (name == "popover" && Form.TopLayerCount == 0)
+            || name == "popover"
+            || (name == "open" && element.LocalName == "dialog")
             || (name == "value" && ValueIsNotShown(element)));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
@@ -250,6 +251,34 @@ public sealed partial class HtmlPage
         var roots = RebuildRoots(again, changes, to);
         bool flatChanged = roots.Count > 0;
 
+        // Fieldsets whose children came or went are built again after the restyle; like the flat roots, what is inside them is not placed.
+        HashSet<int>? fieldsets = null;
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            AddFieldset(to.ToNode(m));
+        }
+
+        // Text that gets or loses its characters, or stops or starts being white space, changes which box of the fieldset holds it.
+        foreach ((int styled, MutableNode m) in textStyled)
+        {
+            Node n = to.ToNode(m);
+            if (!n.IsNull && n.Kind == NodeKind.Text && (styled < 0 || n.Data.IsEmpty || n.Data.IsWhiteSpace() || st.TextOf(styled).IsWhiteSpace()))
+            {
+                AddFieldset(n.Parent);
+            }
+        }
+
+        void AddFieldset(Node parent)
+        {
+            Node fieldset = FieldsetToBuildAgain(parent);
+            if (!fieldset.IsNull && !st.FindBySource(fieldset.Index).IsNull)
+            {
+                (fieldsets ??= []).Add(fieldset.Index);
+            }
+        }
+
+        HashSet<int> apart = fieldsets is null ? roots : [.. roots, .. fieldsets];
+
         StyledNode root = st.Root;
         if (root.IsNull || doc.DocumentElement.IsNull || st.SourceIndexOf(root.Index) != doc.DocumentElement.Index)
         {
@@ -276,7 +305,7 @@ public sealed partial class HtmlPage
                 }
             }
 
-            if (el.IsNull || st.FindBySource(el.Index).IsNull || (flatChanged && (roots.Contains(el.Index) || InsideInserted(el, roots))))
+            if (el.IsNull || st.FindBySource(el.Index).IsNull || (apart.Count > 0 && (apart.Contains(el.Index) || InsideInserted(el, apart))))
             {
                 continue;
             }
@@ -316,8 +345,8 @@ public sealed partial class HtmlPage
         // Counter values run through the whole document, so a page that uses them is built again when a change reaches what counts: a box
         // that counts goes or moves, or one counts differently. A counter no box shows (the items of lists without numbers) may change. Elements with display: none count nothing (CSS Lists 3 section 4.5), so
         // scripts, metadata and hidden content come and go in place.
-        if (_front.UsesCounters && (_front.CountsInPlace ? RootsShowCounts(st, roots) || CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
-            : flatChanged || changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled)))
+        if (_front.UsesCounters && (_front.CountsInPlace ? RootsShowCounts(st, apart) || CountingChanged(st, styles, removedStyled, movedStyled, restyled, pseudoMayDiffer)
+            : apart.Count > 0 || changes.Moved.Count > 0 || AnyBox(st, removedStyled, restyled)))
         {
             if (!_front.CountsInPlace)
             {
@@ -328,7 +357,7 @@ public sealed partial class HtmlPage
         }
 
         // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
-        if (fullRestyle && !CanTakeFullRestyle(styles.ToSnapshot()))
+        if (fullRestyle && !CanTakeFullRestyle())
         {
             return Fail("full restyle");
         }
@@ -350,8 +379,7 @@ public sealed partial class HtmlPage
 
             if (st.ParentOf(r) >= 0)
             {
-                ForgetDetails(st, r);
-                st.Remove(st.Make(r));
+                RemoveStyled(st, r);
             }
         }
 
@@ -382,13 +410,12 @@ public sealed partial class HtmlPage
 
             Node was = from.ToNode(changes.Moved[i].Node);
             bool leftShadow = !was.IsNull && !InLightTree(was.Parent);
-            if (InsideInserted(n, insertedRoot) || InsideInserted(n, roots))
+            if (InsideInserted(n, insertedRoot) || InsideInserted(n, apart))
             {
                 // Built again with the inserted subtree or the host it moved into.
                 if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !SubtreeHasSideState(st, movedStyled[i], allowDetails: true))
                 {
-                    ForgetDetails(st, movedStyled[i]);
-                    st.Remove(st.Make(movedStyled[i]));
+                    RemoveStyled(st, movedStyled[i]);
                 }
                 else if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0)
                 {
@@ -406,7 +433,7 @@ public sealed partial class HtmlPage
                     return Fail("moved out of shadow content");
                 }
 
-                st.Remove(st.Make(movedStyled[i]));
+                RemoveStyled(st, movedStyled[i]);
                 movedStyled[i] = -1;
             }
 
@@ -418,7 +445,7 @@ public sealed partial class HtmlPage
                     return Fail("moved out of a first line or letter");
                 }
 
-                st.Remove(st.Make(movedStyled[i]));
+                RemoveStyled(st, movedStyled[i]);
                 movedStyled[i] = -1;
             }
 
@@ -431,7 +458,7 @@ public sealed partial class HtmlPage
         {
             cancellationToken.ThrowIfCancellationRequested();
             Node n = doc.GetNode(newIndex);
-            if (InsideInserted(n, roots))
+            if (InsideInserted(n, apart))
             {
                 continue;
             }
@@ -456,11 +483,6 @@ public sealed partial class HtmlPage
                     return Fail("flat change of a node that is not an element");
                 }
 
-                if (!sn.IsNull && _front.IsBackdropOwner(sn.Index))
-                {
-                    return Fail("backdrop");
-                }
-
                 if (sn.IsNull || st.KindOf(sn.Index) != (byte)StyledNodeKind.Element)
                 {
                     continue; // not rendered: inside display: none or content built specially
@@ -478,8 +500,8 @@ public sealed partial class HtmlPage
                     return Fail("flat change in special content");
                 }
 
-                int next = st.NextSiblingOf(sn.Index);
                 ForgetDetails(st, sn.Index);
+                int next = st.NextSiblingOf(sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
@@ -492,10 +514,7 @@ public sealed partial class HtmlPage
                     _recount = true;
                 }
 
-                if (made >= 0 && next >= 0)
-                {
-                    st.Move(st.Make(made), st.Make(parent), st.Make(next));
-                }
+                PlaceRebuilt(st, made, parent, next);
             }
         }
 
@@ -508,7 +527,7 @@ public sealed partial class HtmlPage
         foreach ((int styled, MutableNode m) in textStyled)
         {
             Node n = to.ToNode(m);
-            if (n.IsNull || n.Kind != NodeKind.Text || InsideInserted(n, roots))
+            if (n.IsNull || n.Kind != NodeKind.Text || InsideInserted(n, apart))
             {
                 continue;
             }
@@ -518,7 +537,7 @@ public sealed partial class HtmlPage
             {
                 if (data.IsEmpty)
                 {
-                    st.Remove(st.Make(styled));
+                    RemoveStyled(st, styled);
                 }
                 else
                 {
@@ -705,15 +724,7 @@ public sealed partial class HtmlPage
             return Fail("generated content");
         }
 
-        if (Form.TopLayerCount > 0)
-        {
-            if (!_front.TryMarkBackdrops(styles))
-            {
-                return Fail("backdrop");
-            }
-
-            _updater.Restyle();
-        }
+        SyncTopLayer(styles);
 
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
         {
@@ -748,6 +759,19 @@ public sealed partial class HtmlPage
             (again2 ??= []).AddRange(images);
         }
 
+        if (fullRestyle)
+        {
+            AddBuiltOnFullRestyle(st, doc, ref again2);
+        }
+
+        foreach (int index in fieldsets ?? [])
+        {
+            if (st.FindBySource(index) is { IsNull: false } held)
+            {
+                (again2 ??= []).Add(held.Index);
+            }
+        }
+
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
@@ -779,12 +803,6 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
-        }
-
-        // An element built again, or moved, would leave its ::backdrop box where it was.
-        if (Form.TopLayerCount > 0 && ((again2?.Exists(_front.IsBackdropOwner) ?? false) || Array.Exists(movedStyled, m => m >= 0 && _front.IsBackdropOwner(m))))
-        {
-            return Fail("backdrop");
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
@@ -861,7 +879,7 @@ public sealed partial class HtmlPage
             (again2 ??= []).Add(owner);
         }
 
-        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken))
+        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken, everySplitAgain: fullRestyle))
         {
             return false;
         }
@@ -1046,7 +1064,8 @@ public sealed partial class HtmlPage
     }
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
-    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
+    // Content split into pictures and text is followed only when every element that holds some is among them.
+    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {
@@ -1101,7 +1120,7 @@ public sealed partial class HtmlPage
 
             Node el = doc.GetNode(source);
             int parentSource = st.SourceIndexOf(parent);
-            if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource)) < 0)
+            if (!el.IsElement || parentSource < 0 || _front.ChildPlacement(parent, doc.GetNode(parentSource), everySplitAgain) < 0)
             {
                 return Fail("display changed in special content");
             }
@@ -1116,9 +1135,9 @@ public sealed partial class HtmlPage
                 return Fail("animated element built again");
             }
 
-            int next = st.NextSiblingOf(node);
             Scroll.Hold(st, node, held ??= []);
             ForgetDetails(st, node);
+            int next = st.NextSiblingOf(node);
             st.Remove(st.Make(node));
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
             if (_front.UsesCounters && _front.CountedInSubtree)
@@ -1126,11 +1145,7 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (made >= 0 && next >= 0)
-            {
-                st.Move(st.Make(made), st.Make(parent), st.Make(next));
-            }
-
+            PlaceRebuilt(st, made, parent, next);
             if (made >= 0)
             {
                 Motion?.RecalcRebuilt(st, made);
@@ -1143,6 +1158,22 @@ public sealed partial class HtmlPage
         }
 
         return !_front.NeedsCounters || Fail("counters");
+    }
+
+    // Puts an element that was built again (at the end of its parent) back in its place, its ::backdrop box after it.
+    private void PlaceRebuilt(StyledTree st, int made, int parent, int next)
+    {
+        if (made < 0 || next < 0)
+        {
+            return;
+        }
+
+        int behind = _front!.BackdropOf(made);
+        st.Move(st.Make(made), st.Make(parent), st.Make(next));
+        if (behind >= 0)
+        {
+            st.Move(st.Make(behind), st.Make(parent), st.Make(next));
+        }
     }
 
     private static bool IsDead(StyledTree st, int node) => node != 0 && (st.IsFreeSlot(node) || st.ParentOf(node) < 0);
@@ -1665,6 +1696,33 @@ public sealed partial class HtmlPage
     }
 
     // A details wrapper that leaves the tree is forgotten by the front end, so its slot can be reused by another node.
+    private void RemoveStyled(StyledTree st, int node)
+    {
+        ForgetDetails(st, node);
+        st.Remove(st.Make(node));
+    }
+
+    // The fieldset to build again for a change among the children of an element: a fieldset and its legend arrange their children as a
+    // whole (HTML rendering, the fieldset and legend elements), so one is not added or removed alone. The outermost, or none.
+    private static Node FieldsetToBuildAgain(Node parent)
+    {
+        if (parent.IsNull || !parent.IsElement || parent.Namespace != ElementNamespace.Html || parent.LocalName is not ("fieldset" or "legend"))
+        {
+            return default;
+        }
+
+        Node found = default;
+        for (Node a = parent; !a.IsNull && a.IsElement; a = a.Parent)
+        {
+            if (a.LocalName == "fieldset" && a.Namespace == ElementNamespace.Html)
+            {
+                found = a;
+            }
+        }
+
+        return found;
+    }
+
     private void ForgetDetails(StyledTree st, int root)
     {
         var stack = new Stack<int>();
@@ -1677,6 +1735,9 @@ public sealed partial class HtmlPage
             {
                 stack.Push(c);
             }
+
+            // After the children were listed: the box is a sibling, so it is not one of them.
+            _front.DropBackdrop(n);
         }
     }
 
@@ -1731,7 +1792,7 @@ public sealed partial class HtmlPage
 
             if (existing >= 0 && st.ParentOf(existing) >= 0)
             {
-                st.Remove(st.Make(existing));
+                RemoveStyled(st, existing);
             }
 
             return true;
@@ -1747,7 +1808,7 @@ public sealed partial class HtmlPage
         {
             if (existing >= 0 && st.ParentOf(existing) >= 0)
             {
-                st.Remove(st.Make(existing));
+                RemoveStyled(st, existing);
             }
 
             return true;

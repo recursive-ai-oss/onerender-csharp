@@ -464,6 +464,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     }
 
     private int _cbOverride = -1;
+    private int _tfOverride = -1;
 
     private Fragment RunIndependent(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
     {
@@ -519,7 +520,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // A relatively positioned table row or row group is the containing block of the absolute boxes in its cells (CSS2 §10.1).
         int inheritedCb = _cbOverride >= 0 ? _cbOverride : _sp > 0 ? _frames[_sp - 1].CbFrag : -1;
         _cbOverride = -1;
-        int inheritedTf = _sp > 0 ? _frames[_sp - 1].TfFrag : -1;
+        // A positioned box is laid out after the flow, so what was around it is handed in.
+        int inheritedTf = _tfOverride >= 0 ? _tfOverride : _sp > 0 ? _frames[_sp - 1].TfFrag : -1;
+        _tfOverride = -1;
         int savedBsp = _bsp, savedFloats = _floatCount, savedLive = _liveCount, savedDef = _defCount;
         int savedFlex = _fxCount, savedItems = _itemTop, savedLines = _lineTop;
         PushFrame(new Frame

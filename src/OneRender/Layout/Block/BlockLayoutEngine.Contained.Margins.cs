@@ -92,7 +92,12 @@ public sealed partial class BlockLayoutEngine
                     neg = Math.Min(neg, m.Value);
                 }
 
-                next = c;
+                // At the bottom the walk goes on inside the last box with a height, not inside an empty one after it.
+                if (top || !empty || next < 0 || tree.HeightOf(next) == 0)
+                {
+                    next = c;
+                }
+
                 if (top && !empty)
                 {
                     break;

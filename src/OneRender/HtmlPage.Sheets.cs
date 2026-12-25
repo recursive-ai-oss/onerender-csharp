@@ -90,13 +90,13 @@ public sealed partial class HtmlPage
         }
 
         // What the old sheets said still counts: boxes and split text made under their rules are on the page now.
-        bool withBoxes = _rulesBuiltWithBoxes, selectParts = _selectPartRules, lines = _lineRules, fileButton = _fileButtonRules, backdrop = _backdropRules;
+        bool withBoxes = _rulesBuiltWithBoxes, selectParts = _selectPartRules, lines = _lineRules, fileButton = _fileButtonRules;
         ReadPseudoRules(new StyleSource(after));
         _lineRules |= lines;
         _fileButtonRules |= fileButton;
-        _backdropRules |= backdrop;
         _selectPartRules |= selectParts;
-        return withBoxes || _rulesBuiltWithBoxes || (_selectPartRules && HasSelect(after.Document)) ? "pseudo-elements built with the boxes" : null;
+        // The parts of a select are made again with it, by the full restyle that follows.
+        return withBoxes || _rulesBuiltWithBoxes ? "pseudo-elements built with the boxes" : null;
     }
 
     /// <summary>
@@ -119,7 +119,8 @@ public sealed partial class HtmlPage
             _updater.Restyle();
         }
 
-        if (_front.TakeGeneratedStale() || (Form.TopLayerCount > 0 && !_front.TryMarkBackdrops(styles)))
+        SyncTopLayer(styles);
+        if (_front.TakeGeneratedStale())
         {
             return false;
         }

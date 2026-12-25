@@ -11,7 +11,7 @@ public sealed partial class BoxTree
     private bool _viewsOn;
     private int _rootRow;
     private readonly Dictionary<long, int> _viewRows = new(16);
-    private int _viewGeneration = -1;
+    private long _viewGeneration = -1;
 
     /// <summary>True while layout holds the frame views.</summary>
     internal bool ViewsOn => _viewsOn;
@@ -30,10 +30,10 @@ public sealed partial class BoxTree
             return false;
         }
 
-        if (_viewGeneration != StyleTable.ResetGeneration)
+        if (_viewGeneration != styles.Generation)
         {
             _viewRows.Clear();
-            _viewGeneration = StyleTable.ResetGeneration;
+            _viewGeneration = styles.Generation;
         }
 
         if (_phys.Length < _count)

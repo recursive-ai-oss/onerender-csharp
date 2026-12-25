@@ -65,6 +65,26 @@ public sealed partial class BlockLayoutEngine
         return BlockMarginsZero(boxes, box, ref budget);
     }
 
+    // Whether no margin comes to an edit from one side: the row there, and past rows without height (which margins collapse through,
+    // CSS2 section 8.3.1) every row up to and with the first that has one.
+    private bool FlushBeside(BoxTree boxes, FragmentTree rows, int row, bool forward)
+    {
+        for (int f = row; f >= 0; f = forward ? rows.NextSiblingOf(f) : rows.PreviousSiblingOf(f))
+        {
+            if ((FragmentKind)rows.KindOf(f) != FragmentKind.Box || !MarginsAreZero(boxes, rows.BoxOf(f)))
+            {
+                return false;
+            }
+
+            if (rows.HeightOf(f) > 0)
+            {
+                return true;
+            }
+        }
+
+        return true;
+    }
+
     private bool _stMiniRan;
 
     private bool TryLayoutStructural(BoxTree boxes, in LayoutInput input, FragmentTree output)
@@ -199,7 +219,7 @@ public sealed partial class BlockLayoutEngine
                     if (lastKept >= 0 && lastKept != checkedFrag)
                     {
                         checkedFrag = lastKept;
-                        if (!MarginsAreZero(boxes, output.BoxOf(lastKept)))
+                        if (!FlushBeside(boxes, output, lastKept, forward: false))
                         {
                             ok = false;
                             fail = "rows: a row beside an edit has margins";
@@ -288,7 +308,7 @@ public sealed partial class BlockLayoutEngine
                     if (lastKept >= 0 && lastKept != checkedFrag)
                     {
                         checkedFrag = lastKept;
-                        if (!MarginsAreZero(boxes, output.BoxOf(lastKept)))
+                        if (!FlushBeside(boxes, output, lastKept, forward: false))
                         {
                             ok = false;
                             fail = "rows: a row beside an edit has margins";
@@ -322,7 +342,7 @@ public sealed partial class BlockLayoutEngine
                 if (afterEdit)
                 {
                     afterEdit = false;
-                    if (!MarginsAreZero(boxes, nbx))
+                    if (!FlushBeside(boxes, output, of, forward: true))
                     {
                         ok = false;
                         fail = "rows: a row beside an edit has margins";
@@ -394,7 +414,7 @@ public sealed partial class BlockLayoutEngine
         double oldEnd, dyEnd;
         if (of >= 0)
         {
-            if (output.YOf(of) != oldCur || nbx < 0 || output.BoxOf(of) != nbx || !MarginsAreZero(boxes, nbx))
+            if (output.YOf(of) != oldCur || nbx < 0 || output.BoxOf(of) != nbx || !FlushBeside(boxes, output, of, forward: true))
             {
                 return StructRefuse("rows: the row after the last edit is not a plain row standing flush");
             }
