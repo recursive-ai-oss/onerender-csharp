@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
 - A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.

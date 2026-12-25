@@ -995,7 +995,7 @@ public sealed partial class HtmlPage
     }
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
-    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken)
+    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {
