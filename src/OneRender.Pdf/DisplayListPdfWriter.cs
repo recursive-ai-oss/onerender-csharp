@@ -388,6 +388,9 @@ public sealed class DisplayListPdfWriter : IDisposable
     // Set by a caller that adds every page from one list it does not touch in between.
     internal DisplayList? UnchangingList { get; set; }
 
+    // The pages of the document with content of their own, when the caller laid it out; it widens the limit on image tiles.
+    internal int ContentPages { set => _shared.ContentPages = value; }
+
     private static bool Meets(in RectF b, in RectF r) => !b.IsEmpty && b.X < r.Right && b.Right > r.X && b.Y < r.Bottom && b.Bottom > r.Y;
 
     // The bounds of the drawn items in each run of BlockSize items.

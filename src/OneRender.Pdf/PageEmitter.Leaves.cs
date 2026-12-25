@@ -468,7 +468,8 @@ internal sealed partial class PageEmitter
 
         // A box over many pages repeats on each of them, so the whole document shares one budget.
         int draws = (i1 - i0 + 1) * (j1 - j0 + 1);
-        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages) - draws)
+        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages)
+            + (MaxImageTileDrawsPerContentPage * (long)_s.ContentPages) - draws)
         {
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles in the document; the later ones are not drawn");
             _b.Restore();

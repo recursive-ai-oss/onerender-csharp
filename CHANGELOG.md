@@ -62,6 +62,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 4,000,000 layout fragments (`docs/untrusted-input.md`).
+- A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
+- Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low. At the end of a table cell, and of a body with a border or padding, only paragraphs and preformatted blocks lose their bottom margin; headings and lists keep theirs.
 - A frame inserted into a page that had none takes pointer input before the page is painted again.
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
 - A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
