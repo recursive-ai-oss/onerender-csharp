@@ -58,6 +58,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An element that moves under one whose class change shows it as its children (`display: contents`), and whose own display changes with it, was built twice. A later move of it left its old content behind, drawn twice.
 - An absolutely positioned or fixed box inside columns, placed against something outside them, adds to the scrollable area where the columns put it. It could give the page a scroll bar that leads to nothing.
 - After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
 - Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.
