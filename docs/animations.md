@@ -44,7 +44,9 @@ An animation or transition of an element is left out when its properties need no
 
 Everything else counts as visible: in particular a property that needs layout on an element with a box, a custom property, shapes inside SVG, filters and the top layer. An `IntersectionObserver` sees an element that moves only while unseen at the frames that are drawn.
 
-`VisualVersion` stays the same through an `Advance` that changed only animations nobody can see, by the same rules; the next repaint, whatever brings it, includes what they changed.
+`VisualVersion` stays the same through an `Advance` that changed only animations nobody can see, by the same rules; the next repaint, whatever brings it, includes what they changed. `PatchAnimations` keeps such items up to date without adding damage.
+
+`Advance` reports `Relaid` for every frame that needs a full repaint, whether or not anything was laid out. `LastAdvanceMovedBoxes` tells them apart: it is false when the frame changed only colors, shadows, filters, opacity and the like, so geometry queries and resize and intersection observers have nothing new to report. It is true after a layout, a scroll, or a change of a transform or clip path, and when in doubt.
 
 ## Custom properties
 

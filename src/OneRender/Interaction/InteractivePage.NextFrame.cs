@@ -130,6 +130,12 @@ public sealed partial class InteractivePage : IEffectSight
             }
         }
 
+        // Animations whose keyframes name nothing the page can animate change nothing wherever their element is.
+        if (e.Transitions.Count == 0 && e.Touched.Length == 0 && e.Animations.Count > 0)
+        {
+            return true;
+        }
+
         Reach reach = Reach.None;
         foreach (PropertyId id in e.Touched)
         {
@@ -180,7 +186,7 @@ public sealed partial class InteractivePage : IEffectSight
             ref readonly ComputedValues v = ref b.Values;
             bool self = b.Index == box.Index;
             transparent |= v.Opacity <= 0 && !(self && (reach & Reach.Opacity) != 0);
-            distorted |= !v.Filter.IsNone || (!self && v.Perspective > 0);
+            distorted |= !self && (!v.Filter.IsNone || v.Perspective > 0);
             topLayer |= v.TopLayerOrder != 0;
         }
 
@@ -199,12 +205,14 @@ public sealed partial class InteractivePage : IEffectSight
             return true;
         }
 
-        if (distorted || (reach & Reach.Ink) != 0)
+        if (distorted || !TryGrowth(e, box, out double growth))
         {
             return false;
         }
 
-        return (reach & Reach.Moves) != 0 ? StaysOutOfView(e, box, (reach & Reach.Visibility) != 0) : OutOfView(box, (reach & Reach.Visibility) != 0);
+        return (reach & Reach.Moves) != 0
+            ? StaysOutOfView(e, box, growth, (reach & Reach.Visibility) != 0)
+            : OutOfView(box, growth, (reach & Reach.Visibility) != 0);
     }
 
     private static bool HasBackgroundImage(in ComputedValues v)
@@ -265,34 +273,124 @@ public sealed partial class InteractivePage : IEffectSight
         return _boxesLookedAt <= MaxBoxesLookedAt;
     }
 
-    // A rectangle around everything a fragment of this box draws, in layout space. False when it draws nothing.
-    private bool TryInk(Box box, Fragment f, out Rect ink)
+    // How far the shadows and the outline of a box reach beyond it.
+    private static double Reaching(in ComputedValues v)
     {
-        ref readonly ComputedValues v = ref box.Values;
-        Rect r = _hits.AbsoluteBox(f.Index);
         double grow = v.HasOutline ? Math.Max(0, v.OutlineWidth + v.OutlineOffset) + 4 : 0;
         foreach (ShadowSpec s in v.BoxShadow.Items)
         {
             grow = Math.Max(grow, Math.Max(Math.Abs(s.OffsetX), Math.Abs(s.OffsetY)) + (2 * s.Blur) + Math.Max(0, s.Spread));
         }
 
+        return grow;
+    }
+
+    private static double TextReaching(in ComputedValues v)
+    {
+        double grow = 0;
+        foreach (ShadowSpec s in v.TextShadow.Items)
+        {
+            grow = Math.Max(grow, Math.Max(Math.Abs(s.OffsetX), Math.Abs(s.OffsetY)) + (2 * s.Blur));
+        }
+
+        return grow;
+    }
+
+    // How far a filter carries what it is given; false for a filter of an svg, which can draw anywhere.
+    private static bool TryFiltered(FilterSpec filter, out double grow)
+    {
+        grow = 0;
+        foreach (FilterFunction f in filter.Functions)
+        {
+            switch (f.Kind)
+            {
+                case FilterKind.Blur:
+                    grow += 3 * Math.Abs(f.Amount);
+                    break;
+                case FilterKind.DropShadow:
+                    grow += Math.Max(Math.Abs(f.OffsetX), Math.Abs(f.OffsetY)) + (3 * Math.Abs(f.Amount));
+                    break;
+                case FilterKind.Url:
+                    return false;
+                default:
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    // How far the box and what is in it may draw beyond their boxes through its own filter and through any value its effects give its
+    // shadows, outline and filter. False when the values in between are not bounded by the ends.
+    private static bool TryGrowth(ElementEffects e, Box box, out double growth)
+    {
+        ref readonly ComputedValues now = ref box.Values;
+        if (!TryFiltered(now.Filter, out double filtered))
+        {
+            growth = 0;
+            return false;
+        }
+
+        double reaching = Reaching(in now), text = TextReaching(in now);
+        bool bounded = TryReach(in e.Base, ref reaching, ref text, ref filtered);
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (ReachOf(t.Property) == Reach.Ink)
+            {
+                bounded &= t.Easing.StaysWithinEnds && TryReach(in t.From, ref reaching, ref text, ref filtered) && TryReach(in t.To, ref reaching, ref text, ref filtered);
+            }
+        }
+
+        foreach (AnimationInstance a in e.Animations)
+        {
+            foreach (PropertyTrack track in a.Tracks)
+            {
+                if (ReachOf(track.Property) != Reach.Ink)
+                {
+                    continue;
+                }
+
+                bounded &= a.EffectEasing is not { StaysWithinEnds: false };
+                for (int i = 0; i < track.Values.Length && bounded; i++)
+                {
+                    bounded = (track.Easings[i] ?? a.Easing).StaysWithinEnds
+                        && (track.Composites is not { } composites || composites[i] == AnimationComposite.Replace)
+                        && (track.Values[i] < 0 || TryReach(in a.KeyframeValues[track.Values[i]], ref reaching, ref text, ref filtered));
+                }
+            }
+        }
+
+        growth = reaching + text + filtered;
+        return bounded;
+    }
+
+    private static bool TryReach(in ComputedValues v, ref double reaching, ref double text, ref double filtered)
+    {
+        reaching = Math.Max(reaching, Reaching(in v));
+        text = Math.Max(text, TextReaching(in v));
+        bool bounded = TryFiltered(v.Filter, out double grow);
+        filtered = Math.Max(filtered, grow);
+        return bounded;
+    }
+
+    // A rectangle around everything a fragment of this box draws, in layout space. False when it draws nothing.
+    private bool TryInk(Box box, Fragment f, double growth, out Rect ink)
+    {
+        ref readonly ComputedValues v = ref box.Values;
+        Rect r = _hits.AbsoluteBox(f.Index);
+        double grow = Reaching(in v);
         if (f.Kind == FragmentKind.Text)
         {
             // Glyphs, decorations and emphasis marks reach past the line's box.
-            double text = 2 * v.FontSize;
-            foreach (ShadowSpec s in v.TextShadow.Items)
-            {
-                text = Math.Max(text, (2 * v.FontSize) + Math.Max(Math.Abs(s.OffsetX), Math.Abs(s.OffsetY)) + (2 * s.Blur));
-            }
-
-            grow += text;
+            grow += (2 * v.FontSize) + TextReaching(in v);
         }
-        else if (grow <= 0 && (r.Width <= 0 || r.Height <= 0))
+        else if (grow <= 0 && growth <= 0 && (r.Width <= 0 || r.Height <= 0))
         {
             ink = default;
             return false;
         }
 
+        grow += growth;
         ink = new Rect(r.X - grow, r.Y - grow, r.Width + (2 * grow), r.Height + (2 * grow));
         return true;
     }
@@ -312,13 +410,13 @@ public sealed partial class InteractivePage : IEffectSight
     }
 
     // Nothing that does not move is in view: every fragment of the subtree, where it is now.
-    private bool OutOfView(Box root, bool evenHidden)
+    private bool OutOfView(Box root, double growth, bool evenHidden)
     {
         Rect area = SeenArea();
         for (Box b = root; !b.IsNull; b = NextBelow(b, root))
         {
             // Content of an svg that overflows it, and border images that reach out, are not measured here.
-            if (b.Values.TopLayerOrder != 0 || !b.NextPiece.IsNull || !b.Values.Filter.IsNone || b.Values.BorderImage.Source.Kind != ImageSourceKind.None)
+            if (b.Values.TopLayerOrder != 0 || !b.NextPiece.IsNull || (b.Index != root.Index && !b.Values.Filter.IsNone) || b.Values.BorderImage.Source.Kind != ImageSourceKind.None)
             {
                 return false;
             }
@@ -330,7 +428,7 @@ public sealed partial class InteractivePage : IEffectSight
 
             for (Fragment f = _page.Fragments.FragmentOf(b); !f.IsNull; f = f.NextOfBox)
             {
-                if (TryInk(b, f, out Rect ink) && InArea(f, _hits.ToViewport(f, ink), area))
+                if (TryInk(b, f, growth, out Rect ink) && InArea(f, _hits.ToViewport(f, ink), area))
                 {
                     return false;
                 }
@@ -341,7 +439,7 @@ public sealed partial class InteractivePage : IEffectSight
     }
 
     // Nothing is in view for any value of the transforms: a disc about the transform origin holds every point the subtree can reach.
-    private bool StaysOutOfView(ElementEffects e, Box root, bool evenHidden)
+    private bool StaysOutOfView(ElementEffects e, Box root, double growth, bool evenHidden)
     {
         Fragment own = _page.Fragments.FragmentOf(root);
         if (own.IsNull || !own.NextOfBox.IsNull || root.Values.HasOffsetPath)
@@ -350,7 +448,7 @@ public sealed partial class InteractivePage : IEffectSight
         }
 
         // Where it is now comes first: an element in view shows, and needs no look at the rest.
-        if (TryInk(root, own, out Rect current) && InArea(own, _hits.ToViewport(own, current), SeenArea()))
+        if (TryInk(root, own, growth, out Rect current) && InArea(own, _hits.ToViewport(own, current), SeenArea()))
         {
             return false;
         }
@@ -375,7 +473,7 @@ public sealed partial class InteractivePage : IEffectSight
         for (Box b = root; !b.IsNull; b = NextBelow(b, root))
         {
             ref readonly ComputedValues v = ref b.Values;
-            if (v.TopLayerOrder != 0 || !b.NextPiece.IsNull || !v.Filter.IsNone || v.BorderImage.Source.Kind != ImageSourceKind.None
+            if (v.TopLayerOrder != 0 || !b.NextPiece.IsNull || (b.Index != root.Index && !v.Filter.IsNone) || v.BorderImage.Source.Kind != ImageSourceKind.None
                 || (b.Index != root.Index && (v.HasTransform || v.Position == PositionKind.Sticky)))
             {
                 return false;
@@ -393,7 +491,7 @@ public sealed partial class InteractivePage : IEffectSight
                     return false;
                 }
 
-                if (TryInk(b, f, out Rect ink))
+                if (TryInk(b, f, growth, out Rect ink))
                 {
                     double dx = Math.Max(Math.Abs(ink.X - ox), Math.Abs(ink.Right - ox));
                     double dy = Math.Max(Math.Abs(ink.Y - oy), Math.Abs(ink.Bottom - oy));

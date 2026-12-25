@@ -18,8 +18,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
 - A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
-- An animation nobody can see no longer moves `InteractivePage.VisualVersion`, so it asks for no repaint.
+- An animation nobody can see no longer moves `InteractivePage.VisualVersion` or leaves damage, so it asks for no repaint. That includes shadows, outlines and filters outside the viewport.
 - `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
+- Damage now covers what a change shows through filters and backdrop filters: a canvas, video or animated picture that changed behind a frosted bar or under a blur no longer leaves old pixels beside it, and neither does any other change there.
+- Rows added, removed or moved are followed in place on pages with frames and with boxes painted from their parts (a select, a range, an ellipsis) too. A background that appears after such a change is no longer drawn at another place in the paint order.
+- A box that changes and has a transform, an opacity group, a clip or a scroll area of its own (a fade, a sliding panel) is painted again where it stands, not the whole page, and so is an inline block or positioned box whose shadow or background comes or goes.
 - A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
@@ -62,6 +65,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Ctrl, Meta and Shift with Enter click a link or button, and the click carries the keys held.
+- An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.
 - After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
 - Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.
 - The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
@@ -125,6 +130,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.LastAdvanceMovedBoxes` tells a frame that only repainted from one that may have moved or resized a box.
 - `InteractivePage.NextAnimationFrameTime` says when the next frame is needed because of animations: now, at a later time, or not until the page changes. An animation nobody can see (hidden, fully transparent, without a box, on an empty box, outside the viewport or a clipping box) no longer needs every frame.
 - `InteractivePage.TrackLayoutChanges()`: a host can ask which elements moved, changed size, or gained or lost a box, and which elements and text nodes may have come into sight, since it last asked. See `docs/layout-changes.md`.
 - Text waiting for a web font in its block period can be held back: with `HtmlPageOptions.FontBlocking` (or `IFontResourceResolver.IsBlocking`), a shown page lays it out in the fallback and does not paint its glyphs, and `InteractivePage.FontBlockEnded` paints it when the period is over, without layout (CSS Fonts 4 section 4.9). Hosts that set nothing paint the fallback at once, as before.
