@@ -1880,7 +1880,7 @@ public sealed partial class Painter
             _vpEntry = k;
             _patch[k].Range = _vpRange;
         }
-        else if (v.Position == PositionKind.Fixed && !HasTransformedAncestor(f))
+        else if (v.Position == PositionKind.Fixed && !HasTransformedAncestor(f) && !ScrollUndoneAround(f))
         {
             if (!_vpRange.CanScroll)
             {
@@ -1896,7 +1896,7 @@ public sealed partial class Painter
                 _patch[k].Shifts = true;
             }
         }
-        else if (v.Position == PositionKind.Absolute && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+        else if (v.Position is PositionKind.Absolute or PositionKind.Fixed && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
         {
             id = Id2(f, PartAnchorShift, 0);
             k = AddEntry(PatchAnchorShiftKind, _tree.BoxOf(f), id.Value);
@@ -1996,7 +1996,8 @@ public sealed partial class Painter
         e.Bottom = bottom;
         e.Left = left;
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
-        e.ScrollerEntry = s < 0 ? _vpEntry : _scrollEntryOf[s];
+        // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
+        e.ScrollerEntry = s >= 0 ? _scrollEntryOf[s] : ScrollUndoneAround(f) ? -1 : _vpEntry;
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
         _stickyEntryOf[f] = k;
@@ -2048,7 +2049,6 @@ public sealed partial class Painter
 
         int axes = _tree.ScrollShiftAxesOf(f);
         double sx = 0, sy = 0;
-        bool underFixed = false;
         for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
         {
             if (IsAncestorOrSelf(s, f))
@@ -2069,7 +2069,6 @@ public sealed partial class Painter
             }
 
             ref readonly ComputedValues sv = ref b.Values;
-            underFixed |= sv.Position == PositionKind.Fixed;
             if (bi == _vpSource || !sv.IsScrollContainer)
             {
                 continue;
@@ -2084,7 +2083,7 @@ public sealed partial class Painter
             }
         }
 
-        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !underFixed && _vpRange.CanScroll && !HasTransformedAncestor(f))
+        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && _vpRange.CanScroll && !HasTransformedAncestor(f) && !InFixedBox(a))
         {
             sx += _vpRange.ClampX(_scroll!.ViewportX);
             sy += _vpRange.ClampY(_scroll.ViewportY);
@@ -2092,6 +2091,54 @@ public sealed partial class Painter
 
         dx = (axes & 1) != 0 ? -sx : 0;
         dy = (axes & 2) != 0 ? -sy : 0;
+    }
+
+    private bool InFixedBox(int f)
+    {
+        for (int p = f; p >= 0; p = _tree.ParentOf(p))
+        {
+            if (IsFixedBox(p))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsFixedBox(int f) =>
+        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed;
+
+    // Whether a fixed box around this one already undoes the viewport's scroll for it: one scroll must be undone once. Its transform is
+    // around everything painted in it, but not around a box painted elsewhere (the top layer, or a fixed box moved out of a clip).
+    private bool ScrollUndoneAround(int f)
+    {
+        if (!_vpRange.CanScroll)
+        {
+            return false;
+        }
+
+        for (int x = f, steps = 0; steps < MaxClipSteps; steps++)
+        {
+            if (IsTopLayer(x))
+            {
+                return false;
+            }
+
+            int beside = ClipEscape(x);
+            x = _tree.ParentOf(beside < 0 ? x : beside);
+            if (x < 0)
+            {
+                return false;
+            }
+
+            if (IsFixedBox(x) && !HasTransformedAncestor(x))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool IsAncestorOrSelf(int ancestor, int f)

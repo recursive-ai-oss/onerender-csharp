@@ -2413,7 +2413,7 @@ public sealed class HitTester
         }
 
         double sx = 0, sy = 0;
-        bool underFixed = false;
+        bool underFixed = (_flags[a] & FlagFixed) != 0;
         for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
         {
             bool inside = false;
@@ -2428,6 +2428,8 @@ public sealed class HitTester
 
             if (inside)
             {
+                // The scrollers from here up move both boxes, but a fixed box up here still keeps the anchor still in the viewport.
+                underFixed |= InFixedChain(s);
                 break;
             }
 
@@ -2496,7 +2498,7 @@ public sealed class HitTester
             }
 
             port = new Rect(0, 0, _vw, _vh);
-            if (_vpRange.CanScroll && _scroll is not null)
+            if (_vpRange.CanScroll && _scroll is not null && !InFixedChain(a))
             {
                 sx = _vpRange.ClampX(_scroll.ViewportX);
                 sy = _vpRange.ClampY(_scroll.ViewportY);
@@ -3732,6 +3734,20 @@ public sealed class HitTester
     {
         EnsureBuilt();
         return _containing[fragment];
+    }
+
+    // IsFixedToViewport for use while the index is being built.
+    private bool InFixedChain(int fragment)
+    {
+        for (int f = fragment; f >= 0; f = _containing[f])
+        {
+            if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the fragment is, or sits in, a fixed box whose containing block is the viewport, so that scrolling the viewport does not move it.</summary>
