@@ -509,7 +509,7 @@ public sealed partial class InteractivePage
         {
             if (_page.LastRestyleRelaid)
             {
-                _hits.RebuildForQueries();
+                _hits.Invalidate();
             }
             else
             {

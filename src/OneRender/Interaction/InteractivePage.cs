@@ -671,7 +671,7 @@ public sealed partial class InteractivePage : IDisposable
             // paint reads (a background on :hover) left every fragment where it was, and the index with it, unless the stacking order moved.
             if (_page.LastRestyleRelaid)
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
