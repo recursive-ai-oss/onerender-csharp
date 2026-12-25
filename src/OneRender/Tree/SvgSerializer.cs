@@ -235,6 +235,12 @@ internal static class SvgSerializer
                     sb.Append(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
                 }
 
+                // Whoever draws the markup sees it at its zoomed size; a non-scaling stroke is zoomed all the same, so the factor goes along.
+                if (n.Index == rootIndex && lengths is { Zoom: not 1 })
+                {
+                    sb.Append(" data-or-zoom=\"").Append(lengths.Zoom.ToString("R", CultureInfo.InvariantCulture)).Append('"');
+                }
+
                 Node first = n.FirstChild;
                 if (first.IsNull)
                 {

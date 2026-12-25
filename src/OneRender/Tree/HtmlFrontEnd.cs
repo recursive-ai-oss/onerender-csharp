@@ -115,6 +115,9 @@ public sealed partial class HtmlFrontEnd
         _svgCopiedChars = 0;
         _svgCopies.Clear();
         _spriteFiles.Clear();
+        _spriteMissing.Clear();
+        _spriteWaiters.Clear();
+        _spriteChars = 0;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
@@ -583,7 +586,7 @@ public sealed partial class HtmlFrontEnd
             LengthKind.Percent => lh.Value / 100 * fs,
             _ => 1.2 * fs,
         };
-        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line);
+        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line, z);
     }
 
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.

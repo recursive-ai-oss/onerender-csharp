@@ -86,4 +86,119 @@ public class SvgVectorEffectTests
         int dark = Enumerable.Range(0, 200).Count(x => At(x, 50, 0) < 60 && At(x, 50, 1) < 60 && At(x, 50, 2) < 60);
         Assert.InRange(dark, 3, 6);
     }
+
+    private const string Cross = "<path d='M0 5 H10 M5 0 V10' stroke='black' stroke-width='2' fill='none' vector-effect='non-scaling-stroke'/>";
+
+    // A horizontal and a vertical line, each 2 px wide: both cuts avoid where they cross.
+    private static void TwoPixelsBothWays(string svg, int column = 40, int row = 20)
+    {
+        RgbaImage img = Draw(svg);
+        Assert.InRange(InkDown(img, column), 1.9, 2.1);
+        Assert.InRange(InkAcross(img, row), 1.9, 2.1);
+    }
+
+    [Theory]
+    // A viewBox on a nested svg, one and two levels down, stretched unevenly.
+    [InlineData("<svg width=200 height=100 style='display:block'><svg viewBox='0 0 10 10' preserveAspectRatio=none>" + Cross + "</svg></svg>")]
+    [InlineData("<svg width=200 height=100 style='display:block'><svg width='100%' height='100%'><svg width='100%' height='100%' viewBox='0 0 10 10' preserveAspectRatio=none>" + Cross + "</svg></svg></svg>")]
+    // Stretches on both viewports, a percentage size and a group between them.
+    [InlineData("<svg width=200 height=100 viewBox='0 0 100 100' preserveAspectRatio=none style='display:block'><g transform='scale(1 2)'><svg width='100%' height='50%' viewBox='0 0 10 10' preserveAspectRatio=none>" + Cross + "</svg></g></svg>")]
+    // An even scale that only the nested viewport has.
+    [InlineData("<svg width=200 height=100 style='display:block'><svg viewBox='0 0 10 10' preserveAspectRatio='xMinYMin meet'>" + Cross + "</svg></svg>")]
+    // An instance of a symbol, stretched by its own viewBox.
+    [InlineData("<svg width=200 height=100 style='display:block'><defs><symbol id=s viewBox='0 0 10 10' preserveAspectRatio=none>" + Cross + "</symbol></defs><use href='#s'/></svg>")]
+    public void TheStrokeKeepsItsWidthUnderEveryViewport(string svg) => TwoPixelsBothWays(svg);
+
+    [Fact]
+    public void ANestedViewportPlacesAndSizesByPercentages()
+    {
+        string svg = "<svg width=200 height=100 style='display:block'><svg x='10%' y='20' width='50%' height='60' viewBox='0 0 10 10' preserveAspectRatio=none>" +
+            "<line x1=0 y1='50%' x2='100%' y2='50%' stroke='black' stroke-width='4' vector-effect='non-scaling-stroke'/></svg></svg>";
+        RgbaImage img = Draw(svg);
+        Assert.InRange(InkDown(img, 60), 3.9, 4.1);
+        Assert.True(Darkness(img, 21, 50) > 200);
+        Assert.True(Darkness(img, 118, 50) > 200);
+        Assert.Equal(0, Darkness(img, 18, 50));
+        Assert.Equal(0, Darkness(img, 122, 50));
+    }
+
+    [Theory]
+    [InlineData("gradientUnits='userSpaceOnUse' x1=0 y1=0 x2=0 y2='100%'", "")]
+    [InlineData("gradientUnits='userSpaceOnUse' x1=0 y1=0 x2=0 y2=10", "")]
+    [InlineData("x1=0 y1=0 x2=0 y2=1", " transform='rotate(0.001)'")]
+    public void AGradientStrokeKeepsItsWidthAndItsColours(string gradient, string transform)
+    {
+        string svg = "<svg width=200 height=100 style='display:block'><svg width='100%' height='100%' viewBox='0 0 10 10' preserveAspectRatio=none>" +
+            "<linearGradient id=g " + gradient + "><stop stop-color=black /><stop offset=1 stop-color=black /></linearGradient>" +
+            "<path d='M0 0H10V10' stroke='url(#g)' stroke-width=4 fill='none' vector-effect='non-scaling-stroke'" + transform + "/></svg></svg>";
+        RgbaImage img = Draw(svg);
+        Assert.InRange(InkDown(img, 100), 1.9, 2.1);
+        Assert.InRange(InkAcross(img, 50), 1.9, 2.1);
+    }
+
+    // The copy of a redrawn shape's gradient still runs where the gradient ran: red at the left of the box, blue at the right.
+    [Fact]
+    public void AMovedGradientRunsWhereItRan()
+    {
+        string svg = "<svg width=200 height=100 viewBox='0 0 10 10' preserveAspectRatio=none style='display:block'>" +
+            "<linearGradient id=g gradientUnits='userSpaceOnUse' x1=0 y1=0 x2='100%' y2=0><stop stop-color='#f00' /><stop offset=1 stop-color='#00f' /></linearGradient>" +
+            "<rect width=10 height=10 fill='url(#g)' stroke='none' vector-effect='non-scaling-stroke'/></svg>";
+        RgbaImage img = Draw(svg);
+        int Channel(int x, int channel) => img.Pixels[(((50 * img.Width) + x) * 4) + channel];
+        Assert.True(Channel(4, 0) > 230 && Channel(4, 2) < 25);
+        Assert.True(Channel(195, 0) < 25 && Channel(195, 2) > 230);
+    }
+
+    // A clip path in the shape's own units still cuts where it did.
+    [Fact]
+    public void AClippedShapeKeepsItsWidthAndItsClip()
+    {
+        string svg = "<svg width=200 height=100 viewBox='0 0 10 10' preserveAspectRatio=none style='display:block'><clipPath id=c><rect width=5 height=10 /></clipPath>" +
+            "<path d='M0 5H10' clip-path='url(#c)' stroke=black stroke-width=2 fill=none vector-effect='non-scaling-stroke'/></svg>";
+        RgbaImage img = Draw(svg);
+        Assert.InRange(InkDown(img, 40), 1.9, 2.1);
+        Assert.Equal(0, InkDown(img, 140));
+    }
+
+    // Symbols that use each other, or use the one below many times over, must still end.
+    [Fact]
+    public void InstancesThatExpandWithoutEndAreBounded()
+    {
+        var svg = new System.Text.StringBuilder("<svg width=200 height=100 style='display:block'><defs><symbol id=a><use href='#b'/></symbol><symbol id=b><use href='#a'/></symbol><g id=s0>" + Cross + "</g>");
+        for (int level = 1; level <= 8; level++)
+        {
+            svg.Append("<g id=s").Append(level).Append('>');
+            for (int i = 0; i < 10; i++)
+            {
+                svg.Append("<use href='#s").Append(level - 1).Append("'/>");
+            }
+
+            svg.Append("</g>");
+        }
+
+        Draw(svg.Append("</defs><use href='#a'/><use href='#s8'/></svg>").ToString());
+    }
+
+    // A redrawn shape lands where its own transform and its groups' put it, with and without a clip in its own units.
+    [Theory]
+    [InlineData("")]
+    [InlineData(" clip-path='url(#c)'")]
+    public void ARedrawnShapeStaysWhereItsTransformsPutIt(string clip)
+    {
+        string svg = "<svg width=200 height=100 viewBox='0 0 10 10' preserveAspectRatio=none style='display:block'><clipPath id=c><rect x=-5 width=10 height=10 /></clipPath>" +
+            "<g transform='translate(1 0)'><path d='M0 0V10' transform='translate(2 0) scale(2 1)'" + clip + " stroke=black stroke-width=2 fill=none vector-effect='non-scaling-stroke'/></g></svg>";
+        RgbaImage img = Draw(svg);
+        Assert.InRange(InkAcross(img, 50), 1.9, 2.1);
+        Assert.True(Darkness(img, 59, 50) > 200 && Darkness(img, 60, 50) > 200);
+    }
+
+    // CSS zoom makes the line as much thicker as everything else, as Chrome draws it.
+    [Theory]
+    [InlineData("")]
+    [InlineData(" viewBox='0 0 10 10' preserveAspectRatio=none")]
+    public void ZoomScalesTheStrokeToo(string viewBox)
+    {
+        string svg = "<div style='zoom:2'><svg width=100 height=50" + viewBox + " style='display:block'><path d='M0 5H100' stroke=black stroke-width=2 fill=none vector-effect='non-scaling-stroke'/></svg></div>";
+        Assert.InRange(InkDown(Draw(svg), 5), 3.9, 4.1);
+    }
 }
