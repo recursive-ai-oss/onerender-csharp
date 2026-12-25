@@ -40,6 +40,10 @@ public sealed partial class BoxTree
     // copying a subtree from an earlier layout does not mind it.
     internal const byte HazardFloatWithin = 64;
 
+    // An svg with foreignObject content: that content is placed again after every layout, so a copy of it from an earlier one would stay
+    // beside the new one. Never cleared.
+    private const byte HazardForeign = 128;
+
     /// <summary>True when layout of the subtree of a box with these hazards depends on nothing outside it and changes nothing outside it.</summary>
     internal static bool SelfContained(byte hazard) => (hazard & ~HazardOutOfFlow) == 0;
 
@@ -414,6 +418,12 @@ public sealed partial class BoxTree
         {
             // An anchored box is placed by boxes elsewhere, and a box in the top layer by the viewport.
             h |= (byte)(HazardOutOfFlow | (v.AnchorData is null && v.TopLayerOrder == 0 ? HazardLooseAbsolute : HazardLoose));
+        }
+
+        // The only replaced boxes with boxes of their own inside.
+        if (kind == BoxKind.Replaced && FirstChildOf(b) >= 0)
+        {
+            h |= HazardForeign;
         }
 
         if (v.IsMulticol)
