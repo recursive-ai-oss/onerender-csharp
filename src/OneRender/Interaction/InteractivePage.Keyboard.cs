@@ -130,7 +130,7 @@ public sealed partial class InteractivePage
         e.Repeat = input.Repeat;
         e.IsComposing = input.IsComposing;
         e.Location = LocationOf(input.Code);
-        e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
+        e.KeyCode = LegacyKeys.KeyCode(in input);
         e.CharCode = 0;
         e.Modifiers = input.Modifiers;
         bool notCanceled = _events.Dispatch(e, TargetOf(target));
@@ -219,7 +219,7 @@ public sealed partial class InteractivePage
             return outcome | hostOutcome | FlushStates(cancellationToken);
         }
 
-        if (input.Down && TrySelectKey(key, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
+        if (input.Down && TrySelectKey(key, input.ShortcutKey, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
         {
             return outcome | selectOutcome | FlushStates(cancellationToken);
         }
