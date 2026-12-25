@@ -12,6 +12,7 @@ namespace OneRender.Tests;
 /// <see cref="InteractivePage.NextAnimationFrameTime"/> asks for frames only while an animation can show, and a page that left frames out is
 /// the same as one that drew them all.
 /// </summary>
+[Collection("AllocationCounts")]
 public class NextAnimationFrameTimeTests
 {
     private const string Keys = "@keyframes move{to{transform:translateX(50px)}}@keyframes spin{to{transform:rotate(360deg)}}"
