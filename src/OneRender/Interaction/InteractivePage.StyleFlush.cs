@@ -385,6 +385,7 @@ public sealed partial class InteractivePage
         _styleStep = null;
         MutationFlushCount++;
         InputOutcome outcome = ApplyStep(step, ct);
+        ReleaseGoneFrames();
         SettleDetachedHover();
         return outcome;
     }

@@ -43,6 +43,25 @@ public sealed partial class Painter
         PaintReplaced(f, box, in v, in g);
     }
 
+    // A painter for frames is kept and used again. Between uses it holds nothing of the document it painted, so that a frame whose
+    // element is removed is collected even if nothing is painted afterwards.
+    private void LetGoOfDocument()
+    {
+        _lastTree = null;
+        _prepassFor = null;
+        _editControl = default;
+        _editTextNode = default;
+        _hostEmptyNode = default;
+        _hostEdit = null;
+        _spelling = null;
+        _edit = null;
+        _form = null;
+        _frames = null;
+        _scroll = null;
+        _images = null;
+        _fonts = null;
+    }
+
     // The frames of the last full paint: the fragment that shows each, and the salt count its ids were made from.
     private readonly record struct PaintedFrame(int Fragment, int Serial, int EndSerial);
 
@@ -276,6 +295,7 @@ public sealed partial class Painter
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);
         _childPainter.PaintNested(child.Fragments, _list, in options, salt, _token);
+        _childPainter.LetGoOfDocument();
 
         if (mine >= 0)
         {

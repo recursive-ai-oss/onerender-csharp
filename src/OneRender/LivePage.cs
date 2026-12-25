@@ -235,6 +235,7 @@ public sealed class LivePage
         _updater.Restyle();
         FlushWork work = _updater.UpdateBoxesAndLayout(cancellationToken);
         int reused = _updater.ReusedSubtrees;
+        _nested?.ReleaseDetached(Styled);
         _paintWork |= work;
         // The layout delta describes one layout; after a second one before painting the list is painted in full.
         if ((work & FlushWork.Relaid) != 0 && ++_layoutsSincePaint > 1)
