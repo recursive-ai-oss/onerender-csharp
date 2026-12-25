@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
 - A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
 - A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.

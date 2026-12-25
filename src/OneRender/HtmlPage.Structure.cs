@@ -70,6 +70,17 @@ public sealed partial class HtmlPage
     private static bool ImageAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
 
+    // A canvas takes its size from its attributes (HTML section 4.12.5), and a control or a bar shows its value: boxes of their own,
+    // built again alone.
+    private static bool MadeAloneFor(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+        && element.LocalName switch
+        {
+            "canvas" => name is "width" or "height",
+            "input" or "progress" or "meter" => name == "value",
+            _ => false,
+        };
+
     private bool _scannedGenerated;
     private bool _generatedPseudoRules;
     private System.Collections.Generic.IReadOnlyList<StyleSheetInfo>? _generatedScan;
@@ -287,7 +298,7 @@ public sealed partial class HtmlPage
                 }
                 else if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName) && !BoxesIgnore(el, d.LocalName))
                 {
-                    if (!ImageAttribute(el, d.LocalName))
+                    if (!ImageAttribute(el, d.LocalName) && !MadeAloneFor(el, d.LocalName))
                     {
                         return Fail("attribute " + d.LocalName);
                     }
