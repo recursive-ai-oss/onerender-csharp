@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change inside an element with a `::first-letter` or `::first-line` rule that scrolls, hides its overflow or holds a form control builds that element again, not the page.
+- A style sheet that adds, changes or removes an `@property` rule no longer builds the page again, and a page with `@property` rules is styled once, not twice, when it loads.
+- A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
+- A script change after elements had been built again alone could leave a box at its old size, or make painting throw.
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
 - With OneHtml 1.15, a `var()` value that is invalid once substituted still takes its unset value, but no longer raises an `InvalidValue` diagnostic.
 - A change that moves only custom properties, such as a theme variable set on the root, no longer computes or lays out again the elements that differ in nothing else.
@@ -32,6 +36,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Descendants of an animated or transitioning element keep inheriting its values when they are styled again. A descendant that starts an animation of its own, on hover for instance, no longer goes back to the plain value (a button under a panel that an animation had made visible stopped being painted and clickable), one with a `transition` inherits an ancestor's animation, `inherit` follows properties such as an animated `opacity`, a cancelled animation leaves no value behind, and unregistered custom properties that an animation drives read as inherited.
 - An element shown or hidden by an ancestor's class and moved before the same flush gets or loses its boxes; it kept the old ones, so a shown element stayed invisible.
 - A flush that moves an element above its own ancestor no longer throws.
 - `keyCode` follows the keyboard layout for letters, digits and unshifted punctuation (the key labelled Z on a German keyboard gives 90), reports 229 during composition, and gives the number pad and F13 to F24 their own values.

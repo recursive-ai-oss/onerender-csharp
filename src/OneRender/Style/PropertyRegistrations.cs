@@ -4,60 +4,14 @@ using RecursiveAI.OneHtml.Css;
 namespace OneRender.Style;
 
 /// <summary>
-/// <c>@property</c> registrations (CSS Properties and Values API 1 §2). The cascade does not read them, so a custom property
-/// that a page declares only through <c>initial-value</c> (Tailwind's <c>--tw-border-style</c>, for one) would be missing and every
-/// <c>var()</c> of it would invalidate its declaration. The registered initial values are handed back to the cascade as a
-/// user-origin sheet, which any author declaration overrides.
+/// The <c>@property</c> registrations (CSS Properties and Values API 1 section 2) as animation reads them: syntax and inheritance. The
+/// cascade applies the registrations itself.
 /// </summary>
 internal static class PropertyRegistrations
 {
     private const int MaxRegistrations = 4096;
     private const int MaxRuleDepth = 16;
     private const int MaxValueLength = 4096;
-
-    /// <summary>
-    /// The text of a user-origin sheet that gives every registered custom property its initial value, or null when the document
-    /// registers none. A property that does not inherit gets the value on every element and pseudo-element; one that inherits
-    /// gets it on the root.
-    /// </summary>
-    /// <param name="styles">The cascade whose sheets are read.</param>
-    /// <param name="cancellationToken">Cancels the scan.</param>
-    public static string? InitialValueSheet(DocumentStyles styles, CancellationToken cancellationToken)
-    {
-        StringBuilder? local = null;
-        StringBuilder? inherited = null;
-        foreach (Registration r in Scan(styles, cancellationToken))
-        {
-            if (r.Inherits)
-            {
-                inherited ??= new StringBuilder();
-                inherited.Append(r.Name).Append(':').Append(r.Initial).Append(';');
-            }
-            else
-            {
-                local ??= new StringBuilder();
-                local.Append(r.Name).Append(':').Append(r.Initial).Append(';');
-            }
-        }
-
-        if (local is null && inherited is null)
-        {
-            return null;
-        }
-
-        var sheet = new StringBuilder();
-        if (local is not null)
-        {
-            sheet.Append("*,*::before,*::after{").Append(local).Append('}');
-        }
-
-        if (inherited is not null)
-        {
-            sheet.Append(":root{").Append(inherited).Append('}');
-        }
-
-        return sheet.ToString();
-    }
 
     /// <summary>One valid <c>@property</c> rule.</summary>
     internal readonly record struct Registration(string Name, string Syntax, string Initial, bool Inherits);

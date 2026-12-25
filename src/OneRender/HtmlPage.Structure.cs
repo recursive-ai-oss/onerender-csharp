@@ -878,17 +878,10 @@ public sealed partial class HtmlPage
 
         foreach (int owner in lineRoots)
         {
-            if (IsDead(st, owner))
+            if (!IsDead(st, owner))
             {
-                continue;
+                (again2 ??= []).Add(owner);
             }
-
-            if (SubtreeHoldsViewState(st, owner))
-            {
-                return Fail("first line or letter around a control or a scroller");
-            }
-
-            (again2 ??= []).Add(owner);
         }
 
         if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken, everySplitAgain: fullRestyle))
@@ -898,7 +891,7 @@ public sealed partial class HtmlPage
 
         if (again2 is not null)
         {
-            Motion?.RefollowChanged(st);
+            Motion?.RefollowRebuilt(st);
         }
 
         if (!Recount(view, cancellationToken))
@@ -1424,36 +1417,6 @@ public sealed partial class HtmlPage
             {
                 return true;
             }
-        }
-
-        return false;
-    }
-
-    // What a new set of styled nodes would lose: a scroll position, the state of a control.
-    private static bool SubtreeHoldsViewState(StyledTree st, int root)
-    {
-        for (int i = root; i >= 0;)
-        {
-            if (st.KindOf(i) == (byte)StyledNodeKind.Element)
-            {
-                ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
-                if (v.IsScrollContainer || st.TagNameOf(i) is "input" or "textarea" or "select")
-                {
-                    return true;
-                }
-            }
-
-            int next = st.FirstChildOf(i);
-            while (next < 0 && i != root)
-            {
-                next = st.NextSiblingOf(i);
-                if (next < 0)
-                {
-                    i = st.ParentOf(i);
-                }
-            }
-
-            i = next;
         }
 
         return false;

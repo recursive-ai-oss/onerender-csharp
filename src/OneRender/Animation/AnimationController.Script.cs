@@ -450,6 +450,8 @@ internal sealed partial class AnimationController
         if (!e.HasRow)
         {
             e.Base = tree.Styles[tree.StyleOf(node)];
+            e.Cascaded = e.Base;
+            InheritAnimated(tree, node, ref e.Base, ref e.Base, false);
         }
 
         ResolveScriptTracks(tree, e, node, a);
@@ -516,7 +518,6 @@ internal sealed partial class AnimationController
         }
 
         RebuildTouched(e);
-        BuildFollowers(tree, e, node);
         tree.ReplaceStyle(node, e.Row);
         if (!_active.Contains(e))
         {
@@ -524,6 +525,8 @@ internal sealed partial class AnimationController
         }
 
         SampleElement(e, Clock, true);
+        _followStamp++;
+        Refollow(tree, MarkOutermost(tree, node));
         AddChanged(node);
         foreach (int follower in e.FollowerNodes)
         {
