@@ -446,6 +446,7 @@ public sealed partial class BlockLayoutEngine
                 redone = true;
                 // The positioned boxes the discarded cells queued point at fragments that no longer exist; the redo queues them again.
                 _out.Truncate(rowsMark);
+                MemoTruncate(_out.Count);
                 _absCount = Math.Min(_absCount, rowsAbs);
                 goto RedoRows;
             }
@@ -820,6 +821,8 @@ public sealed partial class BlockLayoutEngine
         if (inCollapsed)
         {
             _out.Truncate(collapsedMark);
+            MemoTruncate(_out.Count);
+            ForgetRecord(cb.Index);
             _absCount = Math.Min(_absCount, savedAbs);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;
         }
@@ -976,6 +979,9 @@ public sealed partial class BlockLayoutEngine
 
         if ((dy > 0 || (unsafeShift && dy < 0)) && !double.IsNaN(dy))
         {
+            // The content is moved where it lies, so a copy of it would be moved a second time.
+            ForgetRecord(cell.Box);
+
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
                 Rect cb = _out.BorderBoxOf(c);
