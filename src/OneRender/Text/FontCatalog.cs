@@ -52,7 +52,23 @@ public sealed partial class FontCatalog
     public TextDiagnostics Diagnostics { get; private init; } = new();
 
     /// <summary>The host's font file source for <c>@font-face</c>. May be set at any time; changing it does not retry fonts that already failed.</summary>
-    public IFontResourceResolver? Resolver { get; set; }
+    public IFontResourceResolver? Resolver
+    {
+        get => _resolver;
+        set
+        {
+            _resolver = value;
+            HostChanged = true;
+        }
+    }
+
+    private IFontResourceResolver? _resolver;
+
+    // Set by the public members that change how text comes out, so that a shared catalog knows it is no longer as it was made.
+    internal volatile bool HostChanged;
+
+    // A page's own resolver for the length of one of its passes, put back afterwards.
+    internal void ScopeResolver(IFontResourceResolver? resolver) => _resolver = resolver;
 
     private bool _roundLineMetricsUp;
 
@@ -72,6 +88,7 @@ public sealed partial class FontCatalog
             }
 
             _roundLineMetricsUp = value;
+            HostChanged = true;
             foreach (Dictionary<string, List<FaceEntry>> group in (ReadOnlySpan<Dictionary<string, List<FaceEntry>>>)[_registered, _web, _installed])
             {
                 foreach (List<FaceEntry> list in group.Values)
@@ -94,10 +111,30 @@ public sealed partial class FontCatalog
     }
 
     /// <summary>Alias and generic family names.</summary>
-    public IFontFamilyAliases? Aliases { get; set; }
+    public IFontFamilyAliases? Aliases
+    {
+        get => _aliases;
+        set
+        {
+            _aliases = value;
+            HostChanged = true;
+        }
+    }
+
+    private IFontFamilyAliases? _aliases;
 
     /// <summary>The opt-in installed-font provider; null by default.</summary>
-    public ISystemFontProvider? SystemFonts { get; set; }
+    public ISystemFontProvider? SystemFonts
+    {
+        get => _systemFonts;
+        set
+        {
+            _systemFonts = value;
+            HostChanged = true;
+        }
+    }
+
+    private ISystemFontProvider? _systemFonts;
 
     /// <summary>The bounds applied to every font file.</summary>
     public FontLimits Limits { get; }
@@ -152,6 +189,7 @@ public sealed partial class FontCatalog
         }
 
         list.Add(e);
+        HostChanged = true;
         Changed();
         return true;
     }
@@ -228,6 +266,7 @@ public sealed partial class FontCatalog
     {
         ArgumentNullException.ThrowIfNull(family);
         _generic[generic] = family;
+        HostChanged = true;
         Changed();
     }
 

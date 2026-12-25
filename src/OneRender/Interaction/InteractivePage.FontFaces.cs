@@ -190,13 +190,13 @@ public sealed partial class InteractivePage
         IFontResourceResolver? saved = catalog.Resolver;
         if (_options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking);
+            catalog.ScopeResolver(_fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking));
         }
 
         return saved;
     }
 
-    private void ExitFontScope(IFontResourceResolver? saved) => _options.Fonts.Catalog.Resolver = saved;
+    private void ExitFontScope(IFontResourceResolver? saved) => _options.Fonts.Catalog.ScopeResolver(saved);
 
     // Compares the catalog with the last list handed out and queues what differs. One int comparison while nothing happened.
     private void NoteFontFaces()

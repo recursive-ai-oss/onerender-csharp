@@ -704,7 +704,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         catalog.StartDocument(incremental);
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking);
+            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking));
         }
 
         try
@@ -721,7 +721,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
         finally
         {
-            catalog.Resolver = savedResolver;
+            catalog.ScopeResolver(savedResolver);
         }
     }
 
