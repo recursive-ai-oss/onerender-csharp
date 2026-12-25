@@ -130,8 +130,90 @@ internal sealed class NestedFrames
     // numbers), end: a frame removed from the document loads again when it is put back (HTML, the iframe element's removing steps).
     internal void Renumber(ReadOnlySpan<int> oldToNew, HashSet<int>? left)
     {
+        // The engine's own documents that do not come along end here; the host's pages are the host's to end.
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            if (pair.Key >= 0 && (pair.Key >= oldToNew.Length || oldToNew[pair.Key] < 0 || left?.Contains(pair.Key) == true))
+            {
+                pair.Value.Live?.Dispose();
+            }
+        }
+
         Renumber(_entries, oldToNew, left);
         Renumber(_livePages, oldToNew, left);
+    }
+
+    // Forgets the engine's own document for an element and lets go of what it holds outside the page, such as media players.
+    private bool Drop(int key)
+    {
+        if (!_entries.Remove(key, out Entry? entry))
+        {
+            return false;
+        }
+
+        entry.Live?.Dispose();
+        return true;
+    }
+
+    // The page that embeds these is disposed: their media players and listeners go too. They keep their last frame, as it does.
+    internal void DisposeDocuments()
+    {
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            pair.Value.Live?.Dispose();
+        }
+    }
+
+    // Whether a page is still the one shown in some element. Past the bound on registered pages the answer for a host's page is the caller's to find.
+    internal bool Holds(Interaction.InteractivePage page)
+    {
+        foreach (KeyValuePair<int, Interaction.InteractivePage> pair in _livePages)
+        {
+            if (ReferenceEquals(pair.Value, page))
+            {
+                return true;
+            }
+        }
+
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            if (ReferenceEquals(pair.Value.Live, page))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal bool Full => _livePages.Count >= MaxFramesPerPage;
+
+    // For a page built from a styled tree, whose elements are named by their node: drops the documents of the nodes that left the tree.
+    internal void ReleaseDetached(StyledTree tree)
+    {
+        if (_entries.Count == 0)
+        {
+            return;
+        }
+
+        List<int>? gone = null;
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            int index = ~pair.Key;
+            if (pair.Key < 0 && (tree.GenerationOf(index) != pair.Value.Generation || !tree.IsAttached(index)))
+            {
+                (gone ??= []).Add(pair.Key);
+            }
+        }
+
+        if (gone is not null)
+        {
+            foreach (int key in gone)
+            {
+                Drop(key);
+                _livePages.Remove(key);
+            }
+        }
     }
 
     // The same without new numbers, for elements taken out and put back where they were. True when a document ended.
@@ -140,7 +222,7 @@ internal sealed class NestedFrames
         bool any = false;
         foreach (int source in left)
         {
-            any |= _entries.Remove(source);
+            any |= Drop(source);
             any |= _livePages.Remove(source);
         }
 
@@ -210,7 +292,7 @@ internal sealed class NestedFrames
                 && host.TryGetFrame(element, width, height, out Interaction.InteractivePage hosted) && hosted is not null
                 && !ReferenceEquals(hosted.Page.NestedFrames, this))
             {
-                _entries.Remove(key); // the engine's own document for the element, if it had one, is over
+                Drop(key); // the engine's own document for the element, if it had one, is over
                 page = hosted.Page;
                 page.NestedFrames._depth = _depth + 1;
                 live = hosted;
@@ -279,6 +361,7 @@ internal sealed class NestedFrames
         e.Dark = dark;
         e.Width = width;
         e.Height = height;
+        e.Live?.Dispose(); // the document shown before is over
         e.Page = Make(src, srcDoc, noScroll, dark, width, height, out e.Live);
         e.Hits = null;
         live = e.Live;
@@ -321,7 +404,7 @@ internal sealed class NestedFrames
         {
             foreach (int key in drop)
             {
-                _entries.Remove(key);
+                Drop(key);
                 _livePages.Remove(key);
             }
         }
@@ -384,7 +467,7 @@ internal sealed class NestedFrames
         {
             foreach (int key in gone)
             {
-                _entries.Remove(key);
+                Drop(key);
                 _livePages.Remove(key);
             }
 

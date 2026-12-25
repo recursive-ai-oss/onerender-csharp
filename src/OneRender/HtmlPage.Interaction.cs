@@ -243,7 +243,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if ((stale is not null && !TryRebuildElements(st, styles, stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        if ((stale is not null && !TryRebuildElements(st, styles, stale, now, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;

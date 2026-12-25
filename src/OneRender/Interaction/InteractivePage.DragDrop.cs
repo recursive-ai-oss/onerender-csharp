@@ -183,7 +183,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if (ComparePoints(tn, to, sn, so) < 0 || ComparePoints(tn, to, en, eo) >= 0)
+        if (!SameTree(tn, sn) || ComparePoints(tn, to, sn, so) < 0 || ComparePoints(tn, to, en, eo) >= 0)
         {
             return false;
         }
@@ -773,7 +773,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (s.Range is { } r && TryNodeOf(r.StartNode, out Node rs) && TryNodeOf(r.EndNode, out Node re)
+        if (s.Range is { } r && TryNodeOf(r.StartNode, out Node rs) && TryNodeOf(r.EndNode, out Node re) && SameTree(point, rs)
             && ComparePoints(point, offset, rs, r.StartOffset) >= 0 && ComparePoints(point, offset, re, r.EndOffset) <= 0)
         {
             // Dropped on the text that is being dragged: nothing moves.
