@@ -42,12 +42,13 @@ public sealed partial class HtmlPage
     }, StringComparer.Ordinal);
 
     // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
-    // nothing reads, popover while no element is in the top layer, and value for the elements that do not show it.
-    private bool BoxesIgnore(Node element, string name) =>
+    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), and value for the elements that do not show it.
+    private static bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
             || !s_readAttributes.Contains(name)
-            || (name == "popover" && Form.TopLayerCount == 0)
+            || name == "popover"
+            || (name == "open" && element.LocalName == "dialog")
             || (name == "value" && ValueIsNotShown(element)));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
@@ -410,11 +411,6 @@ public sealed partial class HtmlPage
                     return Fail("flat change of a node that is not an element");
                 }
 
-                if (!sn.IsNull && _front.IsBackdropOwner(sn.Index))
-                {
-                    return Fail("backdrop");
-                }
-
                 if (sn.IsNull || st.KindOf(sn.Index) != (byte)StyledNodeKind.Element)
                 {
                     continue; // not rendered: inside display: none or content built specially
@@ -432,8 +428,8 @@ public sealed partial class HtmlPage
                     return Fail("flat change in special content");
                 }
 
-                int next = st.NextSiblingOf(sn.Index);
                 ForgetDetails(st, sn.Index);
+                int next = st.NextSiblingOf(sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
@@ -446,10 +442,7 @@ public sealed partial class HtmlPage
                     _recount = true;
                 }
 
-                if (made >= 0 && next >= 0)
-                {
-                    st.Move(st.Make(made), st.Make(parent), st.Make(next));
-                }
+                PlaceRebuilt(st, made, parent, next);
             }
         }
 
@@ -654,15 +647,7 @@ public sealed partial class HtmlPage
             return Fail("generated content");
         }
 
-        if (Form.TopLayerCount > 0)
-        {
-            if (!_front.TryMarkBackdrops(styles))
-            {
-                return Fail("backdrop");
-            }
-
-            _updater.Restyle();
-        }
+        SyncTopLayer(styles);
 
         if (Motion is { } motion && motion.RecalcPending(st, now, styles))
         {
@@ -728,12 +713,6 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
-        }
-
-        // An element built again, or moved, would leave its ::backdrop box where it was.
-        if (Form.TopLayerCount > 0 && ((again2?.Exists(_front.IsBackdropOwner) ?? false) || Array.Exists(movedStyled, m => m >= 0 && _front.IsBackdropOwner(m))))
-        {
-            return Fail("backdrop");
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
@@ -1065,9 +1044,9 @@ public sealed partial class HtmlPage
                 return Fail("animated element built again");
             }
 
-            int next = st.NextSiblingOf(node);
             Scroll.Hold(st, node, held ??= []);
             ForgetDetails(st, node);
+            int next = st.NextSiblingOf(node);
             st.Remove(st.Make(node));
             int made = _front.BuildSubtree(view, el, parent, cancellationToken);
             if (_front.UsesCounters && _front.CountedInSubtree)
@@ -1075,11 +1054,7 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (made >= 0 && next >= 0)
-            {
-                st.Move(st.Make(made), st.Make(parent), st.Make(next));
-            }
-
+            PlaceRebuilt(st, made, parent, next);
             if (made >= 0)
             {
                 Motion?.RecalcRebuilt(st, made);
@@ -1092,6 +1067,22 @@ public sealed partial class HtmlPage
         }
 
         return !_front.NeedsCounters || Fail("counters");
+    }
+
+    // Puts an element that was built again (at the end of its parent) back in its place, its ::backdrop box after it.
+    private void PlaceRebuilt(StyledTree st, int made, int parent, int next)
+    {
+        if (made < 0 || next < 0)
+        {
+            return;
+        }
+
+        int behind = _front!.BackdropOf(made);
+        st.Move(st.Make(made), st.Make(parent), st.Make(next));
+        if (behind >= 0)
+        {
+            st.Move(st.Make(behind), st.Make(parent), st.Make(next));
+        }
     }
 
     private static bool IsDead(StyledTree st, int node) => node != 0 && (st.IsFreeSlot(node) || st.ParentOf(node) < 0);
@@ -1626,6 +1617,9 @@ public sealed partial class HtmlPage
             {
                 stack.Push(c);
             }
+
+            // After the children were listed: the box is a sibling, so it is not one of them.
+            _front.DropBackdrop(n);
         }
     }
 

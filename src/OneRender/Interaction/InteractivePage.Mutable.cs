@@ -683,11 +683,6 @@ public sealed partial class InteractivePage
         {
             reason = "change journal";
         }
-        else if (_topLayerLeft || (_page.Form.TopLayerCount > 0 && changes.Moved.Count > 0))
-        {
-            // A state-preserving move keeps an element in the top layer, and what its old and new places paint and make inert changes.
-            reason = "top layer";
-        }
         else if (DisableInPlaceRestyle || !_page.CanRestyleInPlace)
         {
             reason = "no incremental pipeline";
@@ -712,8 +707,9 @@ public sealed partial class InteractivePage
             _page.PrepareForRebuild(to, oldToNew);
         }
 
-        // Built again below, or patched only when nothing left the top layer.
-        _topLayerLeft = false;
+        // A state-preserving move keeps an element in the top layer, and what its old and new places block changes: the top layer is
+        // shown again after this flush. A page built again below shows it already.
+        _topLayerLeft = applied && (_topLayerLeft || (_page.Form.TopLayerCount > 0 && changes.Moved.Count > 0));
 
         if (applied)
         {
