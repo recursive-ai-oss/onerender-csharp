@@ -31,11 +31,20 @@ public class VisualVersionTests
         var list = new RetainedDisplayList();
         PaintOptions framed = options with { Frames = p.Page.NestedFrames, Form = p.Page.Form, Editing = p.Page.Form.ActiveView, HostEditing = p.Page.Form.HostView, Spelling = p.Page.Form.Spelling };
         new Painter().Paint(p.Page.Fragments, list, in framed);
+        return Seen(list.Current, in options);
+    }
+
+    // The items in the viewport: what lies outside it is not the picture, and animations out there leave the number as it is.
+    private static string Seen(DisplayList list, in PaintOptions options)
+    {
         var text = new StringBuilder();
-        for (int i = 0; i < list.Current.Count; i++)
+        for (int i = 0; i < list.Count; i++)
         {
-            DisplayItem item = list.Current[i];
-            text.Append((int)item.Kind).Append(' ').Append(item.ContentHash).Append(' ').Append(item.RootBounds).Append('\n');
+            DisplayItem item = list[i];
+            if (item.RootBounds.Right > 0 && item.RootBounds.Bottom > 0 && item.RootBounds.X < options.ViewportWidth && item.RootBounds.Y < options.ViewportHeight)
+            {
+                text.Append((int)item.Kind).Append(' ').Append(item.ContentHash).Append(' ').Append(item.RootBounds).Append('\n');
+            }
         }
 
         return text.ToString();
@@ -158,14 +167,7 @@ public class VisualVersionTests
 
             shown = Picture(p, in options);
             Assert.Equal(version, p.VisualVersion);
-            var list = new StringBuilder();
-            for (int i = 0; i < retained.Current.Count; i++)
-            {
-                DisplayItem item = retained.Current[i];
-                list.Append((int)item.Kind).Append(' ').Append(item.ContentHash).Append(' ').Append(item.RootBounds).Append('\n');
-            }
-
-            Assert.True(shown == list.ToString(), $"the list after step {step}:{done}");
+            Assert.True(shown == Seen(retained.Current, in options), $"the list after step {step}:{done}");
         }
 
         Assert.True(kept > 10 && changed > 10, $"kept {kept}, changed {changed}");

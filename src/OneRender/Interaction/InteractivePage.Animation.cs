@@ -17,6 +17,11 @@ public sealed partial class InteractivePage
     private int _patchRound;
     private bool _unpainted;
 
+    // Boxes the last tick changed where it cannot show, and the visual version they were found so at.
+    private int[] _quietBoxes = new int[16];
+    private int _quietCount;
+    private long _quietVersion;
+
     // Set by whatever an animation changed that may have moved a box, between frames too, until the next Advance reports it.
     private bool _motionMoved;
 
@@ -126,6 +131,8 @@ public sealed partial class InteractivePage
         }
 
         long before = CurrentVisualVersion(0);
+        _quietCount = 0;
+        LookBeforeTick(motion, before);
         MotionLevel level = motion.Tick(_motionNow);
         InputOutcome outcome = caret | ApplyMotionLevel(motion, level, cancellationToken) | _carryOutcome;
         if (level != MotionLevel.None)
@@ -256,9 +263,25 @@ public sealed partial class InteractivePage
     {
         ArgumentNullException.ThrowIfNull(painter);
         ArgumentNullException.ThrowIfNull(list);
-        int patched = _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount));
+        int patched = _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount), QuietBoxes());
         _unpainted &= patched < 0;
         return patched;
+    }
+
+    // Only while nothing at all has changed since they were looked at.
+    private ReadOnlySpan<int> QuietBoxes() => _quietCount > 0 && CurrentVisualVersion(0) == _quietVersion ? new ReadOnlySpan<int>(_quietBoxes, 0, _quietCount) : default;
+
+    private void NoteQuiet(ElementEffects e)
+    {
+        if (_page.Boxes.PrincipalBox(_page.Styled.Make(e.NodeIndex)) is { IsNull: false } box)
+        {
+            if (_quietCount == _quietBoxes.Length)
+            {
+                Array.Resize(ref _quietBoxes, _quietCount * 2);
+            }
+
+            _quietBoxes[_quietCount++] = box.Index;
+        }
     }
 
     private ref int Listed(int box)
@@ -406,7 +429,7 @@ public sealed partial class InteractivePage
             list.Current.ImagesRewritten = swapped;
             if ((painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                     || painter.TryRepaintUnit(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan))
-                && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
+                && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount), QuietBoxes()) >= 0))
             {
                 _page.Boxes.ClearTouched();
                 _unpainted = false;

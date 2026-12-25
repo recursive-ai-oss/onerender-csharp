@@ -77,6 +77,9 @@ internal sealed partial class AnimationController : IStyleHolder
 
     internal bool ChangedBesideEffects => _changedBesideEffects;
 
+    // The elements with an effect that still changes over time.
+    internal List<ElementEffects> LiveEffects => _active;
+
     private bool _movedBoxes;
 
     // Whether the last tick may have moved a box or what cuts it: layout, a transform or a clip path, not paint or opacity alone.
