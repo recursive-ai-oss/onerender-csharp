@@ -177,6 +177,8 @@ public class PositionedEditEqualityTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
+    [InlineData(1005)] // an item measured by a layout that notes no questions, then changed
+    [InlineData(1027)]
     public void RandomEditsInsidePositionedBoxesEqualAFreshPage(int seed)
     {
         (InteractivePage p, MutableDocument md) = Load(Absolutes);

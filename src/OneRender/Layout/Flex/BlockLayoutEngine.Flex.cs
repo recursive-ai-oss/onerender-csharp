@@ -954,6 +954,12 @@ public sealed partial class BlockLayoutEngine
 
             if (m.Box == box && Bits(m.W) == Bits(w) && Bits(m.H) == Bits(h) && Bits(m.CW) == Bits(cw) && Bits(m.CH) == Bits(ch) && Bits(m.X) == Bits(x) && Bits(m.Y) == Bits(y) && FlexMemoLive(in m))
             {
+                if (m.Gen != _memoGen && !QuestionNoted(in m))
+                {
+                    // Measured again, so that the question is noted with its answer.
+                    return false;
+                }
+
                 resH = m.ResH;
                 resBase = m.ResBase;
                 return true;
@@ -971,10 +977,11 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (_lastAsk >= 0 && _lastAskBox == box && _asks[_lastAsk].Height == resH && Bits(_asks[_lastAsk].Baseline) == Bits(resBase))
+        if (_lastAsk >= 0 && _lastAskBox == box && _asks[_lastAsk].Height == resH)
         {
             ref AskRec q = ref _asks[_lastAsk];
-            (q.Kept, q.KeepW, q.KeepH, q.KeepCW, q.KeepCH, q.KeepX, q.KeepY) = (true, w, h, cw, ch, x, y);
+            (q.Noted, q.Kept) = (true, Bits(q.Baseline) == Bits(resBase));
+            (q.KeepW, q.KeepH, q.KeepCW, q.KeepCH, q.KeepX, q.KeepY) = (w, h, cw, ch, x, y);
         }
 
         _lastAsk = -1;

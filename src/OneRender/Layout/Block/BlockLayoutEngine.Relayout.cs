@@ -88,7 +88,9 @@ public sealed partial class BlockLayoutEngine
         public double Baseline;
         public MemoKey Key;
 
-        // How the flex or grid container that asked keeps the answer in its table of measurements (MemoStore), when it does.
+        // How the flex or grid container that asked keeps the answer in its table of measurements (MemoStore): Noted when it does, Kept when the table has
+        // the box's own baseline and not another the container took for it.
+        public bool Noted;
         public bool Kept;
         public double KeepW, KeepH, KeepCW, KeepCH, KeepX, KeepY;
     }
@@ -336,6 +338,30 @@ public sealed partial class BlockLayoutEngine
         r.Ask = AddAsk(new AskRec { Next = r.Count == 0 ? -1 : r.Ask, Trial = trial, Mode = mode, W = t.AskW, H = t.AskH, Height = height, Baseline = t.FirstBaseline, Key = t.AskKey });
         r.Count++;
         (_lastAsk, _lastAskBox) = (r.Ask, t.Box);
+    }
+
+    // Whether the record of the box holds the question the table of measurements (MemoStore) has this answer to. The table outlives the records: a layout that notes
+    // nothing measures boxes too, and an attempt that is undone takes its questions back and not its measurements. A box whose container found such an answer would
+    // look like one that was never asked, and a change in it would be taken for one that changes nothing outside. A box no record is made for (NoteAsked) needs none.
+    private bool QuestionNoted(in FlexMemo m)
+    {
+        if (_askOff || _shallowRoot >= 0 || m.Box >= _askedAt.Length || _boxes.Make(m.Box) is not { Kind: BoxKind.Container, Context: FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid })
+        {
+            return true;
+        }
+
+        AskedRec r = AskedOf(m.Box);
+        for (int a = r.Count == 0 ? -1 : r.Ask; a >= 0; a = _asks[a].Next)
+        {
+            ref readonly AskRec q = ref _asks[a];
+            if (q.Noted && q.Height == m.ResH && Bits(q.KeepW) == Bits(m.W) && Bits(q.KeepH) == Bits(m.H) && Bits(q.KeepCW) == Bits(m.CW) && Bits(PctKey(m.Box, q.KeepCH)) == Bits(m.CH)
+                && Bits(q.KeepX) == Bits(m.X) && Bits(q.KeepY) == Bits(m.Y))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The list without entry `gone`, copied up to it: the entries themselves are shared with what an undo puts back.
