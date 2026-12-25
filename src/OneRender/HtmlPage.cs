@@ -577,7 +577,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         options = WithDocumentBase(document, options);
         var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
-        StyleSourceOptions MakeOptions(string? registered)
+        StyleSourceOptions MakeOptions()
         {
             var sheets = new List<Stylesheet>(2);
             if (options.UserAgentStyles)
@@ -604,11 +604,6 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 sheets.Add(Stylesheet.Parse(QuirksSupplement, null, null, cancellationToken));
             }
 
-            if (registered is not null)
-            {
-                sheets.Add(Stylesheet.Parse(registered, null, null, cancellationToken));
-            }
-
             if (MetaColorScheme(document) is { } scheme)
             {
                 // HTML Standard section 4.2.5 (meta name=color-scheme): the document's supported color schemes, applied to the root below author rules.
@@ -630,16 +625,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             return styleSources is null ? made : styleSources(made);
         }
 
-        DocumentStyles styles = DocumentStyles.Create(document, context, MakeOptions(null), cancellationToken);
-
-        // @property registrations are not part of the cascade, so their initial values are fed back as a user-origin sheet. Only a
-        // document that registers something pays for the second pass.
-        if (PropertyRegistrations.InitialValueSheet(styles, cancellationToken) is { } registered)
-        {
-            styles = DocumentStyles.Create(document, context, MakeOptions(registered), cancellationToken);
-        }
-
-        return styles;
+        return DocumentStyles.Create(document, context, MakeOptions(), cancellationToken);
     }
 
     // The value of the first <meta name="color-scheme"> in the head when it is a list of the keywords normal, light, dark and only; null otherwise.

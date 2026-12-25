@@ -48,6 +48,9 @@ public class SheetEditEqualityTests
         "head,style{display:block}style{height:3px}",
         "body{background:#eee;writing-mode:horizontal-tb}",
         "@position-try --below{top:30px;left:0}@position-try --right{left:40px}.s{color:#246}",
+        "@property --w{syntax:'<length>';inherits:false;initial-value:77px}#a{width:var(--w)}",
+        "@property --w{syntax:'<length>';inherits:true;initial-value:120px}#b{--w:90px}#b>span,#a{display:block;width:var(--w)}",
+        "@property --gap{syntax:'*';inherits:false;initial-value:9px}.box{margin-left:var(--gap,2px)}.box::before{content:'+';padding-right:var(--gap)}",
     ];
 
     // Sheets that may need the page built again.
