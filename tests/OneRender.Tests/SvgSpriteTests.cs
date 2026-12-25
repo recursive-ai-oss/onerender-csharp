@@ -143,6 +143,73 @@ public class SvgSpriteTests
         Assert.Equal("0,0,255", Pixel(Head + body, 20, 20));
     }
 
+    private static readonly byte[] IconFile = Encoding.UTF8.GetBytes("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='box' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol></svg>");
+
+    // HTML's parser gives xlink:href a namespace of its own; a file is named through it as through href.
+    [Fact]
+    public void AFileNamedByXlinkHrefIsDrawn() =>
+        Assert.Equal("0,0,255", Pixel(Head + Icon.Replace("href='#box'", "xlink:href='icons.svg#box'"), 20, 20, _ => IconFile));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not an svg file")]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='other'><rect width='10' height='10'/></symbol></svg>")]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='box'><use href='#b'/></symbol><symbol id='b'><use href='#box'/><use href='icons.svg#box'/></symbol></svg>")]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg'><symbol id='box'><g><g><g>")]
+    public void AFileThatCannotBeDrawnLeavesTheRestAsItWas(string? file)
+    {
+        byte[]? bytes = file is null ? null : Encoding.UTF8.GetBytes(file);
+        string html = Head + Icon.Replace("#box", "icons.svg#box") + "<div style='height:10px;background:#f00'></div>";
+        Assert.Equal("255,255,255", Pixel(html, 20, 20, _ => bytes));
+        Assert.Equal("255,0,0", Pixel(html, 20, 45, _ => bytes));
+    }
+
+    [Theory]
+    [InlineData("href")]
+    [InlineData("xlink:href")]
+    public void AFileThatArrivesLaterShowsUp(string attribute)
+    {
+        byte[]? file = null;
+        var store = new ImageStore(address => address.EndsWith("icons.svg", StringComparison.Ordinal) ? file : null);
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 200, Images = store, Replaced = store };
+        InteractivePage page = InteractivePage.Create(Head + Icon.Replace("href='#box'", attribute + "='icons.svg#box'"), options);
+        string before = Markup(page);
+        page.ImageAvailable();
+        Assert.Equal(before, Markup(page));
+
+        file = IconFile;
+        page.ImageAvailable();
+        Assert.Contains("<symbol", Markup(page));
+        Assert.Equal(Markup(InteractivePage.Create(Head + Icon.Replace("href='#box'", attribute + "='icons.svg#box'"), options)), Markup(page));
+    }
+
+    [Fact]
+    public void AFileIsDrawnIntoThePdf()
+    {
+        string html = Head + Icon.Replace("#box", "icons.svg#box");
+        var options = new OneRender.Pdf.HtmlPdfOptions { Resources = _ => IconFile };
+        Assert.NotEqual(OneRender.Pdf.HtmlPdf.ToPdf(html, options).Length, OneRender.Pdf.HtmlPdf.ToPdf(html).Length);
+    }
+
+    // A page that names no end of files asks the host for only so many.
+    [Fact]
+    public void OnlySoManyFilesAreAskedFor()
+    {
+        var asked = new HashSet<string>(StringComparer.Ordinal);
+        var html = new StringBuilder(Head);
+        for (int i = 0; i < 200; i++)
+        {
+            html.Append("<svg><use href='f").Append(i).Append(".svg#a'></use></svg>");
+        }
+
+        Pixel(html.ToString(), 1, 1, address =>
+        {
+            asked.Add(address);
+            return null;
+        });
+        Assert.InRange(asked.Count, 1, 64);
+    }
+
     // Each symbol uses the one below it ten times over: ten thousand million rectangles if every instance were expanded.
     [Fact]
     public void ASpriteThatExpandsWithoutEndIsBounded()

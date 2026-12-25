@@ -66,6 +66,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `vector-effect: non-scaling-stroke` now keeps the stroke width inside nested `<svg>` viewports and in `use` instances, with gradient strokes, clips and masks in place, and follows CSS `zoom`.
+- `<use>` now draws an element of an external SVG file named with `xlink:href`, and a file that arrives after the page was built shows up at `ImageAvailable()`.
 - A scrolled element keeps its scroll position when the page is built again around it, when nodes come and go before it, and while it or an ancestor has `display: none`; before, the position could be lost or go to another element. An element that is moved or removed starts at 0 again, and so does the document of a moved `iframe`, as in browsers.
 - A grid or flex container taken from the layout before keeps its gap decorations and its used track sizes.
 - Columns inside a table cell of a collapsed column no longer cut up the content laid out after it.
