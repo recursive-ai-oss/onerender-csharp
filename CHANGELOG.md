@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
+- Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.
 - A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
 - A video or audio element whose size or controls change is built again alone, not the page.
 - `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.

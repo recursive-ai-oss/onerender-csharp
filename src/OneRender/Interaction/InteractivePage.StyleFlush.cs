@@ -554,6 +554,8 @@ public sealed partial class InteractivePage
     private static readonly CascadeProperty AnimationName = new("animation-name");
     private static readonly CascadeProperty ComputedDisplay = new("display");
 
+    // None of these three inherits, so an element with no declaration of one has its initial value (0s, none) and needs no reading: a
+    // computed value is written out as text each time it is asked for, and this asks of every restyled element.
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
     {
         if (old is null || now is null)
@@ -561,9 +563,15 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if ((HasTime(TransitionDuration.ComputedIn(now)) || HasTime(TransitionDelay.ComputedIn(now))) && !old.ValueEquals(now))
+        if (((now.IsDeclared("transition-duration") && HasTime(TransitionDuration.ComputedIn(now)))
+            || (now.IsDeclared("transition-delay") && HasTime(TransitionDelay.ComputedIn(now)))) && !old.ValueEquals(now))
         {
             return true;
+        }
+
+        if (!now.IsDeclared("animation-name"))
+        {
+            return false;
         }
 
         string names = AnimationName.ComputedIn(now);
