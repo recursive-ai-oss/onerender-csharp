@@ -126,7 +126,8 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (remade is null && taken is null && repainted is null)
+        bool sprites = _front.SpriteFilesArrived(resolver);
+        if (remade is null && taken is null && repainted is null && !sprites)
         {
             relaid = false;
             return true;
@@ -171,7 +172,7 @@ public sealed partial class HtmlPage
         }
 
         _updater.Restyle();
-        bool layout = remade is not null;
+        bool layout = remade is not null || sprites;
         if (!layout && before is not null)
         {
             foreach ((int node, double ratio, StyleId style) in before)
