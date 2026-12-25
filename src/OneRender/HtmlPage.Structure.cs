@@ -35,7 +35,7 @@ public sealed partial class HtmlPage
         "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
         "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
         "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
-        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "rel", "required", "reversed", "role", "rows", "rowspan",
+        "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "required", "reversed", "role", "rows", "rowspan",
         "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
         "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
         "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
