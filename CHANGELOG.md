@@ -65,6 +65,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- In an editable element inside a shadow tree, the caret and the selection now work by mouse, keyboard and script, and copy and paint follow them. `ExtendSelection` to a node of another tree puts the caret there.
 - Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.
 - Text under an animated custom property shows the animated value.
 - A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
