@@ -34,7 +34,7 @@ public sealed partial class HtmlPage
         "formtarget", "frame", "frameborder", "headers", "height", "hidden", "high", "href", "hreflang", "hspace", "http-equiv", "id", "inert",
         "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
         "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
-        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
+        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "popover", "popovertarget",
         "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "required", "reversed", "role", "rows", "rowspan",
         "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
         "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
@@ -42,14 +42,16 @@ public sealed partial class HtmlPage
     }, StringComparer.Ordinal);
 
     // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
-    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), and value for the elements that do not show it.
+    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), value for the elements that do not show it,
+    // and the name of an input other than a radio button, which only form data reads.
     private static bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
             || !s_readAttributes.Contains(name)
             || name == "popover"
             || (name == "open" && element.LocalName == "dialog")
-            || (name == "value" && ValueIsNotShown(element)));
+            || (name == "value" && ValueIsNotShown(element))
+            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
     private static bool ValueIsNotShown(Node element) => element.LocalName switch
@@ -77,14 +79,15 @@ public sealed partial class HtmlPage
     private static bool ImageAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
 
-    // A canvas takes its size from its attributes (HTML section 4.12.5), and a control or a bar shows its value: boxes of their own,
-    // built again alone.
+    // A canvas takes its size from its attributes (HTML section 4.12.5), a control or a bar shows its value, and a media element has its
+    // controls or not: boxes of their own, built again alone.
     private static bool MadeAloneFor(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && element.LocalName switch
         {
             "canvas" => name is "width" or "height",
             "input" or "progress" or "meter" => name == "value",
+            "video" or "audio" => name == "controls",
             _ => false,
         };
 
