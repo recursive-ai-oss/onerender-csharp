@@ -720,7 +720,7 @@ public sealed partial class InteractivePage
         bool applied = false;
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules, everyStyle || newRules ? null : step.CustomOnly);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules, everyStyle ? null : step.CustomOnly);
             applied = r.Applied;
             reason = r.Reason;
         }
