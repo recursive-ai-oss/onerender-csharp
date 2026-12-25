@@ -60,6 +60,13 @@ public sealed partial class BlockLayoutEngine
         public double Neg;
         public ushort FlagsAdded;
         public bool PercentChild;
+
+        // For a box that starts a formatting context: how far its floats reach, which closing it takes into its height and overflow.
+        public double FloatBottom;
+        public double FloatL;
+        public double FloatT;
+        public double FloatR;
+        public double FloatB;
     }
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
@@ -320,7 +327,7 @@ public sealed partial class BlockLayoutEngine
     // Where a positioned box stands among the boxes around it does not reach into its own layout, so only what lies in it counts.
     // A table is laid out from its containing block's width and height and its own content like any block, so the box around it takes it along;
     // only a table's own parts cannot be copied by themselves, and those are not eligible above.
-    private byte ReuseHazard(Box c) => (byte)((c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index)) & ~BoxTree.HazardTable);
+    private byte ReuseHazard(Box c) => (byte)((c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index)) & ~(BoxTree.HazardTable | BoxTree.HazardFloatWithin));
 
     // A subtree copied with positioned boxes in it: their overflow was added after its root closed, and the root's record holds what it had then.
     private (int Fragment, Rect Overflow)[] _copiedOverflow = new (int, Rect)[16];
@@ -523,6 +530,8 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        _out.CopyOwnRecords(prev, pf, f.Frag);
+
         // Positioned boxes copied along added their overflow to the boxes around the one copied, which has to be done again. A queued one does it
         // itself, from its containing block.
         if (hazard != 0 && ((hazard & BoxTree.HazardLooseAbsolute) == 0 || _queueHeld))
@@ -538,6 +547,16 @@ public sealed partial class BlockLayoutEngine
         if ((_boxes.HazardOf(c.Index) & BoxTree.HazardTable) != 0)
         {
             CarryTableRecords(prev, pf);
+        }
+
+        if ((f.Flags & FrameFlags.Bfc) != 0)
+        {
+            ref BfcState s = ref _bfcs[_bsp - 1];
+            s.MaxBottom = e.FloatBottom;
+            s.OvL = e.FloatL;
+            s.OvT = e.FloatT;
+            s.OvR = e.FloatR;
+            s.OvB = e.FloatB;
         }
 
         f.MemoHit = true;
@@ -618,6 +637,16 @@ public sealed partial class BlockLayoutEngine
             FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
             PercentChild = t.PercentChild,
         };
+        if ((t.Flags & FrameFlags.Bfc) != 0)
+        {
+            ref BfcState s = ref _bfcs[_bsp - 1];
+            e.FloatBottom = s.MaxBottom;
+            e.FloatL = s.OvL;
+            e.FloatT = s.OvT;
+            e.FloatR = s.OvR;
+            e.FloatB = s.OvB;
+        }
+
         MemoPut(t.Box, in e);
         _stores++;
     }
