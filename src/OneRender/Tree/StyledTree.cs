@@ -723,6 +723,13 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.
+    internal void RebindText(int i, int sourceIndex)
+    {
+        _tsrc[i] = sourceIndex;
+        _sourceToNode[sourceIndex] = i;
+    }
+
     internal int DepthOf(int i) => _depth[i];
 
     internal void SetDocument(Document? document, int sourceNodeCount)
