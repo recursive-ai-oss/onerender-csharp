@@ -871,7 +871,7 @@ public sealed partial class InteractivePage
         _editOutcome = InputOutcome.None;
         ReadControlAttributes(_editElement, s);
         bool handled = s.HandleKey(_editHost!, in input);
-        if (!handled && input.Key == "Enter" && !s.Multiline && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0)
+        if (!handled && input.Key == "Enter" && !s.Multiline)
         {
             handled = true;
 
