@@ -26,7 +26,7 @@ public sealed partial class HtmlPage
     private const int MaxInPlaceChanges = 64;
 
     private IReadOnlyList<StyleSheetInfo>? _containerRuleScan;
-    private bool _containerRulesReachPseudos, _sheetsCount;
+    private bool _containerRulesReachPseudos, _containerRulesReachGenerated, _sheetsCount;
 
     // Whether the first build may take the container sizes in place. A page not yet shown has no earlier style for a transition to start
     // from, so declared transitions do not matter; declared animations do, since what a query shows or hides starts and stops them.
@@ -199,8 +199,8 @@ public sealed partial class HtmlPage
         }
 
         _containerRuleScan = styles.Sheets;
-        _containerRulesReachPseudos = _sheetsCount = false;
-        var stack = new Stack<(CssNode Rule, bool Queried, bool Pseudo)>();
+        _containerRulesReachPseudos = _containerRulesReachGenerated = _sheetsCount = false;
+        var stack = new Stack<(CssNode Rule, bool Queried, bool Generated, bool Other)>();
         foreach (StyleSheetInfo info in styles.Sheets)
         {
             if (info.Origin == StyleOrigin.UserAgent)
@@ -216,12 +216,12 @@ public sealed partial class HtmlPage
 
             foreach (CssNode rule in info.Sheet.Rules)
             {
-                stack.Push((rule, false, false));
+                stack.Push((rule, false, false, false));
             }
 
             while (stack.Count > 0)
             {
-                (CssNode rule, bool queried, bool pseudo) = stack.Pop();
+                (CssNode rule, bool queried, bool generated, bool other) = stack.Pop();
                 if (rule.Kind == CssNodeKind.AtRule)
                 {
                     queried |= rule.AtRuleKind == AtRuleKind.Container;
@@ -229,11 +229,13 @@ public sealed partial class HtmlPage
                 else
                 {
                     ReadOnlySpan<char> selector = rule.PreludeText;
-                    pseudo |= selector.Contains("::", StringComparison.Ordinal) || selector.Contains(":before", StringComparison.OrdinalIgnoreCase)
-                        || selector.Contains(":after", StringComparison.OrdinalIgnoreCase) || selector.Contains(":first-l", StringComparison.OrdinalIgnoreCase);
+                    generated |= selector.Contains("::", StringComparison.Ordinal) || selector.Contains(":before", StringComparison.OrdinalIgnoreCase)
+                        || selector.Contains(":after", StringComparison.OrdinalIgnoreCase);
+                    other |= NamesAnotherPseudoElement(selector);
                 }
 
-                if (queried && pseudo)
+                _containerRulesReachGenerated |= queried && generated;
+                if (queried && other)
                 {
                     _containerRulesReachPseudos = true;
                     return;
@@ -243,10 +245,38 @@ public sealed partial class HtmlPage
                 {
                     foreach (CssNode child in rule.Rules)
                     {
-                        stack.Push((child, queried, pseudo));
+                        stack.Push((child, queried, generated, other));
                     }
                 }
             }
         }
+    }
+
+    // Whether a selector names a pseudo-element other than ::before, ::after and ::marker, whose boxes are the ones a restyle can compare.
+    private static bool NamesAnotherPseudoElement(ReadOnlySpan<char> selector)
+    {
+        if (selector.Contains(":first-l", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        for (int at = selector.IndexOf("::", StringComparison.Ordinal); at >= 0; at = selector.IndexOf("::", StringComparison.Ordinal))
+        {
+            selector = selector[(at + 2)..];
+            int end = 0;
+            while (end < selector.Length && (char.IsAsciiLetterOrDigit(selector[end]) || selector[end] == '-'))
+            {
+                end++;
+            }
+
+            ReadOnlySpan<char> name = selector[..end];
+            if (!name.Equals("before", StringComparison.OrdinalIgnoreCase) && !name.Equals("after", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("marker", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

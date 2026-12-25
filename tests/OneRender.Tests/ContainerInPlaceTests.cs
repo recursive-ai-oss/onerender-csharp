@@ -41,6 +41,9 @@ public class ContainerInPlaceTests
         ".q{transition:color 1s,width 1s}@container (min-width:150px){.q{color:green;width:50px}}",
         "@keyframes k{from{width:10px}to{width:30px}}@container (max-width:149px){.s{animation:k 1s both}}",
         ".h{animation:k 1s both}@keyframes k{from{margin-left:3px}to{margin-left:9px}}",
+        "@container (min-width:150px){p span::before{content:'p'}.ct .s::after{content:'s';display:block}}",
+        "@container (max-width:149px){li::marker{content:'> '}.q::before{content:'n';float:left}}",
+        "b.s::before{content:'x'}@container (min-width:150px){b.s:before{content:none}.ct::after{content:'end';color:red}}",
     ];
 
     private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 600 };
@@ -100,6 +103,24 @@ public class ContainerInPlaceTests
         AssertSameAsBuiltAgain(p, md, "first load");
     }
 
+    // A query that brings, changes or takes a generated box builds the element that has it, not the page.
+    [Theory]
+    [InlineData(2)]
+    [InlineData(15)]
+    [InlineData(17)]
+    public void AGeneratedBoxAQueryBringsOrTakesKeepsThePage(int extra)
+    {
+        MutableDocument md = MutableDocument.Parse(Html(extra, "<div id=a class='ct w2'><p class=q>one <span class=s>two</span> <b class=s>three</b></p><p class=q>four</p></div>"));
+        InteractivePage p = InteractivePage.Create(md, Options());
+        HtmlPage page = p.Page;
+        foreach (string width in new[] { "ct w1", "ct w2", "ct w1" })
+        {
+            StructuralEditEqualityTests.Find(md, "a").SetAttribute("class", width);
+            AssertSameAsBuiltAgain(p, md, width);
+            Assert.Same(page, p.Page);
+        }
+    }
+
     // CSS Conditional 5 section 5: nothing reads the block size of an inline-size container, so its wrapping anew restyles nothing.
     [Fact]
     public void ABlockSizeChangeOfAnInlineSizeContainerGivesTheCascadeNothingNew()
@@ -143,6 +164,9 @@ public class ContainerInPlaceTests
     [InlineData(12)]
     [InlineData(13)]
     [InlineData(14)]
+    [InlineData(15)]
+    [InlineData(16)]
+    [InlineData(17)]
     public void RandomChangesEqualAPageBuiltAgain(int extra)
     {
         var rng = new Random(1000 + extra);
@@ -227,6 +251,31 @@ public class ContainerInPlaceTests
 
             log.Add(id + " " + what);
             AssertSameAsBuiltAgain(p, md, string.Join(", ", log));
+        }
+    }
+
+    // Elements with generated boxes that come and go are built again alone; what that leaves behind must not stale a later layout.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void RandomClassChangesWithGeneratedBoxesEqualAFreshPage(int seed)
+    {
+        const string Sheet =
+            "html,body{margin:0}body{font:10px/12px Liberation Sans}.w1{width:90px}.w2{width:240px}.w3{width:60%}.w2 .q{text-indent:7px;color:red}" +
+            ".w2 .h{display:none}.w1 .q{letter-spacing:1px}.w1 .s{display:block}.w2 .q::before{content:'wide '}";
+        var rng = new Random(seed);
+        for (int round = 0; round < 6; round++)
+        {
+            MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>" + Sheet + "</style></head><body>" + Body + "</body></html>");
+            InteractivePage p = InteractivePage.Create(md, Options());
+            var log = new List<string>();
+            for (int step = 0; step < 30; step++)
+            {
+                string id = Ids[rng.Next(Ids.Length)], name = Classes[rng.Next(Classes.Length)];
+                Toggle(StructuralEditEqualityTests.Find(md, id), name);
+                log.Add(id + " " + name);
+                AssertSameAsBuiltAgain(p, md, string.Join(", ", log));
+            }
         }
     }
 
