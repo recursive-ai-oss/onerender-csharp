@@ -316,26 +316,53 @@ public sealed partial class Painter
 
     private static bool IsFinite(in Matrix3x2 m) => float.IsFinite(m.M11 + m.M12 + m.M21 + m.M22 + m.M31 + m.M32);
 
-    // PaintComposite (COLR, W3C Compositing 1). The blend modes map to group blend modes. clear, src, dest, src-over and dest-over are
-    // exact; the other Porter-Duff operators (src-in, src-out, src-atop, dest-in, dest-out, dest-atop, xor) have no group equivalent in
-    // the display list and draw as src-over (docs/color-glyphs.md).
+    // PaintComposite (COLR; the operators are those of W3C Compositing 1). Blend modes and plus map to group blend modes. The Porter-Duff
+    // operators that keep one side only where the other is, or is not, mask it with the other side's alpha.
     private void Composite(int source, int mode, int backdrop, RectF extent, int depth, int baseGlyph)
     {
-        if (mode == 0 || _scopes + 4 >= MaxScopes)
+        if (mode == 0 || _scopes + 6 >= MaxScopes)
         {
             return;
         }
 
-        if (mode == 1)
+        switch (mode)
         {
-            LowerPaint(source, extent, depth + 1, baseGlyph);
-            return;
-        }
-
-        if (mode == 2)
-        {
-            LowerPaint(backdrop, extent, depth + 1, baseGlyph);
-            return;
+            case 1: // src
+                LowerPaint(source, extent, depth + 1, baseGlyph);
+                return;
+            case 2: // dest
+                LowerPaint(backdrop, extent, depth + 1, baseGlyph);
+                return;
+            case 4: // dest-over
+                LowerPaint(source, extent, depth + 1, baseGlyph);
+                LowerPaint(backdrop, extent, depth + 1, baseGlyph);
+                return;
+            case 5: // src-in
+                Masked(source, backdrop, false, extent, depth, baseGlyph);
+                return;
+            case 6: // dest-in
+                Masked(backdrop, source, false, extent, depth, baseGlyph);
+                return;
+            case 7: // src-out
+                Masked(source, backdrop, true, extent, depth, baseGlyph);
+                return;
+            case 8: // dest-out
+                Masked(backdrop, source, true, extent, depth, baseGlyph);
+                return;
+            case 9: // src-atop: the backdrop outside the source plus the source inside the backdrop
+            case 10: // dest-atop: the two the other way round
+            case 11: // xor: each outside the other
+                _list.PushGroup(PaintId(), 1f);
+                _scopes++;
+                Masked(mode == 10 ? source : backdrop, mode == 10 ? backdrop : source, true, extent, depth, baseGlyph);
+                _list.PushGroup(PaintId(), 1f, BlendMode.PlusLighter);
+                _scopes++;
+                Masked(mode == 10 ? backdrop : source, mode == 10 ? source : backdrop, mode == 11, extent, depth, baseGlyph);
+                _list.PopGroup();
+                _scopes--;
+                _list.PopGroup();
+                _scopes--;
+                return;
         }
 
         BlendMode blend = mode switch
@@ -359,13 +386,6 @@ public sealed partial class Painter
             _ => BlendMode.Normal,
         };
 
-        if (mode == 4)
-        {
-            LowerPaint(source, extent, depth + 1, baseGlyph);
-            LowerPaint(backdrop, extent, depth + 1, baseGlyph);
-            return;
-        }
-
         _list.PushGroup(PaintId(), 1f);
         _scopes++;
         LowerPaint(backdrop, extent, depth + 1, baseGlyph);
@@ -375,6 +395,28 @@ public sealed partial class Painter
         _list.PopGroup();
         _scopes--;
         _list.PopGroup();
+        _scopes--;
+    }
+
+    // Draws one side of a composite where the other side's alpha is (src-in, dest-in) or is not (src-out, dest-out).
+    private void Masked(int paint, int by, bool outside, RectF extent, int depth, int baseGlyph)
+    {
+        _list.PushMask(PaintId());
+        _list.PushMaskLayer(PaintId(), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+        _scopes += 2;
+        LowerPaint(by, extent, depth + 1, baseGlyph);
+        _list.PopMaskLayer();
+        if (outside)
+        {
+            // Mask layers combine as coverage: an opaque layer composited source-out over the other side leaves one minus its alpha.
+            _list.PushMaskLayer(PaintId(), MaskLayerMode.Alpha, MaskCompositeOp.Subtract);
+            _list.FillRect(PaintId(), extent, OneRender.Painting.Paint.FromColor(new PaintColor(0, 0, 0, 1f)));
+            _list.PopMaskLayer();
+        }
+
+        _scopes--;
+        LowerPaint(paint, extent, depth + 1, baseGlyph);
+        _list.PopMask();
         _scopes--;
     }
 

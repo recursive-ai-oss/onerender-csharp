@@ -7,7 +7,7 @@ How the engine draws glyphs that carry their own colours, and how emoji text is 
 | Format | Where | How it is drawn |
 |---|---|---|
 | `COLR` v0 + `CPAL` | colour layers of a base glyph | each layer is a glyph run in its palette colour; palette index `0xFFFF` is the text `color` |
-| `COLR` v1 | paint graph of a base glyph | lowered by the painter to display list items: one `PushTransform` (font units to page), an optional `PushClipRect` for the glyph's clip box, then for every `PaintGlyph` a `PushClipPath` of the outline and the child's fill, gradients as `LinearGradient`/`RadialGradient`/`ConicGradient`, composite modes as `PushGroup` with a blend mode |
+| `COLR` v1 | paint graph of a base glyph | lowered by the painter to display list items: one `PushTransform` (font units to page), an optional `PushClipRect` for the glyph's clip box, then for every `PaintGlyph` a `PushClipPath` of the outline and the child's fill, gradients as `LinearGradient`/`RadialGradient`/`ConicGradient`, composite modes as `PushGroup` with a blend mode or as `PushMask` scopes |
 | `CBDT`/`CBLC` | PNG strikes | decoded and scaled by the backend (existing) |
 | `sbix` | PNG or JPEG strikes, `dupe` glyphs | as `CBDT`; the origin offset is the bottom left corner of the picture |
 | `SVG ` | one document per glyph range, plain or gzip | the element `id="glyphN"` is drawn by OneImage.Svg in font units (y down, origin at the pen position) |
@@ -22,7 +22,7 @@ For a target of `fontSize x deviceScale` pixels per em the strike is the smalles
 
 - Limits: paint graph depth 24, 4,096 nodes per glyph, 256 colour stops per line; a reference outside the table reads as absent. A graph that exceeds a limit stops drawing at the limit.
 - Radial gradients with two different centres are drawn as the concentric gradient of the outer circle (the display list has one centre); sweep angles follow COLR (counter-clockwise from +x, bias 1.0, 180 degrees per 1.0).
-- `PaintComposite` modes `clear`, `src`, `dest`, `src-over`, `dest-over` are exact; the blend modes (`screen` to `luminosity`, `plus`) map to group blend modes; `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop`, `xor` have no group equivalent and draw as `src-over`.
+- `PaintComposite`: `clear`, `src`, `dest`, `src-over` and `dest-over` need only painting order; the blend modes (`screen` to `luminosity`) and `plus` are group blend modes. `src-in` and `dest-in` paint one side under a mask of the other side's alpha, `src-out` and `dest-out` under one minus that alpha, and `src-atop`, `dest-atop` and `xor` are the sum (`plus`) of two such halves. In PDF, `src-in` and `dest-in` are soft masks over vector content; the masks by one minus alpha have no vector form there and are drawn as pictures.
 - Variable (`Var*`) paints use their default values; `ItemVariationStore` deltas are not applied.
 - The base glyph is kept in the list as an opacity-0 glyph run holding its text, so extraction and tags still see the character.
 
