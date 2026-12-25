@@ -54,14 +54,7 @@ Cache the picture per face, glyph and size (the pixel size rounded up). `ColorBi
 
 ## AAT `morx`
 
-Apple Color Emoji has no GSUB; it forms flags, keycaps, skin tones and families with the extended glyph metamorphosis table (`morx`, Apple TrueType Reference Manual). For a face with `morx` and no GSUB, after OneFont has shaped a segment the engine runs the table over the segment's glyphs, then rebuilds the clusters:
-
-- Subtables: rearrangement (0, all sixteen verbs), contextual (1), ligature (2), noncontextual (4) and insertion (5), in chain order, with the chain's default features. Subtables for vertical text only are skipped. Lookup table formats 0, 2, 4, 6, 8 and 10 are read.
-- Characters OneFont leaves out of its glyphs (joiners and selectors) are put back from the face's cmap, because the table's states are written over the glyph of every character.
-- A ligature takes the text position of its earliest component and swallows the others; a glyph the table makes from nothing (insertion) joins the cluster of the glyph it attaches to. A cluster starts at the text offset of its first glyph; a glyph the table moved to before text it does not stand for stays in the cluster it lands in, so clusters always tile the text.
-- Where the manual leaves room: the component stack of a ligature subtable is emptied when the machine returns to a start state without pushing (components of an abandoned match are not left for a later action); the total index keeps adding across actions that store; glyphs inserted after the current glyph are not run through the machine again unless the entry says not to advance; processing direction follows the coverage bit for descending order only (no logical-order reversal).
-- Bounds: 16 chains, 256 subtables, 4,096 classes, 64 stacked components, at most 65,536 glyphs; the machine stops after `16 x (glyphs + 1) + 256` transitions, so a table whose entries never advance ends. A table that does not hold together (an offset or index outside it) leaves the glyphs as they are for that subtable.
-- Advances of glyphs the table made come from `hmtx`; there is no kerning or mark positioning for them (`kerx` and AAT positioning are not read).
+Apple Color Emoji has no GSUB; it forms flags, keycaps, skin tones and families with the extended glyph metamorphosis table (`morx`, Apple TrueType Reference Manual). OneFont shapes a face with `morx` through that table (its documentation says how, including `kerx`, clusters and bounds); the engine takes the glyphs and clusters as they come and treats them like any other shaped run: default-ignorable characters draw nothing, and the selector retry above applies.
 
 ## Installed fonts
 

@@ -280,24 +280,6 @@ internal sealed class FaceEntry
     public string? WaitUrl;
     public string? WaitBase;
 
-    private MorxTable? _morx;
-    private bool _morxRead;
-
-    /// <summary>The face's AAT <c>morx</c> table when it forms sequences that way: a font with one and no GSUB. Read once; null otherwise.</summary>
-    public MorxTable? GetMorx()
-    {
-        if (!_morxRead && Face is { } f)
-        {
-            _morxRead = true;
-            if (f.HasTable("morx") && !f.HasTable("GSUB"))
-            {
-                _morx = MorxTable.Parse(f.GetTable("morx"));
-            }
-        }
-
-        return _morx;
-    }
-
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;
 
@@ -498,8 +480,8 @@ internal sealed class FaceEntry
 
         try
         {
-            // A face with a space sets the no-break spaces with it, and one with a hyphen the non-breaking hyphen (see TextShaper), so it
-            // covers those characters too and the text keeps its own font.
+            // A face with a space sets the no-break spaces with it, and one with a hyphen the non-breaking hyphen (OneFont shows them
+            // with those glyphs), so it covers those characters too and the text keeps its own font.
             return Face!.HasGlyph(codePoint) || (codePoint is 0x00A0 or 0x2007 or 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
         }
         catch (FontFormatException)
