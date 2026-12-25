@@ -197,6 +197,7 @@ public sealed partial class BlockLayoutEngine
         _log = new int[64];
         _logCount = 0;
         _scratch = null;
+        ReleaseRelayoutState();
         _prevTree = null;
         _memoValid = false;
         _memoBoxes = null;

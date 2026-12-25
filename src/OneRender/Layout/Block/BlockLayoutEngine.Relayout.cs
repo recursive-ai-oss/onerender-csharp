@@ -101,7 +101,33 @@ public sealed partial class BlockLayoutEngine
     private const int MaxClimb = 3;
     private const int MaxPlaces = 512;
 
-    private AskedRec[] _asked = [];
+    // The records are kept for the boxes that were ever opened as an independent box, a part of a page's boxes: per box only the place of its record.
+    private int[] _askedAt = [];
+    private AskedRec[] _askedRecs = new AskedRec[64];
+    private int _askedCount;
+
+    private bool HasAsked(int box) => box < _askedAt.Length && _askedAt[box] != 0;
+
+    // What the box was asked; nothing for a box without a record.
+    private AskedRec AskedOf(int box) => box < _askedAt.Length && _askedAt[box] != 0 ? _askedRecs[_askedAt[box] - 1] : default;
+
+    // The box's record, made when it has none. The reference holds until the next record is made.
+    private ref AskedRec AskedSlot(int box)
+    {
+        if (_askedAt[box] == 0)
+        {
+            if (_askedCount == _askedRecs.Length)
+            {
+                Array.Resize(ref _askedRecs, _askedCount * 2);
+            }
+
+            _askedRecs[_askedCount] = default;
+            _askedAt[box] = ++_askedCount;
+        }
+
+        return ref _askedRecs[_askedAt[box] - 1];
+    }
+
     private AskRec[] _asks = new AskRec[256];
     private int _askTop;
     private int _askStamp = 1;
@@ -117,9 +143,9 @@ public sealed partial class BlockLayoutEngine
         _askUndoCount = 0;
         LastStops = 0;
         _lastAsk = -1;
-        if (_asked.Length < boxes.Count)
+        if (_askedAt.Length < boxes.Count)
         {
-            Array.Resize(ref _asked, boxes.Count + (boxes.Count / 4) + 64);
+            Array.Resize(ref _askedAt, boxes.Count + (boxes.Count / 4) + 64);
         }
 
         if (_keepMeasures)
@@ -127,21 +153,27 @@ public sealed partial class BlockLayoutEngine
             // Another scroll bar pass: what the pass before measured of these boxes stays in the flex and grid tables (KeepMeasures) and is not asked again, so the
             // questions stay too. A pass that takes subtrees from the pass before does not open the boxes in them, so their final records stay as well; a
             // dirty box that is opened again drops its questions at the first touch.
-            for (int b = 0; b < _asked.Length; b++)
+            for (int b = 0; b < _askedAt.Length; b++)
             {
+                if (_askedAt[b] == 0)
+                {
+                    continue;
+                }
+
                 if (b >= boxes.Count || _memoKill[b] == _memoGen || (!same && boxes.IsDirty(b)))
                 {
-                    _asked[b] = default;
+                    _askedRecs[_askedAt[b] - 1] = default;
                 }
                 else if (!same)
                 {
-                    _asked[b].Final = false;
+                    _askedRecs[_askedAt[b] - 1].Final = false;
                 }
             }
         }
         else if (!same)
         {
-            Array.Clear(_asked);
+            Array.Clear(_askedAt);
+            _askedCount = 0;
             _askTop = 0;
             _askLive = 0;
         }
@@ -160,10 +192,10 @@ public sealed partial class BlockLayoutEngine
     {
         AskRec[] fresh = _asksSpare is { } spare && spare.Length >= _asks.Length ? spare : new AskRec[_asks.Length];
         int n = 0;
-        for (int b = 0; b < _asked.Length; b++)
+        for (int b = 0; b < _askedCount; b++)
         {
             int head = -1;
-            for (int a = _asked[b].Count == 0 ? -1 : _asked[b].Ask; a >= 0; a = _asks[a].Next)
+            for (int a = _askedRecs[b].Count == 0 ? -1 : _askedRecs[b].Ask; a >= 0; a = _asks[a].Next)
             {
                 if (n == fresh.Length)
                 {
@@ -175,7 +207,7 @@ public sealed partial class BlockLayoutEngine
                 head = n++;
             }
 
-            _asked[b].Ask = head;
+            _askedRecs[b].Ask = head;
         }
 
         _asksSpare = _asks;
@@ -192,7 +224,7 @@ public sealed partial class BlockLayoutEngine
     {
         ref Frame f = ref _frames[ni];
         f.Asked = false;
-        if (_askOff || (_shallowRoot >= 0 && c.Index != _shallowRoot) || c.Index >= _asked.Length || c.Kind != BoxKind.Container
+        if (_askOff || (_shallowRoot >= 0 && c.Index != _shallowRoot) || c.Index >= _askedAt.Length || c.Kind != BoxKind.Container
             || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid))
         {
             return;
@@ -216,7 +248,7 @@ public sealed partial class BlockLayoutEngine
     // The record of a box this layout comes to; at the first touch what a changed box answered before is dropped.
     private ref AskedRec TouchAsked(int box)
     {
-        ref AskedRec r = ref _asked[box];
+        ref AskedRec r = ref AskedSlot(box);
         if (r.Stamp != _askStamp)
         {
             if (_aloneRun)
@@ -257,7 +289,7 @@ public sealed partial class BlockLayoutEngine
     // A box is laid out as part of its container: what was recorded when it (or another box that had its number) stood alone no longer says anything.
     private void NoteNotAlone(int box)
     {
-        if (!_askOff && _shallowRoot < 0 && box < _asked.Length && _asked[box].Final)
+        if (!_askOff && _shallowRoot < 0 && AskedOf(box).Final)
         {
             if (_aloneRun)
             {
@@ -266,10 +298,10 @@ public sealed partial class BlockLayoutEngine
                     Array.Resize(ref _askUndo, _askUndoCount * 2);
                 }
 
-                _askUndo[_askUndoCount++] = (box, _asked[box]);
+                _askUndo[_askUndoCount++] = (box, AskedOf(box));
             }
 
-            _asked[box] = default;
+            AskedSlot(box) = default;
         }
     }
 
@@ -281,7 +313,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        ref AskedRec r = ref _asked[t.Box];
+        ref AskedRec r = ref AskedSlot(t.Box);
         bool trial = _trialNesting > 0;
         byte mode = (byte)_gridIntrinsicMode;
         for (int a = r.Count == 0 ? -1 : r.Ask; a >= 0; a = _asks[a].Next)
@@ -346,7 +378,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        return _asked[box];
+        return AskedOf(box);
     }
 
     // An attempt was given up and a box around it is laid out instead, which finds the answers of the attempt in the table of measurements. So the questions stay noted:
@@ -362,7 +394,7 @@ public sealed partial class BlockLayoutEngine
         for (int i = asks; i < _askUndoCount; i++)
         {
             (int box, AskedRec was) = _askUndo[i];
-            ref AskedRec r = ref _asked[box];
+            ref AskedRec r = ref AskedSlot(box);
             (r.Final, r.Mode, r.W, r.H, r.Key) = (was.Final && !_boxes.IsDirty(box), was.Mode, was.W, was.H, was.Key);
         }
     }
@@ -379,7 +411,7 @@ public sealed partial class BlockLayoutEngine
         while (_askUndoCount > asks)
         {
             (int box, AskedRec was) = _askUndo[--_askUndoCount];
-            _asked[box] = was;
+            AskedSlot(box) = was;
         }
     }
 
@@ -389,9 +421,9 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < dirty; i++)
         {
             int b = boxes.DirtyAt(i);
-            if (b < _asked.Length)
+            if (HasAsked(b))
             {
-                _asked[b] = default;
+                AskedSlot(b) = default;
             }
         }
     }
@@ -465,7 +497,7 @@ public sealed partial class BlockLayoutEngine
     // not matter: it is laid out at the inputs it had and has to come out the same.
     private bool IsStopBox(BoxTree boxes, int box)
     {
-        if (box <= 0 || box >= _asked.Length || box == _vpSource || !AskedBefore(box).Final)
+        if (box <= 0 || box >= _askedAt.Length || box == _vpSource || !AskedBefore(box).Final)
         {
             return false;
         }
@@ -522,11 +554,55 @@ public sealed partial class BlockLayoutEngine
     // The spare trees of the stop boxes of one layout: nothing is written to the page until all have come out right, so each done one keeps its own.
     private readonly List<FragmentTree> _miniPool = [];
 
+    /// <summary>How many spare fragment trees the engine holds for laying out one box alone (a diagnostic for tests): none until a change is laid out that way.</summary>
+    internal int SpareTrees
+    {
+        get
+        {
+            int n = _miniPool.Count + (_askTree is null ? 0 : 1);
+            return _mini is null || _miniPool.Contains(_mini) ? n : n + 1;
+        }
+    }
+
+    // Lets go of what a layout from a change keeps between layouts: the spare trees and the records of what each box was asked. The layout after it
+    // is of the whole page and makes the records again; the trees come back with the first box that is laid out alone.
+    private void ReleaseRelayoutState()
+    {
+        _miniPool.Clear();
+        _mini = null;
+        _aloneMini = null;
+        _askTree = null;
+        Array.Clear(_stops);
+        _stopCount = 0;
+        _askedAt = [];
+        _askedRecs = new AskedRec[64];
+        _askedCount = 0;
+        _asks = new AskRec[256];
+        _asksSpare = null;
+        _askTop = 0;
+        _askLive = 0;
+        _lastAsk = -1;
+        _askUndo = new (int, AskedRec)[64];
+        _askUndoCount = 0;
+        _memoUndo = new (int, MemoEntry)[64];
+        _memoUndoCount = 0;
+        _keptSizes = new KeptSizes[32];
+        _keptSizesCount = 0;
+        _clearedAt = [];
+    }
+
     private FragmentTree MiniFor(BoxTree boxes)
     {
         if (_miniPool.Count > 0 && !ReferenceEquals(_miniPool[0].Boxes, boxes))
         {
             _miniPool.Clear();
+        }
+
+        if (_miniPool.Count == 0)
+        {
+            // The first is the spare tree the library's own contained layout uses (BeginMiniRun): the two never run at the same time.
+            _mini = _mini is { } own && ReferenceEquals(own.Boxes, boxes) ? own : new FragmentTree(boxes);
+            _miniPool.Add(_mini);
         }
 
         foreach (FragmentTree t in _miniPool)
@@ -575,10 +651,10 @@ public sealed partial class BlockLayoutEngine
     {
         LastStops = LastRuns = LastShallow = 0;
         _why = Why.None;
-        if (_asked.Length < boxes.Count)
+        if (_askedAt.Length < boxes.Count)
         {
             // Boxes were added since the last layout of the page: the new ones have no record, so none of them is a stop box.
-            Array.Resize(ref _asked, boxes.Count + (boxes.Count / 4) + 64);
+            Array.Resize(ref _askedAt, boxes.Count + (boxes.Count / 4) + 64);
         }
 
         _boxes = boxes;
@@ -987,8 +1063,7 @@ public sealed partial class BlockLayoutEngine
         Origin(output, output.ParentOf(dst), out _seedX, out _seedY);
 
         // The questions the page asked while it was sized: each has to get the answer it got, or the parent is asked whether the new one matters. They come first, as
-        // in a layout of the page, each into the tree for questions, which is cleared for the next.
-        _askTree = _askTree is { } at && ReferenceEquals(at.Boxes, boxes) ? at : new FragmentTree(boxes);
+        // in a layout of the page, each into the box's spare tree, which is cleared for the next and for the final layout (a second tree as large would be kept for them otherwise).
         bool answersDiffer = false;
         for (int a = asked.Count == 0 ? -1 : asked.Ask; a >= 0; a = _asks[a].Next)
         {
@@ -1001,15 +1076,15 @@ public sealed partial class BlockLayoutEngine
 
             LastRuns++;
             _asking = true;
-            Fragment t = Replay(b, _askTree, in q.Key, q.W, q.H, q.Mode, q.Trial, measure: true);
+            Fragment t = Replay(b, mini, in q.Key, q.W, q.H, q.Mode, q.Trial, measure: true);
             _asking = false;
             if (t.IsNull || t.Index != 0 || !_replayHeld)
             {
                 return Fail(Why.Inputs);
             }
 
-            double height = _askTree.BorderBoxOf(0).Height;
-            answersDiffer |= height != q.Height || (!unread && !SameBits(_askTree.BaselineOf(0), q.Baseline));
+            double height = mini.BorderBoxOf(0).Height;
+            answersDiffer |= height != q.Height || (!unread && !SameBits(mini.BaselineOf(0), q.Baseline));
             if (q.Kept && _lastAskBox == b.Index && _lastAsk >= 0)
             {
                 // The container that asks this will find the answer, should the change go up to it.
@@ -1130,8 +1205,8 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private bool AnswersDoNotMatter(BoxTree boxes, FragmentTree output, Box b, in AskedRec was)
     {
-        // The containers are laid out on the tree for questions: nothing in them is laid out, so there is nothing to take from the page.
-        FragmentTree askTree = _askTree!;
+        // The containers are laid out on a small tree of their own: nothing in them is laid out, so there is nothing to take from the page.
+        FragmentTree askTree = _askTree = _askTree is { } at && ReferenceEquals(at.Boxes, boxes) ? at : new FragmentTree(boxes);
         _shallowAsked = was;
         _shallowBox = b.Index;
         _prevTree = null;
@@ -1142,7 +1217,7 @@ public sealed partial class BlockLayoutEngine
             {
                 Box p = child.Parent;
                 int pf = output.ParentOf(output.FirstFragmentOfBox(child.Index));
-                if (p.IsNull || p.Index >= _asked.Length || !AskedBefore(p.Index).Final || p.Context is not (FormattingContext.Flex or FormattingContext.Grid) || pf < 0
+                if (p.IsNull || p.Index >= _askedAt.Length || !AskedBefore(p.Index).Final || p.Context is not (FormattingContext.Flex or FormattingContext.Grid) || pf < 0
                     || output.BoxOf(pf) != p.Index || output.NextOfBoxOf(pf) >= 0 || IsSubgridBox(p) || AskedBefore(p.Index).Count > MaxAsks)
                 {
                     return Fail(Why.Answer, p.IsNull ? -1 : p.Index);
@@ -1231,7 +1306,7 @@ public sealed partial class BlockLayoutEngine
         double height = 0, baseline = double.NaN;
         var ov = new Rect(0, 0, f.W, 0);
         bool known = false, final = _trialNesting == 0 && _measureNesting == 0;
-        AskedRec r = c.Index < _asked.Length ? _asked[c.Index] : default;
+        AskedRec r = AskedOf(c.Index);
         if (!final)
         {
             for (int a = r.Count == 0 ? -1 : r.Ask; a >= 0 && !known; a = _asks[a].Next)
@@ -2116,7 +2191,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                bool alone = sb < _asked.Length && _asked[sb].Final && sv.Floating == FloatKind.None && !IsPositioned(in sv);
+                bool alone = AskedOf(sb).Final && sv.Floating == FloatKind.None && !IsPositioned(in sv);
                 if ((hazard & BoxTree.HazardLooseAbsolute) != 0 || ((hazard & Loose) != 0 && !alone))
                 {
                     return Fail(Why.OverflowOthers, sb);
