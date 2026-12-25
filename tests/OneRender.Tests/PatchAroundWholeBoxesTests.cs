@@ -59,16 +59,43 @@ public class PatchAroundWholeBoxesTests
         Full(p, fresh, in options);
         DisplayList a = retained.Current, b = fresh.Current;
         Assert.True(a.Count == b.Count, $"{where}: {a.Count} items, {b.Count} in a full paint");
+        // How deep inside a group that kept an older opacity the walk is.
+        int inBehind = 0;
+        bool behind = false;
         for (int k = 0; k < a.Count; k++)
         {
+            if (inBehind > 0)
+            {
+                inBehind += a[k].Kind == ItemKind.PushGroup ? 1 : a[k].Kind == ItemKind.PopGroup ? -1 : 0;
+            }
+
             // A scroll patched in place leaves the context noted on the item that closes it, which draws nothing.
             if (a[k].Kind != b[k].Kind || a[k].Id != b[k].Id || a[k].ContentHash != b[k].ContentHash || (a[k].ContextHash != b[k].ContextHash && a[k].Kind is not (ItemKind.PopTransform or ItemKind.PopClip)) || a[k].RootBounds != b[k].RootBounds)
             {
+                // An animation that nothing can show may leave the list behind: the group keeps an older opacity, which the items in it
+                // carry in their context. That is right only while both lists give the same picture, checked below.
+                bool same = a[k].Kind == b[k].Kind && a[k].Id == b[k].Id && a[k].RootBounds == b[k].RootBounds;
+                bool older = same && a[k].Kind == ItemKind.PushGroup && a[k].ContentHash != b[k].ContentHash;
+                if (older || (same && a[k].ContentHash == b[k].ContentHash && inBehind > 0))
+                {
+                    inBehind += older && inBehind == 0 ? 1 : 0;
+                    behind = true;
+                    continue;
+                }
+
                 string near = string.Join(" | ", Enumerable.Range(Math.Max(0, k - 3), Math.Min(k, 3) + 1).Select(i => $"{i} {a[i].Kind} {a[i].RootBounds.Y}/{b[i].RootBounds.Y} {a[i].Id == b[i].Id}{a[i].ContentHash == b[i].ContentHash}{a[i].ContextHash == b[i].ContextHash}"));
                 Assert.Fail($"{where}: item {k} {near}");
             }
         }
 
+        byte[]? shown = null;
+        if (behind)
+        {
+            shown = Picture(a);
+            Assert.True(shown.AsSpan().SequenceEqual(Picture(b)), $"{where}: the list differs from a full paint where it shows");
+        }
+
+        byte[]? shownBefore = null;
         var had = new HashSet<(ItemKind, ulong, ulong, RectF)>();
         for (int k = 0; k < before.Count; k++)
         {
@@ -91,8 +118,38 @@ public class PatchAroundWholeBoxesTests
                 covered |= x >= d.X && x <= d.X + d.Width && y >= d.Y && y <= d.Y + d.Height;
             }
 
-            Assert.True(covered, $"{where}: changed item {k} {a[k].Kind} {r} is not damaged");
+            // An item that changed where no pixel did, such as one under a group of opacity 0, needs no damage of its own.
+            Assert.True(covered || StalePixels(shownBefore ??= Picture(before), shown ??= Picture(a), r, retained.Damage) == 0, $"{where}: changed item {k} {a[k].Kind} {r} is not damaged");
         }
+    }
+
+    private static byte[] Picture(DisplayList list) => DisplayListRasterizer.Render(list, 400, 300).Pixels;
+
+    // The pixels under the rectangle that differ between two 400 by 300 pictures and lie in no damaged area.
+    private static int StalePixels(byte[] one, byte[] other, RectF r, DamageRegion damage)
+    {
+        int stale = 0;
+        for (int y = Math.Clamp((int)MathF.Floor(r.Y), 0, 300); y < Math.Clamp((int)MathF.Ceiling(r.Y + r.Height), 0, 300); y++)
+        {
+            for (int x = Math.Clamp((int)MathF.Floor(r.X), 0, 400); x < Math.Clamp((int)MathF.Ceiling(r.X + r.Width), 0, 400); x++)
+            {
+                int at = ((y * 400) + x) * 4;
+                if (one.AsSpan(at, 4).SequenceEqual(other.AsSpan(at, 4)))
+                {
+                    continue;
+                }
+
+                bool covered = false;
+                for (int j = 0; j < damage.Count; j++)
+                {
+                    covered |= x + 0.5f >= damage[j].X && x + 0.5f <= damage[j].X + damage[j].Width && y + 0.5f >= damage[j].Y && y + 0.5f <= damage[j].Y + damage[j].Height;
+                }
+
+                stale += covered ? 0 : 1;
+            }
+        }
+
+        return stale;
     }
 
     public static TheoryData<string> Names()

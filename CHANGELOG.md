@@ -8,6 +8,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
 - A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
+- On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
@@ -65,6 +66,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
+- Container queries and container units are evaluated again while an animation or a transition changes the size of a query container.
+- PDF: images with transparency, image backgrounds, image borders and gradients with translucent stops keep the CSS mask they are under.
+- `HtmlPdf.ToPdf` no longer throws for an element with `filter: url(#...)`, and the picture it writes reaches as far as the filter draws.
+- HTML inside an inline SVG's `foreignObject` could be painted twice, the copy sometimes beside the text, or disappear, after something else on the page changed.
+- `opacity`, `filter`, `mask` and `clip-path` of an outermost inline `<svg>` are applied once, and a masked `<svg>` is masked in PDF too.
 - An element that moves under one whose class change shows it as its children (`display: contents`), and whose own display changes with it, was built twice. A later move of it left its old content behind, drawn twice.
 - An absolutely positioned or fixed box inside columns, placed against something outside them, adds to the scrollable area where the columns put it. It could give the page a scroll bar that leads to nothing.
 - A transform on an outermost inline `<svg>` (style attribute or `transform` attribute) is applied once, not once to the box and again to the drawing.
@@ -162,11 +169,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
-- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 2,000,000 layout fragments (`docs/untrusted-input.md`).
+- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 2,000,000 layout fragments (`docs/untrusted-input.md`). Pages that only a tall empty box makes add nothing to the limit, and each copy counts five fragments more than it has, so a document of that kind can show fixed boxes on fewer pages than in 1.13.0.
   - Documents whose headers were cut off in 1.13.0 now need more memory: the largest we measured took about 1.1 GB, where 1.13.0 took 0.35 GB and left the headers out. Documents whose headers were complete need the same as before.
-  - If the copies bring a document above 1,048,576 drawn items, `HtmlPdf` throws `PdfRenderException`, as in 1.12.1; 1.13.0 wrote the PDF without the later headers. A tagged PDF of 1,000 pages with a header of 600 elements is above it; the same PDF with `Tagged = false` is written in full.
-- A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
+  - If the copies bring a document above 1,048,576 drawn items, `HtmlPdf` throws `PdfRenderException`. 1.13.0 wrote the PDF without the later headers; 1.12.1 threw `DisplayListLimitException`. A tagged PDF of 1,000 pages with a header of 600 elements is above it; the same PDF with `Tagged = false` is written in full.
+- A `position: fixed` image, inline SVG, canvas, video, iframe, embed or object was not on every printed page; it is now repeated like other fixed boxes.
 - Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
+
+### Known issues
+
+- `HtmlPdf.ToPdf` throws `ArgumentOutOfRangeException` when an element has an SVG filter, `filter: url(#id)`; 1.12.1 does too. Until the next version, leave the filter out in print, for example `@media print { .card { filter: none } }`. The filter functions, such as `blur()` and `drop-shadow()`, do not throw.
 
 ## [1.13.0] - 2026-12-25
 
