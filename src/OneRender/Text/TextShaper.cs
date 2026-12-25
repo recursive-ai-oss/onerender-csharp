@@ -370,7 +370,7 @@ public sealed class TextShaper
         // otherwise a heart with U+FE0F comes out as a black text heart and a skin-tone modifier as a separate square.
         if (presentation == 2 && preferred is null && !IsPrivateUse(baseCp) && !(byDefault && wholeNamed))
         {
-            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list.Request.Language);
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list);
             if (sys is not null && IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
             {
                 AddUnit(offset, cluster.Length, sys);
@@ -382,7 +382,7 @@ public sealed class TextShaper
         // host's comes first.
         if (presentation == 1 && preferred is null && whole is not null && !wholeNamed && !IsPrivateUse(baseCp))
         {
-            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list.Request.Language);
+            ResolvedFace? sys = _fonts.FindSystemFallback(baseCp, list);
             if (sys is not null && !IsColorFace(sys) && CoversAll(sys, cps, count, baseIndex))
             {
                 preferred = sys;
@@ -398,7 +398,7 @@ public sealed class TextShaper
 
         if (cover is null)
         {
-            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp, list.Request.Language);
+            ResolvedFace? sys = IsPrivateUse(baseCp) ? null : _fonts.FindSystemFallback(baseCp, list);
             if (sys is not null && CoversAll(sys, cps, count, baseIndex))
             {
                 AddUnit(offset, cluster.Length, sys);
@@ -501,7 +501,7 @@ public sealed class TextShaper
     }
 
     // A face with color glyphs in any of the formats a font can carry them in draws emoji presentation.
-    private static bool IsColorFace(ResolvedFace f)
+    internal static bool IsColorFace(ResolvedFace f)
     {
         FontFace? face = f.Entry.Face;
         return face is not null && ((face.HasTable("CBLC") && face.HasTable("CBDT")) || face.HasTable("COLR") || face.HasTable("sbix") || face.HasTable("SVG "));
@@ -543,7 +543,7 @@ public sealed class TextShaper
             }
         }
 
-        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp, list.Request.Language);
+        return IsPrivateUse(cp) ? null : _fonts.FindSystemFallback(cp, list);
     }
 
     private void AddUnit(int start, int length, ResolvedFace face)

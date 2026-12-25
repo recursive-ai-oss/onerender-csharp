@@ -33,6 +33,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
 - The non-breaking hyphen (U+2011) in a font that lacks it is drawn as that font's hyphen, not as a wide gap. No line breaks at it, and copied and extracted text keep U+2011.
 - A no-break space or figure space in a font that lacks it keeps the text in that font and is as wide as in Chrome (the space, and the digit zero), not as in a fallback font.
