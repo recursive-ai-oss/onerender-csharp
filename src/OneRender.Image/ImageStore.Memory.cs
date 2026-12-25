@@ -29,7 +29,12 @@ public sealed partial class ImageStore
     // A private store's buffers that hold nothing now, kept to decode the next images into.
     private readonly List<byte[]> _spare = [];
     private long _spareBytes;
-    private Rgba32[] _rows = []; // what a decoder's rows are read into, kept for the next image
+
+    // The decodes now running, by picture, and their bytes: of the whole pictures being read, and of what will be held of them.
+    private readonly Dictionary<object, Flight> _flights = [];
+    private long _flyingWork;
+    private long _flyingKept;
+    private ManualResetEventSlim? _landing; // set when any of them ends; null while nobody waits
 
     /// <summary>
     /// True for a store that one of the one-call renders made for itself: it is used by one thread, and pixels leave it only as copies or
@@ -166,6 +171,21 @@ public sealed partial class ImageStore
         }
     }
 
+    /// <summary>For tests: called on the decoding thread, outside the lock, before a picture is decoded.</summary>
+    internal Action<ImageHandle>? DecodeStarting { get; set; }
+
+    /// <summary>The bytes of the whole pictures being decoded now.</summary>
+    internal long DecodingBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _flyingWork;
+            }
+        }
+    }
+
     /// <summary>The bytes of decoded pixels the store holds now.</summary>
     internal long DecodedBytes
     {
@@ -202,12 +222,7 @@ public sealed partial class ImageStore
     /// </summary>
     internal RgbaImage? Resolve(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
     {
-        RgbaImage? image;
-        lock (_gate)
-        {
-            image = ResolveLocked(handle, cancellationToken, out info);
-        }
-
+        RgbaImage? image = ResolveShared(handle, cancellationToken, out info);
         Report();
         return image;
     }
@@ -226,76 +241,201 @@ public sealed partial class ImageStore
         }
     }
 
-    private RgbaImage? ResolveLocked(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
+    // Pictures are decoded outside the lock, so several threads decode several pictures at once. What is being decoded is noted under the
+    // lock: a picture (all the frames of an animation are one, they share the decoder's canvas) is decoded by one thread at a time, and a
+    // thread that wants it meanwhile waits and takes the result. A decode also waits while the pictures being decoded together would be
+    // over the byte limit; one alone always goes ahead.
+    private RgbaImage? ResolveShared(ImageHandle handle, CancellationToken cancellationToken, out DrawnImage info)
     {
-        info = new DrawnImage(0);
         int index = handle.Value;
-        if ((uint)index >= (uint)_images.Count)
+        Flight? awaited = null;
+        while (true)
         {
-            return null;
-        }
-
-        if (_sources.TryGetValue(index, out Source? source))
-        {
-            if (source.Refused)
+            Source? source;
+            object key;
+            Flight flight;
+            ManualResetEventSlim landing;
+            lock (_gate)
             {
-                info = new DrawnImage(0, true);
-                return null;
-            }
+                info = new DrawnImage(0);
+                if ((uint)index >= (uint)_images.Count)
+                {
+                    return null;
+                }
 
-            long decoded = 0;
-            RgbaImage? held = _images[index];
-            if (held is null)
-            {
+                if (!_sources.TryGetValue(index, out source))
+                {
+                    return _images[index];
+                }
+
+                if (source.Refused)
+                {
+                    info = new DrawnImage(0, true);
+                    return null;
+                }
+
+                if (Held(index, source) is { } held)
+                {
+                    return held;
+                }
+
                 if (source.Failed)
                 {
                     return null;
                 }
 
-                held = Decode(source, cancellationToken);
-                if (held is null)
+                // What was waited for is this call's result even if the byte limit has dropped it again since.
+                if (awaited is { Landed: true } && awaited.Handle == index)
                 {
-                    // A frame that cannot be decoded shows the first one, so a damaged file in the middle never blanks the picture.
-                    if (source.Owner is { } owner && owner.Handles[0] != index)
+                    if (awaited.Result is { } result)
                     {
-                        return ResolveLocked(new ImageHandle(owner.Handles[0]), cancellationToken, out info);
+                        return result;
                     }
 
-                    source.Failed = true;
-                    if (source.OverLimit)
+                    if (source.Owner is { } animation && animation.Handles[0] != index)
                     {
-                        source.Refused = true;
-                        info = new DrawnImage(0, true);
+                        index = animation.Handles[0];
+                        awaited = null;
+                        continue;
                     }
-
-                    return null;
                 }
 
-                // The work is the whole picture's, however small it is kept.
-                decoded = source.Vector is null ? 4L * source.Width * source.Height : held.Pixels.Length;
-                _images[index] = held;
-                _decodedBytes += held.Pixels.Length;
-                _used.AddLast(source.Node);
-                Trim(1);
-                _droppedBytes += held.Pixels.Length; // decoding leaves about as much behind as it makes
-            }
-            else if (source.Node.List is not null)
-            {
-                _used.Remove(source.Node);
-                _used.AddLast(source.Node);
+                key = (object?)source.Owner ?? source;
+                long work = 4L * source.Width * source.Height;
+                bool decoding = _flights.TryGetValue(key, out Flight? other);
+                if (decoding || (_flights.Count > 0 && _flyingWork + work > _maxDecodedBytes))
+                {
+                    awaited = other ?? awaited;
+                    landing = _landing ??= new ManualResetEventSlim();
+                    flight = null!;
+                }
+                else
+                {
+                    landing = null!;
+                    flight = new Flight(index, work, KeptBytes(source));
+                    _flights.Add(key, flight);
+                    _flyingWork += flight.Work;
+                    _flyingKept += flight.Kept;
+                    Trim(0);
+                }
             }
 
-            info = new DrawnImage(decoded);
-            return held;
+            if (landing is not null)
+            {
+                // Only another thread's decode is waited for, so a host with one thread never gets here.
+                landing.Wait(cancellationToken);
+                continue;
+            }
+
+            RgbaImage? made = null;
+            bool finished = false;
+            try
+            {
+                DecodeStarting?.Invoke(new ImageHandle(index));
+                made = Decode(source, cancellationToken);
+                finished = true;
+            }
+            finally
+            {
+                // Also when cancelled: whoever waits then decodes it itself.
+                lock (_gate)
+                {
+                    _flights.Remove(key);
+                    _flyingWork -= flight.Work;
+                    _flyingKept -= flight.Kept;
+                    if (finished)
+                    {
+                        made = Land(index, source, made, ref info);
+                        flight.Result = made;
+                        flight.Landed = true;
+                    }
+
+                    _landing?.Set();
+                    _landing = null;
+                }
+            }
+
+            // A frame that cannot be decoded shows the first one, so a damaged file in the middle never blanks the picture.
+            if (made is null && source.Owner is { } owner && owner.Handles[0] != index)
+            {
+                index = owner.Handles[0];
+                awaited = null;
+                continue;
+            }
+
+            return made;
+        }
+    }
+
+    // The pixels held for a handle, now the most recently used. Under the lock.
+    private RgbaImage? Held(int index, Source source)
+    {
+        RgbaImage? held = _images[index];
+        if (held is not null && source.Node.List is not null)
+        {
+            _used.Remove(source.Node);
+            _used.AddLast(source.Node);
         }
 
-        return _images[index];
+        return held;
+    }
+
+    // Publishes what a decode made. Under the lock.
+    private RgbaImage? Land(int index, Source source, RgbaImage? made, ref DrawnImage info)
+    {
+        if (!_sources.TryGetValue(index, out Source? current) || current != source)
+        {
+            // Forgotten while it was decoded: the handle no longer resolves.
+            if (made is not null)
+            {
+                Keep(made.Pixels);
+            }
+
+            return null;
+        }
+
+        if (made is null)
+        {
+            if (source.Owner is not { } owner || owner.Handles[0] == index)
+            {
+                source.Failed = true;
+                if (source.OverLimit)
+                {
+                    source.Refused = true;
+                    info = new DrawnImage(0, true);
+                }
+            }
+
+            return null;
+        }
+
+        // The work is the whole picture's, however small it is kept.
+        info = new DrawnImage(source.Vector is null ? 4L * source.Width * source.Height : made.Pixels.Length);
+        _images[index] = made;
+        _decodedBytes += made.Pixels.Length;
+        _used.AddLast(source.Node);
+        Trim(1);
+        _droppedBytes += made.Pixels.Length; // decoding leaves about as much behind as it makes
+        return made;
+    }
+
+    // The bytes a picture will be held in once decoded.
+    private long KeptBytes(Source source)
+    {
+        if (source.Vector is { } vector)
+        {
+            double w = Math.Ceiling(vector.Width > 0 ? vector.Width : 300), h = Math.Ceiling(vector.Height > 0 ? vector.Height : 150);
+            return w * h <= 1L << 24 ? 4 * (long)w * (long)h : 0; // a larger one is not rendered
+        }
+
+        (int width, int height) = DecodedSize(source.Width, source.Height);
+        return 4L * width * height;
     }
 
     // Drops the least recently used pixels until the rest fit, keeping the last <paramref name="keep"/> in any case.
     private void Trim(int keep)
     {
-        while (_decodedBytes > _maxDecodedBytes && _used.Count > keep)
+        while (_decodedBytes + _flyingKept > _maxDecodedBytes && _used.Count > keep)
         {
             Uncache(_used.First!.Value);
         }
@@ -429,27 +569,16 @@ public sealed partial class ImageStore
         byte[] raw = Rent(checked(width * height * 4));
         if (!banded || (long)width * height < BandedPixels)
         {
-            if ((long)width * height <= BandedPixels)
-            {
-                Span<Rgba32> whole = Rows(width * height);
-                image.CopyPixelsTo<Rgba32>(whole, new ImageRect(0, 0, width, height), 0, cancellationToken);
-                Unpack(whole, raw);
-            }
-            else
-            {
-                Unpack(image.ToArray<Rgba32>(0, cancellationToken), raw);
-            }
+            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new ImageRect(0, 0, width, height), 0, cancellationToken);
         }
         else
         {
             int rows = Math.Max(1, BandPixels / width);
-            Span<Rgba32> band = Rows(width * Math.Min(rows, height));
             for (int y = 0; y < height; y += rows)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 int n = Math.Min(rows, height - y);
-                image.CopyPixelsTo<Rgba32>(band[..(width * n)], new ImageRect(0, y, width, n), false, 0, cancellationToken);
-                Unpack(band[..(width * n)], raw.AsSpan(y * width * 4));
+                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw.AsSpan(y * width * 4, width * n * 4)), new ImageRect(0, y, width, n), false, 0, cancellationToken);
             }
         }
 
@@ -463,7 +592,7 @@ public sealed partial class ImageStore
         byte[] raw = Rent(checked(width * height * 4));
         raw.AsSpan().Clear(); // transparent pixels are left unwritten below
         int rows = Math.Min(Math.Max(1, BandPixels / sourceWidth), sourceHeight);
-        Span<Rgba32> band = Rows(sourceWidth * rows);
+        var band = new Rgba32[sourceWidth * rows];
         var sums = new long[width * 4];
         int first = 0, n = 0; // the band holds source rows first .. first + n
         for (int y = 0; y < height; y++)
@@ -477,10 +606,10 @@ public sealed partial class ImageStore
                     cancellationToken.ThrowIfCancellationRequested();
                     first = sy;
                     n = Math.Min(rows, sourceHeight - sy);
-                    image.CopyPixelsTo<Rgba32>(band[..(sourceWidth * n)], new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
+                    image.CopyPixelsTo<Rgba32>(band.AsSpan(0, sourceWidth * n), new ImageRect(0, first, sourceWidth, n), false, 0, cancellationToken);
                 }
 
-                ReadOnlySpan<Rgba32> row = band.Slice((sy - first) * sourceWidth, sourceWidth);
+                ReadOnlySpan<Rgba32> row = band.AsSpan((sy - first) * sourceWidth, sourceWidth);
                 for (int x = 0, sx = 0; x < width; x++)
                 {
                     int right = (int)((long)(x + 1) * sourceWidth / width);
@@ -553,33 +682,6 @@ public sealed partial class ImageStore
         return new RgbaImage(width, height, to);
     }
 
-    // A private store keeps one buffer for the rows it reads; a host's store does not hold on to it.
-    internal Span<Rgba32> Rows(int count)
-    {
-        if (!Private)
-        {
-            return new Rgba32[count];
-        }
-
-        if (_rows.Length < count)
-        {
-            _rows = new Rgba32[count];
-        }
-
-        return _rows.AsSpan(0, count);
-    }
-
-    private static void Unpack(ReadOnlySpan<Rgba32> pixels, Span<byte> raw)
-    {
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            raw[i * 4] = pixels[i].R;
-            raw[(i * 4) + 1] = pixels[i].G;
-            raw[(i * 4) + 2] = pixels[i].B;
-            raw[(i * 4) + 3] = pixels[i].A;
-        }
-    }
-
     // What loading the bytes finds out without decoding them: the orientation loading applies (the decoder's own, or the one in the EXIF
     // block) and whether the picture can be read row by row.
     private static (int Orientation, bool ByRows) Describe(byte[] bytes)
@@ -643,6 +745,19 @@ public sealed partial class ImageStore
             ByBands = storedOrientation || orientation == 1 || turn != 1,
             Refused = refused,
         };
+    }
+
+    private sealed class Flight(int handle, long work, long kept)
+    {
+        public int Handle { get; } = handle;
+
+        public long Work { get; } = work;
+
+        public long Kept { get; } = kept;
+
+        public RgbaImage? Result { get; set; }
+
+        public bool Landed { get; set; }
     }
 
     // What a handle decodes from: a still image or one frame of an animation. Width and height are the image's own.

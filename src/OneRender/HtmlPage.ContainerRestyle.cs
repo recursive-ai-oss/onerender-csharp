@@ -141,10 +141,17 @@ public sealed partial class HtmlPage
     // Whether an element built again (it came, went or holds other boxes) takes no part in any numbering outside it: it is no list item
     // that comes or goes, every list item inside it belongs to a list that is inside it too, and no element or ::before and ::after in it
     // has a counter or a quotation mark of its own.
-    private static bool CountsNothing(StyledTree st, DocumentStyles styles, int node)
+    private static bool CountsNothing(StyledTree st, StyleSource styles, int node)
     {
         int source = st.SourceIndexOf(node);
         if (source < 0 || st.Styles[st.StyleOf(node)].Display.IsListItem != st.Styles[st.OldStyleOf(node)].Display.IsListItem)
+        {
+            return false;
+        }
+
+        // A list item built by itself does not know its place in its list, so it may only show a marker that says nothing about it.
+        ref readonly ComputedValues own = ref st.Styles[st.StyleOf(node)];
+        if (own.Display.IsListItem && (own.ListStyleTypeIsString || own.ListStyleType is not ("disc" or "circle" or "square" or "none")))
         {
             return false;
         }

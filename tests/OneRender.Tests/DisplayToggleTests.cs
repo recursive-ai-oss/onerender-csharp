@@ -234,6 +234,62 @@ public class DisplayToggleTests
         }
     }
 
+    // An item built by itself would count from one: the page shows the number a fresh page shows.
+    [Theory]
+    [InlineData("<b>bold</b> words")]
+    [InlineData("words")]
+    public void ANumberedItemThatChangesKeepsItsNumber(string content)
+    {
+        string Html(bool on) =>
+            $"<!DOCTYPE html><style>input:checked~ol .t::before{{content:'on '}}</style><div><input id=c type=checkbox{(on ? " checked" : "")}><ol><li>one</li><li>two</li><li class=t>{content}</li></ol></div>";
+        MutableDocument md = MutableDocument.Parse(Html(false));
+        InteractivePage p = Make(md);
+        for (int i = 0; i < 2; i++)
+        {
+            Find(md, "c").Checked = i % 2 == 0;
+            p.Flush();
+            AssertSame(p, Make(MutableDocument.Parse(Html(i % 2 == 0))), $"toggle {i}");
+        }
+    }
+
+    // The pointer finds what a toggle put under it, and an edit after a toggle that nothing pointed at keeps the index right.
+    [Fact]
+    public void HitTestingFollowsMenusThatOpenAndClose()
+    {
+        MutableDocument md = Parse(0);
+        InteractivePage p = Make(md);
+        int on = 0;
+        for (int step = 0; step < Menus * 2; step++)
+        {
+            int n = step % Menus;
+            on ^= 1 << n;
+            Find(md, "t" + n).Checked = (on & (1 << n)) != 0;
+            p.Flush();
+            if (step % 3 == 0)
+            {
+                Find(md, "m0").SetAttribute("title", "t" + step);
+                Find(md, "m0").FirstChild.FirstChild.AppendData("x");
+                p.Flush();
+                Find(md, "m0").FirstChild.FirstChild.DeleteData(5, 1);
+                p.Flush();
+            }
+
+            InteractivePage fresh = Make(Parse(on));
+            for (int y = 5; y < 470; y += 9)
+            {
+                for (int x = 3; x < 620; x += 23)
+                {
+                    Point(p, x, y);
+                    Point(fresh, x, y);
+                    Assert.True(Under(p) == Under(fresh), $"step {step} at {x},{y}: {Under(p)} / fresh {Under(fresh)}");
+                }
+            }
+        }
+    }
+
+    private static string Under(InteractivePage p) =>
+        p.HoveredElement is { IsNull: false } e ? e.LocalName + " " + e.GetAttribute("id") + " " + e.Index : "";
+
     [Fact]
     public void AnAnimationStartsWhenItsElementAppears()
     {

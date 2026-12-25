@@ -1014,7 +1014,7 @@ public sealed partial class HtmlPage
 
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     // Content split into pictures and text is followed only when every element that holds some is among them.
-    private bool TryRebuildElements(StyledTree st, DocumentStyles view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
+    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {

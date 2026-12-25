@@ -459,7 +459,15 @@ public sealed partial class InteractivePage
         }
         else
         {
-            _hits.Rebuild();
+            if (_page.LastRestyleRelaid)
+            {
+                _hits.RebuildForQueries();
+            }
+            else
+            {
+                _hits.StylesMoved();
+            }
+
             SettleContainers(ct);
         }
 

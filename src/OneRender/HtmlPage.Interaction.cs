@@ -216,14 +216,14 @@ public sealed partial class HtmlPage
         {
             foreach (int node in stale)
             {
-                if (!CountsNothing(st, styles.ToSnapshot(), node))
+                if (!CountsNothing(st, styles, node))
                 {
                     return false;
                 }
             }
         }
 
-        if ((stale is not null && !TryRebuildElements(st, styles.ToSnapshot(), stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        if ((stale is not null && !TryRebuildElements(st, styles, stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;
