@@ -59,6 +59,13 @@ public sealed partial class HtmlPage
         _ => true,
     };
 
+    // Whether writing the attribute can change no box but through the cascade. The language picks hyphenation and fonts without it.
+    internal static bool AttributeMovesNoBox(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+            ? name != "lang" && (AttributeIsStyleOnly(name) || CustomElementAttribute(element, name) || BoxesIgnore(element, name))
+            : name is "class" or "id" or "style" or "title" or "role" or "tabindex"
+                || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
+
     // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
     // value also decides the direction, so such a field is built again.
     private static bool FieldShowsValue(Node element, string name) =>

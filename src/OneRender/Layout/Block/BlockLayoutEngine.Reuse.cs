@@ -82,6 +82,7 @@ public sealed partial class BlockLayoutEngine
     private int _mcOpen;
     private bool _recording;
     private bool _memoValid;
+    private double _memoIcbWidth, _memoIcbHeight;
     private BoxTree? _memoBoxes;
     private FragmentTree? _memoOut;
     private IFontProvider? _memoFonts;
@@ -112,6 +113,16 @@ public sealed partial class BlockLayoutEngine
         bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
             && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version;
         _memoValid = false;
+        // Boxes in a vertical writing mode take their line length from the initial containing block where nothing nearer gives one (CSS Writing
+        // Modes 4 section 7.3.1), which neither a record nor a kept content size says: a scroll bar of the viewport that came or went changes it.
+        LayoutInput icb = ViewportAdjusted(boxes, in input);
+        if (boxes.Styled.Styles.HasVertical && (icb.AvailableWidth != _memoIcbWidth || icb.AvailableHeight != _memoIcbHeight))
+        {
+            same = false;
+        }
+
+        _memoIcbWidth = icb.AvailableWidth;
+        _memoIcbHeight = icb.AvailableHeight;
         if (_scratch is null || !ReferenceEquals(_scratch.Boxes, boxes))
         {
             _scratch = new FragmentTree(boxes);

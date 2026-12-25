@@ -65,7 +65,7 @@ public sealed partial class InteractivePage
     /// the values returned here, as after <c>getComputedStyle</c> in a browser.
     /// </para>
     /// <para>
-    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
+    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers and a change that can move a box), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
     /// state, and when a transition or animation has to start from an earlier call's styles. <see cref="Flush"/> reports that change.
     /// </para>
     /// </remarks>
@@ -82,7 +82,7 @@ public sealed partial class InteractivePage
     /// <summary>
     /// <see cref="FlushStyles(CancellationToken)"/> for a caller that reads the style of one element, such as <c>getComputedStyle</c>. It lays out
     /// only when that style can depend on layout: when the element or an ancestor of it in the flat tree is a query container (CSS Conditional 5
-    /// sections 5 and 6), however many containers the page has elsewhere.
+    /// sections 5 and 6), however many containers the page has elsewhere, and the change can move a box.
     /// </summary>
     /// <param name="element">The element, or a text or other node whose parent element is meant; a node outside the document depends on nothing.</param>
     /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
@@ -451,7 +451,8 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        return true;
+        // Where no box moves, every container keeps its size.
+        return !MovesNoBox(step);
     }
 
     private static bool RestyledAContainer(StyleStep step)
