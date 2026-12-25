@@ -1944,14 +1944,36 @@ public sealed partial class Painter
         return true;
     }
 
-    // CSS Position 3 §3.4: everything the shift needs is recorded in document space now, so a scroll change is arithmetic only.
     private int AddSticky(int f, in ComputedValues v, out ItemId id)
     {
         id = default;
+        var geometry = default(PatchEntry);
+        if (!MeasureSticky(f, in v, ref geometry))
+        {
+            return -1;
+        }
+
+        id = Id(f, 7);
+        int k = AddEntry(PatchStickyKind, _tree.BoxOf(f), id.Value);
+        ref PatchEntry e = ref _patch[k];
+        MeasureSticky(f, in v, ref e);
+        e.Fragment = f;
+        // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
+        int s = _scrollerFor[f];
+        e.ScrollerEntry = s >= 0 ? _scrollEntryOf[s] : ScrollUndoneAround(f) ? -1 : _vpEntry;
+        int above = _stickyAbove[f];
+        e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
+        _stickyEntryOf[f] = k;
+        return k;
+    }
+
+    // CSS Position 3 §3.4: everything the shift needs is recorded in document space, so a scroll change is arithmetic only. False when the box cannot stick.
+    private bool MeasureSticky(int f, in ComputedValues v, ref PatchEntry e)
+    {
         int p = _tree.ParentOf(f);
         if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
         {
-            return -1;
+            return false;
         }
 
         int s = _scrollerFor[f];
@@ -1960,7 +1982,7 @@ public sealed partial class Painter
         {
             if (!(_vw > 0) || !(_vh > 0))
             {
-                return -1;
+                return false;
             }
 
             port = new Rect(0, 0, _vw, _vh);
@@ -1978,7 +2000,7 @@ public sealed partial class Painter
         double left = InsetOf(v.Left, port.Width), right = InsetOf(v.Right, port.Width);
         if (double.IsNaN(top) && double.IsNaN(bottom) && double.IsNaN(left) && double.IsNaN(right))
         {
-            return -1;
+            return false;
         }
 
         Rect pb = _tree.BorderBoxOf(p);
@@ -2002,9 +2024,6 @@ public sealed partial class Painter
             cbH);
         Rect bb = _tree.BorderBoxOf(f);
 
-        id = Id(f, 7);
-        int k = AddEntry(PatchStickyKind, _tree.BoxOf(f), id.Value);
-        ref PatchEntry e = ref _patch[k];
         e.BorderBox = new Rect(_absX[f], _absY[f], bb.Width, bb.Height);
         e.Cb = cb;
         e.Port = port;
@@ -2017,12 +2036,29 @@ public sealed partial class Painter
         e.Bottom = bottom;
         e.Left = left;
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
-        // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
-        e.ScrollerEntry = s >= 0 ? _scrollEntryOf[s] : ScrollUndoneAround(f) ? -1 : _vpEntry;
-        int above = _stickyAbove[f];
-        e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
-        _stickyEntryOf[f] = k;
-        return k;
+        return true;
+    }
+
+    // A layout may move or resize what holds a sticky box (its containing block, its scroll container) while the box itself stands: the entries take the
+    // new measures, and the scroll patch that follows moves what is now stuck elsewhere. False when an entry cannot be measured again.
+    private bool RemeasureStickies()
+    {
+        for (int k = 0; k < _patchCount; k++)
+        {
+            if (_patch[k].Kind != PatchStickyKind)
+            {
+                continue;
+            }
+
+            int f = _patch[k].Fragment;
+            int box = f >= 0 && f < _n ? _tree.BoxOf(f) : -1;
+            if (box != _patch[k].Box || !MeasureSticky(f, in _boxes.Make(box).Values, ref _patch[k]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static double InsetOf(Length l, double basis) =>

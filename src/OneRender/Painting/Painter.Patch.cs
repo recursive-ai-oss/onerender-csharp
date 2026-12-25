@@ -48,11 +48,11 @@ public sealed partial class Painter
     private const byte JScroller = 32;
 
     // Something in this fragment's subtree is painted from other fragments of it (the ellipsis of a line, column and gap rules, collapsed borders and
-    // backgrounds under table cells, a sticky box, a select or a range from their parts): a change anywhere inside paints the page again, as does moving such
+    // backgrounds under table cells, a select or a range from their parts): a change anywhere inside paints the page again, as does moving such
     // a box; one outside does not.
     private const byte JWhole = 64;
 
-    // The list holds such fragments, so the changes are checked against them; a sticky box moves with layout around it.
+    // The list holds such fragments, so the changes are checked against them. A sticky box moves with layout around it, so its measures are taken again after one.
     private bool _hasWhole;
     private bool _hasSticky;
     private bool _prepassWhole;
@@ -137,11 +137,12 @@ public sealed partial class Painter
             f |= JSpecial;
         }
 
+        _hasSticky |= v.Position == PositionKind.Sticky;
+
         // text-overflow is decided per line while painting.
-        if (v.IsMulticol || tableWhole || v.Position == PositionKind.Sticky || (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible))
+        if (v.IsMulticol || tableWhole || (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible))
         {
             _hasWhole = true;
-            _hasSticky |= v.Position == PositionKind.Sticky;
             f |= JWhole;
         }
 
@@ -287,11 +288,11 @@ public sealed partial class Painter
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
             || (layoutRan && !mapped && (delta is null || !delta.Aligned))
-            || (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules)))
+            || (layoutRan && (_journalGaps || fragments.HasGapRules)))
         {
             LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (!mapped && fragments.Count != _journalCount ? 8 : 0)
                 + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0)
-                + (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules) ? 64 : 0);
+                + (layoutRan && (_journalGaps || fragments.HasGapRules) ? 64 : 0);
             return false;
         }
 
@@ -675,8 +676,14 @@ public sealed partial class Painter
 
         DetectRowMove(retained);
 
+        bool stickies = layoutRan && _hasSticky;
+        if (stickies && !RemeasureStickies())
+        {
+            return Fail();
+        }
+
         // A full paint reads the scroll offsets as they stand: a host that scrolled a box and asked for a repaint without PatchScroll gets the same.
-        if (_journalEditView is null)
+        if (_journalEditView is null || stickies)
         {
             int scrolled = PatchScrollCore(_list, damage);
             if (scrolled == CullExceeded)
