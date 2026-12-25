@@ -834,13 +834,19 @@ public sealed class TextShaper
                 // A cluster whose only unanswered characters are default-ignorable (a selector, a tag character) is not a missing glyph.
                 bool clusterMissing = c.Missing && !(cl > 1 && HasVariationSelector(text.Slice(start + cs, cl)) && OnlyIgnorablesMissing(face.Face, text.Slice(start + cs, cl)));
                 bool formatChar = cl > 0 && IsFormatControl(CodePointAt(text, start + cs, out int fl)) && fl == cl;
-                // A font with no narrow no-break space still sets one, as half its space: what the Unicode decomposition to U+0020 and the
-                // OpenType space fallbacks give (Liberation Mono has a space and no U+202F).
-                bool narrowSpace = cl == 1 && text[start + cs] == '\u202F' && face.Face.GetGlyphIndex(0x202F) == 0 && face.Face.GetGlyphIndex(' ') != 0;
-                clusterMissing &= !narrowSpace;
-                // An ideographic space no font has still takes its one em (Unicode East Asian Width: a wide character), set as the space.
-                bool wideSpace = cl == 1 && text[start + cs] == '\u3000' && face.Face.GetGlyphIndex(0x3000) == 0 && face.Face.GetGlyphIndex(' ') != 0;
-                clusterMissing &= !wideSpace;
+                // A space the font lacks is set with its space glyph, as wide as Chrome makes it with the same file: a no-break space as the
+                // space (its Unicode decomposition), a figure space as the digit zero if the font has one, a narrow no-break space as half
+                // the space, and an ideographic space as one em (a wide character, Unicode East Asian Width).
+                char lone = cl == 1 ? text[start + cs] : '\0';
+                int space = lone is '\u00A0' or '\u2007' or '\u202F' or '\u3000' && face.Face.GetGlyphIndex(lone) == 0 ? face.Face.GetGlyphIndex(' ') : 0;
+                float spaceAdvance = 0;
+                if (space != 0)
+                {
+                    clusterMissing = false;
+                    int zero = lone == '\u2007' ? face.Face.GetGlyphIndex('0') : 0;
+                    spaceAdvance = lone == '\u3000' ? face.Face.UnitsPerEm : face.Face.GetAdvance(zero != 0 ? zero : space) * (lone == '\u202F' ? 0.5f : 1f);
+                }
+
                 for (int gi = c.GlyphStart; gi < c.GlyphStart + c.GlyphCount; gi++)
                 {
                     ViewGlyph g = _vg[gi];
@@ -864,8 +870,8 @@ public sealed class TextShaper
                     // a tag character the font maps, Segoe UI Emoji's U+FE0F is 1.4 em wide) draws nothing and takes no room.
                     // A glyph a ligature made from the joiner and the character after it (Segoe UI Emoji's second figure of a family) is not the joiner's own glyph.
                     bool ignorable = !formatChar && IsDefaultIgnorableOrigin(g.Cp) && (g.Id == 0 || g.Id == face.Face.GetGlyphIndex(g.Cp));
-                    int sepGlyph = !c.Missing && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : narrowSpace || wideSpace ? face.Face.GetGlyphIndex(' ') : 0;
-                    float adv = formatChar || lostSelector || ignorable ? 0 : wideSpace && sepGlyph != 0 ? face.Face.UnitsPerEm * scale : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale * (narrowSpace ? 0.5f : 1f) : g.XAdvance * scale;
+                    int sepGlyph = !c.Missing && cl == 1 && start + cs < text.Length && text[start + cs] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : space;
+                    float adv = formatChar || lostSelector || ignorable ? 0 : space != 0 ? spaceAdvance * scale : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
                     run.AddGlyph(formatChar || ignorable ? 0 : sepGlyph != 0 ? sepGlyph : g.Id, adv, ignorable ? 0 : g.XOffset * scale, ignorable ? 0 : -g.YOffset * scale, start + cs);
                     clusterAdvance += adv;
                 }

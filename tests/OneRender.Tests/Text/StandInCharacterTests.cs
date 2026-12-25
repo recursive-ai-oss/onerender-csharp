@@ -25,19 +25,37 @@ public class StandInCharacterTests
         Assert.Equal("a\u2011b", joined.Text.ToString());
     }
 
-    [Fact]
-    public void ShapingItAgainAllocatesNothing()
+    // Widths Chrome 156 gives these characters at 100 px with the same font files: Caladea has no figure space or narrow no-break space,
+    // Noto Sans Gujarati no no-break space, figure space or digits.
+    [Theory]
+    [InlineData("Caladea", "\u00A0", 22.0)]
+    [InlineData("Caladea", "\u2007", 51.7)]
+    [InlineData("Caladea", "\u202F", 11.0)]
+    [InlineData("Carlito", "\u2007", 53.91)]
+    [InlineData("Liberation Mono", "\u2007", 60.02)]
+    public void ASpaceIsAsWideAsChromes(string family, string space, double chrome)
     {
         var shaper = new TextShaper(FontProviders.CreateDefault().Catalog);
-        FontRequest request = TestFonts.Request("Liberation Sans");
+        ShapedText run = shaper.Shape(space, TestFonts.Request(family, size: 100));
+
+        Assert.Equal(chrome, run.Width, 0.05);
+        Assert.Equal(family, run.Segments[0].Face.FamilyName);
+        Assert.DoesNotContain(0, run.GlyphIds.ToArray());
+    }
+
+    [Fact]
+    public void ShapingThemAgainAllocatesNothing()
+    {
+        var shaper = new TextShaper(FontProviders.CreateDefault().Catalog);
+        FontRequest request = TestFonts.Request("Caladea");
         var run = new ShapedText();
         for (int i = 0; i < 3; i++)
         {
-            shaper.ShapeInto(run, "USB\u2011C", request);
+            shaper.ShapeInto(run, "USB\u2011C\u00A0\u2007", request);
         }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
-        shaper.ShapeInto(run, "USB\u2011C", request);
+        shaper.ShapeInto(run, "USB\u2011C\u00A0\u2007", request);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 }
