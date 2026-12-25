@@ -210,6 +210,15 @@ public sealed partial class HtmlPage
 
                 (stale ??= []).Add(RebuiltFor(st, node));
             }
+            else if (PartsMadeAnew(st, node))
+            {
+                (stale ??= []).Add(node);
+            }
+        }
+
+        if (st.PendingOverflowed)
+        {
+            AddControlsWithNewParts(st, ref stale);
         }
 
         if (displays is not null && DisplayKindsDiffer(st, displays))
