@@ -69,4 +69,18 @@ public class ScrollableOverflowExtentTests
     {
         Assert.Equal(250, ScrollHeight(string.Empty, "float:left", "padding-bottom:40px;"));
     }
+
+    [Theory]
+    [InlineData("absolute")]
+    [InlineData("fixed")]
+    public void APositionedBoxInColumnsCountsWhereTheColumnsPutItForAContainingBlockOutsideThem(string position)
+    {
+        // 650 px of content in 100 px columns: the box is in the seventh column, 50 px down, not 650 px down the uncut content.
+        InteractivePageHolder h = new(
+            "<div id=s><div class=m><div style=height:650px></div><div class=p></div></div></div>",
+            "#s{transform:translateX(0);overflow:hidden;width:100px;height:100px}"
+            + ".m{column-count:2;column-fill:auto;column-gap:0;width:100px;height:100px}"
+            + ".p{position:" + position + ";width:40px;height:40px}");
+        Assert.Equal(100, h.ScrollHeightOf("s"));
+    }
 }

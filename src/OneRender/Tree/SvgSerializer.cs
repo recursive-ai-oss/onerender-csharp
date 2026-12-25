@@ -106,6 +106,9 @@ internal static class SvgSerializer
 
                 // SVG 2 §10.4: x, y, width, height, rx, ry, cx, cy and r are CSS properties on the shapes that have them, and CSS Transforms 1
                 // §2 makes transform one for every SVG element; a declaration from the cascade or a style attribute beats the attribute of that name.
+                // The outermost svg of an inline drawing is a CSS box: the painter applies its transform and effects, so the renderer must not
+                // apply them again.
+                bool boxed = n.Index == rootIndex && !referenced && n.LocalName == "svg" && n.Parent.Namespace != ElementNamespace.Svg;
                 string? cssTransform = null;
                 bool cssTransformDeclared = false;
                 bool originApplied = false;
@@ -119,7 +122,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != rootIndex && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -137,7 +140,8 @@ internal static class SvgSerializer
                         continue;
                     }
 
-                    if (cssTransformDeclared && a.QualifiedName == "transform")
+                    // The attribute is the box's transform too (CSS Transforms 1 section 7), so the painter has it already.
+                    if ((cssTransformDeclared || (boxed && cascaded is not null)) && a.QualifiedName == "transform")
                     {
                         continue;
                     }
@@ -170,6 +174,11 @@ internal static class SvgSerializer
                     if (offsetTransform is not null && a.QualifiedName == "transform")
                     {
                         offsetTransform += " " + a.Value.ToString();
+                        continue;
+                    }
+
+                    if (boxed && cascaded is not null && Array.IndexOf(BoxEffects, a.QualifiedName) >= 0)
+                    {
                         continue;
                     }
 
@@ -606,6 +615,9 @@ internal static class SvgSerializer
         "vector-effect", "visibility", "word-spacing", "writing-mode",
     ];
 
+    // What the painter does to the box of an outermost svg as a whole. None of them is inherited.
+    private static readonly string[] BoxEffects = ["clip-path", "filter", "mask", "opacity"];
+
     // The cascaded properties above that are not inherited.
     private static readonly string[] NotInherited =
     [
@@ -618,7 +630,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false)
     {
         // The properties the cascade has decided. The element's own style text follows what is written here and would overrule it,
         // with a colour syntax or a var() the renderer cannot read, or with a declaration the cascade had dropped.
@@ -627,6 +639,12 @@ internal static class SvgSerializer
         bool colorWritten = false;
         foreach (string name in CascadedProperties)
         {
+            if (boxed && Array.IndexOf(BoxEffects, name) >= 0)
+            {
+                (decided ??= []).Add(name); // and out of the element's own style text
+                continue;
+            }
+
             if (inheritedOnly && Array.IndexOf(NotInherited, name) >= 0)
             {
                 continue;

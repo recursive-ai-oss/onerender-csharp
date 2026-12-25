@@ -63,6 +63,23 @@ public class ShownAndMovedTests
         AssertFresh(p, md, "traded places");
     }
 
+    // The span arrives in an element whose class change shows it as its children, and a child shown the same way then moves on.
+    [Fact]
+    public void AChildShownAsItsChildrenLeavesNoBoxWhereItWas()
+    {
+        MutableDocument md = MutableDocument.Parse(
+            "<!DOCTYPE html><style>body{margin:0}.h b{display:none}.c b{display:contents}</style><html class=h><body><i><b id=o></b></i><span id=s><i id=t></i><b id=m>moved</b></span>");
+        using InteractivePage p = InteractivePage.Create(md, Options());
+        p.Flush();
+        md.Root.QuerySelector("#o").AppendChild(md.Root.QuerySelector("#s"));
+        md.DocumentElement.SetAttribute("class", "h c");
+        p.Flush();
+        AssertFresh(p, md, "moved in");
+        md.Root.QuerySelector("#t").AppendChild(md.Root.QuerySelector("#m"));
+        p.Flush();
+        AssertFresh(p, md, "child moved on");
+    }
+
     private const string Random =
         "<!DOCTYPE html><style>body{margin:0;font:12px Liberation Sans}p{margin:0}.h b{display:none}.i i{display:none}.g>div{display:none}.c b{display:contents}" +
         ".f span{display:flex}.w em{display:block}em{display:none}</style><body>";
@@ -75,6 +92,7 @@ public class ShownAndMovedTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(47)]
     public void RandomMovesUnderAncestorClassChangesEqualAFreshPage(int seed)
     {
         var rng = new System.Random(seed);

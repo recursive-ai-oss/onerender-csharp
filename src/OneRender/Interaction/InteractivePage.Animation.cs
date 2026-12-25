@@ -174,6 +174,8 @@ public sealed partial class InteractivePage
                 return InputOutcome.Animated | InputOutcome.Relaid;
             case MotionLevel.Layout:
                 RelayoutAnimated(motion, cancellationToken);
+                // CSS Conditional 5 section 5: queries answer from the containers as they are laid out now, also while an animation moves them.
+                SettleContainers(cancellationToken);
                 CollectPatchBoxes(motion.CompositorNodes);
                 return InputOutcome.Animated | InputOutcome.Relaid;
             default:

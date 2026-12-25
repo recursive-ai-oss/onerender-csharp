@@ -59,6 +59,13 @@ public sealed partial class HtmlPage
         _ => true,
     };
 
+    // Whether writing the attribute can change no box but through the cascade. The language picks hyphenation and fonts without it.
+    internal static bool AttributeMovesNoBox(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+            ? name != "lang" && (AttributeIsStyleOnly(name) || CustomElementAttribute(element, name) || BoxesIgnore(element, name))
+            : name is "class" or "id" or "style" or "title" or "role" or "tabindex"
+                || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
+
     // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
     // value also decides the direction, so such a field is built again.
     private static bool FieldShowsValue(Node element, string name) =>
@@ -1206,9 +1213,11 @@ public sealed partial class HtmlPage
         foreach (int node in nodes)
         {
             bool covered = IsDead(st, node);
-            for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
+            for (int a = node; a > 0 && !covered; a = st.ParentOf(a))
             {
-                covered = set.Contains(a);
+                // Also what left the tree inside a removed ancestor: that ancestor's element has its new boxes already.
+                int up = st.ParentOf(a);
+                covered = up < 0 || set.Contains(up);
             }
 
             if (!covered && taken.Add(node))
