@@ -28,6 +28,78 @@ public sealed partial class Painter
         }
     }
 
+    // The frames an animated image moved between, old handle to new, for the call that is running.
+    private readonly Dictionary<int, ImageHandle> _frameSwaps = [];
+    private readonly List<((string Address, bool Stored) Key, ImageInfo Info)> _frameAsked = [];
+
+    /// <summary>
+    /// Writes the new frame of each animated image over the old one in the retained list (CSS Images 3 §5: the picture's size stays, so nothing else does). Each
+    /// frame has a handle of its own, so this is all a full paint would change for them. False when that cannot be told; the caller paints in full.
+    /// </summary>
+    internal bool TrySwapImageFrames(RetainedDisplayList retained, IImageSource? images)
+    {
+        if (images is null || _askedOverflow || _painted.Count != 0 || !ReferenceEquals(_journalRetained, retained) || !_journalValid)
+        {
+            return false;
+        }
+
+        _frameSwaps.Clear();
+        _frameAsked.Clear();
+        foreach (KeyValuePair<(string Address, bool Stored), ImageInfo> asked in _asked)
+        {
+            // Something that arrived or changed its size is not a frame: ImagesMoved judges it.
+            if (images.TryGetImage(asked.Key.Address, asked.Key.Stored, out ImageInfo now) && !now.Equals(asked.Value)
+                && now.Equals(asked.Value with { Handle = now.Handle }))
+            {
+                _frameSwaps[asked.Value.Handle.Value] = now.Handle;
+                _frameAsked.Add((asked.Key, now));
+            }
+        }
+
+        if (_frameSwaps.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (((string Address, bool Stored) key, ImageInfo info) in _frameAsked)
+        {
+            _asked[key] = info;
+        }
+
+        DisplayList list = retained.Current;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem item = list[i];
+            if (item.Kind != ItemKind.Image || !_frameSwaps.TryGetValue(item.Image.Value, out ImageHandle next))
+            {
+                continue;
+            }
+
+            ItemId id = item.Id;
+            RectF source = item.ImageSource, destination = item.ImageDestination, area = item.ImageTileArea;
+            float gapX = item.ImageTileGapX, gapY = item.ImageTileGapY;
+            bool tiled = item.IsTiledImage;
+            ImageSampling sampling = item.Sampling;
+            list.BeginRewrite(i, 1, retained.Damage);
+            if (tiled)
+            {
+                list.DrawImageTiled(id, next, source, destination, area, gapX, gapY, sampling);
+            }
+            else
+            {
+                list.DrawImage(id, next, source, destination, sampling);
+            }
+
+            if (!list.EndRewrite())
+            {
+                _journalValid = false;
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>True when the source now answers differently for some address the list was painted with, or when that cannot be told.</summary>
     internal bool ImagesMoved(IImageSource? images)
     {

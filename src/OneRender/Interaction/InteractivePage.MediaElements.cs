@@ -209,6 +209,7 @@ public sealed partial class InteractivePage
 
     private void MarkMediaPaint()
     {
+        _visualEvents++;
         if (!_mediaPaint)
         {
             _mediaPaint = true;

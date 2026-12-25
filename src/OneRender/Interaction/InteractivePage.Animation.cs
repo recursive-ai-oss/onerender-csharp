@@ -116,6 +116,11 @@ public sealed partial class InteractivePage
     private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
     {
         _lastMotion = level;
+        if (level != MotionLevel.None)
+        {
+            _visualEvents++;
+        }
+
         if (level is MotionLevel.Paint or MotionLevel.Layout)
         {
             _hits.StylesMoved();
@@ -312,29 +317,46 @@ public sealed partial class InteractivePage
         }
 
         // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
+        // Nothing that could show has changed: the list is given back as it is, whatever the page holds.
+        if (ListIsCurrent(painter, list, in options))
+        {
+            return list.Current.Count;
+        }
+
         PaintOptions framed = options with { Frames = _page.NestedFrames, Form = _page.Form, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView, Spelling = _page.Form.Spelling, SmallResizeHandle = !_options.HasFinePointer || _options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !_options.HandlesResize, FormTheme = _options.FormTheme };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
+        // An animated image that moved on is written into the list first; what else changed is patched as usual.
+        bool framesStand = !_imagePaint || (same && painter.TrySwapImageFrames(list, framed.Images));
+        bool swapped = _imagePaint && framesStand;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
-        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint && !imagesMoved)
+        if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
             if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
             {
-                // Only a caret and highlight rectangle were rewritten: no image moved, so the host has nothing new to hear.
+                // Only a caret and highlight rectangle were rewritten, and perhaps frames: the host hears of frames, as which of them it draws decides what plays.
                 MediaAfterPaint(list);
+                if (swapped)
+                {
+                    _imagePaint = false;
+                    ReportImageVisibility(painter, list);
+                }
+
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
 
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            list.Current.ImagesRewritten = false;
+            list.Current.ImagesRewritten = swapped;
             if ((painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                     || painter.TryRepaintUnit(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan))
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
+                _imagePaint = false;
                 MediaAfterPaint(list);
                 if (list.Current.ImagesRewritten || _patchCount != 0)
                 {
@@ -342,6 +364,7 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
         }
@@ -353,6 +376,7 @@ public sealed partial class InteractivePage
         MediaAfterPaint(list);
         _imagePaint = false;
         ReportImageVisibility(painter, list);
+        NotePainted(list, in options);
         return list.Current.Count;
     }
 
