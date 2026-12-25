@@ -100,10 +100,18 @@ public sealed partial class InteractivePage
 
         FontCatalog catalog = _options.Fonts.Catalog;
         int version = catalog.Version;
+        bool hidden = catalog.HasBlocked;
         HashSet<string> families = catalog.RetryPendingFaces();
         if (families.Count == 0)
         {
             return outcome;
+        }
+
+        // Text that was held back may be laid out just as before and only now be painted (its font failed, or its block period is
+        // over), which no comparison of fragments shows.
+        if (hidden)
+        {
+            _repaintList = null;
         }
 
         IFontResourceResolver? saved = EnterFontScope();

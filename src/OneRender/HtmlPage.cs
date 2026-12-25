@@ -701,7 +701,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         FontCatalog catalog = options.Fonts.Catalog;
         IFontResourceResolver? savedResolver = catalog.Resolver;
         catalog.ClearFontFaces();
-        catalog.HoldsText = incremental;
+        catalog.StartDocument(incremental);
         if (bytes is not null)
         {
             catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking);

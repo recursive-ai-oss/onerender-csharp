@@ -97,8 +97,12 @@ public sealed partial class BoxTree
         _regenRoots[_regenCount++] = box;
     }
 
+    // Moves with every box whose style or text is patched, and with every build; ClearTouched leaves it.
+    internal int ChangeStamp { get; private set; }
+
     private void Touch(int box, bool byText = false)
     {
+        ChangeStamp++;
         if (_touchedCount == MaxTouched)
         {
             _touchedOverflow = true;
@@ -231,6 +235,7 @@ public sealed partial class BoxTree
     private void PrepareIncremental()
     {
         _epoch++;
+        ChangeStamp++;
         _touchedOverflow = true;
         _otherOverflow = true;
         _touchedCount = 0;

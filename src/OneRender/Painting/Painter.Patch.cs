@@ -47,6 +47,20 @@ public sealed partial class Painter
     // Set with JUnpatchable on a scroll container whose only scopes are its clip, its scroll transform and its bars: its items can be moved with the box.
     private const byte JScroller = 32;
 
+    // Something in this fragment's subtree is painted from other fragments of it (the ellipsis of a line, column and gap rules, collapsed borders and
+    // backgrounds under table cells, a sticky box, a select or a range from their parts): a change anywhere inside paints the page again, one outside does not.
+    private const byte JWhole = 64;
+
+    // The list holds such fragments, so the paths that add, drop or move items by structure stay out; a sticky box moves with layout around it.
+    private bool _hasWhole;
+    private bool _hasSticky;
+    private bool _prepassWhole;
+    private bool _prepassSticky;
+    private int[] _wholeSeen = new int[64];
+
+    // Whether the tree of the record had gap rules: a layout may move, drop or bring back their lines without changing any fragment.
+    private bool _journalGaps;
+
     private int[] _rMark = new int[64];
     private int[] _rDone = new int[64];
     private int[] _rList = new int[64];
@@ -107,21 +121,25 @@ public sealed partial class Painter
             }
             else
             {
-                // The others paint from other boxes too (a fieldset's legend, an open list in the top layer).
-                _noPatch = true;
+                // The others paint from other boxes too. A fieldset's border reads its legend only, so what else it holds is patched as usual.
+                _hasWhole = true;
+                f |= v.Control == Forms.ControlKind.Fieldset ? JSpecial : JWhole;
             }
         }
 
         // A table whose rows paint only themselves (no column, no row group with a background laid under its cells) is patched like any block.
-        bool tableAlone = b.Context == FormattingContext.Table && !TablePaintsRowsAlone(b);
-        if (v.IsMulticol || tableAlone || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
+        bool tableWhole = b.Context == FormattingContext.Table && (v.BorderCollapse == BorderCollapseKind.Collapse || !TablePaintsRowsAlone(b));
+        if (v.IsMulticol || tableWhole || v.Position == PositionKind.Sticky || v.CreatesEffectContext)
         {
             f |= JSpecial;
-            if (v.IsMulticol || tableAlone || v.Position == PositionKind.Sticky)
-            {
-                // Their paint (column rules, backgrounds under the cells, sticky offsets) reads other fragments or is cached outside the list.
-                _noPatch = true;
-            }
+        }
+
+        // text-overflow is decided per line while painting.
+        if (v.IsMulticol || tableWhole || v.Position == PositionKind.Sticky || (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible))
+        {
+            _hasWhole = true;
+            _hasSticky |= v.Position == PositionKind.Sticky;
+            f |= JWhole;
         }
 
         return f;
@@ -197,6 +215,7 @@ public sealed partial class Painter
         _journalVersion = fragments.Version;
         _journalCount = fragments.Count;
         _journalItems = retained.Current.Count;
+        _journalGaps = fragments.HasGapRules;
         // Only a full paint sets this: patches that replace a range leave the old payload behind, and the limit on it is what ends that.
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
@@ -262,13 +281,15 @@ public sealed partial class Painter
         LastPatchDecline = 0;
         // Fragments added and removed, with the two trees paired by the layout, are followed too (Painter.Structural.cs).
         // A frame's items are found by the fragment that shows it, so a patch that renumbers fragments is not for a page with frames.
-        bool mapped = _painted.Count == 0 && layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
+        bool mapped = !_hasWhole && _painted.Count == 0 && layoutRan && delta is { Mapped: true, Aligned: false } && StructuralPatchEnabled && delta.OldCount == _journalCount && delta.NewCount == fragments.Count;
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
-            || (layoutRan && !mapped && (delta is null || !delta.Aligned)))
+            || (layoutRan && !mapped && (delta is null || !delta.Aligned))
+            || (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta!.ShiftCount > 0))))
         {
             LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (!mapped && fragments.Count != _journalCount ? 8 : 0)
-                + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0);
+                + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0)
+                + (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta?.ShiftCount > 0)) ? 64 : 0);
             return false;
         }
 
@@ -399,6 +420,7 @@ public sealed partial class Painter
         _vw = _journalOptions.ViewportWidth;
         _vh = _journalOptions.ViewportHeight;
         _scopes = 0;
+        _elLine = -1;
         if (layoutRan && !PatchViewportState(retained))
         {
             return Fail();
@@ -428,6 +450,7 @@ public sealed partial class Painter
             Array.Clear(_rMark);
             Array.Clear(_rDone);
             Array.Clear(_tbMark);
+            Array.Clear(_wholeSeen);
             _rStamp = 1;
         }
 
@@ -607,6 +630,11 @@ public sealed partial class Painter
             }
         }
 
+        if (_hasWhole && !ChangesStayOutsideWholes(layoutRan ? delta : null))
+        {
+            return Fail();
+        }
+
         // Geometry and classification again, parents before children.
         for (int k = 0; k < _rCount; k++)
         {
@@ -644,6 +672,21 @@ public sealed partial class Painter
         }
 
         DetectRowMove(retained);
+
+        // A full paint reads the scroll offsets as they stand: a host that scrolled a box and asked for a repaint without PatchScroll gets the same.
+        if (_journalEditView is null)
+        {
+            int scrolled = PatchScrollCore(_list, damage);
+            if (scrolled == CullExceeded)
+            {
+                return Fail();
+            }
+
+            if (scrolled > 0)
+            {
+                _list.ImagesRewritten = true;
+            }
+        }
 
         SnapshotHostEditing();
         _journalOptions = _journalOptions with { HostEditing = options.HostEditing };
@@ -798,6 +841,67 @@ public sealed partial class Painter
         }
     }
 
+    // True when nothing that changed is, or lies inside, a fragment marked JWhole. Fragments are looked at once each, however many changes share a parent.
+    private bool ChangesStayOutsideWholes(LayoutDelta? delta)
+    {
+        if (_wholeSeen.Length < _n)
+        {
+            _wholeSeen = new int[Math.Max(_n, _wholeSeen.Length * 2)];
+        }
+
+        for (int k = 0; k < _rCount; k++)
+        {
+            if (!OutsideWholes(_rList[k]))
+            {
+                return false;
+            }
+        }
+
+        for (int k = 0; delta is not null && k < delta.Count; k++)
+        {
+            if (!OutsideWholes(delta.IndexAt(k)))
+            {
+                return false;
+            }
+        }
+
+        // A box that changed may have no fragment of its own (an option of a select): the boxes that hold it are asked.
+        for (int t = 0; t < _boxes.TouchedCount; t++)
+        {
+            for (int b = _boxes.TouchedAt(t), guard = 0; b >= 0 && guard < 4096; b = _boxes.ParentOf(b), guard++)
+            {
+                int f = _tree.FirstFragmentOfBox(b);
+                if (f >= 0)
+                {
+                    if (!OutsideWholes(f))
+                    {
+                        return false;
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private bool OutsideWholes(int f)
+    {
+        // A stamp is left on the way up only when the whole walk ends well: the first walk that does not ends the patch.
+        for (int a = f; a >= 0 && _wholeSeen[a] != _rStamp; a = _tree.ParentOf(a))
+        {
+            if ((_jflags[a] & JWhole) != 0)
+            {
+                return false;
+            }
+
+            _wholeSeen[a] = _rStamp;
+        }
+
+        return true;
+    }
+
     private bool Reclassify(int x)
     {
         if ((x == 0 && !_rootPaintsBackground) || x == _skipBackground)
@@ -819,7 +923,8 @@ public sealed partial class Painter
         {
             Box b = _boxes.Make(_tree.BoxOf(x));
             byte now = JournalFlagsOf(b, in b.Values);
-            if (((_jflags[x] | now) & (JUnpatchable | JDecoration | JSpecial | JBelow)) != 0 || ((_jflags[x] | now) & JOutline) != 0 && _olStart[x] < 0)
+            if (((_jflags[x] | now) & (JUnpatchable | JDecoration | JSpecial | JBelow | JWhole)) != 0 || ((_jflags[x] | now) & JOutline) != 0 && _olStart[x] < 0
+                || (_tree.HasGapRules && _tree.GapRulesOf(x, out _) > 0))
             {
                 return Fail();
             }

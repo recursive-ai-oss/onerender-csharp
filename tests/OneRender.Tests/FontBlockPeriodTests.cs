@@ -26,6 +26,7 @@ public class FontBlockPeriodTests
         public bool Here;
         public bool Blocking = true;
         public bool Holds = true;
+        public bool Failed;
         public readonly HashSet<FontDisplay> Asked = [];
 
         public HtmlPageOptions Options() => new(FontProviders.CreateDefault())
@@ -34,7 +35,7 @@ public class FontBlockPeriodTests
             ViewportHeight = 700,
             BaseUrl = "https://example.test/",
             StylesheetBytes = _ => Here ? Face : null,
-            FontPending = _ => !Here,
+            FontPending = _ => !Here && !Failed,
             FontBlocking = !Holds ? null : (_, display) =>
             {
                 Asked.Add(display);
@@ -157,6 +158,60 @@ public class FontBlockPeriodTests
         }
 
         shown.SameAsFresh(md, host, "ended");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFontThatFailsWhileItsTextIsHiddenShowsItAtOnce(bool visualVersionRead)
+    {
+        var host = new Host();
+        (MutableDocument md, InteractivePage p) = Make(host, "<div class=x>words</div><div class=r>ABC def</div><svg width=100 height=30><text y=20 font-family=x>svg</text></svg>");
+        var shown = new Shown(p);
+        Assert.Equal(" def|", shown.Text());
+        long version = visualVersionRead ? p.VisualVersion : 0;
+
+        // The period is still running: the host never says it ended.
+        host.Failed = true;
+        Assert.True((p.FontArrived() & InputOutcome.Relaid) != 0);
+        if (visualVersionRead)
+        {
+            Assert.NotEqual(version, p.VisualVersion);
+        }
+
+        Assert.Contains("words|", shown.Text(), StringComparison.Ordinal);
+        Assert.Contains("ABC def|", shown.Text(), StringComparison.Ordinal);
+        shown.SameAsFresh(md, host, "failed");
+        Assert.Equal(InputOutcome.None, p.FontBlockEnded());
+    }
+
+    [Fact]
+    public void APeriodThatHasEndedShowsItsTextWhenAnotherFontArrivalIsTold()
+    {
+        var host = new Host();
+        (MutableDocument md, InteractivePage p) = Make(host, "<div class=x>words</div>");
+        var shown = new Shown(p);
+        Assert.Equal("", shown.Text());
+        long version = p.VisualVersion;
+        host.Blocking = false;
+        p.FontArrived();
+        Assert.NotEqual(version, p.VisualVersion);
+        Assert.Equal("words|", shown.Text());
+        shown.SameAsFresh(md, host, "still waiting");
+    }
+
+    [Fact]
+    public void AnEndedPeriodInAFrameChangesTheVisualVersion()
+    {
+        var host = new Host();
+        (_, InteractivePage p) = Make(host, "<iframe srcdoc=\"<style>@font-face{font-family:x;src:url(x.woff2)}</style><p style='font-family:x'>framed</p>\"></iframe>");
+        var shown = new Shown(p);
+        Assert.DoesNotContain("framed", shown.Text(), StringComparison.Ordinal);
+        long version = p.VisualVersion;
+        host.Blocking = false;
+        Assert.True((p.FontBlockEnded() & InputOutcome.Relaid) != 0);
+        Assert.NotEqual(version, p.VisualVersion);
+        Assert.Contains("framed", shown.Text(), StringComparison.Ordinal);
     }
 
     [Theory]

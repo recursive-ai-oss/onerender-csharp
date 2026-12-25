@@ -32,6 +32,11 @@ internal sealed class NestedFrames
     private double _now;
     private readonly Dictionary<int, Entry> _entries = [];
 
+    // The interactive pages that show in elements, the engine's own and the host's, by element; what changes in one shows in the page around it.
+    private readonly Dictionary<int, Interaction.InteractivePage> _livePages = [];
+
+    internal Dictionary<int, Interaction.InteractivePage> LivePages => _livePages;
+
     // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
     internal NestedFrames(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document, int depth)
     {
@@ -156,6 +161,11 @@ internal sealed class NestedFrames
                 page = hosted.Page;
                 page.NestedFrames._depth = _depth + 1;
                 live = hosted;
+                if (_livePages.ContainsKey(node.Index) || _livePages.Count < MaxFramesPerPage)
+                {
+                    _livePages[node.Index] = hosted;
+                }
+
                 return true;
             }
 
@@ -221,6 +231,15 @@ internal sealed class NestedFrames
         live = e.Live;
         entry = e;
         page = e.Page;
+        if (live is not null)
+        {
+            _livePages[node.Index] = live;
+        }
+        else
+        {
+            _livePages.Remove(node.Index);
+        }
+
         return page is not null;
     }
 
@@ -250,6 +269,7 @@ internal sealed class NestedFrames
             foreach (int key in drop)
             {
                 _entries.Remove(key);
+                _livePages.Remove(key);
             }
         }
 
@@ -312,6 +332,7 @@ internal sealed class NestedFrames
             foreach (int key in gone)
             {
                 _entries.Remove(key);
+                _livePages.Remove(key);
             }
 
             any = true;

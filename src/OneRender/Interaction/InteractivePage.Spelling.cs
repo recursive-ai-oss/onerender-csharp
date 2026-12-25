@@ -734,6 +734,7 @@ public sealed partial class InteractivePage
 
         // The view the painter reads is rebuilt once, when the page is painted or read, not once per answer.
         _spellViewStale = true;
+        _visualEvents++;
         return InputOutcome.EditChanged;
     }
 
@@ -922,6 +923,7 @@ public sealed partial class InteractivePage
         // The highlights of find in page ride on the same view.
         AddFindEntries(ref view);
         _page.Form.Spelling = view is null || view.Count == 0 ? null : view;
+        _visualEvents++;
     }
 
     private SpellingView BuildSpellingView()

@@ -33,7 +33,22 @@ public sealed partial class FontCatalog
         if (entry.Blocked && !_blocked.Contains(entry))
         {
             _blocked.Add(entry);
+            _hiddenSvg.Clear();
         }
+    }
+
+    // The waiting faces are about to ask again, and each that still waits is noted afresh.
+    private void ForgetBlocked()
+    {
+        _blocked.Clear();
+        _hiddenSvg.Clear();
+    }
+
+    // A new document starts with nothing held.
+    internal void StartDocument(bool holdsText)
+    {
+        HoldsText = holdsText;
+        ForgetBlocked();
     }
 
     // Asks again about the faces in their block period; true when one of them has left it.
