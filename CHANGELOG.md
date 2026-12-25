@@ -64,6 +64,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.
+- Text under an animated custom property shows the animated value.
 - A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
 - Container queries and container units are evaluated again while an animation or a transition changes the size of a query container.
 - PDF: images with transparency, image backgrounds, image borders and gradients with translucent stops keep the CSS mask they are under.
