@@ -60,6 +60,17 @@ internal sealed partial class PageEmitter
                         break;
                     }
 
+                case ItemKind.PushFilter:
+                    // Filter Effects 1 §15.1: an SVG filter paints inside its region, which can lie outside what it filters.
+                    for (int step = 0; step < it.FilterOpCount; step++)
+                    {
+                        if (it.GetFilterReference(step, out RectF region, out _, out _, out _, out _) is not null && !region.IsEmpty)
+                        {
+                            bounds = RectF.Union(bounds, region.Transform(stack[^1]));
+                        }
+                    }
+
+                    break;
                 case ItemKind.PopTransform:
                     if (stack.Count > 1)
                     {
@@ -203,7 +214,7 @@ internal sealed partial class PageEmitter
                 {
                     var sub = new DisplayList();
                     sub.PushTransform(ItemId.Of(uint.MaxValue, ushort.MaxValue, ushort.MaxValue), Matrix3x2.CreateTranslation(-b.X, -b.Y));
-                    DisplayListCopier.Copy(_list, from, to, sub);
+                    DisplayListCopier.Copy(_list, from, to, sub, new Vector2(-b.X, -b.Y));
                     sub.PopTransform();
                     RgbaImage pixels = DisplayListRasterizer.Render(
                         sub,
