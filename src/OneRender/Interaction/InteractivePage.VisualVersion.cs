@@ -1,3 +1,4 @@
+using OneRender.Animation;
 using OneRender.Forms;
 using OneRender.Painting;
 
@@ -39,6 +40,37 @@ public sealed partial class InteractivePage
     /// </remarks>
     public long VisualVersion => CurrentVisualVersion(0);
 
+    // A tick that changed only what cannot show leaves the number as it is. That holds for an element that could not show before the tick
+    // either: the question was answered after the last one, and the number says nothing else has changed since.
+    private void KeepNumberForUnseen(AnimationController motion, MotionLevel level, long before)
+    {
+        bool unseen = level is MotionLevel.Compositor or MotionLevel.Paint && !motion.ChangedBesideEffects;
+        bool seenBefore = false;
+        _boxesLookedAt = 0;
+        List<ElementEffects> changed = motion.ChangedEffects;
+        for (int i = 0; i < changed.Count; i++)
+        {
+            ElementEffects e = changed[i];
+            seenBefore |= e.UnseenAt != before;
+            // Once one element shows, the rest need no look.
+            unseen = unseen && ((IEffectSight)this).CannotShow(e);
+            e.UnseenAt = unseen ? 0 : -1;
+        }
+
+        if (unseen && !seenBefore && changed.Count > 0)
+        {
+            // The painted list is behind by these elements; the next repaint brings them up to date.
+            _visualSeen = Stamp(0);
+            _unpainted = true;
+        }
+
+        long after = CurrentVisualVersion(0);
+        for (int i = 0; i < changed.Count; i++)
+        {
+            changed[i].UnseenAt = unseen ? after : -1;
+        }
+    }
+
     private long CurrentVisualVersion(int depth)
     {
         if (_disposed)
@@ -46,6 +78,18 @@ public sealed partial class InteractivePage
             return _visualVersion;
         }
 
+        VisualStamp now = Stamp(depth);
+        if (HasPendingChanges || !now.Equals(_visualSeen))
+        {
+            _visualSeen = now;
+            _visualVersion++;
+        }
+
+        return _visualVersion;
+    }
+
+    private VisualStamp Stamp(int depth)
+    {
         ulong views = ViewsHash();
         if (depth < NestedFrames.MaxHostDepth && _page.Styled.Frames is { } frames)
         {
@@ -55,15 +99,8 @@ public sealed partial class InteractivePage
             }
         }
 
-        var now = new VisualStamp(
+        return new VisualStamp(
             _page, _generation, _page.Fragments.Version, _page.Boxes.ChangeStamp, _page.Scroll.Version, _page.Form.Version, _visualEvents, views);
-        if (HasPendingChanges || !now.Equals(_visualSeen))
-        {
-            _visualSeen = now;
-            _visualVersion++;
-        }
-
-        return _visualVersion;
     }
 
     private static ulong Mix(ulong h, ulong v) => StateHash.Mix(h, v);

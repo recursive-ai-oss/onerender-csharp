@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
 - A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
+- An animation nobody can see no longer moves `InteractivePage.VisualVersion`, so it asks for no repaint.
 - `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
 - A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
