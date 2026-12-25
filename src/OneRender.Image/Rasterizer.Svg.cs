@@ -53,6 +53,24 @@ internal sealed partial class Rasterizer
     // documents, icons above all, have no text: only one that may have text gets them.
     internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document) => MayHaveText(document) ? SvgLoadOptions : s_svgTextless;
 
+    // The same for an SVG picture of a page whose host has installed fonts: text the packaged fonts cannot show is drawn with those.
+    internal static OneImage.LoadOptions LoadOptionsFor(ReadOnlySpan<byte> document, string markup, ISystemFontProvider? systemFonts)
+    {
+        SvgSystemFonts.Face[] faces = SvgSystemFonts.Find(systemFonts, markup);
+        return faces.Length == 0 ? LoadOptionsFor(document) : SvgSystemFonts.Options(false, faces, static f =>
+        {
+            SvgFontOptions fonts = MakeSvgFonts();
+            SvgSystemFonts.Add(fonts, f);
+            return TextLoadOptions(new SvgFormat(SvgBounds, null, fonts));
+        });
+    }
+
+    private static OneImage.LoadOptions TextLoadOptions(SvgFormat format) => new()
+    {
+        Configuration = new OneImage.ImageConfiguration().Add(format),
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+    };
+
     // XML element names are written out, so a text element shows as "<text" or "<prefix:text". A compressed or UTF-16 document, or one
     // that declares entities, can hide it and is taken to have text.
     internal static bool MayHaveText(ReadOnlySpan<byte> document) =>
@@ -73,11 +91,7 @@ internal sealed partial class Rasterizer
                 int version = OneRender.Fonts.OptionalFonts.Version;
                 if (s_svgLoad is null || s_svgLoadVersion != version)
                 {
-                    s_svgLoad = new OneImage.LoadOptions
-                    {
-                        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, MakeSvgFonts())),
-                        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-                    };
+                    s_svgLoad = TextLoadOptions(new SvgFormat(SvgBounds, null, MakeSvgFonts()));
                     s_svgLoadVersion = version;
                 }
 
@@ -100,6 +114,13 @@ internal sealed partial class Rasterizer
         fonts.SetGenericFamily("cursive", "Liberation Serif");
         fonts.SetGenericFamily("fantasy", "Liberation Serif");
 
+        AddFurtherFonts(fonts);
+        return fonts;
+    }
+
+    // What the packaged fonts have beyond the default faces.
+    private static void AddFurtherFonts(SvgFontOptions fonts)
+    {
         // Opt-in packages supply characters the default fonts lack, so they come after the default faces; a collection file is read once.
         foreach (OneRender.Fonts.OptionalFontPackage package in OneRender.Fonts.OptionalFonts.Packages)
         {
@@ -120,8 +141,6 @@ internal sealed partial class Rasterizer
         {
             TryAddSvgFont(fonts, info.ReadAllBytes());
         }
-
-        return fonts;
     }
 
     // A face the SVG text engine cannot read is skipped: the other faces still draw.
@@ -136,13 +155,13 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null, null, null), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null, null, null, [], false), LazyThreadSafetyMode.ExecutionAndPublication);
 
     private const int MaxSvgTextOptions = 32;
     private Dictionary<string, OneImage.LoadOptions>? _svgTextOptions;
 
-    // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files; the document
-    // itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
+    // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files, and for
+    // characters beyond ASCII also with the opt-in packages and the host's installed fonts; the document itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
     // the process.
     private OneImage.LoadOptions SvgOptionsFor(string markup, ReadOnlySpan<byte> document)
     {
@@ -153,9 +172,11 @@ internal sealed partial class Rasterizer
 
         IReadOnlyList<ReadOnlyMemory<byte>>? files = _options.SvgFontFiles is { Count: > 0 } f ? f : null;
         FontCatalog? catalog = _options.SvgFontCatalog;
+        SvgSystemFonts.Face[] system = SvgSystemFonts.Find(_list.SystemFonts ?? catalog?.SystemFonts, markup);
+        bool further = system.Length > 0 || (OneRender.Fonts.OptionalFonts.Packages.Count > 0 && SvgSystemFonts.BeyondAscii(markup));
         if (files is null && !UsesWebFont(catalog, markup))
         {
-            return s_svgTextOptions.Value;
+            return further ? SvgSystemFonts.Options(true, system, static f => BuildSvgTextOptions(null, null, null, f, true)) : s_svgTextOptions.Value;
         }
 
         _svgTextOptions ??= new Dictionary<string, OneImage.LoadOptions>(StringComparer.Ordinal);
@@ -166,7 +187,7 @@ internal sealed partial class Rasterizer
                 _svgTextOptions.Clear();
             }
 
-            options = BuildSvgTextOptions(files, catalog, markup);
+            options = BuildSvgTextOptions(files, catalog, markup, system, further);
             _svgTextOptions[markup] = options;
         }
 
@@ -213,13 +234,10 @@ internal sealed partial class Rasterizer
         return false;
     }
 
-    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup) => new()
-    {
-        Configuration = new OneImage.ImageConfiguration().Add(BuildSvgTextFormat(extra, catalog, markup)),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-    };
+    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[] system, bool further) =>
+        TextLoadOptions(BuildSvgTextFormat(extra, catalog, markup, system, further));
 
-    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup)
+    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[]? system = null, bool further = false)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
         if (extra is not null)
@@ -241,6 +259,13 @@ internal sealed partial class Rasterizer
         {
             TryAddSvgFont(fonts, face.ReadAllBytes());
         }
+
+        if (further)
+        {
+            AddFurtherFonts(fonts);
+        }
+
+        SvgSystemFonts.Add(fonts, system ?? []);
 
         // The generic families are the same faces the page's text uses (CSS Fonts 4 section 2.1.1).
         fonts.SetGenericFamily("sans-serif", GenericFamily(catalog, "sans-serif", "Liberation Sans"));
@@ -413,7 +438,7 @@ internal static class SvgRaster
     internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, CancellationToken cancellationToken, ImageStore? store = null) =>
         Render(markup, width, height, color, scale, new SvgWork(SvgWork.Default), null, cancellationToken, store);
 
-    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null)
+    internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null, ISystemFontProvider? systemFonts = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
         if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
@@ -430,7 +455,7 @@ internal static class SvgRaster
         {
             string sized = SvgNonScalingStroke.Rewrite(SvgMarkup.WithSize(fitted, (float)(pw / (double)scale), (float)(ph / (double)scale), color, width, height, 1f / scale));
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.LoadOptionsFor(bytes), ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.LoadOptionsFor(bytes, markup, systemFonts ?? store?.SystemFonts), ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             int count = (int)(pw * ph);
             byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
             image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
