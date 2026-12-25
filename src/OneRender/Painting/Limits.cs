@@ -40,9 +40,10 @@ public static class DisplayListLimits
     /// Background tiles of gradients and tiles of repeated <c>border-image</c> edges a <see cref="Painter"/> draws one by one in one paint,
     /// over all boxes (the whole document when its pages are painted; a gradient
     /// piece of a <c>border-image</c> edge with more than 128 pieces counts as thirty-two). Past it a gradient layer is filled with its average colour, a
-    /// <c>border-image</c> edge is stretched, and a diagnostic says so.
+    /// <c>border-image</c> edge is stretched, and a diagnostic says so. A gradient layer is also filled with its average colour when the list has
+    /// no room for another gradient (<see cref="MaxGradients"/>), which gradient tiles reach first.
     /// </summary>
-    public const int MaxTileFills = 3 << 16;
+    public const int MaxTileFills = 1 << 19;
 
     /// <summary>Rectangles a <see cref="DamageRegion"/> keeps before it merges them all into one.</summary>
     public const int MaxDamageRects = 16;

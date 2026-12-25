@@ -170,7 +170,20 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null, null, null, [], false), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static Lazy<OneImage.LoadOptions> s_svgTextOptions = NewSvgTextOptions();
+
+    private static Lazy<OneImage.LoadOptions> NewSvgTextOptions() => new(() => BuildSvgTextOptions(null, null, null, [], false), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    // Lets go of the load options that hold parsed fonts.
+    internal static void ReleaseSvgFonts()
+    {
+        lock (s_svgLock)
+        {
+            s_svgLoad = null;
+        }
+
+        Volatile.Write(ref s_svgTextOptions, NewSvgTextOptions());
+    }
 
     private const int MaxSvgTextOptions = 32;
     private Dictionary<string, OneImage.LoadOptions>? _svgTextOptions;
@@ -191,7 +204,7 @@ internal sealed partial class Rasterizer
         bool further = system.Length > 0 || (OneRender.Fonts.OptionalFonts.Packages.Count > 0 && SvgSystemFonts.BeyondAscii(markup));
         if (files is null && !UsesWebFont(catalog, markup))
         {
-            return further ? SvgSystemFonts.Options(true, system, static f => BuildSvgTextOptions(null, null, null, f, true)) : s_svgTextOptions.Value;
+            return further ? SvgSystemFonts.Options(true, system, static f => BuildSvgTextOptions(null, null, null, f, true)) : Volatile.Read(ref s_svgTextOptions).Value;
         }
 
         _svgTextOptions ??= new Dictionary<string, OneImage.LoadOptions>(StringComparer.Ordinal);

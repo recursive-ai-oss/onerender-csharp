@@ -6,7 +6,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Uses OnePdf 1.29.0. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
 - Adding elements to a page costs a few percent less: an element with no transition or animation, and no control, link or other special case, no longer pays for copies of its computed style.
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
@@ -134,6 +133,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `ImageMemory.Trim()` lets go of everything the image package keeps for the whole process (effect working arrays, glyph outlines, shared font providers and parsed fonts, hyphenation patterns), from any thread, also while others draw; `ImageMemory.EffectArrayLimit` and `GlyphOutlineLimit` keep less. See `docs/memory.md`.
 - `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
 - `LoadFontFaces` and `CheckFontFaces` take a weight, style and stretch and pick the faces text of them would use, and `LoadFontFace(index)` loads one `@font-face` face by itself.
 - `InteractivePage.LastAdvanceMovedBoxes` tells a frame that only repainted from one that may have moved or resized a box.
@@ -146,6 +146,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
+
+## [1.13.1] - 2026-12-25
+
+### Fixed
+
+- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 4,000,000 layout fragments (`docs/untrusted-input.md`).
+- A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
+- Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
 
 ## [1.13.0] - 2026-12-25
 
@@ -193,7 +201,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
 - A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
 - An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
-- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low. At the end of a table cell, and of a body with a border or padding, only paragraphs and preformatted blocks lose their bottom margin; headings and lists keep theirs.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.

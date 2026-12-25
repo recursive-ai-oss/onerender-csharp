@@ -180,8 +180,12 @@ internal sealed partial class Fragmenter
     internal const int MaxFragmentainers = 100_000;
     internal const int MaxPieces = 4_000_000;
 
-    // The fragments that copies of fixed boxes may add over a whole document: a header of 200 fragments on 1,000 pages.
-    internal const int MaxRepeatedFragments = 200_000;
+    // The fragments that copies of fixed boxes may add over a whole document: RepeatedFragments, plus RepeatedFragmentsPerPage for
+    // each page on which content of the document's own starts, and never more than MaxRepeatedFragments. Pages that only an empty
+    // tall box makes earn nothing, so a few bytes cannot buy copies; a long report earns as many as its headers need.
+    internal const int RepeatedFragments = 200_000;
+    internal const int RepeatedFragmentsPerPage = 4_000;
+    internal const int MaxRepeatedFragments = 4_000_000;
 
     private FragmentTree _t = null!;
     private BoxTree _boxes = null!;

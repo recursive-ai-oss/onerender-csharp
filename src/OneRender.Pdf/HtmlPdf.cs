@@ -161,6 +161,7 @@ public static class HtmlPdf
 
         writer.DeclareDestinations(names);
         writer.UnchangingList = list;
+        writer.ContentPages = doc.ContentPages;
         int next = 0;
         for (int i = 0; i < doc.PageCount; i++)
         {

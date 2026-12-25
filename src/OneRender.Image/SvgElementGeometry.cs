@@ -14,7 +14,12 @@ namespace OneRender.Image;
 public sealed class SvgElementGeometry : ISvgGeometry
 {
     private static readonly Lazy<SvgFormat> s_plain = new(() => new SvgFormat(Rasterizer.SvgBoundsLimits, null, new SvgFontOptions { UseSystemFonts = false }), LazyThreadSafetyMode.ExecutionAndPublication);
-    private static readonly Lazy<SvgFormat> s_text = new(() => Rasterizer.BuildSvgTextFormat(null, null, null), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static Lazy<SvgFormat> s_text = NewText();
+
+    private static Lazy<SvgFormat> NewText() => new(() => Rasterizer.BuildSvgTextFormat(null, null, null), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    // Lets go of the format that holds parsed fonts.
+    internal static void ReleaseFonts() => Volatile.Write(ref s_text, NewText());
 
     private readonly FontCatalog? _catalog;
     private readonly IReadOnlyList<ReadOnlyMemory<byte>>? _files;
@@ -50,7 +55,7 @@ public sealed class SvgElementGeometry : ISvgGeometry
         {
             string sized = SvgMarkup.WithSize(markup, (float)width, (float)height, default);
             SvgFormat format = !markup.Contains("<text", StringComparison.Ordinal) ? s_plain.Value
-                : _files is null && _catalog?.GetLoadedWebFonts().Count is null or 0 ? s_text.Value
+                : _files is null && _catalog?.GetLoadedWebFonts().Count is null or 0 ? Volatile.Read(ref s_text).Value
                 : Rasterizer.BuildSvgTextFormat(_files, _catalog, markup);
             SvgElementBounds bounds = SvgElementBounds.Load(Encoding.UTF8.GetBytes(sized), format);
             foreach (SvgBoundedElement e in bounds.Elements)

@@ -155,7 +155,7 @@ internal sealed partial class Fragmenter
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
         _pieceBudget = MaxPieces;
-        _repeatBudget = MaxRepeatedFragments;
+        _repeatBudget = _kind == FragmentationKind.Page ? RepeatAllowance(plan, ct) : RepeatedFragments;
         if (_kind == FragmentationKind.Column)
         {
             _heightDefinite = plan.DefiniteH;
@@ -793,7 +793,7 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderFixedContainingBlock(pi))
+            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind is BoxKind.Container or BoxKind.Replaced && !UnderFixedContainingBlock(pi))
             {
                 PlaceFixed(pi, c, r, cTop);
                 return;
@@ -1395,6 +1395,69 @@ internal sealed partial class Fragmenter
         }
 
         return false;
+    }
+
+    /// <summary>The pages on which content of the document's own starts, counted by the last page fragmentation of two pages or more.</summary>
+    internal int ContentPages { get; private set; }
+
+    // Counts the pages on which a leaf of the flow starts (text, a picture, a box with nothing in it), leaving fixed boxes out.
+    private int RepeatAllowance(in PlanRecord plan, CancellationToken ct)
+    {
+        RowRecord row = _rows[plan.RowStart];
+        _rFk = row.FkStart;
+        int pages = row.FkCount;
+        if (pages < 2)
+        {
+            return RepeatedFragments;
+        }
+
+        var seen = new bool[pages];
+        int found = 0, steps = 0, root = plan.Frag;
+        double off = -plan.ContentTop;
+        for (int c = _t.FirstChildOf(root); c >= 0;)
+        {
+            if ((++steps & 4095) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+
+            double top = off + _t.BorderBoxOf(c).Y;
+            bool fixedBox = (FragmentKind)_t.KindOf(c) == FragmentKind.Box && _t.BoxOf(c) >= 0 && _boxes.Make(_t.BoxOf(c)).Values.Position == PositionKind.Fixed;
+            if (!fixedBox)
+            {
+                if (_t.FirstChildOf(c) >= 0)
+                {
+                    off = top;
+                    c = _t.FirstChildOf(c);
+                    continue;
+                }
+
+                int k = FindK(top, 0, pages - 1);
+                if (!seen[k])
+                {
+                    seen[k] = true;
+                    found++;
+                }
+            }
+
+            while (c >= 0 && _t.NextSiblingOf(c) < 0)
+            {
+                c = _t.ParentOf(c);
+                if (c == root)
+                {
+                    c = -1;
+                }
+                else
+                {
+                    off -= _t.BorderBoxOf(c).Y;
+                }
+            }
+
+            c = c >= 0 ? _t.NextSiblingOf(c) : -1;
+        }
+
+        ContentPages = found;
+        return (int)Math.Min(MaxRepeatedFragments, RepeatedFragments + ((long)RepeatedFragmentsPerPage * found));
     }
 
     // CSS2 §9.6.1: in paged media a fixed box is positioned against the page area and repeats on every page. Its fragment was laid out
