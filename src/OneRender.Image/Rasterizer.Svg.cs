@@ -114,6 +114,9 @@ internal sealed partial class Rasterizer
         fonts.SetGenericFamily("cursive", "Liberation Serif");
         fonts.SetGenericFamily("fantasy", "Liberation Serif");
 
+        // The names the packaged fonts stand in for (Arial, Times New Roman and so on) stand for them here too, as in the page's text.
+        fonts.FamilyAlias = static name => OneRender.Fonts.DefaultFonts.TryResolveFamily(name, out string? family) ? family : null;
+
         AddFurtherFonts(fonts);
         return fonts;
     }
