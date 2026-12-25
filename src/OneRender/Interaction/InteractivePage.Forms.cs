@@ -315,7 +315,7 @@ public sealed partial class InteractivePage
 
     /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
     /// <param name="option">An <c>option</c> element of a <c>select</c>.</param>
-    /// <param name="selected">The new selectedness. Deselecting the only selected option of a drop-down leaves it as it is, as HTML §4.10.7 reselects the first.</param>
+    /// <param name="selected">The new selectedness. Deselecting the option a drop-down shows selects its first enabled option, which may be that one (HTML §4.10.7, ask for a reset).</param>
     /// <param name="cancellationToken">Cancels the restyle.</param>
     /// <returns>What changed on the page; <see cref="InputOutcome.None"/> when nothing did or the node is not an option of a select.</returns>
     public InputOutcome SetOptionSelected(Node option, bool selected, CancellationToken cancellationToken = default)
@@ -339,7 +339,14 @@ public sealed partial class InteractivePage
         FlushPending();
         if (!IsMultipleOrList(select))
         {
-            return selected ? SetSelectedIndex(select, IndexOfOption(select, option), cancellationToken) : InputOutcome.None;
+            int index = IndexOfOption(select, option);
+            if (selected)
+            {
+                return SetSelectedIndex(select, index, cancellationToken);
+            }
+
+            // As Chrome: deselecting an option that is not the shown one changes nothing, also when none is shown.
+            return GetSelectedIndex(select) == index ? SetSelectedIndex(select, NextEnabledOption(select, -1, 1), cancellationToken) : InputOutcome.None;
         }
 
         if (IsOptionSelectedCore(option) == selected)
@@ -351,6 +358,46 @@ public sealed partial class InteractivePage
         int n = 0;
         AddScratch(ref n, option);
         return ApplyFormChange(n, cancellationToken);
+    }
+
+    // HTML §4.10.7: a drop-down asks for a reset when options come or go. What was chosen stays; with nothing selected, because the chosen
+    // option left or because none was chosen, the options follow their attributes again, which selects one. The label is written again either
+    // way: the option it showed may be gone.
+    private InputOutcome ResetChangedSelects(DocumentChanges changes, CancellationToken ct)
+    {
+        int count = 0;
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            Node select = _snap!.ToNode(m);
+            if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
+            {
+                select = select.Parent;
+            }
+
+            if (select.IsNull || !FocusRules.IsHtml(select, "select") || IsMultipleOrList(select))
+            {
+                continue;
+            }
+
+            if (GetSelectedIndex(select) < 0)
+            {
+                for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
+                {
+                    _page.Form.ClearSelected(o);
+                    AddScratch(ref count, o);
+                }
+            }
+
+            AddScratch(ref count, select);
+        }
+
+        if (count == 0)
+        {
+            return InputOutcome.None;
+        }
+
+        StyleFormState(count);
+        return ApplyFormChangeStyled(count, ct);
     }
 
     private static bool IsMultipleOrList(Node select) =>

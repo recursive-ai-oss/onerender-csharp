@@ -24,6 +24,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
+- `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
 - A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
 - A fixed box inside a positioned box under a transformed ancestor belongs to that ancestor again, not to the viewport.
 - Drawing a page with group opacity, blend modes, 3D or `backdrop-filter` layers no longer leaves their pixels to the garbage collector: a strip with one such layer drawn again while scrolling allocated hundreds of kilobytes and now a few, with the same pixels.

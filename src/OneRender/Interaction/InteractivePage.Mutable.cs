@@ -764,6 +764,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= SettleFullscreen();
+        outcome |= ResetChangedSelects(changes, ct);
         return outcome | FlushStates(ct);
     }
 
