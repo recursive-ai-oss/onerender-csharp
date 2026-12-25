@@ -50,7 +50,8 @@ internal static class FormDefaults
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])) optgroup::before{content:attr(label);display:block;padding:0 2px 1px;min-height:1.2em;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])) optgroup>option{padding-left:20px;}" +
         // Chrome 156: controls that are not text show the arrow over their label, not the I-beam of auto over text.
-        "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=image i],[type=file i]){cursor:default;}" +
+        "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=file i]){cursor:default;}" +
+        "input[type=image i]{cursor:pointer;}" +
         "progress{display:inline-block;box-sizing:border-box;inline-size:10em;block-size:1em;vertical-align:-0.2em;}" +
         "meter{display:inline-block;box-sizing:border-box;inline-size:5em;block-size:1em;vertical-align:-0.2em;}" +
         "fieldset{border-color:light-dark(#efefef,#bfbfbf);}" +

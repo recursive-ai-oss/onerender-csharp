@@ -810,12 +810,22 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // ComputedValues.BrokenImage of an image button with no image to show, which holds its alt text instead.
-    private const byte ImageButtonText = 6;
-
     private static bool IsImageInput(Node element) =>
         element.Namespace == ElementNamespace.Html && element.LocalName.Equals("input", StringComparison.Ordinal)
         && AttributeSpan(element, "type").Equals("image", StringComparison.OrdinalIgnoreCase);
+
+    // What an image button with no image says: its alt text, without the attribute its title or value, else Chrome's "Submit".
+    private static ReadOnlySpan<char> ImageButtonLabel(Node element)
+    {
+        if (FocusRules.TryGetAttribute(element, "alt", out ReadOnlySpan<char> alt))
+        {
+            return alt;
+        }
+
+        ReadOnlySpan<char> other = AttributeSpan(element, "title");
+        other = other.IsEmpty ? AttributeSpan(element, "value") : other;
+        return other.IsEmpty ? "Submit" : other;
+    }
 
     // HTML rendering, images (input type=image): a replaced element whose width and height attributes are presentational hints for its
     // size, also while there is no image to show. One that represents no image is a button holding the alternative text, about a line
@@ -842,14 +852,17 @@ public sealed partial class HtmlFrontEnd
             || (!src.IsEmpty && _tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, src, out _, out _));
         if (!shows && !v.Display.IsNone)
         {
-            if (AttributeSpan(element, "alt").IsEmpty)
+            if (ImageButtonLabel(element).IsEmpty)
             {
-                v.BrokenImage = 4; // nothing to say: no natural size
+                v.BrokenImage = 4; // an empty alt text: nothing, with no natural size
             }
             else
             {
-                v.BrokenImage = ImageButtonText;
+                // As Chrome draws it: the box of an img's alt text, the 16 px icon before the text, on one line.
+                v.BrokenImage = 3;
                 v.TextWrapMode = TextWrapModeKind.NoWrap;
+                SetIconHeight(ref v);
+                v.TextIndent = Length.FromPx((v.TextIndent.Kind == LengthKind.Px ? v.TextIndent.Value : 0) + 16);
                 if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
                 {
                     v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);

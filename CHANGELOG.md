@@ -75,7 +75,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
 - A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
 - A button with `command` or `commandfor` and no `type` is no submit button: in a form it neither submits nor is pressed by Enter.
-- Ctrl, Meta and Shift with Enter click a link or button, and the click carries the keys held.
+- Enter clicks a link or button, Space a button or checkbox, and Enter in a form presses its button, whatever keys are held; the click carries them.
 - An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.
 - After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
 - Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.

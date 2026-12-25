@@ -872,13 +872,13 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && _tree.Styles[_tree.StyleOf(idx)].BrokenImage is 3 or 5 or ImageButtonText)
+        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && _tree.Styles[_tree.StyleOf(idx)].BrokenImage is 3 or 5)
         {
             // The broken image is a box holding its alt text, or nothing (see AdjustBrokenImage), not replaced content.
             _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
-            string alt = element.GetAttribute("alt") ?? string.Empty;
+            string alt = IsImageInput(element) ? ImageButtonLabel(element).ToString() : element.GetAttribute("alt") ?? string.Empty;
             int at = alt.Length == 0 ? -1 : _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
             if (at >= 0)
             {

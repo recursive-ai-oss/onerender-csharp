@@ -234,12 +234,12 @@ public sealed partial class InteractivePage
             return outcome | partOutcome | FlushStates(cancellationToken);
         }
 
-        // Enter clicks a link or button whatever modifiers are held, and the click carries them, so that the host can open a new tab.
-        if ((plain || key == "Enter") && ActivationKey(key, input.Down, _focused))
+        // Enter and Space click whatever modifiers are held, and the click carries them, so that the host can open a new tab.
+        if (ActivationKey(key, input.Down, _focused))
         {
             outcome |= Activate(_focused, input.Time, input.Modifiers);
         }
-        else if (input.Down && plain && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
+        else if (input.Down && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
         {
             outcome |= PressDefaultButton(_focused, input.Time, input.Modifiers);
         }

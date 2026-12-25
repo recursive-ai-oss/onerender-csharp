@@ -88,11 +88,15 @@ public class ImageButtonTests
     [Fact]
     public void WithNoImageItIsAsWideAsItsAltTextOnOneLine()
     {
+        // Chrome 156: 23.42 by 16 for alt=b, the icon and the letter.
         (double one, double line) = Size("alt=b");
-        Assert.InRange(one, 4, 20);
+        Assert.Equal(23.42, one, 1);
+        Assert.Equal(57.48, Size("").Width, 1);
+        Assert.Equal(22.67, Size("value=v").Width, 1);
+        Assert.Equal(19.7, Size("title=t").Width, 1);
         Assert.InRange(line, 14, 24);
         (double longer, double height) = Size("alt='b b b b b b b b' src=missing.png");
-        Assert.True(longer > 6 * one);
+        Assert.True(longer > 3 * one);
         Assert.Equal(line, height);
         Assert.Equal((0, 0), Size("alt=''"));
         Assert.Equal((50, 40), Size("alt=b width=50 height=40"));
@@ -120,6 +124,11 @@ public class MediaControlEventTests
         p.HandlePointer(Ix.Up(x, y, 3));
         Assert.Empty(seen);
         Assert.Equal("v", Ix.IdOf(p.FocusedElement));
+
+        // The bar between the parts is the controls' too.
+        p.HandlePointer(Ix.Down(120, play.Y + 4, 500));
+        p.HandlePointer(Ix.Up(120, play.Y + 4, 501));
+        Assert.Empty(seen);
 
         p.HandlePointer(Ix.Down(150, 40, 1000));
         p.HandlePointer(Ix.Up(150, 40, 1001));
