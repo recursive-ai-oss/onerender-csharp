@@ -6,12 +6,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Uses OnePdf 1.29.0. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
 - Adding elements to a page costs a few percent less: an element with no transition or animation, and no control, link or other special case, no longer pays for copies of its computed style.
 - A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
 - A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
 - A restyle of the whole page no longer gives the alt text of a broken image the style of the image, which built the image again each time.
 - A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
+- After an edit, a rule that starts or stops to apply to the placeholder, a slider part, a progress or meter part, a file button, a colour swatch or the content of a `details` element shows, although nothing else about the element changed.
 - A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
 - A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
 - A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
@@ -57,6 +59,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
 - Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.
 - The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
 - A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.
@@ -130,7 +133,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
-## [1.13.0] - 2026-12-24
+## [1.13.0] - 2026-12-25
 
 ### Added
 
@@ -219,7 +222,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
-- Uses OnePdf 1.28.3. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
+- Uses OnePdf 1.29.0. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
 - Uses OneHtml 1.14.1, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - Uses OneFont 1.10.1: small hostile fonts no longer take minutes or gigabytes, and keycap sequences with a variation selector form their glyph.

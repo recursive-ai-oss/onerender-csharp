@@ -438,7 +438,7 @@ public sealed class StyleTable
         {
             RememberWeak(key, version, parent.Index, id.Index);
         }
-        else
+        else if (!_private[parent.Index])
         {
             _intern[new StyleKey(key, version, parent.Index, _rootEnv)] = id.Index;
         }
@@ -512,7 +512,12 @@ public sealed class StyleTable
             return parent;
         }
 
-        _anonymous[key] = id.Index;
+        // Nothing is remembered under a private row: it changes in place, and once released its index names another style.
+        if (!_private[parent.Index])
+        {
+            _anonymous[key] = id.Index;
+        }
+
         return id;
     }
 
