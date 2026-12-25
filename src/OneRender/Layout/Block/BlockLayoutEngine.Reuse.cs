@@ -139,6 +139,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Nothing from before is usable.
             _base = _gen;
+            _positionedRecords.Clear();
         }
 
         _reuse = same;
@@ -166,6 +167,8 @@ public sealed partial class BlockLayoutEngine
         // kilobyte of glyph arrays per label there, on top of the copies the fragments and the display list hold.
         ((_memoFonts ?? _fonts) as Text.TextFontProvider)?.Shaper.ClearCache();
         _m = [];
+        _positionedRecords.Clear();
+        _positionedRecords.TrimExcess();
         _log = new int[64];
         _logCount = 0;
         _scratch = null;
@@ -293,14 +296,18 @@ public sealed partial class BlockLayoutEngine
             && _sp < 50_000;
     }
 
-    // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks. A box whose scroll bars depend on what
-    // overflows it is laid out again, since positioned boxes add to that after it has closed.
+    // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks; one whose containing block lies further out
+    // is queued again (see BlockLayoutEngine.Requeue.cs). A box whose scroll bars depend on what overflows it is laid out again, since positioned boxes
+    // add to that after it has closed.
     private bool CopiesWhole(Box c)
     {
-        byte hazard = _boxes.HazardOf(c.Index);
+        byte hazard = ReuseHazard(c);
         return hazard == 0
-            || (BoxTree.SelfContained(hazard) && c.Values.OverflowX != OverflowKind.Auto && c.Values.OverflowY != OverflowKind.Auto);
+            || ((hazard & ~(BoxTree.HazardOutOfFlow | BoxTree.HazardLooseAbsolute)) == 0 && c.Values.OverflowX != OverflowKind.Auto && c.Values.OverflowY != OverflowKind.Auto);
     }
+
+    // Where a positioned box stands among the boxes around it does not reach into its own layout, so only what lies in it counts.
+    private byte ReuseHazard(Box c) => c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index);
 
     // A subtree copied with positioned boxes in it: their overflow was added after its root closed, and the root's record holds what it had then.
     private (int Fragment, Rect Overflow)[] _copiedOverflow = new (int, Rect)[16];
@@ -493,8 +500,17 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        _out.CopyDescendants(prev, pf, f.Frag);
-        if (_boxes.HazardOf(c.Index) != 0)
+        byte hazard = ReuseHazard(c);
+        if ((hazard & BoxTree.HazardLooseAbsolute) == 0)
+        {
+            _out.CopyDescendants(prev, pf, f.Frag);
+        }
+        else if (!CopyAndQueueAgain(ni, c, prev, pf))
+        {
+            return false;
+        }
+
+        if (hazard != 0)
         {
             if (_copiedOverflowCount == _copiedOverflow.Length)
             {

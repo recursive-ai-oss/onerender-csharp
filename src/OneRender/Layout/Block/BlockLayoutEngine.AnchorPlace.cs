@@ -346,6 +346,7 @@ public sealed partial class BlockLayoutEngine
         AnchorStyle? an = c.Values.AnchorData;
         if (an is null || !an.UsesAnchors)
         {
+            RecordPositioned(e);
             ResolveCore(e, in c.Values, null, NoTactics);
         }
         else

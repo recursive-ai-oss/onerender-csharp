@@ -28,7 +28,7 @@ public sealed partial class BoxTree
 
     // The two below say that what is out of flow reaches outside the subtree; HazardOutOfFlow alone says only that something in it is out of flow.
     // An absolutely positioned box whose containing block lies above the subtree: cleared at a box that is that containing block.
-    private const byte HazardLooseAbsolute = 8;
+    internal const byte HazardLooseAbsolute = 8;
 
     // A float, a fixed, anchored or top-layer box: never cleared.
     private const byte HazardLoose = 16;
@@ -314,7 +314,10 @@ public sealed partial class BoxTree
     /// True when nothing below the box reaches outside it, whatever the box itself does: what a positioned box's own layout depends on, its place
     /// among the boxes around it left aside.
     /// </summary>
-    internal bool HoldsItsContent(int box)
+    internal bool HoldsItsContent(int box) => SelfContained(HazardBelow(box));
+
+    /// <summary>The hazards that what lies in the box leaves it with, the box's own place among the boxes around it left aside.</summary>
+    internal byte HazardBelow(int box)
     {
         byte below = 0;
         for (int c = _first[box]; c >= 0; c = _next[c])
@@ -327,7 +330,7 @@ public sealed partial class BoxTree
             below = (byte)(below & ~HazardLooseAbsolute);
         }
 
-        return SelfContained(below);
+        return below;
     }
 
     // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
