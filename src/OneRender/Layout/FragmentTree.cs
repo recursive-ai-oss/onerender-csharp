@@ -1049,9 +1049,20 @@ public sealed partial class FragmentTree
         }
     }
 
-    private void Grow()
+    // Called before a whole layout writes into the tree. Every box of a shown page makes a fragment, and the lines of its text make
+    // some more, so the columns of a big page are allocated once instead of doubled up to that size.
+    internal void Reserve(int boxes)
     {
-        int n = _kind.Length * 2;
+        if (boxes >= ColumnCapacity.Large && _kind.Length < boxes)
+        {
+            Grow(boxes + (boxes / 8 * 3));
+        }
+    }
+
+    private void Grow() => Grow(_kind.Length * 2);
+
+    private void Grow(int n)
+    {
         Array.Resize(ref _kind, n);
         Array.Resize(ref _srcOf, n);
         Array.Resize(ref _traits, n);

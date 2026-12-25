@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - A style sheet that changes only custom properties on an element no longer computes that element again.
 - A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
 - A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
