@@ -77,6 +77,30 @@ internal sealed partial class AnimationController : IStyleHolder
 
     internal bool ChangedBesideEffects => _changedBesideEffects;
 
+    private bool _movedBoxes;
+
+    // Whether the last tick may have moved a box or what cuts it: layout, a transform or a clip path, not paint or opacity alone.
+    internal bool MovedBoxes => _movedBoxes || _changedBesideEffects;
+
+    // Asked before the element is sampled, while a transition that ends in this tick still names its property.
+    private static bool MayMoveBoxes(ElementEffects e)
+    {
+        if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
+        {
+            return true;
+        }
+
+        foreach (PropertyId id in e.Touched)
+        {
+            if (id == PropertyId.ClipPath || (LevelOf(id) != MotionLevel.Paint && id != PropertyId.Opacity))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The token of the page build in progress; none outside one, so an update of a shown page is not stopped half way.
     internal CancellationToken Cancellation { get; set; }
 
@@ -814,12 +838,15 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         _changedEffects.Clear();
+        _movedBoxes = false;
         MotionLevel level = frame ? RunFrameStep() : MotionLevel.None;
         _changedBesideEffects = level != MotionLevel.None || _opsLevel != MotionLevel.None;
         for (int a = _active.Count - 1; a >= 0; a--)
         {
             ElementEffects e = _active[a];
+            bool mayMove = MayMoveBoxes(e);
             MotionLevel l = SampleElement(e, now, false);
+            _movedBoxes |= l == MotionLevel.Layout || (l != MotionLevel.None && mayMove);
             if (l == MotionLevel.Compositor && e.PassesUninherited)
             {
                 // A child that inherits opacity or a transform is not the layer that is patched.

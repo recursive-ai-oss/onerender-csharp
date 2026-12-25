@@ -280,6 +280,36 @@ public class NextAnimationFrameTimeTests
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Pixels));
     }
 
+    [Theory]
+    [InlineData("animation:paint 1s linear infinite", "", false)]
+    [InlineData("animation:fade 1s linear infinite", "", false)]
+    [InlineData("animation:move 1s linear infinite", "", true)]
+    [InlineData("animation:wide 1s linear infinite", "", true)]
+    [InlineData("animation:paint 1s linear infinite", "animation:wide 1s linear infinite", true)]
+    [InlineData("animation:paint 1s linear infinite", "animation:move 1s linear infinite", true)]
+    public void AFrameThatOnlyRepaintsMovesNoBox(string first, string second, bool moves)
+    {
+        InteractivePage p = Run($"<div style='{Box}{first}'></div><div style='{Box}{second}'></div>");
+        InputOutcome outcome = p.Advance(300);
+        Assert.True(outcome.HasFlag(InputOutcome.Animated));
+        Assert.Equal(moves, p.LastAdvanceMovedBoxes);
+        p.Advance(300);
+        Assert.False(p.LastAdvanceMovedBoxes);
+    }
+
+    [Fact]
+    public void AnEditLaidOutByAdvanceAndATransitionThatEndsMoveBoxes()
+    {
+        InteractivePage p = Run($"<div id=a style='{Box}transition:transform .1s'></div>");
+        Node a = p.Page.Document.GetElementById("a");
+        p.SetAttribute(a, "style", Box + "transition:transform .1s;transform:translateX(9px)");
+        p.Advance(150);
+        p.Advance(900);
+        Assert.True(p.LastAdvanceMovedBoxes);
+        p.Advance(950);
+        Assert.False(p.LastAdvanceMovedBoxes);
+    }
+
     private static (InteractivePage Page, StringBuilder Seen) Logged(string body)
     {
         InteractivePage p = Create(body);

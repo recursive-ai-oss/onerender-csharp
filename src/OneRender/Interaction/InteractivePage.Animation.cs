@@ -16,6 +16,17 @@ public sealed partial class InteractivePage
     private int[] _patchListed = new int[64];
     private int _patchRound;
     private bool _unpainted;
+
+    // Set by whatever an animation changed that may have moved a box, between frames too, until the next Advance reports it.
+    private bool _motionMoved;
+
+    /// <summary>
+    /// Whether the last <see cref="Advance"/> may have moved or resized any box: it laid out, scrolled, or changed a transform or a clip path
+    /// by an animation, on this page or in a document it shows in a frame. False after a frame that only repainted (colors, shadows,
+    /// opacity, an animated picture): what <c>getBoundingClientRect</c> and resize and intersection observers report is then as before, so a
+    /// host need not ask again. False before the first call. It says nothing about changes made by other calls, which report their own outcome.
+    /// </summary>
+    public bool LastAdvanceMovedBoxes { get; private set; }
     private MotionLevel _lastMotion;
     private PendingMotionEvent[] _eventBatch = new PendingMotionEvent[16];
 
@@ -53,6 +64,8 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
+        FragmentTree fragments = _page.Fragments;
+        int laidOut = fragments.Version, scrolled = _page.Scroll.Version;
         InputOutcome hover = InputOutcome.None;
         if (_hoverPending)
         {
@@ -69,7 +82,11 @@ public sealed partial class InteractivePage
 
         TrimWhenIdle(double.IsNaN(nowMs) ? _motionNow : nowMs);
         // The documents in iframe, object and embed elements run their animations on the same clock.
-        return own | AdvanceFrames(nowMs, cancellationToken);
+        InputOutcome frames = AdvanceFrames(nowMs, cancellationToken);
+        LastAdvanceMovedBoxes = _motionMoved || !ReferenceEquals(fragments, _page.Fragments) || laidOut != _page.Fragments.Version
+            || scrolled != _page.Scroll.Version || (frames != InputOutcome.None && FramesMovedBoxes());
+        _motionMoved = false;
+        return own | frames;
     }
 
     private InputOutcome AdvanceSelf(double nowMs, CancellationToken cancellationToken)
@@ -128,6 +145,7 @@ public sealed partial class InteractivePage
         _lastMotion = level;
         if (level != MotionLevel.None)
         {
+            _motionMoved |= level == MotionLevel.Layout || motion.MovedBoxes;
             _visualEvents++;
         }
 

@@ -46,6 +46,8 @@ Everything else counts as visible: in particular a property that needs layout on
 
 `VisualVersion` stays the same through an `Advance` that changed only animations nobody can see, by the same rules; the next repaint, whatever brings it, includes what they changed.
 
+`Advance` reports `Relaid` for every frame that needs a full repaint, whether or not anything was laid out. `LastAdvanceMovedBoxes` tells them apart: it is false when the frame changed only colors, shadows, filters, opacity and the like, so geometry queries and resize and intersection observers have nothing new to report. It is true after a layout, a scroll, or a change of a transform or clip path, and when in doubt.
+
 ## Custom properties
 
 - **Transitions** (CSS Transitions 1 §2.1, Properties and Values API 1 §5.2). A custom property listed in `transition-property` (or covered by `all`, when registered) transitions when its computed value changes. A registered property interpolates when both values match the same component of its syntax (`<length>`, `<number>`, `<integer>`, `<percentage>`, `<length-percentage>`, `<angle>`, `<time>`, `<resolution>`, `<color>`, `<transform-function>`, `<transform-list>`, and lists of them with the same item count). Every other pair, and every unregistered property, changes discretely: the end value shows from 50% of the transition, and only with `transition-behavior: allow-discrete`. Unset reads as the empty string.
