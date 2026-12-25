@@ -85,8 +85,6 @@ public sealed partial class LayoutQueries
         {
             live.Flush();
         }
-
-        _hits.EnsureBuilt();
     }
 
     private double ViewportWidth => _html?.Options.ViewportWidth ?? _live!.ViewportWidth;
@@ -983,7 +981,6 @@ public sealed partial class LayoutQueries
             return default;
         }
 
-        _hits.EnsureBuilt();
         if (!_hits.IsScrollContainer(f.Index))
         {
             return default;

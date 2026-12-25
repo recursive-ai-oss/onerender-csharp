@@ -128,7 +128,7 @@ public sealed partial class HtmlPage
         List<int>? stale = null;
         if (comparePseudo)
         {
-            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
+            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, changed, ref stale);
         }
         else if (containerPass && _containerRulesReachGenerated)
         {

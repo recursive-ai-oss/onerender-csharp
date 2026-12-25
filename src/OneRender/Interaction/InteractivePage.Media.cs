@@ -197,7 +197,7 @@ public sealed partial class InteractivePage
 
             if (!DisableInPlaceRestyle && _page.TryChangeEnvironment(options, source, _motionNow, cancellationToken))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {

@@ -61,7 +61,7 @@ public sealed partial class InteractivePage
             _viewStale = false;
             if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
                 continue;
             }
 

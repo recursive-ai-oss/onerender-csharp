@@ -524,6 +524,14 @@ internal sealed partial class AnimationController
             }
         }
 
+        // Mostly nothing differs but what a running transition shows: then only those properties have anything to decide, and the others are
+        // not compared one by one.
+        bool onlyRunning = DiffersOnlyInTransitions(table, e, in before, in after);
+        if (onlyRunning && e.Transitions.Count == 0)
+        {
+            return;
+        }
+
         for (int p = 0; p < Properties.Count; p++)
         {
             if (_propStamp[p] != _propStampValue)
@@ -532,7 +540,7 @@ internal sealed partial class AnimationController
             }
 
             var id = (PropertyId)p;
-            if (_onlyDisplay && id != PropertyId.Display)
+            if ((_onlyDisplay && id != PropertyId.Display) || (onlyRunning && !IsTransitioning(e, id)))
             {
                 continue;
             }
@@ -587,6 +595,38 @@ internal sealed partial class AnimationController
 
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
         }
+    }
+
+    private static bool DiffersOnlyInTransitions(StyleTable table, ElementEffects e, in ComputedValues before, in ComputedValues after)
+    {
+        if (e.Transitions.Count == 0)
+        {
+            return ComputedValues.ValueEquals(in before, in after);
+        }
+
+        ComputedValues rest = before;
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (t.CustomName is null)
+            {
+                table.CopyProperty(t.Property, ref rest, in after);
+            }
+        }
+
+        return ComputedValues.ValueEquals(in rest, in after);
+    }
+
+    private static bool IsTransitioning(ElementEffects e, PropertyId id)
+    {
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (t.CustomName is null && t.Property == id)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void SpecifiedWidth(ref ComputedValues v, PropertyId id)
