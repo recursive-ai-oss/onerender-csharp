@@ -457,7 +457,9 @@ public sealed partial class Painter
             EnsureCapacity(n * 3);
         }
 
-        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
+        _noPatch = options.Tags || Observer is not null;
+        _hasWhole = false;
+        _hasSticky = false;
         _painted.Clear();
         _frameMet = false;
         _journalPending = false;
@@ -491,6 +493,8 @@ public sealed partial class Painter
             Array.Fill(_scrollEntryOf, -1, 0, n);
             Array.Fill(_stickyEntryOf, -1, 0, n);
             _noPatch = _prepassNoPatch;
+            _hasWhole = _prepassWhole;
+            _hasSticky = _prepassSticky;
             _elAny = _prepassElAny;
             _elLine = _prepassElLine;
         }
@@ -555,6 +559,8 @@ public sealed partial class Painter
         _prepassVersion = _tree.Version;
         _prepassCount = n;
         _prepassNoPatch = _noPatch;
+        _prepassWhole = _hasWhole;
+        _prepassSticky = _hasSticky;
         _prepassElAny = _elAny;
         _prepassElLine = _elLine;
         _prepassTags = options.Tags;
@@ -729,7 +735,8 @@ public sealed partial class Painter
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
         if (kind == FragmentKind.Column)
         {
-            _noPatch = true;
+            _hasWhole = true;
+            _jflags[i] |= JWhole;
         }
 
         if (kind != FragmentKind.Box)
@@ -741,9 +748,7 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref b.Values;
         if (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible)
         {
-            // text-overflow is decided per line while painting, so the incremental paint paths stay out of it.
             _elAny = true;
-            _noPatch = true;
         }
 
         _jflags[i] = JournalFlagsOf(b, in v);

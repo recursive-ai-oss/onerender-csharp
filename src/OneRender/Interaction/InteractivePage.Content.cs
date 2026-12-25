@@ -793,6 +793,7 @@ public sealed partial class InteractivePage
         {
             _generation++;
             _imagesArrived = true;
+            _visualEvents++;
             if (!relaid)
             {
                 return outcome | InputOutcome.Relaid;
