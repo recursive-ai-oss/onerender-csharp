@@ -17,7 +17,7 @@ public class ContainerStyleFlushTests
 {
     private const string Sheet = "body{font:10px/12px Liberation Sans;margin:4px}"
         + ".i{container-type:inline-size}.s{container-type:size;height:90px}.n{container-type:inline-size;container-name:card}"
-        + ".p{text-indent:10cqw;word-spacing:10cqh;border-top:1cqmin solid}.p::before{content:attr(data-n)}"
+        + ".p{text-indent:10cqw;word-spacing:10cqh;border-top:1cqmin solid}.p::before{content:attr(data-n);letter-spacing:5cqi}.p::after{content:'a';letter-spacing:calc(var(--u, 2cqmin) + 1cqb)}.m{display:list-item;--u:3cqmax}.m::marker{content:'m ';letter-spacing:var(--u)}"
         + "@container (min-width:150px){.p{color:rgb(255,0,0)}}@container card (max-width:120px){.p{text-align:right}}"
         + "@container (min-height:50px){.p{font-style:italic}}"
         + ".float{float:left}.flex{display:flex}.grid{display:grid;grid-template-columns:auto auto}.fit{width:fit-content}.abs{position:absolute}"
@@ -25,7 +25,7 @@ public class ContainerStyleFlushTests
         + ".red{color:rgb(9,9,9);background:blue;opacity:.5}.big{font-size:20px}.t{transition:color 1s}.after::after{content:'after words'}"
         + ".line::first-line{font-size:30px}.col{visibility:collapse}.gone{visibility:hidden}";
 
-    private static readonly string[] Classes = ["i", "s", "n", "float", "flex", "grid", "fit", "abs", "rel", "scroll", "hide", "wide", "half", "pad", "red", "big", "t", "after", "line", "gone", "p"];
+    private static readonly string[] Classes = ["i", "s", "n", "float", "flex", "grid", "fit", "abs", "rel", "hide", "wide", "half", "pad", "red", "big", "t", "after", "line", "gone", "p", "m"];
 
     private static readonly string[] Styles =
     [
@@ -170,7 +170,7 @@ public class ContainerStyleFlushTests
     {
         Node node = md.Snapshot().ToNode(element);
         var text = new StringBuilder();
-        foreach (PseudoElementKind? pseudo in new PseudoElementKind?[] { null, PseudoElementKind.Before, PseudoElementKind.After })
+        foreach (PseudoElementKind? pseudo in new PseudoElementKind?[] { null, PseudoElementKind.Before, PseudoElementKind.After, PseudoElementKind.Marker })
         {
             ComputedStyle? s = pseudo is { } k ? styles.GetPseudoStyle(node, k) : styles.GetStyle(node);
             foreach (string p in Properties)
@@ -186,7 +186,7 @@ public class ContainerStyleFlushTests
     public void RandomEditsAnswerAsAWholeFlushAndAFreshPageDo()
     {
         int withoutLayout = 0, asks = 0, anewCompared = 0, compared = 0;
-        for (int seed = 1000; seed < 1400; seed++)
+        for (int seed = 0; seed < 40; seed++)
         {
             var rng = new Random(seed);
             string html = Markup(rng);

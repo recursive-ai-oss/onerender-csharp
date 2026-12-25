@@ -62,6 +62,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
 - Container queries and container units are evaluated again while an animation or a transition changes the size of a query container.
 - A frame inserted into a page that had none takes pointer input before the page is painted again.
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
