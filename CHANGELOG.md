@@ -63,6 +63,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `opacity`, `filter`, `mask` and `clip-path` of an outermost inline `<svg>` are applied once, and a masked `<svg>` is masked in PDF too.
 - A transform on an outermost inline `<svg>` (style attribute or `transform` attribute) is applied once, not once to the box and again to the drawing.
 - `vector-effect: non-scaling-stroke` now keeps the stroke width inside nested `<svg>` viewports and in `use` instances, with gradient strokes, clips and masks in place, and follows CSS `zoom`.
 - `<use>` now draws an element of an external SVG file named with `xlink:href`, and a file that arrives after the page was built shows up at `ImageAvailable()`.

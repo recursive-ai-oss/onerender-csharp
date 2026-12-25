@@ -242,7 +242,20 @@ internal sealed partial class PageEmitter
             ClipShadow(in item, b);
         }
 
-        _b.DrawImage(image, b.X, b.Y + b.Height, b.Width, -b.Height);
+        if (UnderSoftMask())
+        {
+            // ISO 32000-2 11.6.5.3: an image with a soft mask of its own, as these have, replaces the one in the graphics state. As a
+            // group it is masked whole.
+            PdfFormContentBuilder group = _s.Writer.BeginForm(new PdfRectangle(b.X, b.Y, b.Right, b.Bottom));
+            group.SetTransparencyGroup(true);
+            group.DrawImage(image, b.X, b.Y + b.Height, b.Width, -b.Height);
+            _b.DrawForm(group.Commit());
+        }
+        else
+        {
+            _b.DrawImage(image, b.X, b.Y + b.Height, b.Width, -b.Height);
+        }
+
         if (shadow)
         {
             _b.Restore();
@@ -250,6 +263,19 @@ internal sealed partial class PageEmitter
 
         EndAlpha(saved);
         return true;
+    }
+
+    private bool UnderSoftMask()
+    {
+        for (int i = 0; i < _sp; i++)
+        {
+            if (_scopes[i].Closer == Closer.MaskRestore)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // The work of making a picture: its pixels, and for a filtered or masked scope the effect itself, which the rasterizer pays for as
