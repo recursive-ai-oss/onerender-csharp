@@ -583,7 +583,7 @@ public sealed partial class HtmlFrontEnd
             LengthKind.Percent => lh.Value / 100 * fs,
             _ => 1.2 * fs,
         };
-        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line);
+        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line, z);
     }
 
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.

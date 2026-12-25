@@ -14,7 +14,8 @@ namespace OneRender.Image;
 /// as it was written. The SVG renderer draws strokes in user space only, so the document is rewritten before it is drawn: where the shape's
 /// transform to the viewport only scales evenly (and rotates), its stroke width and dashes are divided by that scale; where it stretches
 /// unevenly the shape is redrawn as a path already carried into the viewport and put under the inverse transform, which keeps the stroke
-/// round and as wide as written.
+/// round and as wide as written. Every viewport on the way (the root's and nested <c>svg</c> elements') is part of the shape's transform, and a
+/// <c>use</c> of such a shape is written out as the instance it stands for.
 /// </summary>
 internal static class SvgNonScalingStroke
 {
@@ -43,13 +44,20 @@ internal static class SvgNonScalingStroke
             }
 
             XElement? root = doc.Root;
-            if (root is null || root.Name.LocalName != "svg" || !TryViewport(root, out Matrix v))
+            if (root is null || root.Name.LocalName != "svg" || !TryNumber((string?)root.Attribute("width"), out double w) || !TryNumber((string?)root.Attribute("height"), out double h)
+                || !(w > 0) || !(h > 0) || !TryViewport(root, 0, 0, w, h, out Matrix v, out Size size))
             {
                 return markup;
             }
 
+            // CSS zoom scales the whole drawing, stroke widths included, so the pixels the walk measures in are the unzoomed ones.
+            if (TryNumber((string?)root.Attribute("data-or-zoom"), out double zoom) && zoom > 0)
+            {
+                v = new Matrix(1 / zoom, 0, 0, 1 / zoom, 0, 0).Times(v);
+            }
+
             bool changed = false;
-            Walk(root, v, ref changed);
+            new Rewriting(root).Walk(v, size, ref changed);
             return changed ? root.ToString(SaveOptions.DisableFormatting) : markup;
         }
         catch (Exception ex) when (ex is XmlException or InvalidOperationException or ArgumentException or FormatException)
@@ -118,16 +126,55 @@ internal static class SvgNonScalingStroke
         return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
     }
 
-    // The map from the root's user space (the viewBox) to the drawn size, as SVG 2 section 8.2 sets it from viewBox and preserveAspectRatio.
-    private static bool TryViewport(XElement root, out Matrix v)
+    // The size percentages of an element resolve against (SVG 2 section 8.9).
+    private readonly record struct Size(double Width, double Height)
     {
-        v = Matrix.Identity;
-        if (!TryNumber((string?)root.Attribute("width"), out double w) || !TryNumber((string?)root.Attribute("height"), out double h) || !(w > 0) || !(h > 0))
+        public double Diagonal => Math.Sqrt(((Width * Width) + (Height * Height)) / 2);
+    }
+
+    // A length in user units: a number, an absolute CSS unit or a percentage of the given extent. Font-relative units were lowered when the
+    // markup was written.
+    private static bool TryLength(string? s, double percentOf, out double value)
+    {
+        value = 0;
+        if (s is null)
         {
             return false;
         }
 
-        string? vb = (string?)root.Attribute("viewBox");
+        ReadOnlySpan<char> t = s.AsSpan().Trim();
+        double factor = 1;
+        if (t.EndsWith("%", StringComparison.Ordinal))
+        {
+            factor = percentOf / 100;
+            t = t[..^1];
+        }
+        else if (t.Length > 2)
+        {
+            double unit = t[^2..] switch { "px" => 1, "pt" => 96.0 / 72, "pc" => 16, "in" => 96, "cm" => 96 / 2.54, "mm" => 96 / 25.4, _ => 0 };
+            if (unit != 0)
+            {
+                factor = unit;
+                t = t[..^2];
+            }
+        }
+
+        if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
+        {
+            return false;
+        }
+
+        value *= factor;
+        return true;
+    }
+
+    // The map from the user space inside an svg element to that outside it, as SVG 2 section 8.2 sets it from the element's rectangle, viewBox
+    // and preserveAspectRatio, and the size percentages inside it resolve against. False when nothing inside is rendered.
+    private static bool TryViewport(XElement svg, double x, double y, double w, double h, out Matrix v, out Size size)
+    {
+        v = new Matrix(1, 0, 0, 1, x, y);
+        size = new Size(w, h);
+        string? vb = (string?)svg.Attribute("viewBox");
         if (vb is null)
         {
             return true;
@@ -139,7 +186,8 @@ internal static class SvgNonScalingStroke
             return false;
         }
 
-        string[] par = ((string?)root.Attribute("preserveAspectRatio") ?? "xMidYMid meet").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        size = new Size(vw, vh);
+        string[] par = ((string?)svg.Attribute("preserveAspectRatio") ?? "xMidYMid meet").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string align = par.Length > 0 ? par[0] : "xMidYMid";
         if (align == "defer" && par.Length > 1)
         {
@@ -150,14 +198,14 @@ internal static class SvgNonScalingStroke
         double sx = w / vw, sy = h / vh;
         if (align == "none")
         {
-            v = new Matrix(sx, 0, 0, sy, -minX * sx, -minY * sy);
+            v = new Matrix(sx, 0, 0, sy, x - (minX * sx), y - (minY * sy));
             return true;
         }
 
         double s = slice ? Math.Max(sx, sy) : Math.Min(sx, sy);
         double tx = align.Contains("xMid", StringComparison.Ordinal) ? (w - (vw * s)) / 2 : align.Contains("xMax", StringComparison.Ordinal) ? w - (vw * s) : 0;
         double ty = align.Contains("YMid", StringComparison.Ordinal) ? (h - (vh * s)) / 2 : align.Contains("YMax", StringComparison.Ordinal) ? h - (vh * s) : 0;
-        v = new Matrix(s, 0, 0, s, tx - (minX * s), ty - (minY * s));
+        v = new Matrix(s, 0, 0, s, x + tx - (minX * s), y + ty - (minY * s));
         return true;
     }
 
@@ -246,73 +294,370 @@ internal static class SvgNonScalingStroke
     private static bool IsShape(string name) => name is "path" or "line" or "polyline" or "polygon" or "rect" or "circle" or "ellipse";
 
     // Content that is not drawn where it is written: it is drawn through use, pattern, marker, clip-path and mask, in spaces of their own.
-    private static bool IsDefinition(string name) => name is "defs" or "symbol" or "pattern" or "marker" or "clipPath" or "mask" or "style" or "script" or "title" or "desc" or "metadata" or "linearGradient" or "radialGradient" or "filter" or "text" or "foreignObject" or "image" or "use";
+    private static bool IsDefinition(string name) => name is "defs" or "symbol" or "pattern" or "marker" or "clipPath" or "mask" or "style" or "script" or "title" or "desc" or "metadata" or "linearGradient" or "radialGradient" or "filter" or "text" or "foreignObject" or "image";
 
-    private static void Push(Stack<(XElement, Matrix)> pending, XElement parent, Matrix toViewport)
+    // One document being rewritten. What it adds (use instances, gradients moved with a redrawn shape) is bounded for the whole document.
+    private sealed class Rewriting(XElement root)
     {
-        foreach (XElement child in parent.Elements().Reverse().ToList())
-        {
-            pending.Push((child, toViewport));
-        }
-    }
+        private const int MaxAddedElements = 1 << 13;
+        private const int MaxInstanceDepth = 128;
 
-    private static void Walk(XElement root, Matrix toViewport, ref bool changed)
-    {
+        private readonly Dictionary<(string Id, string Transform), string> _paints = [];
+        private Dictionary<string, XElement>? _ids;
+        private int _added;
+
         // A stack of its own, in document order: groups can nest as deep as the document.
-        var pending = new Stack<(XElement Element, Matrix ParentToViewport)>();
-        Push(pending, root, toViewport);
-        while (pending.Count > 0)
+        private readonly Stack<(XElement Element, Matrix ParentToRoot, Size Viewport)> _pending = new();
+
+        private void Push(XElement parent, Matrix toRoot, Size viewport)
         {
-            (XElement child, Matrix parentMatrix) = pending.Pop();
-            string name = child.Name.LocalName;
-            if (IsDefinition(name) || child.Name.NamespaceName is not (Svg or ""))
+            foreach (XElement child in parent.Elements().Reverse().ToList())
             {
-                continue;
+                _pending.Push((child, toRoot, viewport));
             }
+        }
 
-            if (!TryTransform((string?)child.Attribute("transform"), out Matrix own))
+        public void Walk(Matrix toRoot, Size size, ref bool changed)
+        {
+            Push(root, toRoot, size);
+            while (_pending.Count > 0)
             {
-                continue;
-            }
+                (XElement child, Matrix parentMatrix, Size viewport) = _pending.Pop();
+                string name = child.Name.LocalName;
+                if (IsDefinition(name) || child.Name.NamespaceName is not (Svg or "") || !TryTransform((string?)child.Attribute("transform"), out Matrix own))
+                {
+                    continue;
+                }
 
-            if (name == "svg")
-            {
-                // A nested svg is a viewport of its own; strokes inside it are left as they are.
-                continue;
+                Matrix m = parentMatrix.Times(own);
+                if (name == "svg")
+                {
+                    // A viewport of its own (SVG 2 section 8.2): its rectangle and viewBox are one more transform.
+                    double Extent(string attr, double of, double fallback) => TryLength((string?)child.Attribute(attr), of, out double v) ? v : fallback;
+                    double w = Extent("width", viewport.Width, viewport.Width), h = Extent("height", viewport.Height, viewport.Height);
+                    if (w > 0 && h > 0 && TryViewport(child, Extent("x", viewport.Width, 0), Extent("y", viewport.Height, 0), w, h, out Matrix inner, out Size innerSize))
+                    {
+                        Push(child, m.Times(inner), innerSize);
+                    }
+                }
+                else if (name == "use")
+                {
+                    if (Instantiate(child, viewport) is { } instance && TryTransform((string?)instance.Attribute("transform"), out Matrix placed))
+                    {
+                        Push(instance, parentMatrix.Times(placed), viewport);
+                    }
+                }
+                else if (!IsShape(name))
+                {
+                    Push(child, m, viewport);
+                }
+                else if (Property(child, "vector-effect", inherited: false) == "non-scaling-stroke")
+                {
+                    changed |= Keep(child, name, parentMatrix, m, viewport);
+                }
             }
+        }
 
-            Matrix m = parentMatrix.Times(own);
-            if (!IsShape(name))
-            {
-                Push(pending, child, m);
-                continue;
-            }
-
-            if (Property(child, "vector-effect", inherited: false) != "non-scaling-stroke")
-            {
-                continue;
-            }
-
+        private bool Keep(XElement shape, string name, Matrix parentMatrix, Matrix m, Size viewport)
+        {
             if (m.IsSimilarity(out double scale))
             {
-                ScaleStroke(child, 1 / scale);
-                changed = true;
+                ScaleStroke(shape, 1 / scale, viewport);
+                return true;
             }
-            else if (HasUserSpacePaint(child) || !parentMatrix.TryInvert(out Matrix back) || !TryRedraw(child, name, own, parentMatrix, back))
+
+            if (TryRedraw(shape, name, parentMatrix, m, viewport))
             {
-                // A stretch that cannot be carried into the viewport (a clip or a paint in user space, a shape with units): the stroke gets
-                // the mean scale, which is right for a line along either axis of an even-handed stretch and close for the rest.
-                double det = Math.Abs(m.Determinant);
-                if (det > 1e-12)
+                return true;
+            }
+
+            // A stretch that cannot be carried into the viewport (a pattern paint, a shape that is not understood): the stroke gets the
+            // mean scale, which is right for a line along either axis of an even-handed stretch and close for the rest.
+            double det = Math.Abs(m.Determinant);
+            if (!(det > 1e-12))
+            {
+                return false;
+            }
+
+            ScaleStroke(shape, 1 / Math.Sqrt(det), viewport);
+            return true;
+        }
+
+        private Dictionary<string, XElement> Ids()
+        {
+            if (_ids is null)
+            {
+                _ids = new(StringComparer.Ordinal);
+                foreach (XElement e in root.DescendantsAndSelf())
                 {
-                    ScaleStroke(child, 1 / Math.Sqrt(det));
-                    changed = true;
+                    if ((string?)e.Attribute("id") is { } id)
+                    {
+                        _ids.TryAdd(id, e);
+                    }
                 }
+            }
+
+            return _ids;
+        }
+
+        private XElement? Referenced(XElement e)
+        {
+            string? href = e.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value.Trim();
+            return href is { Length: > 1 } && href[0] == '#' && Ids().TryGetValue(href[1..], out XElement? target) ? target : null;
+        }
+
+        // SVG 2 section 5.6: a use of something that holds a non-scaling stroke is replaced by a group holding a copy, since the copy's stroke
+        // depends on where this use puts it. Null when the use can stay as it is.
+        private XElement? Instantiate(XElement use, Size viewport)
+        {
+            if (Referenced(use) is not { } target || use.AncestorsAndSelf().Contains(target) || use.Ancestors().Take(MaxInstanceDepth).Count() == MaxInstanceDepth)
+            {
+                return null;
+            }
+
+            int count = 0;
+            bool marked = false;
+            foreach (XElement e in target.DescendantsAndSelf())
+            {
+                marked |= e.Name.LocalName == "use" || Property(e, "vector-effect", inherited: false) == "non-scaling-stroke";
+                if (++count > MaxAddedElements - _added)
+                {
+                    return null;
+                }
+            }
+
+            if (!marked)
+            {
+                return null;
+            }
+
+            _added += count;
+            var copy = new XElement(target);
+            foreach (XElement e in copy.DescendantsAndSelf())
+            {
+                e.Attribute("id")?.Remove();
+            }
+
+            if (copy.Name.LocalName is "symbol" or "svg")
+            {
+                copy.Name = copy.Name.Namespace + "svg";
+                foreach (string side in (string[])["width", "height"])
+                {
+                    if ((string?)use.Attribute(side) is { } given)
+                    {
+                        copy.SetAttributeValue(side, given);
+                    }
+                }
+            }
+
+            var group = new XElement(use.Name.Namespace + "g");
+            foreach (XAttribute a in use.Attributes())
+            {
+                if (a.Name.LocalName is not ("href" or "x" or "y" or "width" or "height" or "transform"))
+                {
+                    group.Add(new XAttribute(a));
+                }
+            }
+
+            double x = TryLength((string?)use.Attribute("x"), viewport.Width, out double ux) ? ux : 0;
+            double y = TryLength((string?)use.Attribute("y"), viewport.Height, out double uy) ? uy : 0;
+            group.SetAttributeValue("transform", string.Create(CultureInfo.InvariantCulture, $"{(string?)use.Attribute("transform")} translate({Fmt(x)} {Fmt(y)})").Trim());
+            group.Add(copy);
+            use.ReplaceWith(group);
+            return group;
+        }
+
+        // The shape becomes a path in the root's pixels under the inverse of its transform, so that the stroke is even there. A clip, mask or
+        // filter stays in the shape's own user space on a group around it; a gradient is moved along with the shape.
+        private bool TryRedraw(XElement shape, string name, Matrix parentMatrix, Matrix m, Size viewport)
+        {
+            if (!parentMatrix.TryInvert(out Matrix fromParent) || !m.TryInvert(out Matrix fromShape) || !TryOutline(shape, name, viewport, out List<Segment> outline) || outline.Count == 0)
+            {
+                return false;
+            }
+
+            Span<string?> paints = [null, null];
+            for (int i = 0; i < 2; i++)
+            {
+                string property = i == 0 ? "fill" : "stroke";
+                if (Property(shape, property) is { } value && value.Contains("url(", StringComparison.Ordinal) && !TryMovePaint(value, m, outline, viewport, out paints[i]))
+                {
+                    return false;
+                }
+            }
+
+            var d = new StringBuilder();
+            foreach (Segment s in outline)
+            {
+                d.Append(s.Command);
+                for (int i = 0; i < s.Points.Length; i += 2)
+                {
+                    (double x, double y) = m.Apply(s.Points[i], s.Points[i + 1]);
+                    d.Append(' ').Append(Fmt(x)).Append(' ').Append(Fmt(y));
+                }
+            }
+
+            // The width in percent is of the viewport the shape stands in, and is then in the root's pixels like any other.
+            if (((string[])["stroke-width", "stroke-dasharray", "stroke-dashoffset"]).Any(p => Property(shape, p)?.Contains('%') == true))
+            {
+                ScaleStroke(shape, 1, viewport);
+            }
+
+            var path = new XElement(XName.Get("path", shape.Name.NamespaceName));
+            foreach (XAttribute a in shape.Attributes())
+            {
+                if (Array.IndexOf(Geometry, a.Name.LocalName) < 0)
+                {
+                    path.Add(new XAttribute(a));
+                }
+            }
+
+            path.SetAttributeValue("d", d.ToString());
+            if (paints[0] is { } fill)
+            {
+                SetProperty(path, "fill", fill);
+            }
+
+            if (paints[1] is { } stroke)
+            {
+                SetProperty(path, "stroke", stroke);
+            }
+
+            var inverse = new XElement(XName.Get("g", shape.Name.NamespaceName), path);
+            var outer = new XElement(inverse.Name);
+            foreach (string effect in (string[])["clip-path", "mask", "filter"])
+            {
+                if (Property(shape, effect, inherited: false) is { } v && v != "none")
+                {
+                    RemoveProperty(path, effect);
+                    SetProperty(outer, effect, v);
+                }
+            }
+
+            // The group around the path undoes the transforms above it: the parent's, or the shape's own too where a group of its user
+            // space holds the effects.
+            if (outer.HasAttributes)
+            {
+                inverse.SetAttributeValue("transform", fromShape.ToAttribute());
+                outer.SetAttributeValue("transform", (string?)shape.Attribute("transform"));
+                outer.Add(inverse);
             }
             else
             {
-                changed = true;
+                inverse.SetAttributeValue("transform", fromParent.ToAttribute());
+                outer = inverse;
             }
+
+            shape.ReplaceWith(outer);
+            return true;
+        }
+
+        // A paint server reads coordinates in the user space of what it paints, which is now the root's pixels: a gradient is copied with the
+        // shape's transform in front of its own. A box gradient under a plain stretch needs nothing, its box stretches with it.
+        private bool TryMovePaint(string value, Matrix m, List<Segment> outline, Size viewport, out string? moved)
+        {
+            moved = null;
+            int open = value.IndexOf("url(", StringComparison.Ordinal) + 4, close = value.IndexOf(')', open);
+            if (close < 0)
+            {
+                return true;
+            }
+
+            string id = value[open..close].Trim().Trim('"', '\'').TrimStart('#');
+            if (!Ids().TryGetValue(id, out XElement? server))
+            {
+                return true;
+            }
+
+            if (server.Name.LocalName is not ("linearGradient" or "radialGradient"))
+            {
+                return false;
+            }
+
+            // SVG 2 section 14.2: what a gradient does not say itself it takes from the one its href names.
+            var chain = new List<XElement> { server };
+            while (chain.Count < 8 && Referenced(chain[^1]) is { } next && !chain.Contains(next))
+            {
+                chain.Add(next);
+            }
+
+            string? Own(string attr) => chain.Select(e => (string?)e.Attribute(attr)).FirstOrDefault(v => v is not null);
+            bool box = Own("gradientUnits") != "userSpaceOnUse";
+            if (box && m.B == 0 && m.C == 0 && m.A > 0 && m.D > 0)
+            {
+                return true;
+            }
+
+            if (!TryTransform(Own("gradientTransform"), out Matrix transform))
+            {
+                return false;
+            }
+
+            if (box)
+            {
+                // The box of the points and control points, which is the shape's box unless a curve bulges short of its control points.
+                double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+                foreach (Segment s in outline)
+                {
+                    for (int i = 0; i < s.Points.Length; i += 2)
+                    {
+                        left = Math.Min(left, s.Points[i]);
+                        right = Math.Max(right, s.Points[i]);
+                        top = Math.Min(top, s.Points[i + 1]);
+                        bottom = Math.Max(bottom, s.Points[i + 1]);
+                    }
+                }
+
+                transform = new Matrix(right - left, 0, 0, bottom - top, left, top).Times(transform);
+            }
+
+            string matrix = m.Times(transform).ToAttribute();
+            if (!_paints.TryGetValue((id, matrix), out string? copyId))
+            {
+                int count = server.DescendantsAndSelf().Count();
+                if (count > MaxAddedElements - _added)
+                {
+                    return false;
+                }
+
+                _added += count;
+                var copy = new XElement(server);
+                copyId = "or-stroke-paint-" + _paints.Count.ToString(CultureInfo.InvariantCulture);
+                copy.SetAttributeValue("id", copyId);
+                copy.SetAttributeValue("gradientUnits", "userSpaceOnUse");
+                copy.SetAttributeValue("gradientTransform", matrix);
+                Size of = box ? new Size(1, 1) : viewport;
+                void Set(string attr, double percentOf, string fallback)
+                {
+                    if (TryLength(Own(attr) ?? fallback, percentOf, out double v))
+                    {
+                        copy.SetAttributeValue(attr, Fmt(v));
+                    }
+                }
+
+                if (server.Name.LocalName == "linearGradient")
+                {
+                    Set("x1", of.Width, "0");
+                    Set("y1", of.Height, "0");
+                    Set("x2", of.Width, "100%");
+                    Set("y2", of.Height, "0");
+                }
+                else
+                {
+                    Set("cx", of.Width, "50%");
+                    Set("cy", of.Height, "50%");
+                    Set("r", of.Diagonal, "50%");
+                    Set("fx", of.Width, Own("cx") ?? "50%");
+                    Set("fy", of.Height, Own("cy") ?? "50%");
+                    Set("fr", of.Diagonal, "0");
+                }
+
+                server.AddAfterSelf(copy);
+                _paints[(id, matrix)] = copyId;
+            }
+
+            moved = "url(#" + copyId + ")" + value[(close + 1)..];
+            return true;
         }
     }
 
@@ -389,10 +734,10 @@ internal static class SvgNonScalingStroke
     }
 
     // Stroke width, dash lengths and dash offset follow the factor (user units per drawn pixel).
-    private static void ScaleStroke(XElement e, double factor)
+    private static void ScaleStroke(XElement e, double factor, Size viewport)
     {
         double width = 1;
-        if (Property(e, "stroke-width") is { } w && TryNumber(w, out double parsed))
+        if (Property(e, "stroke-width") is { } w && TryLength(w, viewport.Diagonal, out double parsed))
         {
             width = parsed;
         }
@@ -403,7 +748,7 @@ internal static class SvgNonScalingStroke
             var parts = new List<string>();
             foreach (string d in dashes.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries))
             {
-                if (!TryNumber(d, out double dv))
+                if (!TryLength(d, viewport.Diagonal, out double dv))
                 {
                     return;
                 }
@@ -414,70 +759,42 @@ internal static class SvgNonScalingStroke
             SetProperty(e, "stroke-dasharray", string.Join(' ', parts));
         }
 
-        if (Property(e, "stroke-dashoffset") is { } off && TryNumber(off, out double ov))
+        if (Property(e, "stroke-dashoffset") is { } off && TryLength(off, viewport.Diagonal, out double ov))
         {
             SetProperty(e, "stroke-dashoffset", Fmt(ov * factor));
         }
     }
 
-    // A clip, mask, filter or a paint server in user space would not follow the shape into the viewport.
-    private static bool HasUserSpacePaint(XElement e)
+    private static void RemoveProperty(XElement e, string name)
     {
-        foreach (string p in new[] { "clip-path", "mask", "filter", "fill", "stroke" })
+        e.Attribute(name)?.Remove();
+        if ((string?)e.Attribute("style") is { } style && StyleValue(e, name) is not null)
         {
-            if (Property(e, p, inherited: p is "fill" or "stroke") is { } v && v.Contains("url(", StringComparison.Ordinal))
+            var sb = new StringBuilder();
+            foreach (string decl in style.Split(';'))
             {
-                return true;
+                int colon = decl.IndexOf(':');
+                if (decl.Trim().Length > 0 && !(colon > 0 && decl[..colon].Trim().Equals(name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    sb.Append(decl.Trim()).Append(';');
+                }
             }
+
+            e.SetAttributeValue("style", sb.ToString());
         }
-
-        return false;
-    }
-
-    // ------------------------------------------------------------------ redrawing a shape in the viewport
-
-    private static bool TryRedraw(XElement shape, string name, Matrix own, Matrix toViewport, Matrix back)
-    {
-        if (!TryOutline(shape, name, out List<Segment> outline))
-        {
-            return false;
-        }
-
-        var d = new StringBuilder();
-        foreach (Segment s in outline)
-        {
-            d.Append(s.Command);
-            for (int i = 0; i < s.Points.Length; i += 2)
-            {
-                (double x, double y) = own.Apply(s.Points[i], s.Points[i + 1]);
-                (x, y) = toViewport.Apply(x, y);
-                d.Append(' ').Append(Fmt(x)).Append(' ').Append(Fmt(y));
-            }
-        }
-
-        var path = new XElement(XName.Get("path", shape.Name.NamespaceName));
-        foreach (XAttribute a in shape.Attributes())
-        {
-            if (Array.IndexOf(Geometry, a.Name.LocalName) < 0)
-            {
-                path.Add(new XAttribute(a));
-            }
-        }
-
-        path.SetAttributeValue("d", d.ToString());
-        var wrap = new XElement(XName.Get("g", shape.Name.NamespaceName), new XAttribute("transform", back.ToAttribute()));
-        wrap.Add(path);
-        shape.ReplaceWith(wrap);
-        return true;
     }
 
     private readonly record struct Segment(char Command, double[] Points);
 
-    private static bool TryOutline(XElement e, string name, out List<Segment> outline)
+    private static bool TryOutline(XElement e, string name, Size viewport, out List<Segment> outline)
     {
         outline = [];
-        double N(string attr, double fallback = 0) => (string?)e.Attribute(attr) is { } s && TryNumber(s, out double v) ? v : fallback;
-        bool Has(string attr) => e.Attribute(attr) is not null;
+        double N(string attr, double fallback = 0)
+        {
+            double of = attr is "x" or "x1" or "x2" or "cx" or "rx" or "width" ? viewport.Width : attr == "r" ? viewport.Diagonal : viewport.Height;
+            return TryLength((string?)e.Attribute(attr), of, out double v) ? v : fallback;
+        }
+
         switch (name)
         {
             case "line":
@@ -514,7 +831,7 @@ internal static class SvgNonScalingStroke
             case "rect":
             {
                 double x = N("x"), y = N("y"), w = N("width"), h = N("height");
-                if (!(w > 0) || !(h > 0) || (Has("x") && !TryNumber((string?)e.Attribute("x"), out _)) || ((string?)e.Attribute("width")) is { } ws && ws.EndsWith('%'))
+                if (!(w > 0) || !(h > 0))
                 {
                     return false;
                 }
