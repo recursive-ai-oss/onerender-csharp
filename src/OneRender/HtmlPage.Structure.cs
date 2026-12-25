@@ -128,7 +128,8 @@ public sealed partial class HtmlPage
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
-        _recount = false;
+        _recount = _countAfterSheets;
+        _countAfterSheets = false;
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
