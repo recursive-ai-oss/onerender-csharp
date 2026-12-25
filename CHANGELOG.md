@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
 - Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
