@@ -159,6 +159,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 2,000,000 layout fragments (`docs/untrusted-input.md`).
+  - Documents whose headers were cut off in 1.13.0 now need more memory: the largest we measured took about 1.1 GB, where 1.13.0 took 0.35 GB and left the headers out. Documents whose headers were complete need the same as before.
+  - If the copies bring a document above 1,048,576 drawn items, `HtmlPdf` throws `PdfRenderException`, as in 1.12.1; 1.13.0 wrote the PDF without the later headers. A tagged PDF of 1,000 pages with a header of 600 elements is above it; the same PDF with `Tagged = false` is written in full.
 - A `position: fixed` image, inline SVG, canvas, video, iframe or object was not on every printed page; it is now repeated like other fixed boxes.
 - Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
 

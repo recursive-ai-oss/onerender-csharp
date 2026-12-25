@@ -285,14 +285,30 @@ public sealed class ScrollState
     }
 
     // After the styled tree was built again (a restyle that changes which nodes exist), node indices are new: the container positions
-    // move to the nodes made from the same source elements.
+    // move to the nodes made from the same source elements. A box made for no element of the document (a list in a picker popup) is named
+    // by the element it was made for and its place under it; it keeps its position only if this tree has it too, so a popup that is closed
+    // and opened again starts fresh.
     internal void Remap(StyledTree before, StyledTree after)
     {
+        List<(int Source, List<int> Path, double X, double Y)>? made = null;
         for (int i = 0; i < _gen.Length; i++)
         {
-            if (IsScrolled(before, i) && before.SourceIndexOf(i) is var source and >= 0 && IsAttached(before, i))
+            if (!IsScrolled(before, i) || !IsAttached(before, i))
+            {
+                continue;
+            }
+
+            if (before.SourceIndexOf(i) is var source and >= 0)
             {
                 (_parked ??= []).Add((source, _x[i], _y[i]));
+                continue;
+            }
+
+            var path = new List<int>();
+            int owner = OwnerOf(before, i, path);
+            if (owner >= 0)
+            {
+                (made ??= []).Add((owner, path, _x[i], _y[i]));
             }
         }
 
@@ -300,6 +316,63 @@ public sealed class ScrollState
         Array.Clear(_y);
         Array.Clear(_gen);
         Unpark(after);
+        if (made is null)
+        {
+            return;
+        }
+
+        foreach ((int source, List<int> path, double x, double y) in made)
+        {
+            int node = after.FindBySource(source) is { IsNull: false } owner ? owner.Index : -1;
+            for (int k = path.Count - 1; k >= 0 && node >= 0; k--)
+            {
+                node = MadeChild(after, node, path[k]);
+            }
+
+            if (node >= 0)
+            {
+                Give(after, node, x, y);
+            }
+        }
+    }
+
+    // The source of the nearest element of the document around a node, and the way down from it: at each step the place among the boxes made
+    // for no element, so that what a script adds beside them does not count.
+    private static int OwnerOf(StyledTree tree, int node, List<int>? path)
+    {
+        while (node >= 0 && tree.SourceIndexOf(node) < 0)
+        {
+            int parent = tree.ParentOf(node);
+            if (path is not null && parent >= 0)
+            {
+                int place = 0;
+                for (int c = tree.FirstChildOf(parent); c >= 0 && c != node; c = tree.NextSiblingOf(c))
+                {
+                    place += IsMade(tree, c) ? 1 : 0;
+                }
+
+                path.Add(place);
+            }
+
+            node = parent;
+        }
+
+        return node >= 0 ? tree.SourceIndexOf(node) : -1;
+    }
+
+    private static bool IsMade(StyledTree tree, int node) => tree.SourceIndexOf(node) < 0 && tree.KindOf(node) != (byte)StyledNodeKind.Text;
+
+    private static int MadeChild(StyledTree tree, int parent, int place)
+    {
+        for (int c = tree.FirstChildOf(parent); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            if (IsMade(tree, c) && place-- == 0)
+            {
+                return c;
+            }
+        }
+
+        return -1;
     }
 
     // Drops the positions of the elements in <paramref name="left"/>, by their source numbers in the tree. True when a box showed one.
@@ -313,7 +386,7 @@ public sealed class ScrollState
         bool shown = false;
         for (int i = 0; i < _gen.Length; i++)
         {
-            if (IsScrolled(tree, i) && left.Contains(tree.SourceIndexOf(i)))
+            if (IsScrolled(tree, i) && left.Contains(OwnerOf(tree, i, null)))
             {
                 _gen[i] = 0;
                 shown = true;
@@ -364,6 +437,26 @@ public sealed class ScrollState
         return i == 0;
     }
 
+    // Sets a position that was taken from another node; a node that has a position of its own keeps it.
+    private void Give(StyledTree tree, int node, double x, double y)
+    {
+        if (node >= _x.Length)
+        {
+            int size = Math.Max(node + 1, _x.Length * 2);
+            Array.Resize(ref _x, size);
+            Array.Resize(ref _y, size);
+            Array.Resize(ref _gen, size);
+        }
+
+        if (_gen[node] != tree.GenerationOf(node) + 1)
+        {
+            Version++;
+            _x[node] = x;
+            _y[node] = y;
+            _gen[node] = tree.GenerationOf(node) + 1;
+        }
+    }
+
     // Gives waiting positions to the elements that have a styled node again. A node that has a position of its own keeps it.
     internal void Unpark(StyledTree tree)
     {
@@ -384,21 +477,7 @@ public sealed class ScrollState
                 continue;
             }
 
-            if (node.Index >= _x.Length)
-            {
-                int size = Math.Max(node.Index + 1, _x.Length * 2);
-                Array.Resize(ref _x, size);
-                Array.Resize(ref _y, size);
-                Array.Resize(ref _gen, size);
-            }
-
-            if (_gen[node.Index] != tree.GenerationOf(node.Index) + 1)
-            {
-                Version++;
-                _x[node.Index] = x;
-                _y[node.Index] = y;
-                _gen[node.Index] = tree.GenerationOf(node.Index) + 1;
-            }
+            Give(tree, node.Index, x, y);
         }
 
         _parked.RemoveRange(kept, _parked.Count - kept);

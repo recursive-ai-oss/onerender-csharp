@@ -38,9 +38,9 @@ internal sealed class FormStateFeed
         internal readonly List<MutableNode> Left = [];
         internal volatile bool AnyLeft;
 
-        // The elements removals took out of their place since the page last looked, noted once the page has a scroll position to lose.
+        // The elements removals took out of their place since the page last looked, noted once the page has something that a removal ends: a scroll position or a frame.
         internal readonly List<MutableNode> Removed = [];
-        internal Layout.ScrollState? Scroll;
+        internal Func<bool>? NotesRemovals;
 
         /// <summary>Whether the page has form state changes waiting, without taking them.</summary>
         internal bool HasPending(MutableDocument doc, WorkingSnapshot snapshot) => feed.HasPending(this, doc, snapshot);
@@ -114,7 +114,7 @@ internal sealed class FormStateFeed
         {
             foreach (WeakReference<Subscription> w in _pages)
             {
-                if (w.TryGetTarget(out Subscription? s) && s.Scroll is { Used: true })
+                if (w.TryGetTarget(out Subscription? s) && s.NotesRemovals?.Invoke() == true)
                 {
                     s.Removed.Add(element);
                 }
