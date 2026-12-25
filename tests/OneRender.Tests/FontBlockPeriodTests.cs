@@ -50,6 +50,34 @@ public class FontBlockPeriodTests
         return (md, InteractivePage.Create(md, host.Options()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheLogOfLayoutChangesNamesTextWhenItIsPaintedAtLast(bool arrives)
+    {
+        var host = new Host();
+        (MutableDocument md, InteractivePage page) = Make(host, "<p id=a class=x>held</p><p id=b class=q>plain</p>");
+        InteractivePage.LayoutChangeLog log = page.TrackLayoutChanges();
+        List<MutableNode> moved = [], painted = [];
+        MutableNode held = md.GetElementById("a").FirstChild;
+
+        host.Here = arrives;
+        host.Blocking = false;
+        if (arrives)
+        {
+            page.FontArrived();
+        }
+        else
+        {
+            page.FontBlockEnded();
+        }
+
+        Assert.True(log.Read(moved, painted));
+        Assert.Contains(held, painted);
+        Assert.Contains(md.GetElementById("b"), painted);
+        page.Dispose();
+    }
+
     private sealed class Shown(InteractivePage page)
     {
         private readonly Painter _painter = new();

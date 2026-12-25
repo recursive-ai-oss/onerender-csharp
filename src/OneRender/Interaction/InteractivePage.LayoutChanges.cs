@@ -93,6 +93,7 @@ public sealed partial class InteractivePage
         private double[] _x = new double[64];
         private double[] _y = new double[64];
         private Text[] _text = new Text[64];
+        private int[] _held = new int[64];
         private int _pass;
         private long _seen;
         private int _flushes;
@@ -283,14 +284,21 @@ public sealed partial class InteractivePage
             ulong boxHash = Seed;
             Rect rect = default;
             below.Stuck |= !box.IsNull && v.Position == PositionKind.Sticky;
+            bool held = i < _held.Length && _held[i] == _pass;
             bool boxed = !box.IsNull && Measure(page, box, below.Stuck, ref boxHash, ref rect);
             bool opaque = below.Opaque && (box.IsNull || v.Opacity > 0);
-            bool visible = boxed && opaque && !below.Skipped && v.Visibility == VisibilityKind.Visible;
+            bool visible = boxed && !held && opaque && !below.Skipped && v.Visibility == VisibilityKind.Visible;
 
             ulong paint = 0;
             if (isText || !element)
             {
                 paint = Mix(Seed, (ulong)string.GetHashCode(st.TextOf(i)));
+            }
+
+            // Generated text belongs to an element that shows without it: its release must change what the element paints.
+            if (held)
+            {
+                paint = Mix(paint, 1UL);
             }
 
             if (!isText && Pictures(st, i, in v) is var pictures && pictures != 0)
@@ -440,6 +448,19 @@ public sealed partial class InteractivePage
                     }
 
                     Add(At(tree, i), ref text.Hash, ref text.Rect, ref any);
+                    GlyphRunId run = tree.GlyphRunOf(i);
+                    // Laid out but not painted: its web font is in the block period. Generated text has a box of its own under the
+                    // box of its node, so it is noted by node.
+                    if (run.Index >= 0 && tree.GetGlyphRun(run).Wait is { Blocked: true })
+                    {
+                        int node = f.Box.Node.Index;
+                        if (node >= _held.Length)
+                        {
+                            Array.Resize(ref _held, Math.Max(node + 1, _held.Length * 2));
+                        }
+
+                        _held[node] = _pass;
+                    }
                 }
 
                 Fragment next = f.FirstChild;
@@ -477,17 +498,13 @@ public sealed partial class InteractivePage
             bool any = false;
             for (Box box = principal; !box.IsNull; box = box.NextPiece)
             {
-                if (box.Kind == BoxKind.Text)
+                // Text boxes have text fragments only, and so may list markers.
+                if (box.Index < _text.Length && _text[box.Index].Pass == _pass)
                 {
-                    if (box.Index < _text.Length && _text[box.Index].Pass == _pass)
-                    {
-                        ref readonly Text text = ref _text[box.Index];
-                        hash = Mix(hash, text.Hash);
-                        union = any ? union.Union(text.Rect) : text.Rect;
-                        any = true;
-                    }
-
-                    continue;
+                    ref readonly Text text = ref _text[box.Index];
+                    hash = Mix(hash, text.Hash);
+                    union = any ? union.Union(text.Rect) : text.Rect;
+                    any = true;
                 }
 
                 for (Fragment f = tree.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
