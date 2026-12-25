@@ -58,6 +58,9 @@ public sealed partial class Painter
     private bool _prepassSticky;
     private int[] _wholeSeen = new int[64];
 
+    // Whether the tree of the record had gap rules: a layout may move, drop or bring back their lines without changing any fragment.
+    private bool _journalGaps;
+
     private int[] _rMark = new int[64];
     private int[] _rDone = new int[64];
     private int[] _rList = new int[64];
@@ -212,6 +215,7 @@ public sealed partial class Painter
         _journalVersion = fragments.Version;
         _journalCount = fragments.Count;
         _journalItems = retained.Current.Count;
+        _journalGaps = fragments.HasGapRules;
         // Only a full paint sets this: patches that replace a range leave the old payload behind, and the limit on it is what ends that.
         _journalPayload = retained.Current.PayloadSize;
         _journalOptions = options;
@@ -281,11 +285,11 @@ public sealed partial class Painter
         if (!_journalValid || !ReferenceEquals(_journalTree, fragments) || !ReferenceEquals(_journalRetained, retained) || Observer is not null
             || !SameOptions(in options) || (!mapped && fragments.Count != _journalCount) || fragments.Version != _journalVersion + (layoutRan ? 1 : 0)
             || (layoutRan && !mapped && (delta is null || !delta.Aligned))
-            || (layoutRan && (_hasSticky || (_hasWhole && delta!.ShiftCount > 0))))
+            || (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta!.ShiftCount > 0))))
         {
             LastPatchDecline = (_journalValid ? 0 : 1) + (ReferenceEquals(_journalTree, fragments) ? 0 : 2) + (SameOptions(in options) ? 0 : 4) + (!mapped && fragments.Count != _journalCount ? 8 : 0)
                 + (fragments.Version != _journalVersion + (layoutRan ? 1 : 0) ? 16 : 0) + (layoutRan && !mapped && (delta is null || !delta.Aligned) ? 32 : 0)
-                + (layoutRan && (_hasSticky || (_hasWhole && delta?.ShiftCount > 0)) ? 64 : 0);
+                + (layoutRan && (_hasSticky || _journalGaps || fragments.HasGapRules || (_hasWhole && delta?.ShiftCount > 0)) ? 64 : 0);
             return false;
         }
 

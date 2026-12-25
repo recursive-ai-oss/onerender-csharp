@@ -752,12 +752,6 @@ public sealed partial class Painter
         }
 
         _jflags[i] = JournalFlagsOf(b, in v);
-        if (_tree.HasGapRules && _tree.GapRulesOf(i, out _) > 0)
-        {
-            _hasWhole = true;
-            _jflags[i] |= JWhole;
-        }
-
         if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
         {
             // A change to the box that shows a document paints the page again; what is inside it is painted by RepaintFrames.
