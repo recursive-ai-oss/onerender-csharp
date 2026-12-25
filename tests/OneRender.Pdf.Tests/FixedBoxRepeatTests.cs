@@ -38,6 +38,19 @@ public class FixedBoxRepeatTests
     public void ATableHeaderIsOnAllOfThousandsOfPages() => EveryPageHasTheHeader(Table, 2500);
 
     [Fact]
+    public void ManyShortPagesStopAtTheMostCopiesOfADocument()
+    {
+        // 500 fixed boxes on 3,000 pages would be 4,500,000 fragments; the copies stop before the display list is full.
+        string html = "<style>p{break-after:page;height:1px;margin:0}</style>"
+            + string.Concat(Enumerable.Repeat("<div style='position:fixed;top:0'>a</div>", 500)) + string.Concat(Enumerable.Repeat("<p>", 3000));
+        using var output = new MemoryStream();
+        HtmlPdfResult result = HtmlPdf.ToPdf(html, output, new HtmlPdfOptions { Output = new PdfOutputOptions { Tagged = false } });
+
+        Assert.Equal(3000, result.PageCount);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("not repeated on every page", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void PagesOfAnEmptyTallBoxDoNotBuyMoreCopies()
     {
         string html = string.Concat(Enumerable.Repeat("<div style='position:fixed;top:0'>a</div>", 500)) + "<div style='height:3000000px'></div>";
