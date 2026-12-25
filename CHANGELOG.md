@@ -57,6 +57,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
 - A button with `command` or `commandfor` and no `type` is no submit button: in a form it neither submits nor is pressed by Enter.
 - Ctrl, Meta and Shift with Enter click a link or button, and the click carries the keys held.
 - An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.

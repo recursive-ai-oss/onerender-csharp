@@ -1,12 +1,14 @@
 using OneRender.Interaction;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Events;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 using KeyModifiers = OneRender.Interaction.KeyModifiers;
 using MouseEvent = OneRender.Interaction.MouseEvent;
 
 namespace OneRender.Tests;
 
-/// <summary>Clicks that keys and buttons make: who is clicked, what the click carries and what it runs.</summary>
+/// <summary>Clicks that keys, buttons and labels make: who is clicked, what the click carries and what it runs.</summary>
 public class ActivationFaultTests
 {
     private static void Press(InteractivePage p, string key, KeyModifiers modifiers)
@@ -63,5 +65,30 @@ public class ActivationFaultTests
         p.Focus(Ix.Id(p, "i"));
         Press(p, "Enter", KeyModifiers.None);
         Assert.Equal(["s"], clicked);
+    }
+
+    private sealed class Follow : ActivationBehavior
+    {
+        public int Count { get; private set; }
+
+        public override void Activate(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e) => Count++;
+    }
+
+    [Theory]
+    [InlineData("<input id=c>")]
+    [InlineData("<button type=button id=c>b</button>")]
+    public void ClickingALabelsTextLeavesTheControlsActivationAlone(string control)
+    {
+        InteractivePage p = InteractivePage.Create(
+            MutableDocument.Parse(Ix.Head + "<a id=a href=#x><label><span id=s>text</span>" + control + "</label></a>"),
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        var own = new Follow();
+        NodeEvents.SetActivationBehavior(p.MutableNodeOf(Ix.Id(p, "c")), own);
+        var at = p.Layout.GetBoundingClientRect(Ix.Id(p, "s"));
+        p.HandlePointer(Ix.Down(at.X + 2, at.Y + 2));
+        p.HandlePointer(Ix.Up(at.X + 2, at.Y + 2, 10));
+        int afterLabel = own.Count;
+        p.Click(Ix.Id(p, "c"), 20);
+        Assert.Equal(afterLabel + 1, own.Count);
     }
 }

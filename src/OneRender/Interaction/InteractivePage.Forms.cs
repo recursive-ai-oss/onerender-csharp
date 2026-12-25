@@ -683,9 +683,9 @@ public sealed partial class InteractivePage
         _dcOutcome = InputOutcome.None;
         _dcToken = ct;
         Node toggled = label ? control : activation;
-        if (!toggled.IsNull && (IsCheckable(toggled) || label))
+        if (!toggled.IsNull)
         {
-            PrepareActivation(toggled, label);
+            PrepareActivation(toggled);
         }
 
         bool submitter = !label && IsSubmitter(activation);
@@ -780,7 +780,7 @@ public sealed partial class InteractivePage
         }
 
         // A control the listeners have just named has not been made ready for the click yet.
-        PrepareActivation(n, isLabel: true);
+        PrepareActivation(n);
         if (IsFocusableNode(n))
         {
             _dcOutcome |= SetFocus(n, FocusReason.PointingDevice, scroll: false);
@@ -788,28 +788,29 @@ public sealed partial class InteractivePage
     }
 
     // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
-    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
-    private void PrepareActivation(Node control, bool isLabel)
+    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click. Any other
+    // control is left alone: its activation behaviour, or its lack of one, is the host's (a text field a label names inside a link
+    // lets the link be followed).
+    private void PrepareActivation(Node control)
     {
-        if (!control.IsNull && IsCheckable(control))
+        if (control.IsNull || !IsCheckable(control))
         {
-            if (IsRadio(control))
-            {
-                foreach (Node r in RadioGroup(control))
-                {
-                    PushChecked(r);
-                }
-            }
-            else
-            {
-                PushChecked(control);
-            }
+            return;
         }
 
-        if (!control.IsNull)
+        if (IsRadio(control))
         {
-            RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
+            foreach (Node r in RadioGroup(control))
+            {
+                PushChecked(r);
+            }
         }
+        else
+        {
+            PushChecked(control);
+        }
+
+        RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
     }
 
     private void PushChecked(Node n)
