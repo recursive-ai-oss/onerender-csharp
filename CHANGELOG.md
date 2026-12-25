@@ -51,6 +51,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
 - Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
 - Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
