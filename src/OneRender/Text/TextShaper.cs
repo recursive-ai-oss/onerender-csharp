@@ -204,8 +204,8 @@ public sealed class TextShaper
             throw new ArgumentException("The text is too long to shape in one run.", nameof(text));
         }
 
-        // A face that fails to load while we work makes the list stale; match again without it. Every retry has one more
-        // failed face, so the loop ends.
+        // A face that fails or starts to wait while we work changes the faces; match again with the new list. A list also stays stale
+        // while one of its faces waits for its file, and then the same list comes back: there is nothing to do again.
         for (int attempt = 0; ; attempt++)
         {
             ResolvedFontList list = _fonts.Resolve(request);
@@ -223,6 +223,7 @@ public sealed class TextShaper
             }
 
             _emojiRequest = request.Features.EmojiPresentation;
+            Segmentations++;
             SegmentByFace(text, list);
             if (vertical != VerticalTextMode.None)
             {
@@ -230,7 +231,7 @@ public sealed class TextShaper
             }
 
             bool stale = list.IsStale;
-            if (stale && attempt < FontCatalog.MaxFaces)
+            if (stale && attempt < FontCatalog.MaxFaces && !ReferenceEquals(_fonts.Resolve(request), list))
             {
                 continue;
             }
@@ -239,6 +240,9 @@ public sealed class TextShaper
             return;
         }
     }
+
+    // How often text was matched against its faces (for tests).
+    internal long Segmentations { get; private set; }
 
     // ---- choosing faces --------------------------------------------------------------------------------------------
 
@@ -274,6 +278,56 @@ public sealed class TextShaper
                 _segLength[0] += _segStart[0];
                 _segStart[0] = 0;
                 attach = false;
+            }
+        }
+
+        if (_fonts.HasHeld)
+        {
+            KeepWaitingTextApart(text, list);
+        }
+    }
+
+    private int[] _heldStart = [];
+    private int[] _heldLength = [];
+    private ResolvedFace?[] _heldFace = [];
+
+    // Splits the segments where the pending faces a character would come from change (CSS Fonts 4 section 4.9).
+    private void KeepWaitingTextApart(ReadOnlySpan<char> text, ResolvedFontList list)
+    {
+        int count = _segCount;
+        if (_heldStart.Length < count)
+        {
+            _heldStart = new int[_segStart.Length];
+            _heldLength = new int[_segStart.Length];
+            _heldFace = new ResolvedFace?[_segStart.Length];
+        }
+
+        Array.Copy(_segStart, _heldStart, count);
+        Array.Copy(_segLength, _heldLength, count);
+        Array.Copy(_segFace, _heldFace, count);
+        _segCount = 0;
+        for (int s = 0; s < count; s++)
+        {
+            ResolvedFace face = _heldFace[s]!;
+            FontWait? wait = null;
+            for (int pos = _heldStart[s], end = pos + _heldLength[s]; pos < end;)
+            {
+                int length = Math.Clamp(TextSegmentation.GetGraphemeLength(text[pos..]), 1, end - pos);
+                // A cluster of invisible characters only goes with the one before it.
+                for (int i = 0; i < length;)
+                {
+                    int cp = CodePointAt(text, pos + i, out int used);
+                    if (!IsInvisible(cp))
+                    {
+                        wait = _fonts.WaitFor(list, cp, face.Entry);
+                        break;
+                    }
+
+                    i += used;
+                }
+
+                AddUnit(pos, length, wait is null ? face : face.Waiting(wait));
+                pos += length;
             }
         }
     }

@@ -184,6 +184,7 @@ public sealed class HitTester
     private int _infUsed;
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
+    private readonly ClipEscapes _escapes = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int _vpSource = -1;
@@ -952,6 +953,7 @@ public sealed class HitTester
 
         EnsureCapacity(n);
         _sortCount = 0;
+        _escapes.Clear();
         _pairCount = 0;
         _orderCount = 0;
         ResolveViewport();
@@ -990,6 +992,7 @@ public sealed class HitTester
         }
 
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.
+        _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 0; k < _sortCount; k++)
         {
@@ -1001,7 +1004,7 @@ public sealed class HitTester
             {
                 context = 0;
             }
-            else if (ClipEscape(f) is var escape and >= 0)
+            else if (_escapes.TargetOf(f) is var escape and >= 0)
             {
                 context = _context[_tree.ParentOf(escape)];
             }
@@ -1378,14 +1381,6 @@ public sealed class HitTester
         return target;
     }
 
-    private int StackZOf(int context)
-    {
-        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(context)).Values;
-        int parentBox = _tree.BoxOf(_tree.ParentOf(context));
-        bool applies = v.Position != PositionKind.Static || (parentBox >= 0 && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid);
-        return applies && !v.ZIndexAuto ? v.ZIndex : 0;
-    }
-
     private bool IsEffect(int f) =>
         (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath | FlagAnchorShift)) != 0 || (f == 0 && _vpRange.CanScroll);
 
@@ -1407,7 +1402,7 @@ public sealed class HitTester
         int rank = TopLayerRankOf(fragment);
         if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
         {
-            z = StackZOf(escape);
+            _escapes.Add(fragment, escape);
         }
 
         if (rank > 0)
