@@ -275,13 +275,9 @@ public sealed partial class HtmlPage
         if (box < 0)
         {
             // A list item's marker has a box although its content is normal, unless list-style makes none.
-            if (now is null || now.Display.Kind == DisplayKind.None)
-            {
-                return PseudoChange.None;
-            }
-
-            string declared = now.GetPropertyValue("content");
-            return declared == "none" || (!listStyled && declared == "normal") ? PseudoChange.None : PseudoChange.Rebuild;
+            bool none = now is null || now.Display.Kind == DisplayKind.None
+                || now.GetPropertyValue("content") is "none" || (!listStyled && now.GetPropertyValue("content") is "normal");
+            return none ? PseudoChange.None : PseudoChange.Rebuild;
         }
 
         ComputedStyle? then = st.ComputedSourceOf(box);
@@ -295,21 +291,13 @@ public sealed partial class HtmlPage
             return PseudoChange.Rebuild;
         }
 
-        // Values first: an element asked again mostly has the ones it had, and reading content writes it out as text. Equal values can
-        // still show other text where content reads an attribute that changed.
-        bool same = then.ValueEquals(now);
-        if (same && !attributesChanged)
-        {
-            return PseudoChange.None;
-        }
-
         string content = now.GetPropertyValue("content");
         if (attributesChanged && content.Contains("attr(", StringComparison.OrdinalIgnoreCase))
         {
             return PseudoChange.Rebuild;
         }
 
-        if (same)
+        if (then.ValueEquals(now))
         {
             return PseudoChange.None;
         }
