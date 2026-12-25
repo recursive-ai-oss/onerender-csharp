@@ -556,9 +556,9 @@ public sealed partial class HtmlFrontEnd
         return had != now.HasValue || (had && !was.Equals(now!.Value));
     }
 
-    /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
+    /// <summary>True when the front end keeps side state for the styled node (table hints, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        _cellPadding.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -2361,7 +2361,13 @@ public sealed partial class HtmlFrontEnd
     // from it, not from the details.
     private readonly Dictionary<int, int> _detailsWrap = [];
 
-    internal void ForgetDetailsContent(int styledIdx) => _detailsWrap.Remove(styledIdx);
+    // What the build keeps beside a node that leaves the tree: a later node may take its slot.
+    internal void ForgetDetailsContent(int styledIdx)
+    {
+        _detailsWrap.Remove(styledIdx);
+        _fieldsetOrig.Remove(styledIdx);
+        _wrapperOf.Remove(styledIdx);
+    }
 
     /// <summary>True when the styled node is the wrapper that holds a details element's content.</summary>
     internal bool IsDetailsContent(int styledIdx) => _detailsWrap.TryGetValue(styledIdx, out int owner) && _tree.ParentOf(styledIdx) == owner;
