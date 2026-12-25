@@ -727,9 +727,15 @@ public sealed partial class HtmlPage
 
         SyncTopLayer(styles);
 
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        if (Motion is { } motion)
         {
-            _updater.InvalidateBoxes();
+            motion.KeyframesMayHaveChanged = newRules;
+            if (motion.RecalcPending(st, now, styles))
+            {
+                _updater.InvalidateBoxes();
+            }
+
+            motion.KeyframesMayHaveChanged = false;
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
