@@ -92,11 +92,11 @@ public class StructuralEditEqualityTests
         return sb.ToString();
     }
 
-    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null)
+    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null, InteractivePage? fresh = null)
     {
         p.Flush();
         Assert.Null(p.Page.Boxes.CheckLinks());
-        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options ?? Options());
+        fresh ??= InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options ?? Options());
         settle?.Invoke(p);
         settle?.Invoke(fresh);
         string a = Describe(p), b = Describe(fresh);
