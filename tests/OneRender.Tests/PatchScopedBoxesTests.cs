@@ -163,4 +163,54 @@ public class PatchScopedBoxesTests
             PatchAroundWholeBoxesTests.Equal(p, before.Current, retained, in options, $"step {step}");
         }
     }
+
+    [Theory]
+    [InlineData("opacity:0", "opacity:1", 0)]
+    [InlineData("margin-top:500px", "margin-top:0", 0)]
+    [InlineData("margin-top:500px", "margin-top:500px", 500)]
+    public void AnAnimationThatCannotShowLeavesNoDamageAndIsRightOnceItCan(string hidden, string shown, int scroll)
+    {
+        InteractivePage p = InteractivePage.Create(
+            "<!DOCTYPE html><style>body{margin:0;height:2000px}.box{width:120px;height:40px;background:#000;animation:s 1s linear infinite}"
+            + "#other{position:fixed;left:200px;top:0;width:40px;height:40px;background:#ddd}@keyframes s{to{opacity:.2}}</style>"
+            + $"<div id=around style='{hidden}'><div class=box></div></div><div id=other></div>", Options());
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(400, 300) { Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, in options);
+        p.Advance(100);
+        p.Repaint(painter, retained, in options);
+
+        // The animation alone: nothing to paint again.
+        retained.ClearDamage();
+        p.Advance(300);
+        p.Repaint(painter, retained, in options);
+        Assert.True(retained.Damage.IsEmpty);
+
+        // With a change beside it, only that change is damaged.
+        p.SetAttribute(p.Page.Document.GetElementById("other"), "style", "background:#f00");
+        p.Advance(500);
+        p.Repaint(painter, retained, in options);
+        Assert.False(retained.Damage.IsEmpty);
+        for (int i = 0; i < retained.Damage.Count; i++)
+        {
+            Assert.True(retained.Damage[i].X >= 150, $"damaged {retained.Damage[i]}");
+        }
+
+        var before = new RetainedDisplayList();
+        PatchAroundWholeBoxesTests.Full(p, before, in options);
+        retained.ClearDamage();
+        p.SetAttribute(p.Page.Document.GetElementById("around"), "style", shown);
+        if (scroll != 0)
+        {
+            p.HandleWheel(new WheelInput { X = 10, Y = 10, DeltaY = scroll, Time = 500 });
+        }
+
+        p.Repaint(painter, retained, in options);
+        Assert.False(retained.Damage.IsEmpty);
+        PatchAroundWholeBoxesTests.Equal(p, before.Current, retained, in options, "shown");
+        var full = new RetainedDisplayList();
+        PatchAroundWholeBoxesTests.Full(p, full, in options);
+        Assert.Equal(DisplayListRasterizer.Render(full.Current, 400, 300).Pixels, DisplayListRasterizer.Render(retained.Current, 400, 300).Pixels);
+    }
 }
