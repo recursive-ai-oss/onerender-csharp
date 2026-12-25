@@ -54,6 +54,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Text is no longer extremely slow to lay out while a web font it names is still loading.
 - A `position: fixed` box inside a stacking context that is clipped (a scrolling fixed panel, say) no longer covers boxes of that context with a higher z-index, or later at the same one, in painting and in hit tests.
 - Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
 - Content in a vertical writing mode was turned a second time when a layout reused it: after an edit, and on any page with a viewport scroll bar. Boxes, painting and the values `getComputedStyle` and size reads report came out with their axes swapped.
