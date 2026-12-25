@@ -1257,9 +1257,11 @@ public sealed partial class HtmlPage
         foreach (int node in nodes)
         {
             bool covered = IsDead(st, node);
-            for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
+            for (int a = node; a > 0 && !covered; a = st.ParentOf(a))
             {
-                covered = set.Contains(a);
+                // Also what left the tree inside a removed ancestor: that ancestor's element has its new boxes already.
+                int up = st.ParentOf(a);
+                covered = up < 0 || set.Contains(up);
             }
 
             if (!covered && taken.Add(node))

@@ -80,6 +80,7 @@ public sealed partial class BlockLayoutEngine
     private void BeginPositioning(BoxTree boxes, in LayoutInput input)
     {
         _absCount = 0;
+        _movedByColumns.Clear();
         _absPre = -1;
         _absForce = false;
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
@@ -1366,6 +1367,73 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    // Positioned boxes whose containing block is outside a multi-column container they lie in, with what they reach: the columns have
+    // still to move them.
+    private readonly List<(int Box, Rect Overflow)> _movedByColumns = [];
+
+    // Whether a multi-column container lies between a positioned box and its containing block.
+    private bool InColumnsBelow(int box, int cbBox)
+    {
+        for (int x = _boxes.ParentOf(box), n = 0; x >= 0 && x != cbBox && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            if (_boxes.Make(x).Values.IsMulticol)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Overflow 3 section 2.2 with Break 3 section 5: a box counts where its fragment is, so once the columns are applied its
+    // ancestors reach it there and not where it stood in the uncut strip.
+    private void ApplyMovedOverflow()
+    {
+        foreach ((int index, Rect ov) in _movedByColumns)
+        {
+            Fragment f = _out.FragmentOf(_boxes.Make(index));
+            if (f.IsNull)
+            {
+                continue;
+            }
+
+            Rect bb = _out.BorderBoxOf(f.Index);
+            double l = bb.X + ov.X, t = bb.Y + ov.Y, r = bb.X + ov.Right, b = bb.Y + ov.Bottom;
+            bool contained = false;
+            PositionKind position = _boxes.Make(index).Values.Position;
+            int a = _out.ParentOf(f.Index);
+            for (int steps = 0; a >= 0 && steps < 100_000; steps++, a = _out.ParentOf(a))
+            {
+                Rect ar = _out.BorderBoxOf(a);
+                if ((FragmentKind)_out.KindOf(a) == FragmentKind.Box)
+                {
+                    Box box = _boxes.Make(_out.BoxOf(a));
+                    ref readonly ComputedValues v = ref box.Values;
+                    contained |= v.CreatesTransformContext || v.CreatesFilterContainingBlock || (position == PositionKind.Absolute && v.Position != PositionKind.Static);
+                    // A clip below the containing block does not cut a positioned box.
+                    if (contained && box.Index != _vpSource && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+                    {
+                        break;
+                    }
+                }
+
+                Rect o = _out.OverflowOf(a);
+                double nl = Math.Min(o.X, l), nt = Math.Min(o.Y, t), nr = Math.Max(o.Right, r), nb = Math.Max(o.Bottom, b);
+                if (nl != o.X || nt != o.Y || nr != o.Right || nb != o.Bottom)
+                {
+                    _out.SetScrollableOverflow(new Fragment(_out, a), new Rect(nl, nt, nr - nl, nb - nt));
+                }
+
+                l += ar.X;
+                t += ar.Y;
+                r += ar.X;
+                b += ar.Y;
+            }
+        }
+
+        _movedByColumns.Clear();
+    }
+
     private void PropagateAbsoluteOverflow()
     {
         // Descendants before ancestors. Fragment indices do not guarantee that (see FillOrigins), so walk the tree in post-order.
@@ -1423,6 +1491,12 @@ public sealed partial class BlockLayoutEngine
                 double tl = ov.X, tt = ov.Y, tr = ov.Right, tb = ov.Bottom;
                 TransformOverflow(in v, bb.Width, bb.Height, ref tl, ref tt, ref tr, ref tb);
                 ov = new Rect(tl, tt, tr - tl, tb - tt);
+            }
+
+            if (abs && target >= 0 && InColumnsBelow(box.Index, _out.BoxOf(target)))
+            {
+                _movedByColumns.Add((box.Index, ov));
+                continue;
             }
 
             double dx, dy;
