@@ -403,6 +403,18 @@ public sealed partial class HtmlPage
                 movedStyled[i] = -1;
             }
 
+            // A row or cell that comes under a table with other attributes is made again where it arrives.
+            if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !n.Parent.IsNull && _front.TableHintsMove(movedStyled[i], st.FindBySource(n.Parent.Index) is { IsNull: false } to2 ? to2.Index : -1))
+            {
+                if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
+                {
+                    return Fail("moved between tables");
+                }
+
+                RemoveStyled(st, movedStyled[i]);
+                movedStyled[i] = -1;
+            }
+
             ops.Add((n.Index, movedStyled[i]));
         }
 

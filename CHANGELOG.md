@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
+- A color change on a cell, row, column or row group of a table with collapsed borders lays the table out again, so borders that take their color from it no longer keep the old one.
 - With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.
 - A style change no longer compares every property of an element with `transition: all` when nothing but a running transition differs, and elements whose styles stayed the same cost no allocation.
 - Reading a size or position after a change costs much less on large pages: the element and its ancestors are read, not the whole tree. The hit tester walks the tree and builds its index when a hit test asks.
