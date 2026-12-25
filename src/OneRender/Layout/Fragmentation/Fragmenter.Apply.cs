@@ -1510,7 +1510,7 @@ internal sealed partial class Fragmenter
             {
                 int before = _t.Count;
                 piece = _t.CloneSubtree(c, parentPiece, rect);
-                _repeatBudget -= _t.Count - before;
+                _repeatBudget -= _t.Count - before + RepeatedBoxCost;
                 EnsureFragments(_t.Count + 16);
             }
 
