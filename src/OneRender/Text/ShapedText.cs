@@ -173,6 +173,7 @@ public sealed class ShapedText
 
         text.CopyTo(_text);
         _textLength = text.Length;
+        Reserve(text.Length);
         Size = size;
         RightToLeft = rightToLeft;
         Width = 0;
@@ -183,17 +184,36 @@ public sealed class ShapedText
         FirstMissingGlyph = null;
     }
 
+    // Most text gives at most a glyph and a cluster a character, so a run is sized once here instead of doubling while it is shaped. A new
+    // run gets just what the text needs, for it may be kept; a run used again grows by powers of two, so repeated use settles.
+    private void Reserve(int characters)
+    {
+        if (characters > _glyphIds.Length)
+        {
+            ResizeGlyphs(_glyphIds.Length == 0 ? characters : Grow(characters, 16));
+        }
+
+        if (characters > _clusters.Length)
+        {
+            Array.Resize(ref _clusters, _clusters.Length == 0 ? characters : Grow(characters, 8));
+        }
+    }
+
+    private void ResizeGlyphs(int n)
+    {
+        Array.Resize(ref _glyphIds, n);
+        Array.Resize(ref _x, n);
+        Array.Resize(ref _xOffset, n);
+        Array.Resize(ref _y, n);
+        Array.Resize(ref _advance, n);
+        Array.Resize(ref _cluster, n);
+    }
+
     internal void AddGlyph(int glyphId, float advance, float xOffset, float yOffset, int clusterStart)
     {
         if (_glyphCount == _glyphIds.Length)
         {
-            int n = Grow(_glyphCount + 1, 16);
-            Array.Resize(ref _glyphIds, n);
-            Array.Resize(ref _x, n);
-            Array.Resize(ref _xOffset, n);
-            Array.Resize(ref _y, n);
-            Array.Resize(ref _advance, n);
-            Array.Resize(ref _cluster, n);
+            ResizeGlyphs(Grow(_glyphCount + 1, 16));
         }
 
         _glyphIds[_glyphCount] = glyphId;
