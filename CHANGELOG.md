@@ -57,6 +57,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A frame inserted into a page that had none takes pointer input before the page is painted again.
 - A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
 - A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
 - A button with `command` or `commandfor` and no `type` is no submit button: in a form it neither submits nor is pressed by Enter.
