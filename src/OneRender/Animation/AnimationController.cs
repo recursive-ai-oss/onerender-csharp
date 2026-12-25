@@ -299,7 +299,8 @@ internal sealed partial class AnimationController : IStyleHolder
 
     // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
     // section 3) holds or starts its box, or a CSS animation on it or under it is to start where it is shown. Only a restyle of the whole
-    // page against the tree it showed before brings those up to date. What runs under an element that is hidden is only cancelled.
+    // page against the tree it showed before brings those up to date. Transitions under an element that is hidden are only cancelled; an
+    // animation, or a transition of a custom property, may be what decides whether the element is shown, so those still take the whole page.
     internal bool NeedsRebuildToToggle(StyledTree tree, int node)
     {
         if (TransitionsDisplay(in tree.Styles[tree.OldStyleOf(node)]) || TransitionsDisplay(in tree.Styles[tree.StyleOf(node)]))
@@ -307,11 +308,53 @@ internal sealed partial class AnimationController : IStyleHolder
             return true;
         }
 
-        return !tree.Styles[tree.StyleOf(node)].Display.IsNone && MovesUnder(tree, node);
+        return tree.Styles[tree.StyleOf(node)].Display.IsNone ? !OnlyTransitionsUnder(tree, node) : MovesUnder(tree, node);
     }
 
-    // Cancels what runs on an element that stops being rendered and on everything under it (CSS Animations 1 section 3, CSS Transitions 1
-    // section 3), before its nodes are removed. Boxes still name the rows, so they are retired, not freed.
+    // Whether nothing at or under an element has a CSS animation, or a transition of a custom property.
+    internal bool OnlyTransitionsUnder(StyledTree tree, int node)
+    {
+        for (int i = node; i >= 0;)
+        {
+            if (IsAnimatable(tree.KindOf(i)))
+            {
+                if (tree.Styles[tree.StyleOf(i)].HasAnimations)
+                {
+                    return false;
+                }
+
+                if (_effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e))
+                {
+                    if (e.Animations.Count > 0)
+                    {
+                        return false;
+                    }
+
+                    foreach (TransitionInstance t in e.Transitions)
+                    {
+                        if (t.CustomName is not null)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            int next = tree.FirstChildOf(i);
+            while (next < 0 && i != node)
+            {
+                next = tree.NextSiblingOf(i);
+                i = tree.ParentOf(i);
+            }
+
+            i = next;
+        }
+
+        return true;
+    }
+
+    // Cancels the transitions on an element that stops being rendered and on everything under it (CSS Transitions 1 section 3), before its
+    // nodes are removed. Boxes still name the rows, so they are retired, not freed.
     internal void CancelUnder(StyledTree tree, int node, double now)
     {
         if (_effects.Count == 0)

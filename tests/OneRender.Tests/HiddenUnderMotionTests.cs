@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using OneRender.Image;
 using OneRender.Interaction;
 using RecursiveAI.OneHtml.Events;
@@ -8,13 +7,13 @@ using Xunit;
 
 namespace OneRender.Tests;
 
-/// <summary>Hiding an element with something running under it cancels that and keeps the page, equal to a page built from the same document.</summary>
+/// <summary>Hiding an element with a transition running under it cancels that and keeps the page, equal to a page built from the same document.</summary>
 public class HiddenUnderMotionTests
 {
     private const string Css = "body{margin:0;font:14px Liberation Sans} .t{transition:width 10s linear;width:50px;height:10px} .wide{width:200px}" +
         "@keyframes k{from{color:lime}to{color:blue}} .a{animation:k 10s linear} .gone{display:none}";
 
-    private const string Body = "<div id=o class=a><div id=h><span class=a>x <b>y</b></span><div id=t class=t>z</div></div>after</div><p>end</p>";
+    private const string Body = "<div id=o class=a><div id=h><span>x <b>y</b></span><div id=t class=t>z</div></div>after</div><p>end</p>";
 
     private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 500 };
 
@@ -38,7 +37,6 @@ public class HiddenUnderMotionTests
         p.Flush();
         var log = new List<string>();
         p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "t")), "transitioncancel", e => log.Add(e.Type));
-        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "h")), "animationcancel", e => log.Add(e.Type));
         p.Advance(2000);
         HtmlPage page = p.Page;
 
@@ -56,7 +54,7 @@ public class HiddenUnderMotionTests
         p.Flush();
         Assert.True(ReferenceEquals(page, p.Page), p.LastMutationRebuildReason);
         p.Advance(30_000);
-        Assert.Equal(["animationcancel", "transitioncancel"], log.Order(System.StringComparer.Ordinal));
+        Assert.Equal(["transitioncancel"], log);
         StructuralEditEqualityTests.AssertSameAsFresh(p, md, "hidden", Options(), Ended);
         if (!bySheet)
         {
