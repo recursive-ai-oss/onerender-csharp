@@ -354,7 +354,8 @@ public sealed partial class BoxTree
 
         ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
         byte h = 0;
-        if (v.Floating != FloatKind.None || v.Position == PositionKind.Fixed)
+        // float does not apply to a flex or grid item (CSS Flexbox 1 section 3, CSS Grid 2 section 6): it floats beside nothing outside the box.
+        if ((v.Floating != FloatKind.None && !IsFlexOrGridItem(b)) || v.Position == PositionKind.Fixed)
         {
             h |= HazardOutOfFlow | HazardLoose;
         }
@@ -375,6 +376,12 @@ public sealed partial class BoxTree
         }
 
         return h;
+    }
+
+    private bool IsFlexOrGridItem(int b)
+    {
+        int p = _parent[b];
+        return p >= 0 && (BoxKind)_kind[p] == BoxKind.Container && (FormattingContext)_ctx[p] is FormattingContext.Flex or FormattingContext.Grid;
     }
 
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
