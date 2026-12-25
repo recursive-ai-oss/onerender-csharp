@@ -106,6 +106,8 @@ internal static class SvgSerializer
 
                 // SVG 2 §10.4: x, y, width, height, rx, ry, cx, cy and r are CSS properties on the shapes that have them, and CSS Transforms 1
                 // §2 makes transform one for every SVG element; a declaration from the cascade or a style attribute beats the attribute of that name.
+                // The outermost svg of an inline drawing is a CSS box: the painter applies its transform, so the renderer must not apply it again.
+                bool boxed = n.Index == rootIndex && !referenced && n.LocalName == "svg" && n.Parent.Namespace != ElementNamespace.Svg;
                 string? cssTransform = null;
                 bool cssTransformDeclared = false;
                 bool originApplied = false;
@@ -119,7 +121,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != rootIndex && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -137,7 +139,8 @@ internal static class SvgSerializer
                         continue;
                     }
 
-                    if (cssTransformDeclared && a.QualifiedName == "transform")
+                    // The attribute is the box's transform too (CSS Transforms 1 section 7), so the painter has it already.
+                    if ((cssTransformDeclared || (boxed && cascaded is not null)) && a.QualifiedName == "transform")
                     {
                         continue;
                     }
