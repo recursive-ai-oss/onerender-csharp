@@ -93,6 +93,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
 - `flow-tolerance` takes effect; only its other name, `fit-tolerance`, did before.
 - A positioned, transformed or translucent box in a scroll container no longer paints over the container's scroll bars.
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
