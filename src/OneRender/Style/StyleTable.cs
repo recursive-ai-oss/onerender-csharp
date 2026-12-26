@@ -80,7 +80,7 @@ public sealed class StyleTable
     // their entries for as long as they live, so reusing them computes nothing.
     private readonly ConditionalWeakTable<object, SourceCache> _bySource = new();
     private int[] _sameHash = new int[64];
-    private ComputedValues[] _rows = new ComputedValues[64];
+    private PagedArray<ComputedValues> _rows = new(4, 1); // a row is some 3 KB: sixteen to a block
 
     // Row reclamation (see Reclaim). _gen counts how often a row was freed, so a weakly cached entry that names a freed row (or a freed
     // parent row) is recognised and ignored without scanning the weak table.
@@ -106,13 +106,13 @@ public sealed class StyleTable
     /// <summary>Creates a table whose row 0 is the initial style.</summary>
     public StyleTable() => _rows[0] = ComputedValues.Initial;
 
-    // A page built again starts with room for the rows the page before held: growing a long table by doubling allocates it twice over.
+    // A page built again starts with room for the numbers the page before held: growing a long array by doubling allocates it twice over.
+    // The rows themselves are kept in blocks and are never copied.
     internal StyleTable(int expectedRows)
     {
         int n = Math.Clamp(expectedRows + (expectedRows / 8) + 8, 64, MaxStyles);
-        if (n > _rows.Length)
+        if (n > _sameHash.Length)
         {
-            Array.Resize(ref _rows, n);
             Array.Resize(ref _sameHash, n);
             Array.Resize(ref _gen, n);
             Array.Resize(ref _hash, n);
@@ -728,10 +728,10 @@ public sealed class StyleTable
             return -1;
         }
 
-        if (_count == _rows.Length)
+        _rows.Grow(_count + 1);
+        if (_count == _sameHash.Length)
         {
-            int n = _rows.Length * 2;
-            Array.Resize(ref _rows, n);
+            int n = _sameHash.Length * 2;
             Array.Resize(ref _sameHash, n);
             Array.Resize(ref _gen, n);
             Array.Resize(ref _hash, n);

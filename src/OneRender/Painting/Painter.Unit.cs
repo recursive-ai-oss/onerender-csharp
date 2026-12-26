@@ -259,8 +259,11 @@ public sealed partial class Painter
             return Decline(212);
         }
 
-        Array.Fill(_head, -1, b * PhaseCount, PhaseCount);
-        Array.Fill(_tail, -1, b * PhaseCount, PhaseCount);
+        if (_listOf[b] is int own and >= 0)
+        {
+            Array.Fill(_head, -1, own * PhaseCount, PhaseCount);
+            Array.Fill(_tail, -1, own * PhaseCount, PhaseCount);
+        }
         int sortBefore = _sortCount;
         _noPatch = false;
         for (int k = 0; k < _tree.DeadCount; k++)

@@ -72,7 +72,7 @@ public sealed partial class BlockLayoutEngine
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
 
-    private MemoEntry[] _m = [];
+    private PagedArray<MemoEntry> _m = new(7);
     private int[] _log = new int[64];
     private int _logCount;
     private int _gen;
@@ -134,13 +134,13 @@ public sealed partial class BlockLayoutEngine
         // has a scroll bar: what was measured around one is not all dropped when it goes, and starting over is what clears it.
         if (_m.Length < boxes.Count)
         {
-            Array.Resize(ref _m, boxes.Count + (boxes.Count / 8) + 16);
+            _m.Grow(boxes.Count + (boxes.Count / 8) + 16);
             same &= !boxes.HasBoxBars;
         }
 
         if (++_gen == int.MaxValue)
         {
-            Array.Clear(_m);
+            _m.Clear();
             _gen = 1;
             same = false;
         }
@@ -191,7 +191,7 @@ public sealed partial class BlockLayoutEngine
         // The shaped runs of every text the page has laid out stay in the shaper's cache for the next layout; a big page keeps about a
         // kilobyte of glyph arrays per label there, on top of the copies the fragments and the display list hold.
         ((_memoFonts ?? _fonts) as Text.TextFontProvider)?.Shaper.ClearCache();
-        _m = [];
+        _m.Release();
         _positionedRecords.Clear();
         _positionedRecords.TrimExcess();
         _log = new int[64];

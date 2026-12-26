@@ -32,7 +32,7 @@ public sealed partial class DisplayList
     private const int FlagRtl = 1;
     private const int FlagSyntheticBold = 2;
 
-    internal ItemRecord[] _items = new ItemRecord[64];
+    internal PagedArray<ItemRecord> _items = new(8, 64);
 
     // True once the list has held an item that reads pixels around the area it draws (3D projection, backdrop filter) since the last Clear. A redraw of a
     // small region asks it instead of walking the list; it can stay set after the item was rewritten away, which only makes a redraw take the full surface.
@@ -73,7 +73,7 @@ public sealed partial class DisplayList
     internal string?[] _strings = new string?[16];
     private int _stringCount;
 
-    private PushState[] _states = new PushState[16];
+    private PagedArray<PushState> _states = new(8, 16);
     private int _stateCount;
 
     private int[] _table = new int[128];

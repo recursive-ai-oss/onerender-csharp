@@ -40,7 +40,9 @@ public class ChurnSoakTests
         long heap = GC.GetTotalMemory(true);
         Console.WriteLine($"SOAK fresh={fresh} warm {warm}: {soak.Describe()}, heap {heap / 1024} KiB");
         int checkpoints = 10;
-        long flushBytesAtWarm = soak.FlushBytes;
+        // The table makes room for rows as it comes to need it, and reaches its size some way into the run: flushes are counted from half way.
+        long flushBytesAtHalf = 0;
+        int framesAtHalf = 0;
         long maxHeap = heap, minHeap = long.MaxValue, lastHeap = heap;
         for (int c = 1; c <= checkpoints; c++)
         {
@@ -53,6 +55,10 @@ public class ChurnSoakTests
             maxHeap = Math.Max(maxHeap, h);
             minHeap = Math.Min(minHeap, h);
             lastHeap = h;
+            if (c == checkpoints / 2)
+            {
+                (flushBytesAtHalf, framesAtHalf) = (soak.FlushBytes, soak.Frames);
+            }
 
             Console.WriteLine($"SOAK fresh={fresh} frame {soak.Frames}: {soak.Describe()}, heap {h / 1024} KiB");
             Assert.Equal(slots, tree.Count);
@@ -66,8 +72,8 @@ public class ChurnSoakTests
         {
             // The engine's share of a frame (the flush) allocates nothing; a sweep may compute again a style it had dropped, and the
             // runtime's own work can land in a frame, so the allowance is a few bytes a frame on average, not a per-frame zero.
-            long perFrame = (soak.FlushBytes - flushBytesAtWarm) / (frames - warm);
-            Console.WriteLine($"SOAK moving: {soak.FlushBytes - flushBytesAtWarm} B allocated by {frames - warm} flushes, rows {tree.Styles.Count} ({tree.Styles.LiveCount} live), {tree.Styles.ReclaimCount} sweeps");
+            long perFrame = (soak.FlushBytes - flushBytesAtHalf) / (soak.Frames - framesAtHalf);
+            Console.WriteLine($"SOAK moving: {soak.FlushBytes - flushBytesAtHalf} B allocated by {soak.Frames - framesAtHalf} flushes, rows {tree.Styles.Count} ({tree.Styles.LiveCount} live), {tree.Styles.ReclaimCount} sweeps");
             Assert.True(perFrame <= 8, $"flushes allocated {perFrame} B per frame");
         }
 
