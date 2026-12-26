@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
 - A change to a page with no video, audio or scroll snapping costs nothing for them any more, and a video or audio element inside a `template` is no longer loaded when the page changes.
 - A click that a listener answers by changing the button (`popovertarget`, `command`, `disabled`) runs what the button says after the change.
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
