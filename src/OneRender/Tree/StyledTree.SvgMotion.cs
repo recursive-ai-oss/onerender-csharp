@@ -175,8 +175,49 @@ public sealed partial class StyledTree
         RemoveSvgMotionNode(owner);
     }
 
+    // The inline svgs whose markup paints with currentColor, by styled node, and the colour it was made with. An animation or transition
+    // of `color` above one of them changes the colour of its row and nothing else (CSS Color 4 section 4.4), so the markup has to follow.
+    private readonly Dictionary<int, ColorValue> _svgInk = [];
+
+    /// <summary>How often the markup of a drawing was made again outside a restyle.</summary>
+    internal int SvgRemakes { get; set; }
+
+    /// <summary>Records what a drawing's markup was made with; only one that says currentColor depends on it.</summary>
+    internal void NoteSvgInk(int node, string? markup, ColorValue color)
+    {
+        if (markup is not null && markup.Contains("currentColor", StringComparison.OrdinalIgnoreCase))
+        {
+            _svgInk[node] = color;
+        }
+        else
+        {
+            _svgInk.Remove(node);
+        }
+    }
+
+    /// <summary>Marks the drawings whose node shows another colour than their markup was made with. Allocates nothing when none does.</summary>
+    internal void MarkRecolouredSvgs()
+    {
+        foreach (KeyValuePair<int, ColorValue> ink in _svgInk)
+        {
+            if (!IsFreeSlot(ink.Key) && !Styles[StyleOf(ink.Key)].Color.Equals(ink.Value))
+            {
+                MarkSvgDirty(ink.Key);
+            }
+        }
+    }
+
+    private void MarkSvgDirty(int owner)
+    {
+        if (_svgDirtySet.Add(owner))
+        {
+            SvgDirty.Add(owner);
+        }
+    }
+
     private void ClearSvgMotion()
     {
+        _svgInk.Clear();
         _svgStates = null;
         _svgBySource.Clear();
         _svgByOwner.Clear();

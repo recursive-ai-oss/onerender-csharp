@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A transition or animation of `color` now fades the parts of an inline `svg` that paint with `currentColor` (the icon in a link), where they showed the end colour at once; `GetAnimatedValue` answers for the elements inside the drawing too.
 - Grid: a row of `0fr` around a scroll container, the usual closed accordion, is 0 high, as are columns of `0fr` in a grid as wide as its content. An item in tracks of `0fr` alone no longer makes the other flexible tracks larger, and flexible rows cut to a `max-height` leave the grid that high.
 - CSS animations and transitions now run on the elements inside an inline `svg` (spinners, animated icons): transforms, opacity, fill, stroke and dash properties and the geometry properties of shapes. A frame remakes that drawing alone.
 - Asking whether an animated element can be seen (`NextAnimationFrameTime`, `VisualVersion`, `Advance`) costs a small fraction of what it did: the answer is kept while nothing it rests on has changed, and elements share the transforms and clips of their ancestors.
