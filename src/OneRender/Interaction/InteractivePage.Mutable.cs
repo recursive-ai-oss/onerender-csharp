@@ -718,6 +718,8 @@ public sealed partial class InteractivePage
         IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
 
         bool applied = false;
+        int laidOut = _page.Fragments.Version;
+        var touched = _page.Boxes.ChangeStamp;
         if (reason is null)
         {
             _page.KeepTextNodes = _designMode || (!_selAnchor.IsNull && (!_selAnchor.Equals(_selFocus) || _selAnchorOffset != _selFocusOffset));
@@ -738,11 +740,25 @@ public sealed partial class InteractivePage
         _imagePaint |= newRules;
         if (applied)
         {
-            if (!everyStyle && !newRules && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
+            if (!everyStyle && !newRules && _page.Fragments.Version == laidOut)
+            {
+                // Nothing was laid out, so the index still holds unless a restyle moved a box in the stacking order or gave it a scope.
+                if (_page.Boxes.ChangeStamp != touched || _page.Boxes.TouchedExotic)
+                {
+                    _hits.StylesMoved();
+                }
+            }
+            else if (!everyStyle && !newRules && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version
+                || _page.Fragments.SpliceVersion == _page.Fragments.Version))
             {
                 // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
                 // index of everything else as it was.
                 _hits.RebuildAfterSplice();
+                if (_page.Boxes.ChangeStamp != touched || _page.Boxes.TouchedExotic)
+                {
+                    // A restyle may have reached a box outside what was laid out.
+                    _hits.StylesMoved();
+                }
             }
             else
             {

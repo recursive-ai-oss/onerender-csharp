@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A hit test (`ElementsFromPoint`) after a change that laid nothing out, such as equal text put back by `textContent`, no longer reads the whole page again.
 - A picture that arrives on a page with frames no longer paints the whole page again: only what shows it is painted.
 - Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page, and `offsetParent`, `offsetLeft` and `offsetTop` walk the ancestors once, not once for each of them.
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
