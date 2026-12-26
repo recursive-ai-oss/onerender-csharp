@@ -748,7 +748,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                RevertBars(boxes);
+                ForgetWantedBars();
                 AttemptGivenUp(asks, memos);
                 // What the box hands outward changed: the next independent box above it takes the change. Anything else would not come out better there,
                 // and a box that is dearer alone than the page lies in boxes that are dearer still.

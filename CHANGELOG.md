@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
 - A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
 - A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
 - A hit test (`ElementsFromPoint`) after a change that laid nothing out, such as equal text put back by `textContent`, no longer reads the whole page again.

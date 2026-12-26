@@ -277,13 +277,7 @@ public sealed partial class BlockLayoutEngine
         _passGen = _gen;
         for (int i = 0; i < _sbTouchedCount; i++)
         {
-            int touched = _sbTouched[i];
-            if (boxes.BarsOf(touched) == _sbStart[touched])
-            {
-                continue;
-            }
-
-            for (int b = touched; b >= 0; b = boxes.ParentOf(b))
+            for (int b = _sbTouched[i]; b >= 0; b = boxes.ParentOf(b))
             {
                 _m[b].Valid = false;
                 if (b < _lost.Length)
