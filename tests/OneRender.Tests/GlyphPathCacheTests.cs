@@ -54,7 +54,7 @@ public class GlyphPathCacheTests
         }
 
         Assert.Equal(first, strip.Pixels);
-        Assert.True(allocated.Order().ElementAt(allocated.Length / 2) < 64 * 1024, $"{string.Join(", ", allocated)} bytes");
+        Assert.True(allocated.Order().ElementAt(allocated.Length / 2) < 32 * 1024, $"{string.Join(", ", allocated)} bytes");
     }
 
     [Theory]

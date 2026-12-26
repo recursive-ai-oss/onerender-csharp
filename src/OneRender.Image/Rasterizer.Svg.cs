@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using OneImage.Svg;
+using OneImage.Text;
 using RecursiveAI.OneHtml.Css;
 using OneRender.Painting;
 using OneRender.Text;
@@ -59,8 +60,7 @@ internal sealed partial class Rasterizer
         SvgSystemFonts.Face[] faces = SvgSystemFonts.Find(systemFonts, markup);
         return faces.Length == 0 ? LoadOptionsFor(document) : SvgSystemFonts.Options(false, faces, static f =>
         {
-            SvgFontOptions fonts = MakeSvgFonts();
-            SvgSystemFonts.Add(fonts, f);
+            SvgFontOptions fonts = MakeSvgFonts(f);
             return TextLoadOptions(new SvgFormat(SvgBounds, null, fonts));
         });
     }
@@ -91,7 +91,7 @@ internal sealed partial class Rasterizer
                 int version = OneRender.Fonts.OptionalFonts.Version;
                 if (s_svgLoad is null || s_svgLoadVersion != version)
                 {
-                    s_svgLoad = TextLoadOptions(new SvgFormat(SvgBounds, null, MakeSvgFonts()));
+                    s_svgLoad = TextLoadOptions(new SvgFormat(SvgBounds, null, MakeSvgFonts([])));
                     s_svgLoadVersion = version;
                 }
 
@@ -100,12 +100,13 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private static SvgFontOptions MakeSvgFonts()
+    private static SvgFontOptions MakeSvgFonts(SvgSystemFonts.Face[] system)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
+        var families = new List<string>();
         foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.Faces)
         {
-            TryAddSvgFont(fonts, info.ReadAllBytes());
+            AddSharedFont(fonts, info, families);
         }
 
         fonts.SetGenericFamily("sans-serif", "Liberation Sans");
@@ -117,12 +118,14 @@ internal sealed partial class Rasterizer
         // The names the packaged fonts stand in for (Arial, Times New Roman and so on) stand for them here too, as in the page's text.
         fonts.FamilyAlias = static name => OneRender.Fonts.DefaultFonts.TryResolveFamily(name, out string? family) ? family : null;
 
-        AddFurtherFonts(fonts);
+        AddFurtherFonts(fonts, families);
+        SvgSystemFonts.Add(fonts, system);
+        FallBackTo(fonts, "Liberation Serif", families);
         return fonts;
     }
 
     // What the packaged fonts have beyond the default faces.
-    private static void AddFurtherFonts(SvgFontOptions fonts)
+    private static void AddFurtherFonts(SvgFontOptions fonts, List<string> families)
     {
         // Opt-in packages supply characters the default fonts lack, so they come after the default faces; a collection file is read once.
         foreach (OneRender.Fonts.OptionalFontPackage package in OneRender.Fonts.OptionalFonts.Packages)
@@ -136,37 +139,69 @@ internal sealed partial class Rasterizer
                 }
 
                 lastFile = info.FileName;
-                TryAddSvgFont(fonts, info.ReadAllBytes());
+                AddSharedFont(fonts, info, families);
             }
         }
 
         foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.FallbackFaces)
         {
-            TryAddSvgFont(fonts, info.ReadAllBytes());
+            AddSharedFont(fonts, info, families);
         }
     }
 
-    // A face the SVG text engine cannot read is skipped: the other faces still draw.
-    private static void TryAddSvgFont(SvgFontOptions fonts, byte[] bytes)
+    // Adds a packaged file as faces over the bytes the page's text reads, so the font is held once. The families are collected because a
+    // face added this way draws the characters other fonts lack only when it is named as a fallback. A face given another name is not one.
+    private static void AddSharedFont(SvgFontOptions fonts, OneRender.Fonts.FontFaceInfo info, List<string> families, string? name = null)
     {
         try
         {
-            fonts.AddFont(bytes);
+            var faces = SharedFonts.Faces(SharedFonts.Bytes(info));
+            foreach (FontFamily family in faces)
+            {
+                foreach (FontStyle style in family.GetAvailableStyles())
+                {
+                    fonts.AddFace(name ?? family.Name, family.CreateFont(12, style), style is FontStyle.Bold or FontStyle.BoldItalic ? 700 : 400, style is FontStyle.Italic or FontStyle.BoldItalic);
+                }
+
+                if (name is null && !families.Contains(family.Name))
+                {
+                    families.Add(family.Name);
+                }
+            }
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
         {
+            // A file the SVG text engine cannot read is skipped: the other faces still draw.
         }
     }
 
-    private static void TryAddSvgFace(SvgFontOptions fonts, string family, ReadOnlyMemory<byte> data, float weight, bool italic)
+    // A page's @font-face file that is a plain TrueType or OpenType font is read where it is; a packed one (WOFF) has to be unpacked into a
+    // copy anyway.
+    private static void AddWebFont(SvgFontOptions fonts, WebFontFile web)
     {
-        try
+        if (web.Bytes is { Length: >= 4 } bytes
+            && (bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 1, 0, 0]) || bytes.AsSpan().StartsWith("OTTO"u8) || bytes.AsSpan().StartsWith("true"u8)))
         {
-            fonts.AddFace(family, data, (int)weight, italic);
+            foreach (FontFamily family in SharedFonts.Faces(bytes))
+            {
+                foreach (FontStyle style in family.GetAvailableStyles())
+                {
+                    fonts.AddFace(web.Family, family.CreateFont(12, style), web.Weight, web.Italic);
+                    return;
+                }
+            }
         }
-        catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
+
+        fonts.AddFace(web.Family, web.Data, web.Weight, web.Italic);
+    }
+
+    // The fallback order for characters a font-family list cannot show: the generic serif family, then every added font in turn.
+    private static void FallBackTo(SvgFontOptions fonts, string serif, List<string> families)
+    {
+        fonts.FallbackFamilies.Add(serif);
+        foreach (string family in families)
         {
-            // A file the SVG text engine cannot read is skipped.
+            fonts.FallbackFamilies.Add(family);
         }
     }
 
@@ -268,13 +303,14 @@ internal sealed partial class Rasterizer
     internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup, SvgSystemFonts.Face[]? system = null, bool further = false)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
+        var families = new List<string>();
         if (extra is not null)
         {
             foreach (ReadOnlyMemory<byte> file in extra)
             {
                 try
                 {
-                    fonts.AddFont(file);
+                    families.AddRange(fonts.AddFont(file));
                 }
                 catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
                 {
@@ -299,19 +335,12 @@ internal sealed partial class Rasterizer
 
         foreach (OneRender.Fonts.FontFaceInfo face in OneRender.Fonts.DefaultFonts.Faces)
         {
-            if (taken.Contains(face.Family))
-            {
-                TryAddSvgFace(fonts, StandIn(face.Family), face.ReadAllBytes(), face.Weight, face.Slant == OneRender.Fonts.FontSlant.Italic);
-            }
-            else
-            {
-                TryAddSvgFont(fonts, face.ReadAllBytes());
-            }
+            AddSharedFont(fonts, face, families, taken.Contains(face.Family) ? StandIn(face.Family) : null);
         }
 
         if (further)
         {
-            AddFurtherFonts(fonts);
+            AddFurtherFonts(fonts, families);
         }
 
         SvgSystemFonts.Add(fonts, system ?? []);
@@ -323,13 +352,22 @@ internal sealed partial class Rasterizer
         fonts.SetGenericFamily("cursive", StandIn(GenericFamily(catalog, "cursive", "Liberation Serif")));
         fonts.SetGenericFamily("fantasy", StandIn(GenericFamily(catalog, "fantasy", "Liberation Serif")));
 
+        FallBackTo(fonts, StandIn(GenericFamily(catalog, "serif", "Liberation Serif")), families);
+
         // A name the page maps to a packaged family (Arial to Liberation Sans) maps the same way inside the SVG.
         fonts.FamilyAlias = name => !taken.Contains(name) && Resolve(catalog, name.AsSpan(), out string? family) ? StandIn(family) : null;
         // @font-face files the page loaded, for the families the SVG names. A family is matched by name anywhere in the document, which
         // can only add a face the text never asks for.
         foreach (WebFontFile web in named)
         {
-            TryAddSvgFace(fonts, web.Family, web.Data, web.Weight, web.Italic);
+            try
+            {
+                AddWebFont(fonts, web);
+            }
+            catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+            {
+                // A file the SVG text engine cannot read is skipped.
+            }
         }
 
         return new SvgFormat(SvgBounds, null, fonts);
@@ -375,7 +413,7 @@ internal sealed partial class Rasterizer
                 byte[] bytes = Encoding.UTF8.GetBytes(sized);
                 OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup, bytes), _ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
                 byte[] raw = new byte[checked((int)(pw * ph) * 4)];
-                image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, _ct);
+                image.CopyPixelsTo(raw, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, _ct);
                 img = new RgbaImage((int)pw, (int)ph, raw);
                 if (keep)
                 {
@@ -489,7 +527,7 @@ internal static class SvgRaster
             OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.LoadOptionsFor(bytes, markup, systemFonts ?? store?.SystemFonts), ct).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             int count = (int)(pw * ph);
             byte[] raw = store?.Rent(count * 4) ?? new byte[count * 4];
-            image.CopyPixelsTo<Rgba32>(PixelView.Of(raw), new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
+            image.CopyPixelsTo(raw, new OneImage.ImageRect(0, 0, (int)pw, (int)ph), 0, ct);
             image.ReleaseDecodedPixels();
 
             if (SvgMarkup.RootBackground(markup, out float br, out float bg, out float bb, out float ba))

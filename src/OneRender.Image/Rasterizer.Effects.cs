@@ -225,10 +225,10 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        Rgba32[] pixels = LayerBrush.Take(layer);
+        // A view, not a snapshot: the layer is disposed after this, and its tiles go back to the pool at once.
+        Brush brush = Brush.FromImage(layer.AsImage(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
         Path area = RectPaths.Get(region.X, region.Y, region.Width, region.Height);
-        _target.Fill(new LayerBrush(pixels, layer.Width, layer.Height, region.X, region.Y), area, false, IntersectionRule.NonZero, opacity, blend, plus ? AlphaComposition.Plus : AlphaComposition.SrcOver, false, null, _clip.Path, IntersectionRule.NonZero);
-        EffectArrays<Rgba32>.Give(pixels);
+        _target.Fill(brush, area, false, IntersectionRule.NonZero, opacity, blend, plus ? AlphaComposition.Plus : AlphaComposition.SrcOver, false, null, _clip.Path, IntersectionRule.NonZero);
     }
 
     private void PushGroup(int index, in DisplayItem it)
@@ -508,10 +508,9 @@ internal sealed partial class Rasterizer
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
         Write(tmp, px, region.Width, region.Height);
         EffectArrays<float>.Give(px);
-        Rgba32[] pixels = LayerBrush.Take(tmp);
+        Brush brush = Brush.FromImage(tmp.AsImage(), OneImage.Drawing.ImageSampling.Nearest, null, region.X, region.Y, null, false);
         Path shape = Shapes.RoundedRect(it.Rect, it.Radii);
-        _target.Fill(new LayerBrush(pixels, region.Width, region.Height, region.X, region.Y), shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
-        EffectArrays<Rgba32>.Give(pixels);
+        _target.Fill(brush, shape, true, IntersectionRule.NonZero, 1f, OBlend.Normal, AlphaComposition.Src, false, _ctm, _clip.Path, IntersectionRule.NonZero);
     }
 
     // Reading and writing the region, flattening the layers under it, and the chain; a blur runs over the region padded by its reach.
@@ -1077,7 +1076,7 @@ internal sealed partial class Rasterizer
             {
                 Write(tmp, px, w, h);
                 using var ms = new MemoryStream();
-                tmp.Snapshot().Save(ms, OneImage.PngFormat.Instance);
+                tmp.AsImage().Save(ms, OneImage.PngFormat.Instance);
                 png = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
             }
 

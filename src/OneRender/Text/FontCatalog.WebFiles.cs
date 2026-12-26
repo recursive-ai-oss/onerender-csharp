@@ -7,7 +7,11 @@ namespace OneRender.Text;
 /// <param name="Weight">The weight the face is for, 1 to 1000; the nearest to 400 inside the rule's range when it gives one.</param>
 /// <param name="Italic">True when the face is italic or oblique.</param>
 /// <param name="Data">The file's bytes as the resource resolver returned them; not copied, so do not change them.</param>
-public readonly record struct WebFontFile(string Family, int Weight, bool Italic, ReadOnlyMemory<byte> Data);
+public readonly record struct WebFontFile(string Family, int Weight, bool Italic, ReadOnlyMemory<byte> Data)
+{
+    // The array behind Data, for a drawing backend that can read a font where it is.
+    internal byte[]? Bytes { get; init; }
+}
 
 public sealed partial class FontCatalog
 {
@@ -28,7 +32,7 @@ public sealed partial class FontCatalog
                 {
                     // A weight range is one variable face: it is registered at the weight nearest 400 and the drawing backend sets the axis.
                     int weight = (int)Math.Round(Math.Clamp(400f, e.WeightMin, e.WeightMax));
-                    list.Add(new WebFontFile(e.Family, Math.Clamp(weight, 1, 1000), e.Style != FontStyleKind.Normal, bytes));
+                    list.Add(new WebFontFile(e.Family, Math.Clamp(weight, 1, 1000), e.Style != FontStyleKind.Normal, bytes) { Bytes = bytes });
                 }
             }
         }
