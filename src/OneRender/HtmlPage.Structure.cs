@@ -726,6 +726,12 @@ public sealed partial class HtmlPage
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
         bool everyNode = fullRestyle || compute.Length > StyledTree.MaxPendingChanges;
+        // Faces that came or went move what was measured from a font, which the cascade does not name (CSS Values 4 section 6.1.1).
+        if (!everyNode && SheetsChangedFonts)
+        {
+            st.MarkFontDependent(Motion);
+        }
+
         if (!everyNode)
         {
             foreach (int index in compute)

@@ -724,10 +724,10 @@ public sealed partial class InteractivePage
         }
 
         // The cascade names the elements whose style or ::before, ::after or ::marker may differ, also when sheets changed; what the page reads
-        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none, and faces
-        // that came or went can move font-relative lengths of any element (CSS Values 4 section 6.1.1): every one of them may have changed.
+        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none: every one
+        // of them may have changed.
         bool newRules = sheets && !SheetsOnlyInNewShadowTrees(changes, to);
-        bool everyStyle = step.Full || (newRules && _page.SheetsChangedFonts);
+        bool everyStyle = step.Full;
         IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
 
         bool applied = false;

@@ -31,6 +31,7 @@ public partial struct ComputedValues
         t.ContainerH = b.ContainerH;
         t.OwnContainerW = b.OwnContainerW;
         t.OwnContainerH = b.OwnContainerH;
+        t.ReadsFontMetrics = b.ReadsFontMetrics;
         // What a later change will move over time, or how input and scrolling treat the box: none of it places anything.
         t.TransitionProperty = b.TransitionProperty;
         t.TransitionDuration = b.TransitionDuration;
