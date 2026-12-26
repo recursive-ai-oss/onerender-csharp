@@ -61,10 +61,12 @@ internal sealed partial class Rasterizer
             {
                 float aT = top.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wT, aR = right.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wR;
                 float aB = bottom.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wB, aL = left.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wL;
-                // On a rounded box a side that shows nothing still has the outer and inner curves on top of each other, which leaves an
-                // anti-aliased hairline: the ring is then cut to the parts of the sides that show.
+                // A side that shows nothing still has the outer and inner edges of the ring on top of each other. On a rounded box, or
+                // under a rotation or skew (where the two edges no longer round alike), that leaves an anti-aliased hairline: only the
+                // parts of the sides that show are drawn then.
                 Path? shown = null;
-                if (!radii.IsZero && !(aT > 0f && aR > 0f && aB > 0f && aL > 0f))
+                bool turned = _ctm.M12 != 0f || _ctm.M21 != 0f;
+                if ((!radii.IsZero || turned) && !(aT > 0f && aR > 0f && aB > 0f && aL > 0f))
                 {
                     for (int side = 0; side < 4; side++)
                     {
@@ -76,7 +78,15 @@ internal sealed partial class Rasterizer
                     }
                 }
 
-                FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL, shown);
+                if (radii.IsZero && shown is not null)
+                {
+                    // With square corners the sides' parts are the border, and their shared diagonals cancel within one fill.
+                    DrawPath(Brush.Solid(ToRgba(first)), shown, IntersectionRule.NonZero);
+                }
+                else
+                {
+                    FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL, shown);
+                }
             }
 
             return;
