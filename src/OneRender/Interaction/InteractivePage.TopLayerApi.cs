@@ -823,6 +823,34 @@ public sealed partial class InteractivePage
     // toggles the popover it names, as popovertargetaction says.
     private InputOutcome RunPopoverInvoker(Node clicked, CancellationToken ct)
     {
+        // A click listener may just have changed the button or what it names, and activation reads them as they are now: the changes are
+        // taken in first. Only a click inside something that can be an invoker needs that.
+        InputOutcome flushed = InputOutcome.None;
+        if (!HostRunsInvokers && HasPendingChanges && IsInButtonOrInput(clicked))
+        {
+            MutableNode live = _bridge.ToMutable(clicked);
+            flushed = FlushMutation(ct);
+            clicked = _bridge.Snap.Contains(live) ? _bridge.ToNode(live) : default;
+        }
+
+        return flushed | RunInvoker(clicked, ct);
+    }
+
+    private static bool IsInButtonOrInput(Node n)
+    {
+        for (; n.IsElement; n = n.Parent)
+        {
+            if (FocusRules.IsHtml(n, "button") || FocusRules.IsHtml(n, "input"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private InputOutcome RunInvoker(Node clicked, CancellationToken ct)
+    {
         Node button = default;
         for (Node a = clicked; a.IsElement; a = a.Parent)
         {

@@ -647,6 +647,8 @@ public sealed partial class InteractivePage
         WorkingSnapshot to = step.To;
         DocumentChanges changes = step.Changes;
         InputOutcome outcome = InputOutcome.None;
+        bool missedMedia = _mediaBehind;
+        _mediaBehind = true;
         CaptureAnchors();
         DocumentStyles oldView = CurrentView();
         // A commit of value edits (text, attributes, classes) keeps every node's index: the map is one array shared by such commits, and
@@ -786,10 +788,17 @@ public sealed partial class InteractivePage
 
         FlushSelectionSignal();
         RefreshHostViewAfterFlush();
-        if (changes.Inserted.Count + changes.Attributes.Count + changes.ChildListChanged.Count > 0)
+        // A flush that did not get this far (cancelled, or a listener threw) leaves arrivals that no later change list names.
+        if (changes.IsApproximate || missedMedia)
         {
             SyncMedia();
         }
+        else if (changes.Inserted.Count + changes.Attributes.Count + changes.ChildListChanged.Count > 0)
+        {
+            SyncMedia(changes, to);
+        }
+
+        _mediaBehind = false;
 
         outcome |= SettleFullscreen();
         outcome |= ResetChangedSelects(changes, ct);

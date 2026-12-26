@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change to a page with no video, audio or scroll snapping costs nothing for them any more, and a video or audio element inside a `template` is no longer loaded when the page changes.
+- A click that a listener answers by changing the button (`popovertarget`, `command`, `disabled`) runs what the button says after the change.
 - A grid no longer scrolls to what one of its items clips or scrolls (a carousel placed straight in a grid made the page wide), nor a table to what its caption or a cell clips.
 - A picture that arrives on a page with frames no longer paints the whole page again: only what shows it is painted.
 - A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
