@@ -1,5 +1,7 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Animation;
 
@@ -122,6 +124,17 @@ internal sealed class AnimationInstance : TimedAnimation
 {
     public string Name = string.Empty;
     public int ListIndex;
+
+    /// <summary>A script animation made since the page was last brought up to date: its element has not been given it.</summary>
+    public bool Waiting;
+
+    /// <summary>
+    /// On a mutable document, the element it is for while the page has not placed it there: while <see cref="Waiting"/>, and after that for as long as the
+    /// element is not in the document. <see cref="WaitingPseudo"/> says which of its boxes.
+    /// </summary>
+    public MutableNode WaitingNode;
+
+    public PseudoElementTarget WaitingPseudo;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
 
