@@ -319,8 +319,9 @@ internal sealed partial class StyleComputer
     }
 
     // A property that is not inherited starts at its initial value (InheritedFrom), and the cascade answers "initial" for most of them on
-    // every element, so writing that value again is time spent on nothing. Not so for a property whose computed fields another one also
-    // writes: its initial value takes back what the other wrote. StyleComputerInitialsTests holds this list to that rule.
+    // every element, so writing that value again is time spent on nothing. Two pairs write the same computed fields, where writing the second
+    // one's initial value would take back what the first declared: Step never does (baseline-shift and fit-tolerance).
+    // StyleComputerInitialsTests compares with writing everything, so that a new property that shares a field is noticed.
     private static readonly bool[] s_unwritten = UnwrittenInitials();
 
     /// <summary>By property number, the properties whose initial value is left unwritten; a test replaces it to compare with writing all of them.</summary>
