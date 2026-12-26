@@ -41,7 +41,16 @@ public sealed partial class InteractivePage
 
         // The latest element and property found to need no layout for these styles, so that asking again reads nothing.
         public (MutableNode Element, string Property) NotReached;
+
+        // What is known about query containers under these styles. Neither changes while the step lasts, and script may ask for many
+        // styles of one step: whether an element or an ancestor of it in the flat tree is a container, by node index, for those walked so
+        // far, and whether the latest cascade restyled a container.
+        public Dictionary<int, bool>? InContainer;
+        public bool? RestyledContainer;
     }
+
+    // For tests: how many elements were looked at to find query containers.
+    internal int ContainerLooks;
 
     // The element the style-only flush in progress is asked about; null when every element's style is asked for.
     private MutableNode _askedStyleOf;
@@ -501,34 +510,73 @@ public sealed partial class InteractivePage
         return !MovesNoBox(step);
     }
 
-    private static bool RestyledAContainer(StyleStep step)
+    private bool RestyledAContainer(StyleStep step)
     {
+        if (step.RestyledContainer is { } known)
+        {
+            return known;
+        }
+
+        bool found = false;
         foreach (Node n in LastRestyled(step))
         {
             if (IsContainer(step, n))
             {
-                return true;
+                found = true;
+                break;
             }
         }
 
-        return false;
+        step.RestyledContainer = found;
+        return found;
     }
 
-    private static bool InAContainer(StyleStep step, MutableNode element)
+    private bool InAContainer(StyleStep step, MutableNode element)
     {
-        for (Node n = step.To.ToNode(element); !n.IsNull; n = n.FlatParent)
+        Node start = step.To.ToNode(element), end = start;
+        Dictionary<int, bool> known = step.InContainer ??= [];
+        bool found = false;
+        for (; !end.IsNull; end = end.FlatParent)
         {
-            if (n.IsElement && IsContainer(step, n))
+            if (!end.IsElement)
             {
-                return true;
+                continue;
+            }
+
+            if (known.TryGetValue(end.Index, out found))
+            {
+                break;
+            }
+
+            if (IsContainer(step, end))
+            {
+                found = true;
+                known.Add(end.Index, true);
+                break;
             }
         }
 
-        return false;
+        // The elements passed on the way up have the same answer.
+        for (Node n = start; !n.Equals(end); n = n.FlatParent)
+        {
+            if (n.IsElement)
+            {
+                known.Add(n.Index, found);
+            }
+        }
+
+        return found;
     }
 
-    private static bool IsContainer(StyleStep step, Node element) =>
-        step.Styles.GetStyle(element) is { } style && style.GetComputedValue("container-type") != "normal";
+    private static readonly CascadeProperty ContainerType = new("container-type");
+
+    // Reads the stored value: a computed value is written out as text each time it is asked for.
+    private bool IsContainer(StyleStep step, Node element)
+    {
+        ContainerLooks++;
+        return step.Styles.GetStyle(element) is { } style && ContainerType.ValueIn(style) is { IsInitial: false } type
+            && !type.Text.Equals("normal", StringComparison.OrdinalIgnoreCase);
+    }
 
     // CSS Transitions 1 section 3 and CSS Animations 1 section 3: whether the change from the styles of the earlier style change event to these
     // starts or restarts something, which needs the earlier event's styles as the page's own.
@@ -587,7 +635,7 @@ public sealed partial class InteractivePage
 
         for (Node x = then.FlatParent, y = shown.FlatParent; x.IsElement || y.IsElement; x = x.FlatParent, y = y.FlatParent)
         {
-            if (!x.IsElement || !y.IsElement || earlier.Styles.GetStyle(x)?.GetComputedValue("display") != earlier.PageView.GetStyle(y)?.GetComputedValue("display"))
+            if (!x.IsElement || !y.IsElement || !Nullable.Equals(earlier.Styles.GetStyle(x)?.Display, earlier.PageView.GetStyle(y)?.Display))
             {
                 return false;
             }
@@ -599,7 +647,6 @@ public sealed partial class InteractivePage
     private static readonly CascadeProperty TransitionDuration = new("transition-duration");
     private static readonly CascadeProperty TransitionDelay = new("transition-delay");
     private static readonly CascadeProperty AnimationName = new("animation-name");
-    private static readonly CascadeProperty ComputedDisplay = new("display");
 
     // None of these three inherits, so an element with no declaration of one has its initial value (0s, none) and needs no reading: a
     // computed value is written out as text each time it is asked for, and this asks of every restyled element.
@@ -623,7 +670,7 @@ public sealed partial class InteractivePage
 
         string names = AnimationName.ComputedIn(now);
         return names != "none" && (AnimationName.ComputedIn(old) != names
-            || (ComputedDisplay.ComputedIn(old) == "none") != (ComputedDisplay.ComputedIn(now) == "none"));
+            || (old.Display.Kind == DisplayKind.None) != (now.Display.Kind == DisplayKind.None));
     }
 
     // A computed list of times: anything but zeros.
