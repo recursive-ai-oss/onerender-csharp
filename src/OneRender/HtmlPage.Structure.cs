@@ -237,7 +237,8 @@ public sealed partial class HtmlPage
         // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
         var lineRoots = new HashSet<int>();
         if ((_lineRules || st.HasLineSplit)
-            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle || (newRules && _lineRules), lineRoots))
+            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle || (newRules && _lineRules),
+                replacedText?.Count == changes.Inserted.Count && replacedText.Count == changes.Removed.Count && changes.Moved.Count == 0, lineRoots))
         {
             return Fail("first line or letter");
         }
@@ -1351,7 +1352,7 @@ public sealed partial class HtmlPage
     // the page has to be built again: an element outside those built here starts to ask for such a rule, or what changed is not placed by
     // walking up the tree.
     private bool LineRulesStayOutside(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, List<int> removedStyled, int[] movedStyled,
-        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, HashSet<int> roots)
+        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, bool onlyText, HashSet<int> roots)
     {
         if (st.HasLineSplit)
         {
@@ -1425,7 +1426,8 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0))
+        // Text put in the place of text leaves the shape of the tree as it was.
+        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0 && !onlyText))
         {
             for (int i = 0; i < styles.Document.NodeCount; i++)
             {
@@ -1789,12 +1791,11 @@ public sealed partial class HtmlPage
     }
 
     // The text nodes of a change that stand where a removed text node stood: same parent, same neighbours, and characters on both sides. None where
-    // something follows the node itself (an editing host, a selection) or where the text is split into more than its own box.
+    // something follows the node itself (an editing host, a selection) or where the text is split into more than its own box (a first line or letter).
     private List<(int Styled, Node Old, MutableNode Now)>? ReplacedText(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
     {
         StyledTree st = Styled;
-        if (changes.Removed.Count == 0 || changes.Inserted.Count == 0 || KeepTextNodes || _updater is null || _front is null || _lineRules || st.HasLineSplit
-            || _front.HasShadowContent)
+        if (changes.Removed.Count == 0 || changes.Inserted.Count == 0 || KeepTextNodes || _updater is null || _front is null)
         {
             return null;
         }
@@ -1818,13 +1819,15 @@ public sealed partial class HtmlPage
         foreach (InsertedNode i in changes.Inserted)
         {
             Node n = to.ToNode(i.Node);
-            if (n.IsNull || n.Kind != NodeKind.Text || n.Parent.IsNull || n.Data.IsEmpty || !gone.Remove(Place(to, n), out Node old) || InEditingHost(n.Parent))
+            if (n.IsNull || n.Kind != NodeKind.Text || n.Parent.IsNull || n.Data.IsEmpty || !gone.Remove(Place(to, n), out Node old) || RearrangesChildren(st, n.Parent) || InEditingHost(n.Parent))
             {
                 continue;
             }
 
             int styled = TextStyledOf(st, old.Index);
-            if (styled >= 0 && st.ParentOf(styled) >= 0 && st.SourceIndexOf(st.ParentOf(styled)) == old.Parent.Index)
+            // CSS Pseudo-Elements 4 sections 2.1 and 2.2: a first line or letter is taken from what a block container holds, so only text under an element
+            // with such a style can be part of one, and is split apart from its node.
+            if (styled >= 0 && st.ParentOf(styled) >= 0 && st.SourceIndexOf(st.ParentOf(styled)) == old.Parent.Index && st.OutermostLineOwner(st.ParentOf(styled)) < 0)
             {
                 (found ??= []).Add((styled, old, i.Node));
             }
