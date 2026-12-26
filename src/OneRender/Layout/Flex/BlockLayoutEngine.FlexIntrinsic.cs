@@ -108,11 +108,8 @@ public sealed partial class BlockLayoutEngine
         double h = Clamp(Math.Max(0, outerH - pv), v.MinHeight.IsPx ? v.MinHeight.Value : 0, v.MaxHeight.IsPx ? v.MaxHeight.Value : double.PositiveInfinity);
         double w = box ? Math.Max(0, (h + pv) * v.AspectRatio - ph) : Math.Max(0, h * v.AspectRatio);
         double outer = w + ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
-        if (!v.IsScrollContainer)
-        {
-            minC = Math.Max(minC, outer);
-        }
-
+        // A scroll container too: the width comes from the definite height, not from content that would be scrolled.
+        minC = Math.Max(minC, outer);
         maxC = Math.Max(maxC, outer);
     }
 

@@ -423,7 +423,7 @@ internal sealed partial class Rasterizer
 
             float kx = dst.Width / pw, ky = dst.Height / ph;
             var toLocal = new Matrix3x2(kx, 0, 0, ky, dst.X, dst.Y);
-            OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, toLocal * _ctm, true);
+            OneImage.Drawing.Brush brush = new ImageSamplerBrush(img, default, ToSurface(toLocal * _ctm), true, _off);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
         }
         catch (OneImage.ImageLimitException)

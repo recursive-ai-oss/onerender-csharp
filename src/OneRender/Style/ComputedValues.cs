@@ -447,6 +447,10 @@ public partial struct ComputedValues
     /// <summary>As <see cref="OwnContainerW"/> for the height.</summary>
     internal double OwnContainerH { get; set; }
 
+    /// <summary>True when a declaration names a unit that is measured from a font (CSS Values 4 section 6.1.1): only such a style can come out
+    /// otherwise when faces come or go. Not inherited, since what is inherited is the computed length.</summary>
+    internal bool ReadsFontMetrics { get; set; }
+
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
     /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>

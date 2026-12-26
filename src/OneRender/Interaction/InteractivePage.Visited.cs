@@ -29,17 +29,17 @@ public sealed partial class InteractivePage
 
         InputOutcome outcome = FlushStates(cancellationToken);
         DocumentStyles styles = before.WithContext(before.Context.WithVisitedLinks(isVisited), cancellationToken);
-        return outcome | Restyled(styles, cancellationToken);
+        return outcome | Restyled(styles, "visited links", cancellationToken);
     }
 
     // A cascade made under a changed context: the page is built from it.
-    private InputOutcome Restyled(DocumentStyles styles, CancellationToken cancellationToken)
+    private InputOutcome Restyled(DocumentStyles styles, string reason, CancellationToken cancellationToken)
     {
         _view = styles;
         _live = null;
         _viewStale = false;
         HtmlPage old = _page;
-        _page = Rebuilt(old, styles, "visited links", cancellationToken);
+        _page = Rebuilt(old, styles, reason, cancellationToken);
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         SettleContainers(cancellationToken);

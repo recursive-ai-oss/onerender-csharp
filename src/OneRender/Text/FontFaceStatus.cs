@@ -64,6 +64,12 @@ public sealed class PageFontFace
     /// <summary>The <c>src</c> entries in order.</summary>
     public IReadOnlyList<FontSource> Sources { get; }
 
+    /// <summary>
+    /// The address of the style sheet that holds the rule, against which a relative <c>url()</c> in <see cref="Sources"/> resolves. Null for a rule
+    /// in a <c>style</c> element, which resolves against the document's base address, and for a face that no style sheet made.
+    /// </summary>
+    public string? BaseUrl => _rule?.BaseUrl;
+
     /// <summary>The load status.</summary>
     public FontFaceStatus Status { get; }
 

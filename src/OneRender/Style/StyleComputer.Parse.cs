@@ -52,8 +52,53 @@ internal sealed partial class StyleComputer
         or PropertyId.BorderLeftWidth or PropertyId.FontSize or PropertyId.LetterSpacing or PropertyId.WordSpacing or PropertyId.TextIndent
         or PropertyId.VerticalAlign;
 
+    // Whether a value names one of ex, ch, cap, ic and lh, or their root forms: a digit or point followed by the unit and no further letter.
+    // Read from the text, so it holds inside calc() and its like as well; a string that looks the same only costs a recomputation.
+    private static bool NamesFontUnit(ComponentValueList v)
+    {
+        foreach (ComponentValue part in v)
+        {
+            ReadOnlySpan<char> text = part.Raw;
+            for (int i = 1; i < text.Length; i++)
+            {
+                if (!char.IsAsciiLetter(text[i]) || !(char.IsAsciiDigit(text[i - 1]) || text[i - 1] == '.'))
+                {
+                    continue;
+                }
+
+                int end = i + 1;
+                while (end < text.Length && char.IsAsciiLetter(text[end]))
+                {
+                    end++;
+                }
+
+                ReadOnlySpan<char> unit = text[i..end];
+                if (unit.Length is >= 2 and <= 4 && (unit[0] | 0x20) == 'r')
+                {
+                    unit = unit[1..];
+                }
+
+                if (unit.Equals("ex", StringComparison.OrdinalIgnoreCase) || unit.Equals("ch", StringComparison.OrdinalIgnoreCase)
+                    || unit.Equals("ic", StringComparison.OrdinalIgnoreCase) || unit.Equals("lh", StringComparison.OrdinalIgnoreCase)
+                    || unit.Equals("cap", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                i = end - 1;
+            }
+        }
+
+        return false;
+    }
+
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (!_r.ReadsFontMetrics && NamesFontUnit(v))
+        {
+            _r.ReadsFontMetrics = true;
+        }
+
         if (QuirkyLengths && TakesQuirkyLength(id) && SinglePart(v, out ComponentValue number) && !number.Raw.Contains('(')
             && CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity unitless) && unitless.Value != 0)
         {

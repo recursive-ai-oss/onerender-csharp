@@ -65,11 +65,30 @@ internal sealed partial class AnimationController
             }
         }
 
+        // CSS Transitions 1 section 2.1: all takes in every property, those of SVG elements too.
+        return SvgValues.IsName(name) && AllListed(v.TransitionProperty);
+    }
+
+    private static bool AllListed(TransitionTarget[] targets)
+    {
+        foreach (TransitionTarget t in targets)
+        {
+            if (t.Kind == TransitionTargetKind.All)
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
     private static string CustomText(TransitionInstance t, double eased)
     {
+        if (t.CustomName![0] != '-')
+        {
+            return SvgValues.Interpolate(t.CustomName, t.CustomFrom, t.CustomTo, eased);
+        }
+
         if (t.CustomInterpolable)
         {
             return CustomPropertyValues.Interpolate(t.CustomFromValue!, t.CustomToValue!, eased);
@@ -151,10 +170,11 @@ internal sealed partial class AnimationController
     {
         IReadOnlyDictionary<string, string>? afterCustom = tree.CustomOf(node);
         TransitionTarget[] targets = after.TransitionProperty;
+        bool drawing = e.Svg;
         bool any = false;
         foreach (TransitionTarget t in targets)
         {
-            if (t.Kind == TransitionTargetKind.All || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+            if (t.Kind == TransitionTargetKind.All || (t.Kind == TransitionTargetKind.Unknown && (t.Name.StartsWith("--", StringComparison.Ordinal) || (drawing && SvgValues.IsName(t.Name)))))
             {
                 any = true;
                 break;
@@ -202,7 +222,7 @@ internal sealed partial class AnimationController
             for (int k = targets.Length - 1; k >= 0 && ti < 0; k--)
             {
                 TransitionTarget t = targets[k];
-                if ((t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal)) || (t.Kind == TransitionTargetKind.All && Registry().ContainsKey(name)))
+                if ((t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal)) || (t.Kind == TransitionTargetKind.All && (Registry().ContainsKey(name) || (drawing && SvgValues.IsName(name)))))
                 {
                     ti = k;
                 }
@@ -257,7 +277,7 @@ internal sealed partial class AnimationController
         Registry().TryGetValue(name, out CustomRegistration reg);
         CustomValue? from = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, before);
         CustomValue? to = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, after);
-        bool interpolable = CustomPropertyValues.CanInterpolate(from, to);
+        bool interpolable = name[0] != '-' ? SvgValues.CanInterpolate(name, before, after) : CustomPropertyValues.CanInterpolate(from, to);
         if (string.Equals(before, after, StringComparison.Ordinal) || combined <= 0 || !(interpolable || allowDiscrete))
         {
             if (running is not null)
@@ -417,7 +437,11 @@ internal sealed partial class AnimationController
         string result;
         CustomValue? fv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, from);
         CustomValue? tv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, to);
-        if (CustomPropertyValues.CanInterpolate(fv, tv))
+        if (track.Name[0] != '-')
+        {
+            result = SvgValues.Interpolate(track.Name, from, to, eased);
+        }
+        else if (CustomPropertyValues.CanInterpolate(fv, tv))
         {
             result = CustomPropertyValues.Interpolate(fv!, tv!, eased);
         }

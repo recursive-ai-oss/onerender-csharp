@@ -458,6 +458,42 @@ public sealed partial class DisplayList
         Finish(_count - 1);
     }
 
+    // The drawing of an inline svg moved: the item keeps its place and colour and takes the new markup. Allocates nothing.
+    internal void PatchSvg(ItemId id, string markup, DamageRegion? damage)
+    {
+        int i = Find(id.Value);
+        if (i < 0 || _items[i].Kind != ItemKind.SvgImage)
+        {
+            throw new ArgumentException("The list has no SvgImage item with that id.", nameof(id));
+        }
+
+        ref ItemRecord rec = ref _items[i];
+        if (string.Equals(_strings[rec.A - 1], markup, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        ulong h = Mix(HashSeed, (ulong)ItemKind.SvgImage);
+        for (int n = 0; n < 8; n++)
+        {
+            h = Mix(h, Bits(_num[rec.Num + n]));
+        }
+
+        h = Mix(h, 0x73UL);
+        foreach (char c in markup)
+        {
+            h = Mix(h, c);
+        }
+
+        rec.ContentHash = Mix(h, (ulong)markup.Length);
+        _strings[rec.A - 1] = markup;
+        var color = new PaintColor(_num[rec.Num + 4], _num[rec.Num + 5], _num[rec.Num + 6], _num[rec.Num + 7]);
+        ulong key = SvgKeyOf(markup, color);
+        rec.B = (int)(uint)key;
+        rec.C = (int)(uint)(key >> 32);
+        damage?.Add(rec.Device);
+    }
+
     // ---------------------------------------------------------------- 3D
 
     /// <summary>Replaces the matrix of a <see cref="ItemKind.PushTransform3D"/> in place. Allocates nothing.</summary>

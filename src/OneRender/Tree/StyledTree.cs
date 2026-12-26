@@ -157,19 +157,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Shapes of the document's inline svgs by id, as path data, for <c>offset-path: url(#id)</c>.</summary>
     internal Dictionary<string, string> OffsetShapes { get; } = new(StringComparer.Ordinal);
 
-    // br elements whose display the author declared: with the user-agent sheet's `display-outside: newline` replaced they are ordinary
-    // inline boxes (HTML rendering section 15.3.1), not line breaks.
-    private readonly HashSet<int> _plainBr = [];
-
-    internal void SetPlainBr(int i, bool plain) { if (plain) { _plainBr.Add(i); } else if (_plainBr.Count > 0) { _plainBr.Remove(i); } }
-
-    /// <summary>Whether the element is a br that forces a line break: a br whose display the author did not set.</summary>
-    internal bool IsLineBreakElement(int i) => TagNameOf(i).Equals("br", StringComparison.Ordinal) && (_plainBr.Count == 0 || !_plainBr.Contains(i));
-
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
-        _plainBr.Clear();
         _foreign.Clear();
         _paintSource.Clear();
         _foreignTail.Clear();
@@ -226,6 +216,7 @@ public sealed partial class StyledTree : IStyleHolder
         _nameToNode.Clear();
         _nodeToName.Clear();
         Styles.Diagnostics.Clear();
+        ClearSvgMotion();
     }
 
     // ---- builder front end ----
@@ -716,11 +707,13 @@ public sealed partial class StyledTree : IStyleHolder
             }
 
             // A node that was removed and awaits reclaiming has left the tree: the element built again in its place owns the source.
-            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0))
+            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0) && _kind[i] != SvgMotionKind)
             {
                 _sourceToNode[moved] = i;
             }
         }
+
+        RemapSvgMotion();
     }
 
     // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.
@@ -755,9 +748,9 @@ public sealed partial class StyledTree : IStyleHolder
     public StyledNode FindBySource(int sourceIndex) =>
         (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 && _sourceToNode[sourceIndex] is var i and >= 0 && _kind[i] != FreeKind ? Make(i) : default;
 
-    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex)
+    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex, bool detached = false)
     {
-        if (_freeCount == 0 && _deadCount > 0 && !_tracking)
+        if (_freeCount == 0 && _deadCount > 0 && !_tracking && !detached)
         {
             ReclaimRemoved(); // nothing watches this tree's changes, so removed nodes can go at once
         }
@@ -875,7 +868,7 @@ public sealed partial class StyledTree : IStyleHolder
             _sourceToNode[sourceIndex] = i;
         }
 
-        if (_tracking)
+        if (_tracking && !detached)
         {
             Note(i, (byte)NodeChanges.Added);
             if (parent >= 0)

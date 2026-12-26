@@ -1114,12 +1114,16 @@ public sealed partial class Painter
             float m = (float)margin;
             if (SvgFits(wrapped))
             {
-                _list.SvgImage(Id2(f, PartSvg, 0), new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+                ItemId drawing = Id2(f, PartSvg, 0);
+                _list.SvgImage(drawing, new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+                NoteMovingSvg(f, box, drawing, cr, m);
             }
         }
         else if (SvgFits(markup))
         {
-            _list.SvgImage(Id2(f, PartSvg, 0), cr, markup, cur);
+            ItemId drawing = Id2(f, PartSvg, 0);
+            _list.SvgImage(drawing, cr, markup, cur);
+            NoteMovingSvg(f, box, drawing, cr, 0);
         }
 
         if (clip)
@@ -1154,6 +1158,50 @@ public sealed partial class Painter
     }
 
     // A display list holds at most DisplayList.MaxSvgChars of one document; a larger one is left out rather than failing the render.
+    // A drawing whose elements can move is written down, so that a frame of it changes that item alone.
+    private void NoteMovingSvg(int f, Box box, ItemId id, in RectF content, float margin)
+    {
+        StyledNode node = box.Node;
+        if (node.IsNull || node.Tree is not { HasSvgMotion: true } tree || (tree.SvgNodesOf(node.Index) is not { Count: > 0 } && tree.SvgStateOf(node.Index) is null))
+        {
+            return;
+        }
+
+        int k = AddEntry(PatchAnimSvgKind, _tree.BoxOf(f), id.Value);
+        _patch[k].Fragment = f;
+        _patch[k].LastX = margin;
+        _patch[k].MarginLeft = content.Width;
+        _patch[k].MarginTop = content.Height;
+    }
+
+    private bool PatchSvg(RetainedDisplayList retained, in PatchEntry e, DamageRegion? damage)
+    {
+        Box box = _boxes.Make(e.Box);
+        string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
+        if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
+        {
+            markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
+        if (string.IsNullOrEmpty(markup))
+        {
+            return false;
+        }
+
+        if (e.LastX > 0)
+        {
+            markup = SvgOverflow.Wrap(markup, (float)e.MarginLeft, (float)e.MarginTop, e.LastX);
+        }
+
+        if (!SvgFits(markup))
+        {
+            return false;
+        }
+
+        retained.Current.PatchSvg(new ItemId(e.Id), markup, damage);
+        return true;
+    }
+
     private bool SvgFits(string markup)
     {
         if (markup.Length <= DisplayList.MaxSvgChars)

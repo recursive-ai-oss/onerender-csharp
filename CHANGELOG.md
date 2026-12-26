@@ -9,6 +9,31 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
 - The packaged fonts are held in memory once for both page text and SVG text, not once for each: with SVG text in use a process holds about 16 MB less with the default fonts, and about 63 MB less with the CJK and emoji packages.
 - A strip of a text page drawn again allocates about a third of what it did.
+- Loading a page allocates fewer large arrays, so it sets off fewer full collections: computed styles, layout records, inline boxes, display list items and the shaped-run cache are kept in blocks sized to what the page uses, and the painter's working arrays are no longer three times as long on a page with frames or collapsed table borders.
+- A small page or frame allocates about half as much as it did: the working stacks of layout and hit testing start small and grow with the page.
+- `FontProviders.CreateDefault` reads and parses each packaged font once while any provider holds it, so a further provider costs a fraction of the memory.
+- Drawing a page makes far fewer short-lived objects: a rectangular clip no longer builds a path it does not use, and more of the clip paths are kept between drawings.
+- A transition or animation of `color` now fades the parts of an inline `svg` that paint with `currentColor` (the icon in a link), where they showed the end colour at once; `GetAnimatedValue` answers for the elements inside the drawing too.
+- Grid: a row of `0fr` around a scroll container, the usual closed accordion, is 0 high, as are columns of `0fr` in a grid as wide as its content. An item in tracks of `0fr` alone no longer makes the other flexible tracks larger, and flexible rows cut to a `max-height` leave the grid that high.
+- CSS animations and transitions now run on the elements inside an inline `svg` (spinners, animated icons): transforms, opacity, fill, stroke and dash properties and the geometry properties of shapes. A frame remakes that drawing alone.
+- Asking whether an animated element can be seen (`NextAnimationFrameTime`, `VisualVersion`, `Advance`) costs a small fraction of what it did: the answer is kept while nothing it rests on has changed, and elements share the transforms and clips of their ancestors.
+- A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
+- A positioned box outside a box that clips (`opacity` with `overflow: hidden`, say), which the clip does not apply to, is now found by a hit test there.
+- Grid: an item without an automatic minimum size, such as a scroll container, no longer widens the min-content size of its grid, so a grid nested in another grid around a scrolling row keeps the outer column to its width, as in Chrome. A scrollbar no longer counts toward the minimum of such an item, and `min-width` given as a `calc()`, percentage or keyword is the item's minimum.
+- Laying out a grid again measures less of an item that did not change: a percentage height or a picture somewhere in the item no longer has all of its content measured again at every row height.
+- The engine's own style sheets are parsed once per process, not again for every page.
+- `InteractivePage.Animate` no longer styles or lays out the page: the animation reaches its element at the next update, also an element made or inserted since the last one. An element that is not in the document keeps its animation and takes it when it is inserted; `PageAnimation.TargetElement` and `SetTargetElement` name such a target. A new overload animates `::before` or `::after` of a node of the mutable document. Reading the play state or times of a script animation does not bring the page up to date either.
+- `InteractivePage.InvalidateFrame` for a frame the page does not show (hidden, without a box or without a size) no longer makes the next repaint paint the whole page.
+- A repaint that patches the list paints a frame again only when its page, place, size or pictures changed. On a page with frames that does nothing visible, such a repaint takes about half the time it did.
+- Asking for one element's style (`InteractivePage.FlushStylesFor`) repeatedly after a change on a page with query containers no longer looks through all its ancestors each time, and each element is looked at without writing its style value out as text.
+- A font file that arrives, and a style sheet that adds or removes an `@font-face` rule, compute again only the styles that read a font (units such as `ex`, `ch` and `lh`, form controls, inline `svg`), not the style of every element.
+- A change that restyles more than 4096 elements, such as a style sheet arriving on a large page, takes every one of them into account: an element shown or hidden past that number could stay as it was. It no longer builds the whole page again where few elements appear or disappear with it.
+- A change to a page whose form controls have a state (a checked box, a typed value) no longer computes a second set of styles for the whole page.
+- Computing an element's style takes less work (about a third fewer instructions on a large search results page).
+- Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.
+- A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
+- A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.
+- `InteractivePage.FlushStylesFor` has a form that takes the property to be read. For `display`, `float`, `position`, `visibility`, `direction`, `pointer-events` and `cursor` it does not lay the page out for an element inside a query container unless a rule under `@container` can reach that property.
 - A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
 - A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
 - A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
@@ -29,7 +54,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
 - A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
 - A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
-- Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
+- Hiding an element (`display: none`) while something under it has a running transition or CSS animation cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - A style sheet that changes only custom properties on an element no longer computes that element again.
@@ -97,6 +122,22 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An SVG used as an image now takes the fragment of its address: the named element matches `:target` in it, and a `view` element or `svgView()` chooses its view box, in `img`, backgrounds, masks, border images, list markers and `content` (icon sprites showed nothing). The host is asked for a file once, however many of its parts a page shows.
+- A border side without a width no longer draws a hairline when the box is rotated or skewed (chevrons drawn from two borders showed as diamonds).
+- A cancelled press (`pointerdown` or `mousedown`) no longer moves the focus between a page and the documents in its frames. The window of a frame now gets `focus` and `blur` as the focus enters and leaves it, and a frame passed through on the way to a nested one gets neither.
+- A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.
+- Grid and flex sizes that differed from Chrome: a box with a preferred aspect ratio stretched to a definite height takes its width from it; a scroll container in a grid or flex layout is no wider than its area or its own width when that is narrower than its scrollbar (two `flex: 1` items, one of which scrolls, are now equally wide); an item spanning flexible grid tracks, one of them with a `min-content` or length minimum, sizes them as Chrome does; and `calc-size(auto, ...)` as a minimum width no longer adds to the automatic minimum of a grid item or of an item in a flex column.
+- The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
+- Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
+- A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.
+- A transition declared under `@container` now runs when the change that makes the rule apply also changes the value (it was not shown), and an element inserted under a container starts none from the styles of the old container size.
+- A running transition whose property changes to another value with no duration declared any more is cancelled; it went on to its old end.
+- `InteractivePage.FlushStylesFor` with a property now lays out when a rule under `@container` can start an animation or a transition, and for elements a shadow tree's rules reach; it could answer with the styles from before the change.
+- A box that loses its classic scrollbar (`overflow: scroll` to `visible`, say) no longer leaves the boxes around it wider by the bar's width.
+- A scrollbar that is gone is no longer painted (`overflow: auto` to `visible`, then `clip`).
+- A `br` that the page gives a `display` (`inline`, or through a rule such as `.editor * { display: inline }`) still breaks the line, as in browsers; only `display: none` and `contents` take the break away. The lines around it ran together before.
+- A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
+- `Repaint` and `PatchAnimations` no longer leave a box in an old place when the page was advanced more than once since the last paint (an animation that ended in the first of two frames).
 - Content added after a block whose margin reached through the end of the box around it keeps that margin inside, as a fresh page does: the page could stay taller or shorter by that margin.
 - A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
 - `flow-tolerance` takes effect; only its other name, `fit-tolerance`, did before.
@@ -193,6 +234,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.BeforeSelectionStart` is asked, with the node and offset, before input starts a selection (`selectstart`); returning false cancels it.
+- `InteractivePage.DropFrameFocus` takes the keyboard focus from the document in a frame, for a host whose script moved the focus to another document.
+- Elements of an inline SVG take focus: with a `tabindex`, and an SVG `a` with `href` or `xlink:href` without one. A press and Tab reach them, Enter on the link clicks it, `:focus`, `:focus-visible` and the focus events follow, and focusing one scrolls it into view.
+
+- `PageFontFace.BaseUrl`: the address of the style sheet that holds an `@font-face` rule. With `GetFontFaces`, a host can tell which files a page's fonts name without computing the page's styles a second time.
 - `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
 - `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
 - `InteractivePage.RestartCaretBlink()` shows the caret of the focused text field or editing host and starts its blink again, with no event, layout or change of selection.

@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Style;
 
 namespace OneRender.Tree;
@@ -133,6 +134,7 @@ public sealed partial class BoxTree
 
     private byte[] _dirty = new byte[64];
     private byte[] _hazard = new byte[64];
+    private bool[] _usesBlockSize = new bool[64];
     private int[] _dirtyList = new int[64];
     private int _dirtyCount;
     private int _epoch;
@@ -283,6 +285,7 @@ public sealed partial class BoxTree
             int size = Math.Max(_count, _dirty.Length * 2);
             _dirty = new byte[size];
             _hazard = new byte[size];
+            _usesBlockSize = new bool[size];
         }
 
         // The whole array: a build of fewer boxes must not leave a mark behind at an index a later patch hands out again, where it would
@@ -345,7 +348,60 @@ public sealed partial class BoxTree
             below |= _hazard[c];
         }
 
+        _usesBlockSize[b] = SubtreeUsesBlockSize(b);
         return (byte)(Held(b, below) | OwnHazard(b));
+    }
+
+    /// <summary>
+    /// False when no width in the box or below it can depend on a block size from around it, so that another height of a box above it leaves every
+    /// content size in it as it was. A text or line break box never does: what its style says is its parent's.
+    /// </summary>
+    internal bool UsesBlockSizeWithin(int box) => _viewsOn || _usesBlockSize[box];
+
+    /// <summary>Columns, a turned writing mode or a wrapping column, where widths follow from block sizes.</summary>
+    internal static bool TurnsOnBlockSize(in ComputedValues v, FormattingContext context)
+        => v.IsMulticol || v.Frame != FlowFrame.HorizontalTb || v.OwnFrame != FlowFrame.HorizontalTb
+            || (context == FormattingContext.Flex && v.FlexWrap != FlexWrapKind.NoWrap && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
+
+    /// <summary>A percentage or stretched height, or an aspect ratio.</summary>
+    internal static bool SizesByBlockSize(in ComputedValues v)
+        => NeedsBasis(v.Height) || NeedsBasis(v.MinHeight) || NeedsBasis(v.MaxHeight) || v.AspectRatio > 0;
+
+    private static bool NeedsBasis(Length length) => length.IsPercentage || length.Kind == LengthKind.Stretch;
+
+    private bool SubtreeUsesBlockSize(int b)
+    {
+        if ((BoxKind)_kind[b] is BoxKind.Text or BoxKind.LineBreak)
+        {
+            return false;
+        }
+
+        for (int c = _first[b]; c >= 0; c = _next[c])
+        {
+            if (_usesBlockSize[c])
+            {
+                return true;
+            }
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
+        return TurnsOnBlockSize(in v, (FormattingContext)_ctx[b]) || SizesByBlockSize(in v)
+            || ((BoxKind)_kind[b] == BoxKind.Replaced && _parent[b] >= 0 && (FormattingContext)_ctx[_parent[b]] is FormattingContext.Flex or FormattingContext.Grid);
+    }
+
+    // A style row can be rewritten under the same id, which leaves the hazards as they were.
+    private void UpdateBlockSizeUse(int box)
+    {
+        for (int b = box; b >= 0; b = _parent[b])
+        {
+            bool uses = SubtreeUsesBlockSize(b);
+            if (_usesBlockSize[b] == uses)
+            {
+                return;
+            }
+
+            _usesBlockSize[b] = uses;
+        }
     }
 
     // What reaches no further out than the box: the absolutely positioned boxes it is the containing block of, and the floats of a formatting context
@@ -491,7 +547,8 @@ public sealed partial class BoxTree
     {
         StyledTree st = Styled;
         ForgetStructural();
-        if (_count == 0 || st.PendingOverflowed)
+        // Past the usual length of the list, patching box by box costs more than generating them all.
+        if (_count == 0 || st.PendingOverflowed || st.PendingCount > StyledTree.MaxPendingChanges)
         {
             Build(cancellationToken);
             return BoxUpdate.Rebuilt;
@@ -738,12 +795,32 @@ public sealed partial class BoxTree
             UpdateHazard(box);
         }
 
+        // Also for a row that was rewritten in place, as an animation does.
+        DropBarsNotAllowed(box);
+        UpdateBlockSizeUse(box);
         if (layout)
         {
             MarkOwn(box, keepsFlow);
         }
 
         RefreshAnonymousBelow(box, layout);
+    }
+
+    // Layout writes the bars of the scroll containers it looks at. A box whose new style cannot have a bar, or a bar on one of the two sides, is not
+    // looked at for it, so the bar of the old style goes here; a fresh page never had it (CSS Overflow 3 §3).
+    private void DropBarsNotAllowed(int box)
+    {
+        byte bars = _bars[box];
+        if (bars == 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[box])];
+        byte may = ScrollbarBits.Applies(in v)
+            ? ScrollbarBits.Physical(ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), true, true), in v)
+            : (byte)0;
+        _bars[box] = (byte)(bars & may);
     }
 
     /// <summary>
@@ -762,8 +839,9 @@ public sealed partial class BoxTree
     {
         for (int b = box; b >= 0; b = _parent[b])
         {
+            bool uses = _usesBlockSize[b];
             byte h = SubtreeHazard(b);
-            if (_hazard[b] == h)
+            if (_hazard[b] == h && _usesBlockSize[b] == uses)
             {
                 return;
             }
@@ -805,6 +883,8 @@ public sealed partial class BoxTree
                 {
                     Touch(c);
                     _style[c] = ns.Index;
+                    UpdateBlockSizeUse(c);
+                    DropBarsNotAllowed(c);
                     if (layout)
                     {
                         MarkOwn(c);

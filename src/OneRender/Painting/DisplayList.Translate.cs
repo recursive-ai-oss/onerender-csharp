@@ -138,7 +138,7 @@ public sealed partial class DisplayList
                 r.Local = new RectF(r.Local.X + dx, r.Local.Y + dy, r.Local.Width, r.Local.Height);
             }
 
-            PushState ps = StateOf(r.Parent);
+            ref readonly PushState ps = ref StateOf(r.Parent);
             r.CtxHash = ps.Ctx;
             if (IsPush(r.Kind))
             {

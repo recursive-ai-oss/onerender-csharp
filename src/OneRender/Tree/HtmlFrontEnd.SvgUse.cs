@@ -101,7 +101,7 @@ public sealed partial class HtmlFrontEnd
             color = SvgSerializer.ToColorValue(in parsed, dark);
         }
 
-        return _svgCopies[(target.Index, dark)] = SvgSerializer.Serialize(target, _svgText, styles, color, dark, referenced: !definition);
+        return _svgCopies[(target.Index, dark)] = SvgSerializer.Serialize(target, _svgText, styles, color, dark, referenced: !definition, styleOf: definition ? null : SvgStyleOf(default));
     }
 
     /// <summary>Marks every svg that copies something from outside itself, so that its markup is made again.</summary>
@@ -116,7 +116,15 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // The markup of an inline svg with what it takes from elsewhere, and then the transforms that depend on its elements' bounds.
     private string? WithSvgReferences(Node svg, int idx, string? markup, StyleSource styles, bool dark)
+    {
+        markup = WithSvgCopies(svg, idx, markup, styles, dark);
+        return markup is null || !markup.Contains(Interaction.SvgHitScene.TransformMarker, StringComparison.Ordinal)
+            ? markup : Interaction.SvgHitScene.ResolveTransforms(markup, _tree.Styles);
+    }
+
+    private string? WithSvgCopies(Node svg, int idx, string? markup, StyleSource styles, bool dark)
     {
         if (markup is null || !(markup.Contains("href=", StringComparison.Ordinal) || markup.Contains("url(", StringComparison.Ordinal)))
         {

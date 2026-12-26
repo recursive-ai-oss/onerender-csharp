@@ -107,7 +107,7 @@ public sealed partial class BlockLayoutEngine
 
     // The records are kept for the boxes that were ever opened as an independent box, a part of a page's boxes: per box only the place of its record.
     private int[] _askedAt = [];
-    private AskedRec[] _askedRecs = new AskedRec[64];
+    private AskedRec[] _askedRecs = new AskedRec[8];
     private int _askedCount;
 
     private bool HasAsked(int box) => box < _askedAt.Length && _askedAt[box] != 0;
@@ -132,13 +132,13 @@ public sealed partial class BlockLayoutEngine
         return ref _askedRecs[_askedAt[box] - 1];
     }
 
-    private AskRec[] _asks = new AskRec[256];
+    private AskRec[] _asks = new AskRec[16];
     private int _askTop;
     private long _askId;
     private int _askStamp = 1;
     private int _measureNesting;
     private bool _askOff;
-    private (int Box, AskedRec Was)[] _askUndo = new (int, AskedRec)[64];
+    private (int Box, AskedRec Was)[] _askUndo = new (int, AskedRec)[8];
     private int _askUndoCount;
 
     private void BeginAsked(BoxTree boxes, bool same)
@@ -605,16 +605,16 @@ public sealed partial class BlockLayoutEngine
         Array.Clear(_stops);
         _stopCount = 0;
         _askedAt = [];
-        _askedRecs = new AskedRec[64];
+        _askedRecs = new AskedRec[8];
         _askedCount = 0;
-        _asks = new AskRec[256];
+        _asks = new AskRec[16];
         _asksSpare = null;
         _askTop = 0;
         _askLive = 0;
         _lastAsk = -1;
-        _askUndo = new (int, AskedRec)[64];
+        _askUndo = new (int, AskedRec)[8];
         _askUndoCount = 0;
-        _memoUndo = new (int, MemoEntry)[64];
+        _memoUndo = new (int, MemoEntry)[8];
         _memoUndoCount = 0;
         _keptSizes = new KeptSizes[32];
         _keptSizesCount = 0;
@@ -661,6 +661,9 @@ public sealed partial class BlockLayoutEngine
     private Why _why;
     internal Why LastWhy => _why;
     internal int LastStops { get; private set; }
+
+    /// <summary>True when the last layout from the change gave the boxes above the overflow they had before the layout before it (TakesBack).</summary>
+    internal bool LastTookBack { get; private set; }
     internal int LastRuns { get; private set; }
 
     private bool Fail(Why why, int at = -1)
@@ -680,6 +683,7 @@ public sealed partial class BlockLayoutEngine
     private bool LayoutFromChange(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
         LastStops = LastRuns = LastShallow = 0;
+        LastTookBack = false;
         _why = Why.None;
         if (_askedAt.Length < boxes.Count)
         {
@@ -1467,7 +1471,7 @@ public sealed partial class BlockLayoutEngine
 
     // ---- the records a layout of the page copies by (Reuse.cs): a small layout writes them too, and puts them back when it is refused ----
 
-    private (int Box, MemoEntry Was)[] _memoUndo = new (int, MemoEntry)[64];
+    private (int Box, MemoEntry Was)[] _memoUndo = new (int, MemoEntry)[8];
     private int _memoUndoCount;
 
     private void KeepRecord(int box)
@@ -2065,10 +2069,85 @@ public sealed partial class BlockLayoutEngine
 
     private static bool SameRect(in Rect a, in Rect b) => SameBits(a.X, b.X) && SameBits(a.Y, b.Y) && SameBits(a.Width, b.Width) && SameBits(a.Height, b.Height);
 
+    // ---- a carry that the next layout takes back ----
+    //
+    // A script shows a menu, asks its size and hides it again. Showing it carries the larger overflow of the box laid out alone into the boxes above. Hiding
+    // it gives edges back, and what the boxes above keep without them Fold can only say where it sees everything else that reaches there, which it does not
+    // when a box holds loose positioned boxes. But the layout before changed nothing outside that one box, so when the next layout is again of that box
+    // alone and the box adds what it added before, every box above has what it had before: that is remembered here (WriteStops) and given back
+    // (TakesBack). It holds for one layout only: any other layout in between, of any kind, counts the engine's serial on and the record is not used.
+    private struct Lent
+    {
+        public int Frag;
+        public int Box;
+        public Rect Before;
+        public Rect After;
+    }
+
+    private Lent[] _lent = new Lent[8];
+    private int _lentCount;
+    private long _lentSerial = -1;
+    private int _lentBox = -1;
+
+    // What the one box laid out alone added to its parent before this layout, and its border box.
+    private Edges _stopOld;
+    private Rect _stopBorder;
+    private Edges _lentEdges;
+    private Rect _lentBorder;
+
+    private bool TakesBack(BoxTree boxes, FragmentTree output)
+    {
+        if (_lentSerial != _layoutSerial || _lentCount == 0 || _stopCount != 1 || _stops[0].Box != _lentBox)
+        {
+            return false;
+        }
+
+        int c = _stops[0].Dst;
+        Rect was = output.OverflowOf(c), now = _stops[0].Mini.OverflowOf(0), bb = output.BorderBoxOf(c);
+        ref readonly ComputedValues cv = ref boxes.Make(output.BoxOf(c)).Values;
+        if (SameRect(in was, in now) || cv.Position is PositionKind.Fixed or PositionKind.Absolute || cv.Floating != FloatKind.None || !SameRect(in bb, in _lentBorder))
+        {
+            return false;
+        }
+
+        bool vp = output.BoxOf(c) == _vpSource;
+        Contributed(in cv, vp, in bb, in now, out Edges cNew);
+        if (!SameBits(cNew.L, _lentEdges.L) || !SameBits(cNew.T, _lentEdges.T) || !SameBits(cNew.R, _lentEdges.R) || !SameBits(cNew.B, _lentEdges.B))
+        {
+            return false;
+        }
+
+        // The boxes above are the ones the carry went through, and still have what it left there.
+        int p = output.ParentOf(c);
+        for (int k = 0; k < _lentCount; k++, p = output.ParentOf(p))
+        {
+            if (p < 0 || p != _lent[k].Frag || output.BoxOf(p) != _lent[k].Box || !SameRect(output.OverflowOf(p), in _lent[k].After))
+            {
+                return false;
+            }
+        }
+
+        Contributed(in cv, vp, in bb, in was, out _stopOld);
+        _stopBorder = bb;
+        Carry(c, in now);
+        for (int k = 0; k < _lentCount; k++)
+        {
+            Carry(_lent[k].Frag, in _lent[k].Before);
+        }
+
+        return true;
+    }
+
     // The scrollable overflow each box above the stop boxes takes, worked out before anything is written.
     private bool PlanOverflow(BoxTree boxes, FragmentTree output)
     {
         _carriedCount = 0;
+        if (TakesBack(boxes, output))
+        {
+            LastTookBack = true;
+            return true;
+        }
+
         for (int i = 0; i < _stopCount; i++)
         {
             int c = _stops[i].Dst;
@@ -2100,6 +2179,12 @@ public sealed partial class BlockLayoutEngine
 
                 Contributed(in cv, vp, in bb, in was, out Edges cOld);
                 Contributed(in cv, vp, in bb, in now, out Edges cNew);
+                if (c == _stops[i].Dst)
+                {
+                    _stopOld = cOld;
+                    _stopBorder = bb;
+                }
+
                 if (SameBits(cOld.L, cNew.L) && SameBits(cOld.T, cNew.T) && SameBits(cOld.R, cNew.R) && SameBits(cOld.B, cNew.B))
                 {
                     break;
@@ -2231,13 +2316,17 @@ public sealed partial class BlockLayoutEngine
     {
         now = was;
         double l = was.X, tp = was.Y, r = was.Right, b = was.Bottom;
-        if (cOld.L < l || cOld.T < tp || cOld.R > r || cOld.B > b)
+        // An edge the child adds as before says nothing about p's, and p's need not hold it to the last bit: a rectangle keeps a width, so with a box a million
+        // pixels to the left in it, its right edge is rounded.
+        bool sameL = SameBits(cOld.L, cNew.L), sameT = SameBits(cOld.T, cNew.T), sameR = SameBits(cOld.R, cNew.R), sameB = SameBits(cOld.B, cNew.B);
+        if ((!sameL && cOld.L < l) || (!sameT && cOld.T < tp) || (!sameR && cOld.R > r) || (!sameB && cOld.B > b))
         {
             return Fail(Why.OverflowRule);
         }
 
-        bool backL = cOld.L == l && cNew.L > l, backT = cOld.T == tp && cNew.T > tp, backR = cOld.R == r && cNew.R < r, backB = cOld.B == b && cNew.B < b;
-        double nl = Math.Min(l, cNew.L), nt = Math.Min(tp, cNew.T), nr = Math.Max(r, cNew.R), nb = Math.Max(b, cNew.B);
+        bool backL = !sameL && cOld.L == l && cNew.L > l, backT = !sameT && cOld.T == tp && cNew.T > tp;
+        bool backR = !sameR && cOld.R == r && cNew.R < r, backB = !sameB && cOld.B == b && cNew.B < b;
+        double nl = sameL ? l : Math.Min(l, cNew.L), nt = sameT ? tp : Math.Min(tp, cNew.T), nr = sameR ? r : Math.Max(r, cNew.R), nb = sameB ? b : Math.Max(b, cNew.B);
         if (backL || backT || backR || backB)
         {
             Rect pb = t.BorderBoxOf(p);
@@ -2302,8 +2391,10 @@ public sealed partial class BlockLayoutEngine
             nb = Math.Max(ob, cNew.B);
         }
 
-        now = new Rect(nl, nt, nr - nl, nb - nt);
-        if (now.Right != nr || now.Bottom != nb)
+        // An axis on which neither edge moved keeps what it has.
+        bool keepX = nl == l && nr == r, keepY = nt == tp && nb == b;
+        now = new Rect(nl, nt, keepX ? was.Width : nr - nl, keepY ? was.Height : nb - nt);
+        if ((!keepX && (now.Right != nr || cOld.L < l || cOld.R > r)) || (!keepY && (now.Bottom != nb || cOld.T < tp || cOld.B > b)))
         {
             // The rectangle keeps a width, not an edge: a whole pass would hand up the unrounded edge.
             return Fail(Why.OverflowRounding);
@@ -2549,10 +2640,28 @@ public sealed partial class BlockLayoutEngine
 
         // What reads the tree by the one subtree a splice rewrote (the hit index) reads all of it when more was written than that subtree.
         bool wider = _stopCount > 1;
+
+        // One box alone, and its overflow went into boxes above: the next layout may take it back (TakesBack). The caller counts this layout.
+        bool lend = _stopCount == 1 && _carriedCount > 1;
+        _lentCount = 0;
+        _lentSerial = lend ? _layoutSerial + 1 : -1;
+        _lentBox = lend ? _stops[0].Box : -1;
+        _lentEdges = _stopOld;
+        _lentBorder = _stopBorder;
         for (int i = 0; i < _carriedCount; i++)
         {
             (int f, Rect ov) = _carried[i];
             Rect was = output.OverflowOf(f);
+            if (lend && i > 0)
+            {
+                if (_lentCount == _lent.Length)
+                {
+                    Array.Resize(ref _lent, _lentCount * 2);
+                }
+
+                _lent[_lentCount++] = new Lent { Frag = f, Box = output.BoxOf(f), Before = was, After = ov };
+            }
+
             if (was.Equals(ov))
             {
                 continue;

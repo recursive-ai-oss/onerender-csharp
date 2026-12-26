@@ -51,7 +51,7 @@ public sealed partial class InteractivePage
     /// <summary>
     /// Tells the page that what an <c>iframe</c>, <c>object</c> or <c>embed</c> element shows has changed: the page of
     /// <see cref="HtmlPageOptions.FrameHost"/> repainted itself, was replaced, appeared or went away. The next
-    /// <c>Repaint</c> paints the whole list; nothing is laid out.
+    /// <c>Repaint</c> shows it, painting no more of the page than it has to; nothing is laid out.
     /// </summary>
     /// <param name="element">The frame's element. One that was removed, or is no frame, is ignored.</param>
     /// <returns><see cref="InputOutcome.Relaid"/> (paint again), or <see cref="InputOutcome.None"/> when the element was ignored.</returns>
@@ -68,12 +68,14 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        // The frames a list already shows are painted again by the next repaint; a document that shows for the first time needs a full one.
-        if (_repaintPainter is null || !_repaintPainter.ShowsFrameOfNode(node.Index))
+        // The frames a list shows are painted again by the next repaint, and one it does not show because of its box or style is painted
+        // when that changes. Only an element that was painted without a document has to be come to again, by a full paint.
+        if (_repaintPainter is null || _repaintPainter.MissedFrameOf(node.Index))
         {
             _repaintList = null;
         }
 
+        _repaintPainter?.FrameAnnounced(node.Index);
         _generation++;
         return InputOutcome.Relaid;
     }
@@ -167,6 +169,8 @@ public sealed partial class InteractivePage
         frame.Blur(ct);
         frame._navigationStart = default;
         frame._pageBlurred = false;
+        frame._windowLeftForFrame = true;
+        frame.ReturnToWindow();
         frame._inFrameTab = true;
         try
         {
@@ -311,12 +315,6 @@ public sealed partial class InteractivePage
                 _pointerFrame = null;
             }
 
-            // A finger moves no focus until it has tapped (see PointerUp).
-            if (input.Action == PointerAction.Down && !IsTouch(in input))
-            {
-                outcome |= LeaveFrameFocusForPress(ct);
-            }
-
             return false;
         }
 
@@ -347,36 +345,100 @@ public sealed partial class InteractivePage
         }
 
         PointerInput inner = input with { X = input.X - ox, Y = input.Y - oy };
-        // A mouse or a pen gives the frame the focus with its press, a finger with the release that makes a tap.
-        if (IsTouch(in input) ? input.Action == PointerAction.Up && frame!.TapPending(in inner) : input.Action == PointerAction.Down)
+        // A mouse or a pen gives the frame the focus with its press, a finger with the release that makes a tap. The frame's page takes it after
+        // its mousedown listeners ran, unless one of them cancelled the press.
+        bool takesFocus = IsTouch(in input) ? input.Action == PointerAction.Up && frame!.TapPending(in inner) : input.Action == PointerAction.Down;
+        frame!._pressEmbedder = takesFocus ? this : null;
+        try
         {
-            if (!ReferenceEquals(_focusFrame, frame))
+            outcome |= FromFrame(frame.HandlePointer(in inner, ct));
+
+            // A press that ended before any mouse event (on a scrollbar or a media control of the frame) moves the focus all the same.
+            if (frame._pressEmbedder is not null)
             {
-                // Focus moves into the frame: nothing in this document keeps it.
-                // Coming from another frame, this window stays without focus.
-                bool away = _windowLeftForFrame;
-                _windowLeftForFrame = false;
-                outcome |= Focus(default(Node), FocusReason.PointingDevice, false, ct);
-                _focusFrame = frame;
-                _focusHolder = _pointerHolder;
-                _windowLeftForFrame = away;
-                LeaveWindowForFrame();
+                frame.TakeFocusFromEmbedder(ct);
+                frame.ReturnToWindow();
             }
         }
+        finally
+        {
+            frame._pressEmbedder = null;
+        }
 
-        outcome |= FromFrame(frame!.HandlePointer(in inner, ct));
+        outcome |= _enterOutcome;
+        _enterOutcome = InputOutcome.None;
         ReleaseDefaultPrevented = frame.ReleaseDefaultPrevented;
         return true;
     }
 
-    // This window gets its focus back when the press has been dispatched, with the focusing that follows it.
-    private InputOutcome LeaveFrameFocusForPress(CancellationToken ct)
+    // The page that routed a press here, until this page (or a frame inside it) knows whether the press is cancelled.
+    private InteractivePage? _pressEmbedder;
+    private InputOutcome _enterOutcome;
+
+    // The press was not cancelled: the documents around this one, outermost first, give it the focus.
+    private void TakeFocusFromEmbedder(CancellationToken ct)
     {
+        if (_pressEmbedder is { } embedder)
+        {
+            _pressEmbedder = null;
+            embedder.TakeFocusFromEmbedder(ct);
+            embedder.EnterFrame(this, ct);
+        }
+    }
+
+    private void LeaveFocusWithEmbedder()
+    {
+        for (InteractivePage page = this; page._pressEmbedder is { } embedder; page = embedder)
+        {
+            page._pressEmbedder = null;
+        }
+    }
+
+    // Focus moves into a frame by a press: nothing in this document keeps it.
+    private void EnterFrame(InteractivePage frame, CancellationToken ct)
+    {
+        if (ReferenceEquals(_focusFrame, frame))
+        {
+            return;
+        }
+
+        // Coming from another frame, this window stays without focus.
         bool away = _windowLeftForFrame;
         _windowLeftForFrame = false;
-        InputOutcome outcome = LeaveFrameFocus(ct);
+        _enterOutcome |= Focus(default(Node), FocusReason.PointingDevice, false, ct);
+        _focusFrame = frame;
+        _focusHolder = _pointerHolder;
         _windowLeftForFrame = away;
-        return outcome;
+
+        // The frame's window gets the focus once the press is known to stop in its document (see ReturnToWindow).
+        frame._windowLeftForFrame = true;
+        LeaveWindowForFrame();
+    }
+
+    /// <summary>
+    /// Takes the keyboard focus away from the document in a frame of this page, for a host whose script moved the focus to another document. The
+    /// frame's page fires <c>blur</c> and <c>focusout</c> at its focused element and <c>blur</c> at its window, at every depth of nesting. Elements
+    /// of this page fire nothing.
+    /// </summary>
+    /// <param name="windowTakesFocus">True when the focus comes to this document (<c>window.focus()</c> on it): its window then fires <c>focus</c>.
+    /// False when it goes elsewhere, such as to another frame: this window stays without focus until something here takes it.</param>
+    /// <param name="cancellationToken">Cancels a restyle that follows.</param>
+    /// <returns>What happened; <see cref="InputOutcome.None"/> when no frame of this page has the focus.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
+    /// <remarks><see cref="Focus(Node, FocusReason, bool, CancellationToken)"/> does this by itself for an element of this page.</remarks>
+    public InputOutcome DropFrameFocus(bool windowTakesFocus, CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        if (FocusedFrame() is null)
+        {
+            return InputOutcome.None;
+        }
+
+        bool away = _windowLeftForFrame;
+        _windowLeftForFrame = windowTakesFocus && away;
+        InputOutcome outcome = LeaveFrameFocus(cancellationToken);
+        _windowLeftForFrame = !windowTakesFocus && away;
+        return outcome | FlushStates(cancellationToken);
     }
 
     // Whether releasing this contact now would be a tap, followed by the legacy mouse events.
@@ -458,9 +520,17 @@ public sealed partial class InteractivePage
         {
             _focusFrame = null;
 
-            // The frame's own window is left with the frame, whatever had the focus inside it.
+            // The frame's window had the focus unless a frame inside it did; that one's is then left by the Blur below.
+            bool windowHadFocus = !frame._windowLeftForFrame && !frame._pageBlurred;
             frame._windowLeftForFrame = false;
-            outcome = FromFrame(frame.Blur(ct));
+            InputOutcome inner = frame.Blur(ct);
+            if (windowHadFocus)
+            {
+                frame.FireWindowFocus("blur", _lastTime);
+                inner |= frame.FlushStates(ct);
+            }
+
+            outcome = FromFrame(inner);
         }
 
         ReturnToWindow();

@@ -72,7 +72,9 @@ public sealed partial class HtmlPage
             || name == "popover"
             || (name == "open" && element.LocalName == "dialog")
             || (name == "value" && ValueIsNotShown(element))
-            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio));
+            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio)
+            // On these it only picks sheets, which is followed as a sheet change. A source element's picks a picture.
+            || (name == "media" && element.LocalName is "link" or "style"));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
     private static bool ValueIsNotShown(Node element) => element.LocalName switch
@@ -215,6 +217,8 @@ public sealed partial class HtmlPage
         Motion?.RemapKeys(oldToNew);
     }
 
+    private const int MaxMadeAgainOfManyChanges = 256;
+
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
         ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, bool newRules, IReadOnlyList<int> customOnly, CancellationToken cancellationToken)
     {
@@ -223,6 +227,10 @@ public sealed partial class HtmlPage
         MutationFallbackReason = null;
         _recount = _countAfterSheets;
         _countAfterSheets = false;
+
+        // A change can restyle more nodes than the list holds by default (a new sheet on a large page, a value inherited from the root),
+        // and what follows has to see each display that changed: a list that is cut off cannot be followed.
+        st.ListEveryChange();
 
         // A text node taken out with another put in its place keeps its styled node and box, and only its characters may differ.
         List<(int Styled, Node Old, MutableNode Now)>? replacedText = ReplacedText(changes, from, to);
@@ -313,6 +321,7 @@ public sealed partial class HtmlPage
         }
 
         var roots = RebuildRoots(again, changes, to);
+        TakeFlatRoots(st, doc, roots);
         bool flatChanged = roots.Count > 0;
 
         // Fieldsets whose children came or went are built again after the restyle; like the flat roots, what is inside them is not placed.
@@ -604,9 +613,9 @@ public sealed partial class HtmlPage
                 }
 
                 int parent = st.ParentOf(sn.Index);
-                if (parent < 0 || SubtreeHasSideState(st, sn.Index))
+                if (parent < 0)
                 {
-                    return Fail("flat change under a table, fieldset or the root");
+                    return Fail("flat change at the root");
                 }
 
                 int parentSource = st.SourceIndexOf(parent);
@@ -717,6 +726,12 @@ public sealed partial class HtmlPage
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
         bool everyNode = fullRestyle || compute.Length > StyledTree.MaxPendingChanges;
+        // Faces that came or went move what was measured from a font, which the cascade does not name (CSS Values 4 section 6.1.1).
+        if (!everyNode && SheetsChangedFonts)
+        {
+            st.MarkFontDependent(Motion);
+        }
+
         if (!everyNode)
         {
             foreach (int index in compute)
@@ -874,6 +889,7 @@ public sealed partial class HtmlPage
             }
 
             motion.KeyframesMayHaveChanged = false;
+            RemakeSvgs(noteChange: true);
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
@@ -924,6 +940,16 @@ public sealed partial class HtmlPage
         if (newRules)
         {
             AddBuiltOnFullRestyle(st, doc, ref again2);
+        }
+
+        // A details element whose content all left has no content wrapper in a page built anew.
+        foreach (MutableNode m in changes.ChildListChanged)
+        {
+            if (to.ToNode(m) is { IsNull: false, IsElement: true, LocalName: "details" } details && st.FindBySource(details.Index) is { IsNull: false } owner
+                && HasEmptyContentWrapper(st, owner.Index))
+            {
+                (again2 ??= []).Add(owner.Index);
+            }
         }
 
         foreach (int index in fieldsets ?? [])
@@ -1045,6 +1071,13 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Past the usual length of the list, elements made again one by one, and lists and first lines followed one by one, can cost more
+        // than a build.
+        if (st.PendingCount > StyledTree.MaxPendingChanges && (st.HasMarkerText || st.HasLineSplit || again2?.Count > MaxMadeAgainOfManyChanges))
+        {
+            return Fail("too many changed styles");
+        }
+
         if (again2 is not null && !TryRebuildElements(st, view, again2, now, cancellationToken, everySplitAgain: newRules))
         {
             return false;
@@ -1053,6 +1086,7 @@ public sealed partial class HtmlPage
         if (again2 is not null)
         {
             Motion?.RefollowRebuilt(st);
+            RemakeSvgs(noteChange: true);
         }
 
         if (!Recount(view, cancellationToken))
@@ -1403,7 +1437,7 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.OnlyTransitionsUnder(st, node) != false)
+            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.HidingOnlyCancels(st, node) != false)
             {
                 Motion?.CancelUnder(st, node, now);
             }
@@ -1426,11 +1460,25 @@ public sealed partial class HtmlPage
             if (made >= 0)
             {
                 Motion?.RecalcRebuilt(st, made);
+                RemakeSvgs(noteChange: true);
             }
         }
 
         Scroll.Unpark(st);
         return !_front.NeedsCounters || Fail("counters");
+    }
+
+    private bool HasEmptyContentWrapper(StyledTree st, int details)
+    {
+        for (int c = st.FirstChildOf(details); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (_front!.IsDetailsContent(c))
+            {
+                return st.FirstChildOf(c) < 0;
+            }
+        }
+
+        return false;
     }
 
     // Puts an element that was built again (at the end of its parent) back in its place, its ::backdrop box after it.
@@ -1708,19 +1756,37 @@ public sealed partial class HtmlPage
         return true;
     }
 
-    // The highest host or slot at or above a node: everything the flat tree shows differently below it is inside its subtree.
-    private static Node OutermostHost(Node node)
+    // The closest host or slot at or above a node: what the flat tree shows differently there is inside the subtree of that host, or of the
+    // host of that slot (see RebuildRoots).
+    private static Node ClosestHost(Node node)
     {
-        Node found = default;
         for (Node a = node; !a.IsNull; a = ParentOrHost(a))
         {
             if (a.IsElement && (a.IsShadowHost || a.IsSlot))
             {
-                found = a;
+                return a;
             }
         }
 
-        return found;
+        return default;
+    }
+
+    // The host of the shadow tree a slot is in: which of its light children each of its slots shows is decided for all of them together
+    // (CSS Scoping 2.2), so they are built again together. Any other node is its own.
+    private static Node OwnerOfSlot(Node node)
+    {
+        if (node.IsSlot)
+        {
+            for (Node a = node.Parent; !a.IsNull; a = a.Parent)
+            {
+                if (a.IsShadowRoot)
+                {
+                    return a.Host;
+                }
+            }
+        }
+
+        return node;
     }
 
     // Whether the flat tree shows the children of a node otherwise than the document has them (CSS Scoping 2.2): a host, a slot, a shadow root, or
@@ -1733,7 +1799,7 @@ public sealed partial class HtmlPage
     {
         static void AddNew(SortedSet<int> set, StyledTree st, Node parent)
         {
-            if (!parent.IsNull && RearrangesChildren(st, parent) && OutermostHost(parent) is { IsNull: false } host)
+            if (!parent.IsNull && RearrangesChildren(st, parent) && ClosestHost(parent) is { IsNull: false } host)
             {
                 set.Add(host.Index);
             }
@@ -1789,7 +1855,8 @@ public sealed partial class HtmlPage
         }
     }
 
-    // The elements to build again: each the outermost of its hosts, and none that is itself inserted and so built anyway.
+    // The elements to build again: each the host of the shadow tree that changed or whose slots show other nodes, and none that is itself
+    // inserted and so built anyway.
     private static HashSet<int> RebuildRoots(SortedSet<int> flatChanged, DocumentChanges changes, WorkingSnapshot to)
     {
         var roots = new HashSet<int>();
@@ -1810,19 +1877,14 @@ public sealed partial class HtmlPage
 
         foreach (int index in flatChanged)
         {
-            // What changed inside a node that is new (a component that brings its shadow tree) is built with it, whatever hosts lie above.
+            // What changed inside a node that is new (a component that brings its shadow tree) is built with it.
             Node node = to.Document.GetNode(index);
             if (inserted.Contains(index) || InsideInserted(node, inserted))
             {
                 continue;
             }
 
-            Node host = OutermostHost(node);
-            if (!host.IsNull)
-            {
-                node = host;
-            }
-
+            node = OwnerOfSlot(node);
             if (!inserted.Contains(node.Index) && !InsideInserted(node, inserted))
             {
                 roots.Add(node.Index);
@@ -1830,6 +1892,50 @@ public sealed partial class HtmlPage
         }
 
         return roots;
+    }
+
+    // An element is built again in its place only where its parent takes children one by one: not beside the content wrapper of a details
+    // element, say. There an ancestor is built instead. What is built with another one of them is then dropped from the set.
+    private void TakeFlatRoots(StyledTree st, Document doc, HashSet<int> roots)
+    {
+        if (roots.Count == 0)
+        {
+            return;
+        }
+
+        foreach (int index in new List<int>(roots))
+        {
+            StyledNode sn = st.FindBySource(index);
+            if (sn.IsNull)
+            {
+                continue;
+            }
+
+            int node = sn.Index;
+            for (int parent = st.ParentOf(node); parent >= 0; parent = st.ParentOf(node))
+            {
+                int source = st.SourceIndexOf(parent);
+                if (source >= 0 && _front!.ChildPlacement(parent, doc.GetNode(source)) >= 0)
+                {
+                    break;
+                }
+
+                node = parent;
+            }
+
+            // The root element has no parent to be built in: left as it was, so that the page is built again.
+            if (node != sn.Index && st.ParentOf(node) >= 0 && st.SourceIndexOf(node) is var above and >= 0)
+            {
+                roots.Remove(index);
+                roots.Add(above);
+            }
+        }
+
+        if (roots.Count > 1)
+        {
+            var all = new HashSet<int>(roots);
+            roots.RemoveWhere(index => InsideInserted(doc.GetNode(index), all));
+        }
     }
 
     // Whether taking the boxes of an element about to be built again would change a count that is shown.

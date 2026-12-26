@@ -134,12 +134,12 @@ internal sealed partial class Rasterizer
                     dst = new RectF((float)((Math.Floor(devX) - _ctm.M31) / _ctm.M11), (float)((Math.Floor(devY) - _ctm.M32) / _ctm.M22), small.Width / _ctm.M11, small.Height / _ctm.M22);
                 }
 
-                brush = new ImageSamplerBrush(small, default, toDevice, smooth: true);
+                brush = new ImageSamplerBrush(small, default, ToSurface(toDevice), smooth: true, _off);
             }
             else
             {
                 Matrix3x2 srcToLocal = new(dst.Width / img.Width, 0, 0, dst.Height / img.Height, dst.X, dst.Y);
-                brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
+                brush = new ImageSamplerBrush(img, default, ToSurface(srcToLocal * _ctm), smooth: true, _off);
             }
 
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero, Math.Clamp(run.Color.A, 0f, 1f));
@@ -168,7 +168,7 @@ internal sealed partial class Rasterizer
         float size = run.FontSize;
         var dst = new RectF(run.OriginX + x + (bmp.LeftEm * size), run.OriginY + y - (bmp.TopEm * size), bmp.WidthEm * size, bmp.HeightEm * size);
         Matrix3x2 srcToLocal = new(dst.Width / bmp.Image.Width, 0, 0, dst.Height / bmp.Image.Height, dst.X, dst.Y);
-        Brush brush = new ImageSamplerBrush(bmp.Image, default, srcToLocal * _ctm, smooth: true);
+        Brush brush = new ImageSamplerBrush(bmp.Image, default, ToSurface(srcToLocal * _ctm), smooth: true, _off);
         DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero, Math.Clamp(run.Color.A, 0f, 1f));
         return true;
     }

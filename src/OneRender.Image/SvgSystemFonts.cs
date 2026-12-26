@@ -195,7 +195,7 @@ internal static class SvgSystemFonts
         {
             // The serif face stands for the packaged families: it is where characters a named family lacks are taken from.
             if (info.Family is "Liberation Serif" or "Liberation Sans" or "Noto Sans Symbols 2" && info.Weight == 400 && info.Slant != OneRender.Fonts.FontSlant.Italic
-                && FontLoader.Load(SharedFonts.Bytes(info)).Face is { } face)
+                && SharedFonts.Face(info, info, out _) is { } face)
             {
                 faces.Add(face);
             }

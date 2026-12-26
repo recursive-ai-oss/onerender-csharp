@@ -205,6 +205,104 @@ internal sealed class OneHtmlSource : DeclarationSource
     private static readonly CascadeProperty WritingMode = new("writing-mode");
     private static readonly CascadeProperty Direction = new("direction");
 
+    // What the cascade may hold a value for: the longhands read for every element and the shorthands it keeps whole.
+    private static readonly CascadeProperty[] Listable = [.. Longhands.Concat(Shorthands).Where(p => p.Id >= 0)];
+
+    // The property a cascade number stands for, or -1.
+    private static readonly int[] ByCascadeId = BuildByCascadeId();
+
+    // Asked for whatever the list says: a host scope is a custom property, the legacy spelling of user-select competes with it from a number of
+    // its own, and a property without a number is read by name.
+    private static readonly int[] AlwaysAsked = [.. Enumerable.Range(0, Properties.Count)
+        .Where(i => (PropertyId)i is PropertyId.HostScope or PropertyId.UserSelect || Longhands[i].Id < 0)];
+
+    private static readonly int[] InheritedNumbered = [.. Enumerable.Range(0, Properties.Count)
+        .Where(i => Properties.IsInherited((PropertyId)i) && Longhands[i].Id >= 0)];
+
+    private readonly int[] _set = new int[PropertyTable.Count];
+    private readonly ulong[] _listed = new ulong[(PropertyTable.Count + 63) / 64];
+    private int _setCount;
+
+    private static int[] BuildByCascadeId()
+    {
+        var by = new int[PropertyTable.Count];
+        Array.Fill(by, -1);
+        for (int i = 0; i < Longhands.Length; i++)
+        {
+            if (Longhands[i].Id >= 0)
+            {
+                by[Longhands[i].Id] = i;
+            }
+        }
+
+        return by;
+    }
+
+    /// <summary>
+    /// Writes the cascade's numbers of the properties whose value is not simply the initial one: every number left out reads as initial and has
+    /// no declaration behind it. This is the one place that asks the cascade which those are.
+    /// </summary>
+    private static int ListSet(ComputedStyle style, Span<int> ids)
+    {
+        int count = 0;
+        foreach (CascadeProperty property in Listable)
+        {
+            if (property.ValueIn(style) is { } value && (!value.IsInitial || value.Source is not null))
+            {
+                ids[count++] = property.Id;
+            }
+        }
+
+        return count;
+    }
+
+    private bool IsListed(int cascadeId) => (_listed[cascadeId >> 6] & (1UL << cascadeId)) != 0;
+
+    public override bool TryMarkCandidates(Span<ulong> candidates)
+    {
+        if (_style is null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _setCount; i++)
+        {
+            int id = ByCascadeId[_set[i]];
+            if (id >= 0)
+            {
+                candidates[id >> 6] |= 1UL << id;
+            }
+        }
+
+        foreach (int id in AlwaysAsked)
+        {
+            candidates[id >> 6] |= 1UL << id;
+        }
+
+        if (_hasOverride)
+        {
+            for (int id = 0; id < _originOverride.Length; id++)
+            {
+                if (_originOverride[id] != ValueOrigin.Unset)
+                {
+                    candidates[id >> 6] |= 1UL << id;
+                }
+            }
+        }
+
+        // An inherited property declared with a keyword that ends at the initial value (color: initial) is not listed, and it replaces what
+        // the parent hands down, so the declaration has to be asked about.
+        foreach (int id in InheritedNumbered)
+        {
+            if ((candidates[id >> 6] & (1UL << id)) == 0 && _style.IsDeclared(Longhands[id].Id))
+            {
+                candidates[id >> 6] |= 1UL << id;
+            }
+        }
+
+        return true;
+    }
+
     public void Reset(ComputedStyle? style, bool inheritUndeclared = false)
     {
         _style = style;
@@ -221,11 +319,23 @@ internal sealed class OneHtmlSource : DeclarationSource
             return;
         }
 
+        _setCount = ListSet(style, _set);
+        Array.Clear(_listed);
+        for (int i = 0; i < _setCount; i++)
+        {
+            _listed[_set[i] >> 6] |= 1UL << _set[i];
+        }
+
         ApplyLogicalCornerShapes(style);
 
         // The cascade keeps these shorthands whole; expand the ones that were declared so the longhands can be computed.
         foreach (CascadeProperty property in Shorthands)
         {
+            if (property.Id >= 0 && !IsListed(property.Id))
+            {
+                continue;
+            }
+
             StyleValue? sv = property.ValueIn(style);
             if (sv is null || sv.IsInitial || sv.Tokens.IsEmpty)
             {
@@ -340,7 +450,7 @@ internal sealed class OneHtmlSource : DeclarationSource
         bool rtl = string.Equals(Direction.ValueIn(style)?.Text, "rtl", StringComparison.OrdinalIgnoreCase);
         for (int k = 0; k < LogicalCorners.Length; k++)
         {
-            StyleValue? sv = style.GetValue(LogicalCorners[k]);
+            StyleValue? sv = LogicalCorners[k].ValueIn(style);
             if (sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty)
             {
                 continue;
@@ -351,7 +461,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         for (int k = 0; k < LogicalSides.Length; k++)
         {
-            StyleValue? sv = style.GetValue(LogicalSides[k].Name);
+            StyleValue? sv = LogicalSides[k].Property.ValueIn(style);
             if (sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty)
             {
                 continue;
@@ -386,11 +496,11 @@ internal sealed class OneHtmlSource : DeclarationSource
     }
 
     // Logical corner index: 0 start-start, 1 start-end, 2 end-start, 3 end-end (block side first, then inline side).
-    private static readonly string[] LogicalCorners = ["corner-start-start-shape", "corner-start-end-shape", "corner-end-start-shape", "corner-end-end-shape"];
+    private static readonly CascadeProperty[] LogicalCorners = [new("corner-start-start-shape"), new("corner-start-end-shape"), new("corner-end-start-shape"), new("corner-end-end-shape")];
 
-    private static readonly (string Name, int First, int Second)[] LogicalSides =
+    private static readonly (CascadeProperty Property, int First, int Second)[] LogicalSides =
     [
-        ("corner-block-start-shape", 0, 1), ("corner-block-end-shape", 2, 3), ("corner-inline-start-shape", 0, 2), ("corner-inline-end-shape", 1, 3),
+        (new("corner-block-start-shape"), 0, 1), (new("corner-block-end-shape"), 2, 3), (new("corner-inline-start-shape"), 0, 2), (new("corner-inline-end-shape"), 1, 3),
     ];
 
     private static readonly PropertyId[] PhysicalShapeIds = [PropertyId.CornerTopLeftShape, PropertyId.CornerTopRightShape, PropertyId.CornerBottomRightShape, PropertyId.CornerBottomLeftShape];

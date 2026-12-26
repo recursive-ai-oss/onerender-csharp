@@ -103,8 +103,8 @@ public sealed partial class HtmlPage
     }
 
     /// <summary>
-    /// Lays out again the text set in families whose files have arrived. Every style is computed again, since font-relative units (CSS Values 4
-    /// section 6.1.1) and control sizes are read from the font, and only what differs is changed. False when the page has to be built again.
+    /// Lays out again the text set in families whose files have arrived. The styles that read the font are computed again: font-relative units
+    /// (CSS Values 4 section 6.1.1) and control sizes. Only what differs is changed. False when the page has to be built again.
     /// </summary>
     internal bool TryFontsArrived(StyleSource styles, HashSet<string> families, int versionBefore, double now, CancellationToken cancellationToken)
     {
@@ -116,11 +116,9 @@ public sealed partial class HtmlPage
 
         _front.CurrentStyles = styles;
         st.Styles.ForgetComputed();
-        st.RestyleEvery();
-        if (!st.PendingOverflowed)
-        {
-            _updater.Restyle();
-        }
+        st.ListEveryChange();
+        st.MarkFontDependent(Motion);
+        _updater.Restyle();
 
         SyncTopLayer(styles);
         if (_front.TakeGeneratedStale())
@@ -137,6 +135,8 @@ public sealed partial class HtmlPage
         {
             _updater.InvalidateBoxes();
         }
+
+        RemakeSvgs(noteChange: true);
 
         _updater.ChangeFonts(families, versionBefore);
         _updater.UpdateBoxesAndLayout(cancellationToken);
@@ -243,7 +243,9 @@ public sealed partial class HtmlPage
             }
         }
 
-        return named is not null && motion.Revisit(st, named, now);
+        bool touched = named is not null && motion.Revisit(st, named, now);
+        RemakeSvgs(noteChange: true);
+        return touched;
     }
 
     private readonly record struct SheetRules(List<string> Fonts, Dictionary<string, string> CounterStyles, Dictionary<string, string> Keyframes)

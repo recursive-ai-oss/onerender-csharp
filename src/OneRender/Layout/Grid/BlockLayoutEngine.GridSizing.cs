@@ -157,8 +157,9 @@ public sealed partial class BlockLayoutEngine
         double total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
         if (double.IsNaN(cx.CH))
         {
-            double h = total;
-            double foundHeight = double.NaN;
+            // Flexible rows cut to the minimum or maximum height give the container that height, though they may not fill it (Grid 2 §12.7).
+            double foundHeight = cx.LaneAxis >= 0 ? double.NaN : _sizer.ClampedSize;
+            double h = double.IsNaN(foundHeight) ? total : foundHeight;
             bool percentGap = k == 0 && cx.Eff1 >= 0 && v.RowGap.Kind is LengthKind.Percent or LengthKind.Calc && v.RowGap.IsPercentage;
             if (percentGap)
             {
@@ -1238,7 +1239,7 @@ public sealed partial class BlockLayoutEngine
 
     // ---- contributions ----
 
-    private static bool AutomaticMinimumApplies(GridAxis ax, in ComputedValues v, int axis, int start, int end)
+    private static bool AutomaticMinimumApplies(GridAxis ax, in ComputedValues v, int axis, int start, int end, bool calcSize = false)
     {
         OverflowKind o = axis == 0 ? v.OverflowX : v.OverflowY;
         if (o is not (OverflowKind.Visible or OverflowKind.Clip))
@@ -1247,7 +1248,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Grid 2 section 6.6: the content-based minimum only replaces a min size of auto; a percentage or calc() min size is the item's own.
-        if ((axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
+        if (!calcSize && (axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
         {
             return false;
         }
@@ -1413,6 +1414,63 @@ public sealed partial class BlockLayoutEngine
         return h > 0 && double.IsFinite(w) && w > 0 && HasRatio(b, in v) ? w / h : 0;
     }
 
+    // Grid 2 section 6.2 with Sizing 4 section 5.1: a box with a preferred aspect ratio that is stretched in the block axis to a definite grid
+    // area takes its inline size from that height. The area is definite when its rows are fixed, or once they are sized (section 12.1 step 3).
+    // Chrome stretches such a box in the block axis under `normal` too, unless the inline axis is stretched by name.
+    private bool StretchedRatioWidth(GridLevel L, int ii, in ComputedValues v, out double width)
+    {
+        width = 0;
+        ref GItem it = ref L.Item[ii];
+        if (v.Width.Kind != LengthKind.Auto || v.Height.Kind != LengthKind.Auto || v.IsFlowRoot || v.MarginTop.IsAuto || v.MarginBottom.IsAuto)
+        {
+            return false;
+        }
+
+        double ratio = v.AspectRatio;
+        if (it.Replaced ? !(SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch) : !(ratio > 0 && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch))
+        {
+            return false;
+        }
+
+        if (SelfAlignIn(L, it.Ctx, in v, true, out _) == AlignKind.Stretch && !v.MarginLeft.IsAuto && !v.MarginRight.IsAuto)
+        {
+            return false;
+        }
+
+        if (!(it.Replaced ? FixedRowsOf(L, ii, out double length) : AreaRowsOf(L, ii, out length)))
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(it.Box);
+        if (it.Replaced)
+        {
+            ratio = NaturalRatioOf(b, in v);
+            if (!(ratio > 0))
+            {
+                return false;
+            }
+        }
+
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
+        double height = Math.Max(0, length - it.MT - it.MB);
+        // Sizing 4 section 5.1.1: min-height and max-height clamp the stretched height before the ratio carries it over.
+        double edge = v.BoxSizing == BoxSizingKind.BorderBox ? 0 : pv;
+        if (v.MaxHeight.Kind == LengthKind.Px)
+        {
+            height = Math.Min(height, v.MaxHeight.Value + edge);
+        }
+
+        if (v.MinHeight.Kind == LengthKind.Px)
+        {
+            height = Math.Max(height, v.MinHeight.Value + edge);
+        }
+
+        bool borderBox = !it.Replaced && v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+        width = borderBox ? Math.Max(0, (height * ratio) - FixedPadding(b.Index, in v)) : Math.Max(0, (height - pv) * ratio);
+        return true;
+    }
+
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
     {
         ref GItem it = ref L.Item[ii];
@@ -1474,23 +1532,13 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
-            && SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch
-            && (SelfAlignIn(L, it.Ctx, in v, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
+        if (StretchedRatioWidth(L, ii, in v, out double rwS))
         {
-            // Grid 2 §6.2 with Sizing 4 §5.1: a box with a preferred aspect ratio that is stretched in the block axis to a definite
-            // grid area takes its inline size from that height.
-            double ratioS = it.Replaced ? NaturalRatioOf(b, in v) : v.AspectRatio;
-            if (ratioS > 0)
-            {
-                double pvS = v.BorderTopWidth + v.BorderBottomWidth + BlockPad(v.PaddingTop, 0) + BlockPad(v.PaddingBottom, 0);
-                double phS = FixedPadding(b.Index, in v);
-                double hs = Math.Max(0, stretchLength - it.MT - it.MB);
-                bool boxS = !it.Replaced && v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
-                double rwS = boxS ? Math.Max(0, hs * ratioS - phS) : Math.Max(0, (hs - pvS) * ratioS);
-                imin = imax = rwS;
-                minC = maxC = rwS + phS + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
-            }
+            // Sizing 4 section 4.2: a box with a preferred aspect ratio and no minimum width of its own is not narrower than its content.
+            double contentS = v.MinWidth.Kind == LengthKind.Auto && !v.IsScrollContainer && !it.Replaced ? Math.Max(rwS, imin) : rwS;
+            double outerS = contentS + FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            imin = imax = contentS;
+            minC = maxC = outerS;
         }
 
         double extra = it.ES0 + it.EE0 + it.ShimX;
@@ -1509,19 +1557,48 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (v.MinWidth.Kind == LengthKind.Px)
+        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.Calc or LengthKind.Percent or LengthKind.Stretch)
         {
-            mnVal = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
+            // A minimum width of its own: a percentage in it is cyclic here and counts as 0. A scrollbar comes out of the width it gives, so
+            // the contribution holds the padding and border only, however small the minimum (CSS Overflow 3 section 3.2; Chrome's widths).
+            double plain = PlainPadding(in v);
+            double given = Math.Max(0, v.MinWidth.Resolve(0));
+            double outerWidth = v.BoxSizing == BoxSizingKind.BorderBox ? Math.Max(given, plain) : given + plain;
+            si.MinContribution = outerWidth + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0) + extra;
+            return;
         }
-        else if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent)
+
+        if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent or LengthKind.FitContent)
         {
-            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too.
-            mnVal = v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin;
+            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too
+            // (fit-content is the min-content size where nothing is available).
+            si.MinContribution = (v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin) + edges + extra;
+            return;
         }
-        else if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End))
+
+        // The reference browser runs the calculation of calc-size(auto, ...) on 0, not on a content-based minimum: under a content-based
+        // one the item asks for the larger of that and what it would ask under `auto`.
+        bool calcOnContent = v.MinWidth.Kind == LengthKind.CalcSize && v.MinWidth.CalcSize!.Basis.Kind == LengthKind.Auto
+            && AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End, calcSize: true);
+        if (v.MinWidth.Kind == LengthKind.CalcSize && !calcOnContent)
+        {
+            // calc-size() on an automatic minimum of 0, or on the keyword it names.
+            bool keyword = v.MinWidth.CalcSize!.Basis.Kind is LengthKind.MinContent or LengthKind.MaxContent;
+            CalcSizePair(v.MinWidth.CalcSize, keyword ? imin : 0, keyword ? imax : 0, ph, v.BoxSizing == BoxSizingKind.BorderBox, out double low, out _);
+            si.MinContribution = low + edges + extra;
+            return;
+        }
+
+        if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End, calcSize: calcOnContent))
         {
             // Grid 2 §6.6: the content-based minimum size, clamped by a definite maximum size.
             mnVal = imin;
+            if (v.AspectRatio > 0 || it.Replaced)
+            {
+                // Sizing 4 §5.2: it holds what a preferred aspect ratio carries over from a definite block size.
+                mnVal = Math.Max(mnVal, minC - edges);
+            }
+
             if (v.MaxWidth.Kind == LengthKind.Px)
             {
                 mnVal = Math.Min(mnVal, Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value));
@@ -1548,13 +1625,18 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // Grid 2 section 6.6: no automatic minimum, a scroll container's case. Its padding, border and margins remain; its scrollbar
+            // does not (Chrome's widths).
             mnVal = 0;
+            edges = PlainPadding(in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
         si.MinContribution = Math.Min(si.MinContent, mnVal + edges + extra);
-        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.MaxContent or LengthKind.MinContent)
+        if (calcOnContent)
         {
-            si.MinContribution = mnVal + edges + extra;
+            // The calculation run on 0 is still a minimum of the item's, and the larger of the two counts.
+            CalcSizePair(v.MinWidth.CalcSize!, 0, 0, ph, v.BoxSizing == BoxSizingKind.BorderBox, out double floor, out _);
+            si.MinContribution = Math.Max(si.MinContribution, floor + edges + extra);
         }
     }
 
@@ -1815,7 +1897,9 @@ public sealed partial class BlockLayoutEngine
             stretch = false;
         }
 
-        double availContent = Math.Max(0, areaW - ms - me - ph);
+        // A scrollbar never makes a box wider than its area or its own width ask for (see ResolveWidthBesideGutter).
+        double gutter = GutterWidth(it.Box, in v);
+        double availContent = Math.Max(-gutter, areaW - ms - me - ph);
         double borderW;
         if (it.Replaced)
         {
@@ -1854,25 +1938,17 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: true);
-            double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false, gutterInPadding: true);
+            double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthBesideGutter(b, v.Width, areaW, ph, gutter, v.BoxSizing, availContent, false);
+            double maxW = isSubgridInline ? double.NaN : ResolveWidthBesideGutter(b, v.MaxWidth, areaW, ph, gutter, v.BoxSizing, availContent, false);
+            // calc-size(auto, ...) as a minimum works on 0 here: the content-based minimum is the tracks' business (section 6.6).
             _calcSizeAuto = 0;
-            if (v.MinWidth.Kind == LengthKind.CalcSize && !v.IsScrollContainer)
+            if (v.MinWidth.Kind == LengthKind.CalcSize && !v.IsScrollContainer && v.MinWidth.CalcSize!.Basis.Kind != LengthKind.Auto)
             {
-                // Grid 2 section 6.6: the automatic minimum of an item is its min-content size, limited by a definite width; that is what
-                // min-width: calc-size(auto, ...) works on.
                 GetIntrinsic(b, out double aimin, out _);
                 _calcSizeAuto = double.IsNaN(cwv) ? aimin : Math.Min(aimin, cwv);
             }
 
-            double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true, gutterInPadding: true);
-            if (v.BoxSizing != BoxSizingKind.BorderBox && !isSubgridInline && GutterWidth(it.Box, in v) is var gutter and > 0)
-            {
-                // CSS Overflow 3 section 3.2: a scrollbar comes out of a given width, and `ph` holds it.
-                cwv = DropGutter(v.Width, cwv, gutter);
-                maxW = DropGutter(v.MaxWidth, maxW, gutter);
-                minW = DropGutter(v.MinWidth, minW, gutter);
-            }
+            double minW = isSubgridInline ? 0 : ResolveWidthBesideGutter(b, v.MinWidth, areaW, ph, gutter, v.BoxSizing, availContent, true);
             _calcSizeAuto = double.NaN;
             if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
             {
@@ -1893,6 +1969,12 @@ public sealed partial class BlockLayoutEngine
                 else if (SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
                 {
                     stretch = false;
+                }
+
+                if (!stretch && !it.Replaced && StretchedRatioWidth(L, ii, in v, out double fromRow))
+                {
+                    GetIntrinsic(b, out double contentMin, out _);
+                    cwv = v.MinWidth.Kind == LengthKind.Auto && !v.IsScrollContainer ? Math.Max(fromRow, contentMin) : fromRow;
                 }
             }
 
@@ -1931,7 +2013,7 @@ public sealed partial class BlockLayoutEngine
                 cwv = Math.Max(cwv, minW);
             }
 
-            borderW = Math.Max(0, cwv) + ph;
+            borderW = Math.Max(-gutter, cwv) + ph;
         }
 
         if (it.UseForceW)

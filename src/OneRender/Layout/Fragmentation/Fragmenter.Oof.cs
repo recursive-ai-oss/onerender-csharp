@@ -23,14 +23,24 @@ internal sealed partial class Fragmenter
     }
 
     private const int MaxIntervals = 256;
-    private readonly Interval[] _ivCur = new Interval[MaxIntervals];
+    private static void Put(ref Interval[] list, int at, in Interval interval)
+    {
+        if (at == list.Length)
+        {
+            Array.Resize(ref list, Math.Clamp(at * 2, 8, MaxIntervals));
+        }
+
+        list[at] = interval;
+    }
+
+    private Interval[] _ivCur = []; // grown up to MaxIntervals
     private int _ivCurN;
     private Interval[] _ivUse = [];
     private Interval[] _ivSeen = [];
     private int _ivUseN, _ivSeenN;
 
     // The intervals of the box being balanced, as the planner sees them.
-    private readonly Interval[] _balIv = new Interval[MaxIntervals];
+    private Interval[] _balIv = []; // grown up to MaxIntervals
     private int _balIvN;
     private double _balRowStart;
 
@@ -52,7 +62,7 @@ internal sealed partial class Fragmenter
         {
             if (_ivUse[i].Box == box && (from < 0 || (_ivUse[i].Start >= from - Eps && _ivUse[i].Start < to - Eps)))
             {
-                _balIv[_balIvN++] = _ivUse[i];
+                Put(ref _balIv, _balIvN++, _ivUse[i]);
             }
         }
     }
@@ -179,7 +189,7 @@ internal sealed partial class Fragmenter
 
                     if (abs && _ivCurN < MaxIntervals)
                     {
-                        _ivCur[_ivCurN++] = new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) };
+                        Put(ref _ivCur, _ivCurN++, new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) });
                     }
                 }
 

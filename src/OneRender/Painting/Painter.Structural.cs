@@ -33,6 +33,7 @@ public sealed partial class Painter
     private int _rnCount;
 
     private byte[]? _spareB;
+    private byte[]? _spareF;
     private bool[]? _spareZ;
     private int[]? _spareI;
     private long[]? _spareL;
@@ -108,7 +109,7 @@ public sealed partial class Painter
             return MFail();
         }
 
-        if (_flags.Length < _n || _rMark.Length < _n)
+        if (_hid.Length < _n || _rMark.Length < _n)
         {
             return MFail();
         }
@@ -222,10 +223,11 @@ public sealed partial class Painter
         }
     }
 
-    private void Remap<T>(ref T[] a, ref T[]? spare, LayoutDelta delta)
+    // _flags keeps its length: it also holds the entries past the fragments, and has a spare of its own for that.
+    private void Remap<T>(ref T[] a, ref T[]? spare, LayoutDelta delta, int length)
         where T : struct
     {
-        if (a.Length == _mapSize && (_rnForward || _rnBackward))
+        if (a.Length == length && (_rnForward || _rnBackward))
         {
             if (_rnForward)
             {
@@ -256,7 +258,7 @@ public sealed partial class Painter
             return;
         }
 
-        T[] to = spare is not null && spare.Length == _mapSize ? spare : new T[_mapSize];
+        T[] to = spare is not null && spare.Length == length ? spare : new T[length];
         for (int k = 0; k < _rnCount; k++)
         {
             Array.Copy(a, _rnOld[k], to, _rnNew[k], _rnLen[k]);
@@ -457,14 +459,13 @@ public sealed partial class Painter
         // The records move. From here on a failure leaves them unusable.
         _shiftBroken = true;
         int n = delta.NewCount;
-        _mapSize = Math.Max(_flags.Length, n);
-        if (n > _flags.Length)
+        _mapSize = Math.Max(_hid.Length, n);
+        if (n > _hid.Length)
         {
             // More fragments than the working arrays hold: they grow by doubling, as a full paint grows them. What the arrays that are not moved held
             // (the entry lists of the full walk) is not read again before one.
-            _mapSize = Math.Max(n, _flags.Length * 2);
-            _head = new int[_mapSize * PhaseCount];
-            _tail = new int[_mapSize * PhaseCount];
+            _mapSize = Math.Max(n, _hid.Length * 2);
+            _listOf = new int[_mapSize];
             _nextEntry = new int[_mapSize];
             _outlineHead = new int[_mapSize];
             _outlineTail = new int[_mapSize];
@@ -476,34 +477,36 @@ public sealed partial class Painter
             _chain = new int[_mapSize];
         }
 
+        Array.Fill(_listOf, -1);
+        _lists = 0;
         ClassifyRuns();
-        Remap(ref _flags, ref _spareB, delta);
-        Remap(ref _hid, ref _spareB, delta);
-        Remap(ref _jflags, ref _spareB, delta);
-        Remap(ref _contentLater, ref _spareZ, delta);
-        Remap(ref _bordersLater, ref _spareZ, delta);
-        Remap(ref _blendInside, ref _spareZ, delta);
-        Remap(ref _spanStart, ref _spareI, delta);
-        Remap(ref _spanCount, ref _spareI, delta);
-        Remap(ref _olStart, ref _spareI, delta);
-        Remap(ref _olCount, ref _spareI, delta);
-        Remap(ref _barStart, ref _spareI, delta);
-        Remap(ref _barCount, ref _spareI, delta);
-        Remap(ref _unitEnd, ref _spareI, delta);
-        Remap(ref _scrollEntryOf, ref _spareI, delta);
-        Remap(ref _stickyEntryOf, ref _spareI, delta);
-        Remap(ref _listIndex, ref _spareI, delta);
-        Remap(ref _listCount, ref _spareI, delta);
-        Remap(ref _ordinal, ref _spareI, delta);
-        Remap(ref _fragBox, ref _spareI, delta);
-        Remap(ref _ownerFor, ref _spareI, delta);
-        Remap(ref _contextFor, ref _spareI, delta);
-        Remap(ref _scrollerFor, ref _spareI, delta);
-        Remap(ref _stickyAbove, ref _spareI, delta);
-        Remap(ref _phaseOf, ref _spareL, delta);
-        Remap(ref _absX, ref _spareD, delta);
-        Remap(ref _absY, ref _spareD, delta);
-        Remap(ref _baseY, ref _spareD, delta);
+        Remap(ref _flags, ref _spareF, delta, Math.Max(_mapSize, _flags.Length));
+        Remap(ref _hid, ref _spareB, delta, _mapSize);
+        Remap(ref _jflags, ref _spareB, delta, _mapSize);
+        Remap(ref _contentLater, ref _spareZ, delta, _mapSize);
+        Remap(ref _bordersLater, ref _spareZ, delta, _mapSize);
+        Remap(ref _blendInside, ref _spareZ, delta, _mapSize);
+        Remap(ref _spanStart, ref _spareI, delta, _mapSize);
+        Remap(ref _spanCount, ref _spareI, delta, _mapSize);
+        Remap(ref _olStart, ref _spareI, delta, _mapSize);
+        Remap(ref _olCount, ref _spareI, delta, _mapSize);
+        Remap(ref _barStart, ref _spareI, delta, _mapSize);
+        Remap(ref _barCount, ref _spareI, delta, _mapSize);
+        Remap(ref _unitEnd, ref _spareI, delta, _mapSize);
+        Remap(ref _scrollEntryOf, ref _spareI, delta, _mapSize);
+        Remap(ref _stickyEntryOf, ref _spareI, delta, _mapSize);
+        Remap(ref _listIndex, ref _spareI, delta, _mapSize);
+        Remap(ref _listCount, ref _spareI, delta, _mapSize);
+        Remap(ref _ordinal, ref _spareI, delta, _mapSize);
+        Remap(ref _fragBox, ref _spareI, delta, _mapSize);
+        Remap(ref _ownerFor, ref _spareI, delta, _mapSize);
+        Remap(ref _contextFor, ref _spareI, delta, _mapSize);
+        Remap(ref _scrollerFor, ref _spareI, delta, _mapSize);
+        Remap(ref _stickyAbove, ref _spareI, delta, _mapSize);
+        Remap(ref _phaseOf, ref _spareL, delta, _mapSize);
+        Remap(ref _absX, ref _spareD, delta, _mapSize);
+        Remap(ref _absY, ref _spareD, delta, _mapSize);
+        Remap(ref _baseY, ref _spareD, delta, _mapSize);
         _n = n;
         _lastTree = _tree;
 

@@ -80,7 +80,7 @@ public sealed partial class DisplayList
 
         ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
         _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
-        Grow(ref _items, _count + 1);
+        _items.Grow(_count + 1);
         Grow(ref _num, _numCount + numReserve);
         Insert(id.Value, _count);
         _hash = Mix(HashSeed, (ulong)kind);
@@ -98,17 +98,18 @@ public sealed partial class DisplayList
         _count++;
     }
 
-    private PushState StateOf(int pushIndex) =>
-        pushIndex < 0
-            ? new PushState { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity }
-            : _states[_items[pushIndex].State];
+    // The state around the root of the list.
+    private static readonly PushState RootState = new() { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity };
+
+    // A reference, since a state is over a hundred bytes and most callers read a field or two of it.
+    private ref readonly PushState StateOf(int pushIndex) => ref pushIndex < 0 ? ref RootState : ref _states[_items[pushIndex].State];
 
     private void Finish(int idx)
     {
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState st = StateOf(rec.Parent);
+        ref readonly PushState st = ref StateOf(rec.Parent);
         rec.CtxHash = st.Ctx;
         SetBounds(ref rec, in st);
         if (_ow >= 0)
@@ -122,7 +123,7 @@ public sealed partial class DisplayList
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState parent = StateOf(rec.Parent);
+        ref readonly PushState parent = ref StateOf(rec.Parent);
         rec.CtxHash = parent.Ctx;
         if (_ow >= 0)
         {
@@ -137,7 +138,7 @@ public sealed partial class DisplayList
             return;
         }
 
-        Grow(ref _states, _stateCount + 1);
+        _states.Grow(_stateCount + 1);
         rec.State = _stateCount;
         _states[_stateCount++] = ComputePush(idx, parent);
         _top = idx;
@@ -246,9 +247,9 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("A list holds at most " + DisplayListLimits.MaxItems + " items.");
         }
 
-        Grow(ref _items, _count + 1);
+        _items.Grow(_count + 1);
         int parent = _items[top].Parent;
-        PushState ps = StateOf(parent);
+        ref readonly PushState ps = ref StateOf(parent);
         _items[_count] = new ItemRecord
         {
             Kind = popKind,
@@ -294,7 +295,7 @@ public sealed partial class DisplayList
     /// <summary>Makes room for rewriting to append twice what the list holds, so rewriting does not allocate until a full rebuild is due.</summary>
     internal void ReserveHeadroom()
     {
-        Grow(ref _items, _count + 8);
+        _items.Grow(_count + 8);
         Grow(ref _num, (2 * _numCount) + 256);
         Grow(ref _glyphIds, (2 * _glyphCount) + 256);
         Grow(ref _glyphX, (2 * _glyphCount) + 256);
@@ -470,7 +471,7 @@ public sealed partial class DisplayList
     // line, an IME underline, a longer selection). The new items are built at the tail as usual, with the parent the old stretch had, and are then moved
     // over the old ones; the items after the stretch move by the difference. Nothing is allocated once the list has warmed up.
 
-    private ItemRecord[] _spliceTmp = new ItemRecord[64];
+    private PagedArray<ItemRecord, Blocks256> _spliceTmp = new(0);
     private int _stageSavedTop;
     private int _stageSavedDepth;
     private int _stageBaseTop;
@@ -609,14 +610,10 @@ public sealed partial class DisplayList
             damage.Add(_items[newFirst + i].Device);
         }
 
-        if (_spliceTmp.Length < newCount)
-        {
-            _spliceTmp = new ItemRecord[Math.Max(newCount, _spliceTmp.Length * 2)];
-        }
-
-        Array.Copy(_items, newFirst, _spliceTmp, 0, newCount);
-        Array.Copy(_items, oldEnd, _items, start + newCount, mid);
-        Array.Copy(_spliceTmp, 0, _items, start, newCount);
+        _spliceTmp.Grow(newCount);
+        _items.CopyTo(newFirst, in _spliceTmp, 0, newCount);
+        _items.CopyTo(oldEnd, in _items, start + newCount, mid);
+        _spliceTmp.CopyTo(0, in _items, start, newCount);
         SpliceStart = start;
         SpliceOldEnd = oldEnd;
         SpliceNewFirst = newFirst;
@@ -644,7 +641,7 @@ public sealed partial class DisplayList
     {
         ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
         _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
-        Grow(ref _items, _count + 1);
+        _items.Grow(_count + 1);
         Grow(ref _num, _numCount + numReserve);
         int slot = -1;
         if (!_owFail && _ow < _owEnd)
@@ -786,7 +783,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             ulong oldCtx = rec.CtxHash;
             RectF oldDevice = rec.Device;
             rec.CtxHash = ps.Ctx;
@@ -966,7 +963,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             rec.CtxHash = ps.Ctx;
             if (IsPush(rec.Kind))
             {

@@ -20,7 +20,8 @@ public static class FontProviders
 
     /// <summary>
     /// Creates a provider with the packaged faces registered. Add <c>@font-face</c> rules or other fonts to its
-    /// <see cref="TextFontProvider.Catalog"/>. Each call loads the faces again; keep the provider for the life of the document or host.
+    /// <see cref="TextFontProvider.Catalog"/>. The packaged files are read and parsed once while any provider holds them; each call still makes a
+    /// catalog and a shaping cache of its own, so keep the provider for the life of the document or host.
     /// </summary>
     /// <param name="resolver">Supplies the bytes of <c>@font-face</c> <c>url()</c> sources; null for none (they become diagnostics).</param>
     /// <param name="systemFonts">Opt-in system fonts for <c>local()</c> and fallback; null (the default) uses none.</param>
@@ -30,7 +31,7 @@ public static class FontProviders
         var catalog = new FontCatalog(resolver, new PackagedAliases(), systemFonts);
         foreach (FontFaceInfo info in DefaultFonts.Faces)
         {
-            catalog.AddFont(SharedFonts.Bytes(info), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
+            Add(catalog, info, info);
         }
 
         AddOptionalPackages(catalog);
@@ -78,25 +79,15 @@ public static class FontProviders
     {
         foreach (OptionalFontPackage package in OptionalFonts.Packages)
         {
-            string? lastFile = null;
-            byte[]? bytes = null;
+            FontFaceInfo? file = null;
             foreach (FontFaceInfo info in package.Faces)
             {
-                if (!string.Equals(lastFile, info.FileName, StringComparison.Ordinal))
+                if (file is null || !string.Equals(file.FileName, info.FileName, StringComparison.Ordinal))
                 {
-                    bytes = SharedFonts.Bytes(info);
-                    lastFile = info.FileName;
+                    file = info;
                 }
 
-                FontStyleKind style = info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal;
-                if (info.FaceIndex == 0)
-                {
-                    catalog.AddFont(bytes!, info.Family, info.Weight, style, info.Stretch);
-                }
-                else
-                {
-                    catalog.AddFont(OneFont.FontFace.Load(bytes!, info.FaceIndex), info.Family, info.Weight, style, info.Stretch);
-                }
+                Add(catalog, info, file);
             }
         }
     }
@@ -118,8 +109,21 @@ public static class FontProviders
 
             if (!present)
             {
-                catalog.AddFont(SharedFonts.Bytes(info), info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
+                Add(catalog, info, info);
             }
+        }
+    }
+
+    // The face is shared between providers; the catalog's own entry for it is not.
+    private static void Add(FontCatalog catalog, FontFaceInfo info, FontFaceInfo file)
+    {
+        if (SharedFonts.Face(info, file, out string? detail) is { } face)
+        {
+            catalog.AddFont(face, info.Family, info.Weight, info.Slant == FontSlant.Italic ? FontStyleKind.Italic : FontStyleKind.Normal, info.Stretch);
+        }
+        else
+        {
+            catalog.Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontLoadFailed, Subject: info.Family, Detail: detail));
         }
     }
 

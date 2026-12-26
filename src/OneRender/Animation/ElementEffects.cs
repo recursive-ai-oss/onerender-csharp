@@ -1,5 +1,7 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Animation;
 
@@ -122,6 +124,17 @@ internal sealed class AnimationInstance : TimedAnimation
 {
     public string Name = string.Empty;
     public int ListIndex;
+
+    /// <summary>A script animation made since the page was last brought up to date: its element has not been given it.</summary>
+    public bool Waiting;
+
+    /// <summary>
+    /// On a mutable document, the element it is for while the page has not placed it there: while <see cref="Waiting"/>, and after that for as long as the
+    /// element is not in the document. <see cref="WaitingPseudo"/> says which of its boxes.
+    /// </summary>
+    public MutableNode WaitingNode;
+
+    public PseudoElementTarget WaitingPseudo;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
 
@@ -221,6 +234,14 @@ internal sealed class ElementEffects
     public long LookedAt = -1;
 
     public bool Unseen;
+
+    /// <summary>The last answer to whether the effects can show, and the state of the page it was given for.</summary>
+    public long SightAt;
+
+    public bool Sight;
+
+    /// <summary>The count of paints at the last tick whose change could show.</summary>
+    public int ShownAtPaint;
     public ComputedValues Base;
 
     /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>
@@ -253,6 +274,9 @@ internal sealed class ElementEffects
 
     /// <summary>True when a running effect drives a custom property that descendants may inherit, so descendants that read it through <c>var()</c> follow.</summary>
     public bool CustomDriven;
+
+    /// <summary>The element is one of an inline svg, or the outermost svg of a drawing that can move.</summary>
+    public bool Svg;
     public string[] CustomNames = [];
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;

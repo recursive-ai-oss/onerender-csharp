@@ -81,8 +81,11 @@ public sealed partial class StyledTree
     private ComputedStyle? _customPrevious;
     private byte[] _chg = new byte[64];
     private int[] _chgList = new int[64];
+    private int _chgLimit = MaxPendingChanges;
     private int _chgCount;
     private bool _chgOverflow;
+    // The pending changes hold what faces coming or going can move (see MarkFontDependent).
+    private bool _fontsMoved;
     private bool _tracking;
     private bool _forceRestyle;
     private int[] _work = new int[64];
@@ -164,7 +167,7 @@ public sealed partial class StyledTree
     internal StyleId OldStyleOf(int node) => new(_oldStyle[node]);
 
     /// <summary>The custom properties of an element as the cascade computed them (name to computed value text); null for a node without any.</summary>
-    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _custom[node]?.CustomProperties;
+    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _svgStates is not null && _svgStates.TryGetValue(node, out SvgMotionState? s) ? s.Values : _custom[node]?.CustomProperties;
 
     /// <summary>One custom property of an element, without building the set of all of them.</summary>
     internal bool TryGetCustom(int node, string name, out string value)
@@ -174,7 +177,7 @@ public sealed partial class StyledTree
     }
 
     /// <summary>The custom properties a node had before its first change in the current change set (valid for a node with a pending style change).</summary>
-    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _oldCustom[node]?.CustomProperties;
+    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _svgStates is not null && _svgStates.TryGetValue(node, out SvgMotionState? s) ? s.OldValues : _oldCustom[node]?.CustomProperties;
 
     /// <summary>Records the custom properties the cascade computed when the node was built.</summary>
     internal void SetCustom(int node, ComputedStyle? style) => _custom[node] = style;
@@ -271,9 +274,15 @@ public sealed partial class StyledTree
     /// <summary>What is pending for one node; nothing when the change set does not name it.</summary>
     internal NodeChanges KindsOf(int node) => (NodeChanges)(_chg[node] & 127);
 
+    // Holds every change of the set now being made, however many: what takes a change in place needs each node's earlier style. The list
+    // holds a node once, so it is no longer than the tree.
+    internal void ListEveryChange() => _chgLimit = int.MaxValue;
+
     /// <summary>Forgets the pending changes after the consumers have taken them.</summary>
     internal void ClearPending()
     {
+        _chgLimit = MaxPendingChanges;
+        _fontsMoved = false;
         if (_chgOverflow)
         {
             Array.Clear(_chg, 0, _count);
@@ -336,10 +345,18 @@ public sealed partial class StyledTree
         {
             table.Mark(_oldStyle[PendingNode(k)]);
         }
+
+        MarkSvgStyles(table);
     }
 
     private void FreeSlot(int n)
     {
+        if (_svgStates is { Count: > 0 } && _kind[n] != SvgMotionKind)
+        {
+            RemoveSvgMotionOf(n);
+        }
+
+        _svgInk.Remove(n);
         _gen[n]++;
         ClearName(n);
         // The lookup from a source node must not keep naming the slot once it is free (it is handed out again for another kind of node).
@@ -414,7 +431,7 @@ public sealed partial class StyledTree
 
         if (_chg[node] == 0)
         {
-            if (_chgCount == MaxPendingChanges)
+            if (_chgCount == _chgLimit)
             {
                 _chgOverflow = true;
                 return;
@@ -975,7 +992,7 @@ public sealed partial class StyledTree
 
         if (_chg[node] == 0)
         {
-            if (_chgCount == MaxPendingChanges)
+            if (_chgCount == _chgLimit)
             {
                 _chgOverflow = true;
                 _chg[node] |= PendingStyleBit;
@@ -1008,6 +1025,13 @@ public sealed partial class StyledTree
 
         bool any = false;
         ComputeEnvironment rootFont = Styles.RootEnvironment;
+        // The root's own font decides what the root-relative units of everything else come to, so it goes first when faces moved.
+        if (_fontsMoved && _count > 0 && (_chg[0] & PendingStyleBit) != 0)
+        {
+            _chg[0] = (byte)(_chg[0] & ~PendingStyleBit);
+            any = RecomputeAndPropagate(0);
+        }
+
         for (int k = 0; k < _chgCount; k++)
         {
             int n = _chgList[k];
@@ -1025,6 +1049,14 @@ public sealed partial class StyledTree
             any |= RecomputeAndPropagate(n);
         }
 
+        // Every node with a root-relative font unit is listed when faces moved, so the root's font measures may move without the rest following.
+        // Its size still reaches every rem.
+        if (_fontsMoved)
+        {
+            ComputeEnvironment after = Styles.RootEnvironment;
+            rootFont = rootFont with { RootExRatio = after.RootExRatio, RootCapRatio = after.RootCapRatio, RootChRatio = after.RootChRatio, RootIcRatio = after.RootIcRatio, RootLineHeight = after.RootLineHeight };
+        }
+
         if (Styles.RootEnvironment != rootFont)
         {
             // rem, rex, rcap, rch and ric lengths everywhere depend on the root's font. Every node is computed and laid out again, and the
@@ -1035,6 +1067,46 @@ public sealed partial class StyledTree
         }
 
         return any;
+    }
+
+    // Marks the nodes whose style can come out otherwise when faces came or went, for a restyle after the style table has forgotten what it
+    // computed: the root; styles with a unit measured from a font; controls, whose sizes are read from their font, and everything inside
+    // them; the other parts the engine adds; scrollbars made from rules of their own; inline svg, whose drawing is written with lengths
+    // resolved; and what motion runs on, as keyframes are resolved against the font too. A style outside these is the same whatever the font measures, and what is laid out in the new faces is found by family.
+    internal void MarkFontDependent(Animation.AnimationController? motion)
+    {
+        _fontsMoved = true;
+        if (_count == 0)
+        {
+            return;
+        }
+
+        int sp = 0;
+        EnsureWork(1);
+        _work[sp++] = 0;
+        while (sp > 0)
+        {
+            // A node inside a control is stacked as its complement.
+            int n = _work[--sp];
+            bool inControl = n < 0;
+            n = inControl ? ~n : n;
+            ref readonly ComputedValues v = ref Styles[new StyleId(_style[n])];
+            var kind = (StyledNodeKind)_kind[n];
+            bool control = v.Control != Forms.ControlKind.None;
+            if (n == 0 || inControl || v.ReadsFontMetrics
+                || (kind == StyledNodeKind.Element && (control || SourceIndexOf(n) < 0 || v.CustomScrollbar is not null || ReplacedOf(n) == ReplacedKind.Svg))
+                || motion?.Animates(this, n) == true
+                || (kind == StyledNodeKind.Text && IsPlaceholderNode(_parent[n], n, new StyleId(_style[_parent[n]]))))
+            {
+                MarkStyleDirty(n);
+            }
+
+            for (int c = _first[n]; c >= 0; c = _next[c])
+            {
+                EnsureWork(sp + 1);
+                _work[sp++] = inControl || control ? ~c : c;
+            }
+        }
     }
 
     // Computes every node again from the root down and records only those whose style changed (RestyleAll leaves the change set incomplete).

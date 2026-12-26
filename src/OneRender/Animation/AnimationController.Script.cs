@@ -315,6 +315,18 @@ internal sealed partial class AnimationController
 
     internal int NodeOf(int key) => NodeOfKey(key);
 
+    /// <summary>Lists the script animations whose element the page has not placed them on.</summary>
+    internal void CollectUnplaced(List<AnimationInstance> into)
+    {
+        foreach (TimedAnimation t in _registry)
+        {
+            if (t is AnimationInstance { IsScript: true, WaitingNode.IsNull: false } a)
+            {
+                into.Add(a);
+            }
+        }
+    }
+
     private int NodeOfKey(int key)
     {
         StyledTree? tree = _tree;
@@ -345,12 +357,11 @@ internal sealed partial class AnimationController
         if (key >= 0)
         {
             StyledNode n = tree.FindBySource(key);
-            if (n.IsNull)
+            index = n.IsNull ? tree.SvgMotionNodeOf(key) : n.Index;
+            if (index < 0)
             {
                 return -1;
             }
-
-            index = n.Index;
         }
         else
         {
@@ -366,6 +377,7 @@ internal sealed partial class AnimationController
     /// </summary>
     internal void Reconcile(TimedAnimation t)
     {
+        EffectsMayChange();
         if (t is AnimationInstance { IsScript: true } a)
         {
             if (IsRelevant(a))
@@ -414,6 +426,7 @@ internal sealed partial class AnimationController
     /// <summary>Tries to put a script animation into its element's effect list; false when the element is not in the styled tree.</summary>
     internal bool AttachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         StyledTree? tree = _tree;
         int node = NodeOfKey(a.Key);
         if (tree is null || node < 0 || a.Attached)
@@ -465,6 +478,7 @@ internal sealed partial class AnimationController
     /// <summary>Builds the tracks of a script animation again after its keyframes changed.</summary>
     internal void RebuildScript(AnimationInstance a)
     {
+        EffectsMayChange();
         int node = NodeOfKey(a.Key);
         if (a.Attached && node >= 0 && _tree is not null && _effects.TryGetValue(a.Key, out ElementEffects? e))
         {
@@ -476,6 +490,7 @@ internal sealed partial class AnimationController
     /// <summary>Takes a script animation out of its element's effect list (it keeps its state and may attach again).</summary>
     internal void DetachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         Unregister(a);
         if (!a.Attached)
         {
@@ -690,6 +705,7 @@ internal sealed partial class AnimationController
     /// <summary>Cancels a CSS animation or transition on behalf of script: the DOM cancel event of CSS fires, then the animation goes idle.</summary>
     internal void ScriptCancel(TimedAnimation a)
     {
+        EffectsMayChange();
         switch (a)
         {
             case TransitionInstance t when _effects.TryGetValue(t.Key, out ElementEffects? te):
@@ -751,7 +767,7 @@ internal sealed partial class AnimationController
 
         foreach (TimedAnimation t in _registry)
         {
-            if (t is AnimationInstance { IsScript: true, Attached: false } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
+            if (t is AnimationInstance { IsScript: true, Attached: false, WaitingNode.IsNull: true } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
             {
                 found.Add((2, a.Key, a.ListIndex, a.Order, a));
             }

@@ -133,6 +133,12 @@ internal sealed class GridTrackSizer
     public double FlexFraction;
 
     /// <summary>
+    /// The container's minimum or maximum inner size the last run filled with flexible tracks in place of an automatic size (NaN when
+    /// neither applied). The container then has that size, though tracks with flex factors adding up to less than one fill only part of it.
+    /// </summary>
+    public double ClampedSize;
+
+    /// <summary>
     /// Sizes the tracks. <paramref name="available"/> is the available grid space (NaN when indefinite);
     /// <paramref name="mode"/> is 0 for a definite container, 1 for a min-content and 2 for a max-content constraint. The container's
     /// minimum and maximum inner size (NaN when none) bound the flex fraction and the stretch step.
@@ -142,6 +148,7 @@ internal sealed class GridTrackSizer
         _ = _empty;
         int n = ax.Count;
         HitLimit = false;
+        ClampedSize = double.NaN;
         _work = 0;
         if (_planned.Length < n)
         {
@@ -189,25 +196,24 @@ internal sealed class GridTrackSizer
 
     private static bool IsIntrinsicMax(TrackKind k) => k is TrackKind.Auto or TrackKind.MinContent or TrackKind.MaxContent or TrackKind.FitContent;
 
-    // True when every flexible track the item spans has the keyword auto as its minimum.
-    private static bool OnlyAutoMinFlex(GridAxis ax, in SizeItem it)
-    {
-        for (int t = it.Start; t < it.End && t < ax.Count; t++)
-        {
-            if (ax.MaxKind[t] == TrackKind.Flex && ax.MinKind[t] != TrackKind.Auto)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private static bool SpansFlex(GridAxis ax, in SizeItem it)
     {
         for (int t = it.Start; t < it.End; t++)
         {
             if (ax.MaxKind[t] == TrackKind.Flex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SpansGrowingFlex(GridAxis ax, in SizeItem it)
+    {
+        for (int t = it.Start; t < it.End; t++)
+        {
+            if (ax.MaxKind[t] == TrackKind.Flex && ax.Flex[t] > 0)
             {
                 return true;
             }
@@ -261,7 +267,7 @@ internal sealed class GridTrackSizer
                     ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, it.MaxContent));
                     break;
                 case TrackKind.Auto:
-                    ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, mode != 0 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution));
+                    ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, AutoMinimum(ax, in it, mode)));
                     break;
             }
 
@@ -321,6 +327,12 @@ internal sealed class GridTrackSizer
             }
         }
     }
+
+    // What an item asks of the base sizes of tracks with an intrinsic minimum. Grid 2 section 11.5 names the limited min-content contribution
+    // under a min-content constraint as well, but Chrome takes the minimum contribution there, and so do we: an item without an automatic
+    // minimum, a scroll container among them (section 6.6), then adds nothing to the min-content size of the grid. Under a max-content
+    // constraint this is the first of the two steps, and the max-content contributions follow.
+    private static double AutoMinimum(GridAxis ax, in SizeItem it, int mode) => mode == 2 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
 
     /// <summary>
     /// The limited min- or max-content contribution of §12.5: limited by the sum of the fixed max track sizing functions when the
@@ -386,7 +398,7 @@ internal sealed class GridTrackSizer
         }
         else
         {
-            DoFlexPhase(ax, items, from, to, mode);
+            DoFlexPhase(ax, items, from, to);
         }
     }
 
@@ -416,7 +428,7 @@ internal sealed class GridTrackSizer
             switch (phase)
             {
                 case Phase.IntrinsicMinimums:
-                    contribution = mode != 0 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
+                    contribution = AutoMinimum(ax, in it, mode);
                     break;
                 case Phase.ContentMinimums:
                     contribution = it.MinContent;
@@ -715,7 +727,26 @@ internal sealed class GridTrackSizer
         return 0;
     }
 
-    private void DoFlexPhase(GridAxis ax, Span<SizeItem> items, int from, int to, int mode)
+    // Grid 2 section 11.5, items crossing flexible tracks: the steps for spanning items once more, over all of them together and sharing out
+    // only to the flexible tracks. Step 0 is for tracks with any intrinsic minimum, 1 for min-content and max-content minimums, 2 for
+    // max-content minimums. The limited max-content step for auto minimums under a max-content constraint is left to the flex fraction
+    // (section 11.7.1), as the reference browser does: minmax(100px, 1fr) 1fr under a spanning item is as wide as the item, not nearly twice.
+    private void DoFlexPhase(GridAxis ax, Span<SizeItem> items, int from, int to)
+    {
+        for (int step = 0; step < 3; step++)
+        {
+            DoFlexStep(ax, items, from, to, step);
+        }
+    }
+
+    private static bool TakesPart(TrackKind min, int step) => step switch
+    {
+        0 => IsIntrinsicMin(min),
+        1 => min is TrackKind.MinContent or TrackKind.MaxContent,
+        _ => min == TrackKind.MaxContent,
+    };
+
+    private void DoFlexStep(GridAxis ax, Span<SizeItem> items, int from, int to, int step)
     {
         int n = ax.Count;
         Array.Clear(_planned, 0, n);
@@ -734,11 +765,14 @@ internal sealed class GridTrackSizer
                 return;
             }
 
-            // The minimum contribution is accommodated by the base sizes of the flexible tracks; with a max-content constraint
-            // the limited max-content contribution is, too (§12.5: the flexible-track repetition of the span steps).
-            // A flexible track whose minimum is auto takes the minimum contribution even under a min-content constraint (an item spanning a
-            // flexible track has no automatic minimum size, Grid 2 section 6.6, so it asks for nothing here).
-            double contribution = mode == 2 ? Limited(ax, in it, it.MaxContent, 0) : mode == 1 && !OnlyAutoMinFlex(ax, in it) ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
+            // An item spanning several tracks, one of them flexible, has no automatic minimum size (section 6.6): its minimum contribution is
+            // then its margins, borders and padding, whatever its content.
+            double contribution = step switch
+            {
+                0 => it.MinContribution,
+                1 => it.MinContent,
+                _ => it.MaxContent,
+            };
             if (contribution <= 0 || double.IsNaN(contribution))
             {
                 continue;
@@ -751,14 +785,13 @@ internal sealed class GridTrackSizer
             {
                 _work++;
                 sum += ax.Base[t];
-                if (ax.MaxKind[t] == TrackKind.Flex && IsIntrinsicMin(ax.MinKind[t]))
+                if (ax.MaxKind[t] == TrackKind.Flex && TakesPart(ax.MinKind[t], step))
                 {
                     flexSum += ax.Flex[t];
                     flexCount++;
                 }
             }
 
-            // Only flexible tracks with an intrinsic minimum take part (Grid 2 §12.5: the step repeats "for intrinsic minimums").
             double space = contribution - sum;
             if (space <= 0 || flexCount == 0)
             {
@@ -767,7 +800,7 @@ internal sealed class GridTrackSizer
 
             for (int t = it.Start; t < it.End; t++)
             {
-                if (ax.MaxKind[t] != TrackKind.Flex || !IsIntrinsicMin(ax.MinKind[t]))
+                if (ax.MaxKind[t] != TrackKind.Flex || !TakesPart(ax.MinKind[t], step))
                 {
                     continue;
                 }
@@ -953,7 +986,9 @@ internal sealed class GridTrackSizer
             for (int i = 0; i < items.Length; i++)
             {
                 ref SizeItem it = ref items[i];
-                if (it.End <= it.Start || it.Start < 0 || it.End > n || !SpansFlex(ax, in it))
+                // An item crossing only tracks of 0fr asks for no flex fraction, as in the reference browser: a row of 0fr beside a row of 1fr
+                // leaves the latter as high as its own content.
+                if (it.End <= it.Start || it.Start < 0 || it.End > n || !SpansGrowingFlex(ax, in it))
                 {
                     continue;
                 }
@@ -978,10 +1013,12 @@ internal sealed class GridTrackSizer
             if (!double.IsNaN(containerMin) && total < containerMin)
             {
                 fr = FindFr(ax, 0, n, containerMin, whole: true);
+                ClampedSize = containerMin;
             }
             else if (!double.IsNaN(containerMax) && total > containerMax)
             {
                 fr = FindFr(ax, 0, n, containerMax, whole: true);
+                ClampedSize = containerMax;
             }
         }
 

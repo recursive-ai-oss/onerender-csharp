@@ -74,6 +74,7 @@ internal sealed partial class AnimationController
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
                 ResolveCustomKeyframes(inst, resolved);
+                ResolveSvgKeyframes(tree, e, inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
                     // A rule with no animatable declarations still runs (its events fire), just without values.
@@ -92,6 +93,7 @@ internal sealed partial class AnimationController
                 inst.CssKeyframes = substituted;
                 ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
                 ResolveCustomKeyframes(inst, substituted);
+                ResolveSvgKeyframes(tree, e, inst, substituted);
             }
 
             inst.Seen = true;
@@ -475,7 +477,9 @@ internal sealed partial class AnimationController
     private void UpdateTransitions(StyledTree tree, ElementEffects e, int node, IReadOnlyDictionary<string, string>? beforeCustom, in ComputedValues before, bool hasBefore, in ComputedValues after, bool configured, double now)
     {
         CancelTransitionsNotIn(e, in after, now);
-        if (!configured || !hasBefore || before.Display.IsNone)
+        // With nothing but zero durations there is nothing to start, but a running transition whose end value is no longer the property's
+        // value is still cancelled (CSS Transitions 1 section 3).
+        if ((!configured && e.Transitions.Count == 0) || !hasBefore || before.Display.IsNone)
         {
             // CSS Transitions 1 §3: an element that was display: none at the previous style change event has no before-change style
             // (it had no boxes), so nothing transitions when it appears.
@@ -688,7 +692,7 @@ internal sealed partial class AnimationController
         if (source >= 0)
         {
             StyledNode n = previous.FindBySource(source);
-            return n.IsNull ? -1 : n.Index;
+            return n.IsNull ? previous.SvgMotionNodeOf(source) : n.Index;
         }
 
         return node < previous.Count && previous.KindOf(node) == tree.KindOf(node) && string.Equals(previous.TagNameOf(node), tree.TagNameOf(node), StringComparison.Ordinal) ? node : -1;

@@ -622,8 +622,7 @@ public sealed partial class HtmlFrontEnd
             motion = (node, cs) => OffsetTransformOf(node, cs, _tree.StyleOf(idx), vw, vh);
         }
 
-        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion, lengths: SvgLengthsOf(_tree, _tree.StyleOf(idx)), visitedStyle: VisitedSvgStyles(element, styles));
-        markup = WithSvgReferences(element, idx, markup, styles, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
+        string? markup = SvgMarkup(_tree, idx, element, styles, _tree.StyleOf(idx), motion, sync: true);
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");
@@ -751,11 +750,6 @@ public sealed partial class HtmlFrontEnd
         else if (parentIdx < 0 && element.Language is { Length: > 0 } documentLanguage)
         {
             _tree.SetLanguage(idx, documentLanguage);
-        }
-
-        if (element.Namespace == ElementNamespace.Html && tag.Equals("br", StringComparison.Ordinal))
-        {
-            _tree.SetPlainBr(idx, _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow } && AppearanceDisabling.IsAuthorDeclared(cs, "display")); // HTML rendering section 15.3.1: br's newline display is the user agent's; an author display replaces it
         }
 
         ControlKind control = ClassifyHere(element);
@@ -1691,7 +1685,7 @@ public sealed partial class HtmlFrontEnd
         return idx;
     }
 
-    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false)
+    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false, StyleId previous = default)
     {
         StyleTable table = _tree.Styles;
         if (!inheritUndeclared && table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
@@ -1700,7 +1694,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _source.Reset(cs, inheritUndeclared);
-        return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
+        return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot, previous: previous);
     }
 
     // Whether the host forbids what an iframe, object or embed element names (AllowsEmbeddedResource). Nothing is looked up for a refused

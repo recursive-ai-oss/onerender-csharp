@@ -47,6 +47,28 @@ public class FontFaceStatusTests
         Assert.All(faces, f => Assert.Equal(FontFaceStatus.Unloaded, f.Status));
     }
 
+    // A host that wants the files a page's fonts name resolves each url() against the sheet that wrote it.
+    [Fact]
+    public void AFaceSaysWhichSheetItsUrlsResolveAgainst()
+    {
+        const string Html = "<!DOCTYPE html><html><head><link rel=stylesheet href='css/a.css'><style>@font-face{font-family:Inline;src:url(sans.woff2)}</style></head><body></body></html>";
+        InteractivePage p = InteractivePage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault())
+        {
+            ViewportWidth = 400,
+            ViewportHeight = 300,
+            BaseUrl = "http://host/",
+            StylesheetBytes = url => url.EndsWith("a.css", StringComparison.Ordinal) ? "@font-face{font-family:Linked;src:url(../f/sans.woff2)}"u8.ToArray() : Load(url),
+        });
+
+        IReadOnlyList<PageFontFace> faces = p.GetFontFaces();
+
+        Assert.Equal(["Linked", "Inline"], faces.Select(f => f.Family).ToArray());
+        Assert.Equal("http://host/css/a.css", faces[0].BaseUrl);
+        Assert.Equal("../f/sans.woff2", faces[0].Sources[0].Value);
+        // A style element's rules resolve against the document.
+        Assert.Null(faces[1].BaseUrl);
+    }
+
     [Fact]
     public void DescriptorTextIsWhatTheRuleWroteAndTheInitialValueForTheRest()
     {

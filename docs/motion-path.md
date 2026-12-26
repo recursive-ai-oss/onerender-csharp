@@ -50,4 +50,5 @@ Offset changes are compositor-level: a running animation patches the display lis
 
 - The offset transform does not contribute to scrollable overflow.
 - A CSS `transform` property (as opposed to the attribute) on an SVG child that also has an offset path is not combined with it.
-- The SVG renderer reads `transform-box` relative to the nearest viewBox only, so the engine writes the matrix about the origin itself and switches the renderer's own origin handling off for such an element.
+- The SVG renderer reads `transform-box` relative to the nearest viewBox only, so the engine writes the matrix about the origin itself and switches the renderer's own origin handling off for such an element (as it does for transforms without an offset path; see [architecture.md](architecture.md)).
+- The individual `translate`, `rotate` and `scale` properties on an SVG child with an offset path are not combined with it.

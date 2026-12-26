@@ -381,7 +381,8 @@ public sealed partial class InteractivePage : IDisposable
         return !node.IsNull;
     }
 
-    private readonly HitResult[] _hitBuffer = new HitResult[HitBufferSize];
+    private HitResult[]? _hitStore; // made by the first hit test
+    private HitResult[] _hitBuffer => _hitStore ??= new HitResult[HitBufferSize];
     private const int HitBufferSize = 256;
 
     private HitTester NewHitTester(HtmlPage page)

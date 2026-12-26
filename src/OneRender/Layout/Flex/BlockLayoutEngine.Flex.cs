@@ -135,6 +135,9 @@ public sealed partial class BlockLayoutEngine
         public double Target;
         public double CrossStyle;
         public double MinC, MaxC;
+
+        // The part of PBMain that is a scrollbar's: the reference browser counts it in the content box the item shrinks by.
+        public double MainGutter;
         public double HypoCross;
         public double Cross;
         public double TrialH;
@@ -194,7 +197,7 @@ public sealed partial class BlockLayoutEngine
 
     private long _flexBudget;
     private bool _budgetReported;
-    private FlexMemo[] _memo = new FlexMemo[256];
+    private FlexMemo[] _memo = new FlexMemo[16];
     private int _memoGen;
     private int _memoBase;
     private int[] _memoKill = [];

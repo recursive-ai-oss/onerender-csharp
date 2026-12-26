@@ -176,8 +176,12 @@ public sealed partial class Painter
     private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
     private int[] _contextFor = new int[64];
-    private int[] _head = new int[64 * PhaseCount];
-    private int[] _tail = new int[64 * PhaseCount];
+    // The first and last entry of each phase of each fragment that owns entries: _listOf names the fragment's place in them, -1 for
+    // the fragments that own none, which are nearly all.
+    private int[] _listOf = new int[64];
+    private int[] _head = new int[16 * PhaseCount];
+    private int[] _tail = new int[16 * PhaseCount];
+    private int _lists;
     private int[] _nextEntry = new int[64];
     private int[] _outlineHead = new int[64];
     private int[] _outlineTail = new int[64];
@@ -243,6 +247,7 @@ public sealed partial class Painter
     private const byte PatchAnimTransformKind = 5;
     private const byte PatchAnimOpacityKind = 6;
     private const byte PatchAnchorShiftKind = 7;
+    private const byte PatchAnimSvgKind = 11;
     private const int PartAnchorShift = 36;
     private const int PartMovedFixed = 61;
 
@@ -454,30 +459,30 @@ public sealed partial class Painter
     {
         int n = _tree.Count;
         _n = n;
-        EnsureCapacity(options.Tags ? n * 2 : n);
-        if ((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders)
-        {
-            EnsureCapacity(n * 3);
-        }
+        EnsureCapacity(n);
+        // Entries past the fragments stand for a cell's anchor (tags) and for content painted later (frames, collapsed borders).
+        EnsureEntries((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders ? n * 3 : options.Tags ? n * 2 : n);
 
         _noPatch = options.Tags || Observer is not null;
         _hasWhole = false;
         _hasSticky = false;
         _painted.Clear();
+        ForgetStamps();
+        _framesMissed.Clear();
         _frameMet = false;
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
         // A paint of the same tree again (a scroll past the margin) finds the classification of the last one still in the working arrays: the
         // fragments' places in the paint order do not depend on where the scroll containers stand.
-        bool reuse = _reuseNext && !_trimmed && ReferenceEquals(_prepassFor, _tree) && _prepassVersion == _tree.Version && _prepassCount == n && _prepassClean && _prepassTags == options.Tags && _flags.Length >= n;
+        bool reuse = _reuseNext && !_trimmed && ReferenceEquals(_prepassFor, _tree) && _prepassVersion == _tree.Version && _prepassCount == n && _prepassClean && _prepassTags == options.Tags && _hid.Length >= n;
         _reuseNext = false;
         _prepassFor = null;
         LastPaintReused = reuse;
         if (!reuse)
         {
-            Array.Fill(_head, -1, 0, n * PhaseCount);
-            Array.Fill(_tail, -1, 0, n * PhaseCount);
+            Array.Fill(_listOf, -1, 0, n);
+            _lists = 0;
             Array.Fill(_outlineHead, -1, 0, n);
             Array.Fill(_outlineTail, -1, 0, n);
             int boxCount = _boxes.Count;
@@ -595,12 +600,26 @@ public sealed partial class Painter
 
     private void EnsureCapacity(int n)
     {
-        if (_flags.Length >= n)
+        if (_hid.Length >= n)
         {
             return;
         }
 
-        AllocateScratch(Math.Max(n, _flags.Length * 2));
+        AllocateScratch(Math.Max(n, _hid.Length * 2));
+    }
+
+    // _flags and _nextEntry are also indexed by the entries that lie past the fragments.
+    private void EnsureEntries(int entries)
+    {
+        if (_flags.Length < entries)
+        {
+            Array.Resize(ref _flags, Math.Max(entries, _flags.Length * 2));
+        }
+
+        if (_nextEntry.Length < entries)
+        {
+            Array.Resize(ref _nextEntry, Math.Max(entries, _nextEntry.Length * 2));
+        }
     }
 
     // The per-fragment working arrays, all sized together.
@@ -613,8 +632,10 @@ public sealed partial class Painter
         _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
-        _head = new int[size * PhaseCount];
-        _tail = new int[size * PhaseCount];
+        _listOf = new int[size];
+        _head = new int[Math.Min(size, 16) * PhaseCount];
+        _tail = new int[Math.Min(size, 16) * PhaseCount];
+        _lists = 0;
         _nextEntry = new int[size];
         _outlineHead = new int[size];
         _outlineTail = new int[size];
@@ -655,6 +676,7 @@ public sealed partial class Painter
         // The patch entries and the fragment positions they read were freed with the arrays; only a paint rebuilds them.
         _trimmed = true;
         _spareB = null;
+        _spareF = null;
         _spareZ = null;
         _spareI = null;
         _spareL = null;
@@ -1068,9 +1090,35 @@ public sealed partial class Painter
         }
     }
 
+    private int FirstEntry(int owner, int phase)
+    {
+        int list = _listOf[owner];
+        return list < 0 ? -1 : _head[(list * PhaseCount) + phase];
+    }
+
+    private int AddList(int owner)
+    {
+        if ((_lists + 1) * PhaseCount > _head.Length)
+        {
+            Array.Resize(ref _head, _head.Length * 2);
+            Array.Resize(ref _tail, _tail.Length * 2);
+        }
+
+        Array.Fill(_head, -1, _lists * PhaseCount, PhaseCount);
+        Array.Fill(_tail, -1, _lists * PhaseCount, PhaseCount);
+        _listOf[owner] = _lists;
+        return _lists++;
+    }
+
     private void AddEntry(int owner, int phase, int fragment)
     {
-        int slot = (owner * PhaseCount) + phase;
+        int list = _listOf[owner];
+        if (list < 0)
+        {
+            list = AddList(owner);
+        }
+
+        int slot = (list * PhaseCount) + phase;
         int t = _tail[slot];
         if (t < 0)
         {
@@ -1507,7 +1555,7 @@ public sealed partial class Painter
                 Enter(top);
                 RecordEnter(top, enterStart, entries);
                 _stack[top].Phase = 0;
-                _stack[top].Cursor = _head[(_stack[top].Fragment * PhaseCount) + 0];
+                _stack[top].Cursor = FirstEntry(_stack[top].Fragment, 0);
                 continue;
             }
 
@@ -1526,7 +1574,7 @@ public sealed partial class Painter
                 int phase = ++_stack[top].Phase;
                 if (phase < PhaseCount)
                 {
-                    _stack[top].Cursor = _head[(_stack[top].Fragment * PhaseCount) + phase];
+                    _stack[top].Cursor = FirstEntry(_stack[top].Fragment, phase);
                 }
 
                 continue;
@@ -2423,7 +2471,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount && alone; k++)
         {
             byte kind = _patch[k].Kind;
-            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
             {
                 continue;
             }
@@ -2530,7 +2578,7 @@ public sealed partial class Painter
     // Brings one entry's transform to where the scroll positions put it; 1 when it moved, 0 when it already stood there or is not a scroll-driven entry.
     private int PatchEntryAt(DisplayList list, int k, DamageRegion? damage)
     {
-        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
         {
             return 0;
         }
@@ -2620,7 +2668,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
             {
                 continue;
             }
@@ -2628,7 +2676,15 @@ public sealed partial class Painter
             DamageRegion? damage = _animStamp[e.Box] < 0 ? null : retained.Damage;
 
             ref readonly ComputedValues v = ref _boxes.Make(e.Box).Values;
-            if (e.Kind == PatchAnimTransformKind)
+            if (e.Kind == PatchAnimSvgKind)
+            {
+                if (!PatchSvg(retained, in e, damage))
+                {
+                    needsRepaint = true;
+                    continue;
+                }
+            }
+            else if (e.Kind == PatchAnimTransformKind)
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;

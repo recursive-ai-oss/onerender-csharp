@@ -121,6 +121,7 @@ public sealed partial class InteractivePage
         outcome |= HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
         outcome |= DrainDomFormState(cancellationToken);
         RunAutofocus();
+        StartWaitingAnimations();
         return outcome;
     }
 
@@ -148,6 +149,7 @@ public sealed partial class InteractivePage
         _carriedOutcome |= DrainDomFormState(default);
         ShowMovedStates(default);
         RunAutofocus();
+        StartWaitingAnimations();
     }
 
     // Hover, press and focus move before their events run (UI Events 5.2, HTML focus update steps), and the cascade follows when the input
@@ -682,18 +684,24 @@ public sealed partial class InteractivePage
         RemapState(from, to, oldToNew, changes);
 
         // The restyle's styles hold the interaction state and the form overrides of the nodes that stayed, and are read as they are. Live styles
-        // hold arrays the size of the document, so they are made when a state next changes, and here only when the page keeps form state for them.
+        // cost a pass over every element to make and lose the pseudo-element answers found so far, so they are made when a state next changes,
+        // and here only when the page keeps form state the styles lack (a removed node that came back).
         DocumentStyles view = step.Styles;
-        LiveDocumentStyles? live = _page.Form.HasStyleState ? LiveDocumentStyles.Create(view) : null;
+        LiveDocumentStyles? live = null;
+        if (_page.Form.HasStyleState)
+        {
+            FormStateChange[] kept = FormStyleChanges(to.Document);
+            if (!Holds(view.Context.FormState, kept))
+            {
+                live = LiveDocumentStyles.Create(view);
+                live.ApplyFormState(kept);
+            }
+        }
+
         _view = view;
         _live = live;
         _viewStale = live is not null;
         _snapshot = null;
-        if (_page.Form.HasStyleState)
-        {
-            // Form state the page keeps for nodes the live styles do not know (a removed node that came back) is applied again.
-            live!.ApplyFormState(FormStyleChanges(to.Document));
-        }
 
         StyleSource source = live is null ? new(view) : new(live);
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
@@ -716,10 +724,10 @@ public sealed partial class InteractivePage
         }
 
         // The cascade names the elements whose style or ::before, ::after or ::marker may differ, also when sheets changed; what the page reads
-        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none, and faces
-        // that came or went can move font-relative lengths of any element (CSS Values 4 section 6.1.1): every one of them may have changed.
+        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none: every one
+        // of them may have changed.
         bool newRules = sheets && !SheetsOnlyInNewShadowTrees(changes, to);
-        bool everyStyle = step.Full || (newRules && _page.SheetsChangedFonts);
+        bool everyStyle = step.Full;
         IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
 
         bool applied = false;
@@ -948,6 +956,27 @@ public sealed partial class InteractivePage
         var list = new List<FormStateChange>();
         _page.Form.CollectStyleState(list, i => doc.GetNode(i));
         return [.. list];
+    }
+
+    // True when applying the changes would change nothing. A kind this does not read counts as a change.
+    private static bool Holds(FormStateOverrides state, ReadOnlySpan<FormStateChange> changes)
+    {
+        foreach (FormStateChange c in changes)
+        {
+            bool held = c.Kind switch
+            {
+                FormStateKind.Checked => state.GetChecked(c.Element) == c.Value,
+                FormStateKind.Indeterminate => state.GetIndeterminate(c.Element) == c.Value,
+                FormStateKind.Value => string.Equals(state.GetValue(c.Element), c.Text, StringComparison.Ordinal),
+                _ => false,
+            };
+            if (!held)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Hover, press and focus on a node that is not in the new snapshot.

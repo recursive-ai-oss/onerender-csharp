@@ -188,6 +188,8 @@ public sealed partial class HtmlPage
             _updater.InvalidateBoxes();
         }
 
+        RemakeSvgs(noteChange: true);
+
         // A new viewport starts the style table again, so the ids of the styles from before name nothing. Under the same cascade no box of a
         // numbered page comes or goes (the display kinds are compared below), and the boxes are all made again from the styled tree.
         int changes = viewportOnly && st.PendingOverflowed && (numbered || _front.UsesCounters) ? 0 : st.PendingCount;
@@ -304,6 +306,8 @@ public sealed partial class HtmlPage
             _updater.InvalidateBoxes();
         }
 
+        RemakeSvgs(noteChange: true);
+
         for (int k = 0; k < st.PendingCount; k++)
         {
             if ((st.PendingKinds(k) & NodeChanges.Style) == 0)
@@ -361,7 +365,7 @@ public sealed partial class HtmlPage
     {
         for (int i = 0; i < st.Capacity; i++)
         {
-            if (st.IsFreeSlot(i) || st.KindOf(i) != (byte)StyledNodeKind.Element)
+            if (st.IsFreeSlot(i) || st.KindOf(i) is not ((byte)StyledNodeKind.Element or StyledTree.SvgMotionKind))
             {
                 continue;
             }
@@ -386,7 +390,7 @@ public sealed partial class HtmlPage
 
         for (int i = 0; i < st.Capacity; i++)
         {
-            buffer[i] = st.IsFreeSlot(i) ? (byte)0xFF : KindOf(st, i);
+            buffer[i] = st.IsFreeSlot(i) || st.KindOf(i) == StyledTree.SvgMotionKind ? (byte)0xFF : KindOf(st, i);
         }
 
         return buffer;

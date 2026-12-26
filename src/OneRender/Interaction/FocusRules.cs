@@ -83,12 +83,18 @@ internal static class FocusRules
         return TryGetAttribute(n, "tabindex", out ReadOnlySpan<char> raw) && TryParseInteger(raw, out value);
     }
 
+    // SVG 2 section 16.2: an a element with href, or the older xlink:href, is a link. A script that builds the page can name the attribute
+    // with its prefix and no namespace, so both spellings are asked for.
+    public static bool IsSvgLink(Node n) =>
+        n.IsElement && n.Namespace == ElementNamespace.Svg && n.LocalName.Equals("a", StringComparison.Ordinal)
+        && (HasAttribute(n, "href") || HasAttribute(n, "xlink:href"));
+
     /// <summary>True for elements that take focus by default, without a <c>tabindex</c> (HTML §6.6.3).</summary>
     public static bool IsDefaultFocusable(Node n)
     {
         if (!n.IsElement || n.Namespace != ElementNamespace.Html)
         {
-            return false;
+            return IsSvgLink(n);
         }
 
         string name = n.LocalName;
@@ -225,7 +231,7 @@ internal static class FocusRules
         StyledNode s = styled.FindBySource(n.Index);
         if (s.IsNull)
         {
-            return InCanvasFallback(n, styled, fallbackHidden);
+            return (n.Namespace == ElementNamespace.Svg ? InInlineSvg(n, styled, fallbackHidden) : null) ?? InCanvasFallback(n, styled, fallbackHidden);
         }
 
         return IsShown(s);
@@ -249,6 +255,40 @@ internal static class FocusRules
         }
 
         return true;
+    }
+
+    // SVG 2 section 5: the elements of an inline svg are drawn by it and have no box of their own. One is rendered when the svg is, no element
+    // from it up to the svg is display: none or a definition that is only drawn by reference, and it is visible itself (visibility inherits, so
+    // a child can show in a hidden svg). Null when no svg holds the element.
+    private static bool? InInlineSvg(Node n, StyledTree styled, Func<Node, bool, bool>? hidden)
+    {
+        for (Node a = n; a.IsElement && a.Namespace == ElementNamespace.Svg; a = a.Parent)
+        {
+            if (a.LocalName is "defs" or "symbol" or "clipPath" or "mask" or "marker" or "pattern" || hidden?.Invoke(a, a.Index == n.Index) == true)
+            {
+                return false;
+            }
+
+            Node p = a.Parent;
+            StyledNode svg = p.IsElement ? styled.FindBySource(p.Index) : default;
+            if (svg.IsNull || svg.Replaced != ReplacedKind.Svg)
+            {
+                continue;
+            }
+
+            for (StyledNode s = svg; !s.IsNull; s = s.Parent)
+            {
+                if (s.Values.SkipsContents || s.Values.Display.IsNone)
+                {
+                    return false;
+                }
+            }
+
+            // Inertness is inherited from the page around the svg.
+            return !svg.Values.Inert;
+        }
+
+        return null;
     }
 
     // HTML §4.12.5: the content of a canvas is its fallback; it is not rendered (the canvas is a replaced box with no children in the styled
@@ -283,7 +323,9 @@ internal static class FocusRules
     /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
     public static bool IsFocusable(Node n, StyledTree styled, Func<Node, bool, bool>? fallbackHidden = null)
     {
-        if (!n.IsElement || !IsRendered(n, styled, fallbackHidden))
+        // Most elements of an svg are shapes that can't take focus: they are turned away before anything asks whether they are rendered.
+        if (!n.IsElement || (n.Namespace == ElementNamespace.Svg && !HasAttribute(n, "tabindex") && !IsSvgLink(n) && styled.FindBySource(n.Index).IsNull)
+            || !IsRendered(n, styled, fallbackHidden))
         {
             return false;
         }

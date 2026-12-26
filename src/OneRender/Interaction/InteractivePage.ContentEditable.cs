@@ -22,6 +22,7 @@ public sealed partial class InteractivePage
     private double _hostActivity;
     private bool _hostVisible;
     private bool _hostDrag;
+    private bool _pressMayBeCancelled;
     private MutableNode _hostDragAnchor;
     private int _hostDragAnchorOffset;
     private int _hostDragUnit;
@@ -496,7 +497,7 @@ public sealed partial class InteractivePage
             switch (shortcut.ToLowerInvariant())
             {
                 case "a":
-                    outcome = SelectAllInHost(c);
+                    outcome = BeforeSelectionStart is null || MaySelectionStart(SnapNode(c.Host), 0) ? SelectAllInHost(c) : InputOutcome.None;
                     return true;
                 case "c":
                     outcome = HostCopy(false, t, ct);
@@ -717,6 +718,14 @@ public sealed partial class InteractivePage
 
         target = HostDom.Canonical(target);
         _hostActivity = time;
+
+        // Extending from a caret starts a selection; extending one that is there does not, nor does a key that cannot move.
+        if (shift && c.Collapsed && BeforeSelectionStart is not null && !target.Equals(HostDom.Canonical(c.Focus))
+            && !MaySelectionStart(SnapNode(c.Focus.Node), c.Focus.Offset))
+        {
+            return _hostMoveScrolled | FlushStates(ct);
+        }
+
         if (shift)
         {
             ExtendSelection(target.Node, target.Offset);
@@ -972,7 +981,7 @@ public sealed partial class InteractivePage
 
     // ------------------------------------------------------------------ pointer
 
-    private InputOutcome HostPointerDown(Node target, in PointerInput p)
+    private InputOutcome HostPointerDown(Node target, in PointerInput p, bool ask = true)
     {
         if (p.Button != 0 || _mutable is null || target.IsNull)
         {
@@ -1017,6 +1026,16 @@ public sealed partial class InteractivePage
             DomPoint edge = belowText || p.Y >= hb.Y + (hb.Height / 2) ? dom.End() : dom.Start();
             tn = _snap.ToNode(edge.Node);
             off = edge.Offset;
+        }
+
+        if (ask && BeforeSelectionStart is not null)
+        {
+            if (!MaySelectionStart(tn, off) || (tn = Renode(tn)).IsNull || (host = Renode(host)).IsNull || !HostOf(tn).Equals(host))
+            {
+                return InputOutcome.None;
+            }
+
+            off = Math.Min(off, PointLength(tn));
         }
 
         bool shift = (p.Modifiers & KeyModifiers.Shift) != 0;
@@ -1525,8 +1544,11 @@ public sealed partial class InteractivePage
             return;
         }
 
+        // A press whose selection the host may still cancel leaves a selection that is elsewhere where it is, as a browser does.
+        bool keep = _pressMayBeCancelled && !_selAnchor.IsNull;
+        _pressMayBeCancelled = false;
         Node host = HostOf(target);
-        if (host.IsNull || !host.Equals(target) || (!_selAnchor.IsNull && HostOf(_selAnchor).Equals(host) && HostOf(_selFocus).Equals(host)))
+        if (keep || host.IsNull || !host.Equals(target) || (!_selAnchor.IsNull && HostOf(_selAnchor).Equals(host) && HostOf(_selFocus).Equals(host)))
         {
             return;
         }

@@ -71,16 +71,18 @@ public sealed class StyleTable
     {
         set => _computer.QuirkyLengths = value;
     }
-    private readonly Dictionary<StyleKey, int> _intern = new(256);
+    private readonly Dictionary<StyleKey, int> _intern = new(16);
     private readonly Dictionary<long, int> _anonymous = new(16);
-    private readonly Dictionary<int, int> _byHash = new(256);
+    private readonly Dictionary<int, int> _byHash = new(16);
 
     // Styles computed from builder declarations are remembered on the declaration (weakly), not in _intern: a game that makes a
     // declaration per node it inserts must not keep every declaration it ever made alive. Declarations a host keeps and shares keep
     // their entries for as long as they live, so reusing them computes nothing.
     private readonly ConditionalWeakTable<object, SourceCache> _bySource = new();
     private int[] _sameHash = new int[64];
-    private ComputedValues[] _rows = new ComputedValues[64];
+    // A row is some 3 KB, so each is an object of its own: none of them large, a small page makes only the few it has, and a row
+    // never moves when the table grows.
+    private Row[] _rows = new Row[64];
 
     // Row reclamation (see Reclaim). _gen counts how often a row was freed, so a weakly cached entry that names a freed row (or a freed
     // parent row) is recognised and ignored without scanning the weak table.
@@ -104,9 +106,10 @@ public sealed class StyleTable
     private ComputeEnvironment _rootEnv = new(0, 0, 16);
 
     /// <summary>Creates a table whose row 0 is the initial style.</summary>
-    public StyleTable() => _rows[0] = ComputedValues.Initial;
+    public StyleTable() => _rows[0] = new Row { Values = ComputedValues.Initial };
 
-    // A page built again starts with room for the rows the page before held: growing a long table by doubling allocates it twice over.
+    // A page built again starts with room for the numbers the page before held: growing a long array by doubling allocates it twice over.
+    // The rows themselves are never copied.
     internal StyleTable(int expectedRows)
     {
         int n = Math.Clamp(expectedRows + (expectedRows / 8) + 8, 64, MaxStyles);
@@ -121,7 +124,7 @@ public sealed class StyleTable
             Array.Resize(ref _used, n);
         }
 
-        _rows[0] = ComputedValues.Initial;
+        _rows[0] = new Row { Values = ComputedValues.Initial };
     }
 
     /// <summary>True once any row has a <c>writing-mode</c> other than <c>horizontal-tb</c>; layout skips the frame views while it is false.</summary>
@@ -156,7 +159,7 @@ public sealed class StyleTable
 
     /// <summary>The computed values of a style.</summary>
     /// <param name="id">A handle from this table.</param>
-    public ref readonly ComputedValues this[StyleId id] => ref _rows[id.Index];
+    public ref readonly ComputedValues this[StyleId id] => ref _rows[id.Index].Values;
 
     /// <summary>
     /// Sets the viewport that viewport-relative units compute against. A change drops every cached style (their
@@ -291,8 +294,8 @@ public sealed class StyleTable
 
     internal void NoteRoot(StyleId root)
     {
-        _rootFontSize = _rows[root.Index].FontSize;
-        _rootEnv = _computer.WithRootFont(_rootEnv, in _rows[root.Index]);
+        _rootFontSize = _rows[root.Index].Values.FontSize;
+        _rootEnv = _computer.WithRootFont(_rootEnv, in _rows[root.Index].Values);
     }
 
     private sealed class SourceCache
@@ -399,12 +402,12 @@ public sealed class StyleTable
     }
 
     /// <summary>Computes the style of a node and caches it under the key and version.</summary>
-    internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false)
+    internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false, StyleId previous = default)
     {
         ComputeEnvironment env = isRoot
             ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr, Palette: _systemColors, ForcedColors: _forcedColors)
             : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
-        ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
+        ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0].Values;
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
         if (isRoot)
         {
@@ -431,7 +434,7 @@ public sealed class StyleTable
             SetRootGutters(in values);
         }
 
-        if (!TryAdd(in values, out StyleId id))
+        if (!TryKeep(previous, in values, out StyleId id) && !TryAdd(in values, out id))
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "style table full; reusing the parent's style");
             return hasParent ? parent : default;
@@ -453,7 +456,7 @@ public sealed class StyleTable
     internal bool ScrollbarsTakeSpace { get; set; }
 
     /// <summary>Takes the root's final style, with the scrollbars the cascade gave it, for the viewport-percentage lengths of its descendants.</summary>
-    internal void SetRootGutters(StyleId root) => SetRootGutters(in _rows[root.Index]);
+    internal void SetRootGutters(StyleId root) => SetRootGutters(in _rows[root.Index].Values);
 
     private void SetRootGutters(in ComputedValues root)
     {
@@ -508,7 +511,7 @@ public sealed class StyleTable
             return new StyleId(row);
         }
 
-        ComputedValues v = StyleComputer.Anonymous(in _rows[parent.Index], display);
+        ComputedValues v = StyleComputer.Anonymous(in _rows[parent.Index].Values, display);
         if (!TryAdd(in v, out StyleId id))
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "style table full; reusing the parent's style for an anonymous box");
@@ -689,7 +692,7 @@ public sealed class StyleTable
             return false;
         }
 
-        _rows[row] = values;
+        _rows[row].Values = values;
         HasVertical |= values.WritingMode != WritingModeKind.HorizontalTb;
         HasContainers |= values.Ext.ContainerType != 0;
         HasScrollSnap |= values.ScrollSnapType != ScrollSnapAxis.None;
@@ -740,6 +743,7 @@ public sealed class StyleTable
             Array.Resize(ref _used, n);
         }
 
+        _rows[_count] ??= new Row();
         _used[_count] = _epoch;
         return _count++;
     }
@@ -758,7 +762,7 @@ public sealed class StyleTable
     internal ref ComputedValues MutableRow(StyleId id)
     {
         Generation = Interlocked.Increment(ref s_generations);
-        return ref _rows[id.Index];
+        return ref _rows[id.Index].Values;
     }
 
     /// <summary>Copies one property from <paramref name="source"/> into <paramref name="target"/>, all the fields that make it up.</summary>
@@ -785,7 +789,7 @@ public sealed class StyleTable
         _computer.KeepWidthsUnresolved = true;
         try
         {
-            return _computer.Compute(declarations, in _rows[hasParent ? parent.Index : 0], hasParent, in env, false);
+            return _computer.Compute(declarations, in _rows[hasParent ? parent.Index : 0].Values, hasParent, in env, false);
         }
         finally
         {
@@ -822,6 +826,32 @@ public sealed class StyleTable
     }
 
     /// <summary>Adds a row, or returns the existing row with exactly these values, so equal styles share one row however they were reached.</summary>
+    // A restyled element mostly computes what it had. Comparing with that row first spares hashing the new values; the row has to be one of the
+    // shared ones still, which a freed or private row is not.
+    private bool TryKeep(StyleId previous, in ComputedValues values, out StyleId id)
+    {
+        id = default;
+        int row = previous.Index;
+        if (row <= 0 || row >= _count || !_byHash.TryGetValue(_hash[row], out int shared))
+        {
+            return false;
+        }
+
+        while (shared > 0 && shared != row)
+        {
+            shared = _sameHash[shared];
+        }
+
+        if (shared != row || !ComputedValues.ValueEquals(in _rows[row].Values, in values))
+        {
+            return false;
+        }
+
+        _used[row] = _epoch;
+        id = new StyleId(row);
+        return true;
+    }
+
     private bool TryAdd(in ComputedValues values, out StyleId id)
     {
         int hash = ComputedValues.ValueHash(in values);
@@ -829,7 +859,7 @@ public sealed class StyleTable
         {
             for (; row > 0; row = _sameHash[row])
             {
-                if (ComputedValues.ValueEquals(in _rows[row], in values))
+                if (ComputedValues.ValueEquals(in _rows[row].Values, in values))
                 {
                     _used[row] = _epoch;
                     id = new StyleId(row);
@@ -845,7 +875,7 @@ public sealed class StyleTable
             return false;
         }
 
-        _rows[slot] = values;
+        _rows[slot].Values = values;
         HasContainers |= values.Ext.ContainerType != 0;
         HasScrollSnap |= values.ScrollSnapType != ScrollSnapAxis.None;
         if (values.WritingMode != WritingModeKind.HorizontalTb)
@@ -859,6 +889,11 @@ public sealed class StyleTable
         _byHash[hash] = slot;
         id = new StyleId(slot);
         return true;
+    }
+
+    private sealed class Row
+    {
+        public ComputedValues Values;
     }
 
     private readonly record struct StyleKey(object Source, int Version, int Parent, ComputeEnvironment Root);

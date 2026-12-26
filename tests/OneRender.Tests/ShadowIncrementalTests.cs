@@ -294,4 +294,156 @@ public class ShadowIncrementalTests
             AssertSameAsFresh(p, md, "seed " + seed + " step " + step);
         }
     }
+
+    // Components in components: an app host around everything, with <details> and a range elsewhere under it, hosts in its light tree and in
+    // shadow trees, a slot forwarded into an inner host's shadow tree, and hosts where a parent takes no child beside others (details).
+    private const string Nested =
+        "<!DOCTYPE html><html><head><style>body{margin:0;font:14px Liberation Sans}.k{display:block;height:10px;background:#9c9}.p{padding:3px;background:#ccf}"
+        + "table{border-spacing:2px}</style></head><body><x-app id=app><details open><summary>s</summary><div id=ind></div>text</details><input type=range>"
+        + "<div id=list><div id=c1 class=p>one</div><div id=c2 class=p><span id=m slot=x class=k>m</span></div></div>"
+        + "<table><tr><td><div id=cell>cell</div></td></tr></table><details><summary><span id=sum>closed</span></summary><p>in</p></details></x-app><p>tail</p></body></html>";
+
+    private static (MutableDocument, InteractivePage) MakeNested()
+    {
+        MutableDocument md = MutableDocument.Parse(Nested);
+        MutableNode root = Find(md, "app").AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        root.SetInnerHtml("<div class=p><slot></slot></div><div id=deep></div>");
+        return (md, InteractivePage.Create(md, Options()));
+    }
+
+    private static MutableNode Attach(MutableNode host, string html)
+    {
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        root.SetInnerHtml(html);
+        return root;
+    }
+
+    [Theory]
+    [InlineData("c1")]
+    [InlineData("c2")]
+    [InlineData("cell")]
+    [InlineData("ind")]
+    [InlineData("sum")]
+    [InlineData("deep")]
+    public void ADetailsElsewhereDoesNotBuildThePageAgain(string id)
+    {
+        (MutableDocument md, InteractivePage p) = MakeNested();
+        AssertSameAsFresh(p, md, "start");
+        void Same(string where)
+        {
+            AssertSameAsFresh(p, md, id + " " + where);
+            Assert.True(p.MutationRebuildCount == 0, id + " " + where + ": " + p.LastMutationRebuildReason);
+        }
+
+        MutableNode host = Find(md, id) is { IsNull: false } found ? found : Find(md, "app").ShadowRoot.LastChild;
+        MutableNode root = Attach(host, "<style>b{color:#f00}</style><b>in</b> <slot></slot>");
+        Same("attach");
+        MutableNode style = md.CreateElement("style");
+        style.AppendChild(md.CreateTextNode(".p{padding:7px} b{font-size:20px}"));
+        root.AppendChild(style);
+        Same("a sheet in the shadow tree");
+        MutableNode inner = md.CreateElement("div");
+        inner.SetAttribute("class", "p");
+        root.AppendChild(inner);
+        Same("an element in the shadow tree");
+        Attach(inner, "<i class=k>i</i>");
+        Same("a root inside");
+        root.RemoveChild(root.LastChild);
+        Same("removed");
+        style.Remove();
+        Same("sheet removed");
+    }
+
+    [Fact]
+    public void RandomEditsOfNestedComponentsEqualAFreshPage()
+    {
+        for (int seed = 1; seed <= 40; seed++)
+        {
+            var rng = new Random(seed);
+            (MutableDocument md, InteractivePage p) = MakeNested();
+            AssertSameAsFresh(p, md, "start");
+            for (int step = 0; step < 16; step++)
+            {
+                var what = new System.Text.StringBuilder("seed " + seed + " step " + step);
+                // One to three edits a batch, so that several components change at once.
+                for (int edit = rng.Next(1, 4); edit > 0; edit--)
+                {
+                    what.Append("; ").Append(RandomComponentEdit(md, rng));
+                }
+
+                AssertSameAsFresh(p, md, what.ToString());
+            }
+        }
+    }
+
+    private static string RandomComponentEdit(MutableDocument md, Random rng)
+    {
+        var all = new List<MutableNode>();
+        var stack = new Stack<MutableNode>();
+        stack.Push(Find(md, "app"));
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.LocalName is "div" or "span" or "slot" or "td" or "x-app" or "p")
+            {
+                all.Add(n);
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+
+            if (n.Kind == NodeKind.Element && !n.ShadowRoot.IsNull)
+            {
+                stack.Push(n.ShadowRoot);
+            }
+        }
+
+        MutableNode at = all[rng.Next(all.Count)];
+        string name = at.LocalName + "#" + all.IndexOf(at);
+        string[] slots = ["x", "y", ""];
+        switch (rng.Next(8))
+        {
+            case 0 when at.LocalName is "div" or "span" && at.ShadowRoot.IsNull:
+                Attach(at, rng.Next(2) == 0 ? "<div class=p><slot name=x></slot><slot></slot></div>" : "<style>div{padding:1px}</style><div><b>s</b><slot><u>f</u></slot></div>");
+                return "attach " + name;
+            case 1 when at.LocalName != "x-app":
+                at.SetAttribute("slot", slots[rng.Next(3)]);
+                return "slot of " + name;
+            case 2 when at.LocalName == "slot":
+                at.SetAttribute("name", slots[rng.Next(3)]);
+                return "name of " + name;
+            case 3 when at.LocalName != "slot":
+                MutableNode child = md.CreateElement(rng.Next(3) switch { 0 => "span", 1 => "slot", _ => "div" });
+                child.SetAttribute("class", "k");
+                child.AppendChild(md.CreateTextNode("n"));
+                MutableNode into = at.ShadowRoot.IsNull || rng.Next(2) == 0 ? at : at.ShadowRoot;
+                into.InsertBefore(child, rng.Next(2) == 0 ? default : into.FirstChild);
+                return "add to " + name;
+            case 4 when at.LocalName != "x-app" && at.LocalName != "td":
+                at.Remove();
+                return "remove " + name;
+            case 5 when at.LocalName != "x-app" && at.LocalName != "td":
+                MutableNode to = all[rng.Next(all.Count)];
+                for (MutableNode a = to; !a.IsNull; a = a.Kind == NodeKind.ShadowRoot ? a.Host : a.Parent)
+                {
+                    if (a == at)
+                    {
+                        return "nothing";
+                    }
+                }
+
+                to.AppendChild(at);
+                return "move " + name + " to " + to.LocalName + "#" + all.IndexOf(to);
+            case 6 when !at.ShadowRoot.IsNull:
+                MutableNode sheet = md.CreateElement("style");
+                sheet.AppendChild(md.CreateTextNode(rng.Next(2) == 0 ? ".k{height:" + rng.Next(5, 30) + "px}" : "::slotted(*){padding:" + rng.Next(6) + "px}"));
+                at.ShadowRoot.AppendChild(sheet);
+                return "sheet in " + name;
+            default:
+                at.SetAttribute("class", rng.Next(2) == 0 ? "k" : "p");
+                return "class of " + name;
+        }
+    }
 }

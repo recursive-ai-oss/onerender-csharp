@@ -130,6 +130,34 @@ public sealed partial class InteractivePage
         return f.IsNull ? -1 : f.Index;
     }
 
+    // Where scrolling to an element starts from. An element inside an inline svg has no box, so the svg's box stands for it: the boxes that
+    // scroll around the svg are those that scroll around the element.
+    private int ScrollFragmentOf(Node element)
+    {
+        int f = FragmentIndexOf(element);
+        for (Node a = element; f < 0 && a.IsElement && a.Namespace == ElementNamespace.Svg; a = a.Parent)
+        {
+            f = FragmentIndexOf(a.Parent);
+        }
+
+        return f;
+    }
+
+    // An element of an inline svg has no scroll-margin: the one of the svg's box is not its.
+    private ref readonly ComputedValues ScrollMarginsOf(Node element, int f)
+    {
+        if (FragmentIndexOf(element) < 0)
+        {
+            return ref ComputedValues.Initial;
+        }
+
+        return ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+    }
+
+    // The rectangle scrolling brings into view: for an element of an inline svg, where the drawing puts it.
+    private Rect ScrollRectOf(Node element) =>
+        FragmentIndexOf(element) < 0 ? _queries.GetBoundingClientRect(element) : _queries.ViewportRectOf(element);
+
     // A scroll offset a script asks for is a whole number of device pixels, half away from zero, stored as a 32-bit float like the reference browser:
     // scrollTop = 10.5 reads 11 at a ratio of 1, 10.667 at 1.5 and 10.5 at 2 (CSSOM View leaves the rounding to the user agent;
     // measured with Chrome 156 at --force-device-scale-factor 1, 1.5 and 2, see docs/script-runtime.md).
@@ -223,7 +251,7 @@ public sealed partial class InteractivePage
     // element's own box when it scrolls; without one it is the element's box that is revealed.
     private InputOutcome ScrollIntoViewCore(Node element, Rect? only = null)
     {
-        int f = FragmentIndexOf(element);
+        int f = ScrollFragmentOf(element);
         if (f < 0)
         {
             return InputOutcome.None;
@@ -238,7 +266,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
+            Rect target = only is null ? ScrollRectOf(element) : cur;
             Fragment sf = _page.Fragments.Make(s);
             Rect abs = _hits.AbsoluteBox(s);
             Insets b = sf.Border;
@@ -249,7 +277,7 @@ public sealed partial class InteractivePage
             (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
             // CSS Scroll Snap 1 §3: scroll-margin grows the target and scroll-padding shrinks the port. A target wholly outside the port is centred,
             // one partly inside moves the least that shows it.
-            ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+            ref readonly ComputedValues ev = ref ScrollMarginsOf(element, f);
             Rect grown = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
             double pl = PaddingOf(box.Values.ScrollPaddingLeft, port.Width), pr = PaddingOf(box.Values.ScrollPaddingRight, port.Width);
             double pt = PaddingOf(box.Values.ScrollPaddingTop, port.Height), pb = PaddingOf(box.Values.ScrollPaddingBottom, port.Height);
@@ -279,7 +307,7 @@ public sealed partial class InteractivePage
 
         if (_hits.ViewportRange.CanScroll && !_hits.IsFixedToViewport(f))
         {
-            Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
+            Rect target = only is null ? ScrollRectOf(element) : cur;
             ViewportOffset(out double vx, out double vy);
             byte vpBars = _page.Boxes.ViewportBars;
             (double barWidth, double barHeight) = ScrollbarBits.ViewportSize(_page.Boxes);

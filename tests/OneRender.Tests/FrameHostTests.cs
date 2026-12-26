@@ -235,10 +235,9 @@ public class FrameHostTests
         Assert.InRange(inner.Viewport.Width, 199, 200);
     }
 
-    // The painter knows its frames by the numbers their fragments had when it painted; a layout since then hands those numbers to
-    // other fragments, ones without a box among them.
+    // A layout since the paint hands the fragment numbers to other fragments, ones without a box among them.
     [Fact]
-    public void InvalidateFrameAfterALayoutThatWasNotPaintedPaintsInFull()
+    public void InvalidateFrameAfterALayoutThatWasNotPaintedDrawsTheFrame()
     {
         var host = new Host();
         host.Frames["f"] = Make("<body style='margin:0'><div style='height:10px;background:#0f0'></div>");

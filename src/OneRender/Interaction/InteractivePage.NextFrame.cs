@@ -61,8 +61,9 @@ public sealed partial class InteractivePage : IEffectSight
 
             if (_page.Motion is { } motion && next > now)
             {
-                _boxesLookedAt = 0;
+                BeginSight(motion);
                 next = Math.Min(next, motion.NextFrameTime(this, now));
+                EndSight();
             }
 
             return Math.Max(next, now);
@@ -100,7 +101,72 @@ public sealed partial class InteractivePage : IEffectSight
         _ => Reach.Unknown,
     };
 
+    // Questions come in batches that only read the page: before and after a tick, and for the next frame time, which a host asks several
+    // times a frame. An answer is kept for as long as nothing it rests on has changed, and within a batch the transforms and clips of
+    // ancestors are worked out once for all elements.
+    private readonly record struct SightState(VisualStamp Page, long Effects, Rect Area, ScrollState? Painted);
+
+    private SightState _sightState;
+    private long _sight;
+
+    // For tests: whether each answer taken from an earlier question is also worked out afresh, how many were taken and how many differed.
+    internal bool CheckKeptSight;
+    internal int KeptSightUsed, KeptSightWrong;
+
+    private void BeginSight(AnimationController motion)
+    {
+        var now = new SightState(Stamp(0), motion.EffectsRevision, SeenArea(), _paintedOptions.Scroll);
+        // Changes not applied yet are told by no counter.
+        bool pending = HasPendingChanges;
+        if (pending || !now.Equals(_sightState))
+        {
+            // What is answered before changes are applied holds for this batch only.
+            _sightState = pending ? default : now;
+            _sight++;
+        }
+
+        _boxesLookedAt = 0;
+        Remember(true);
+    }
+
+    private void EndSight() => Remember(false);
+
+    private void Remember(bool on)
+    {
+        _hits.RememberTransforms(on);
+        _queries.RememberClips(on);
+    }
+
     bool IEffectSight.CannotShow(ElementEffects e)
+    {
+        if (e.SightAt == _sight)
+        {
+            KeptSightUsed++;
+            if (CheckKeptSight)
+            {
+                int looked = _boxesLookedAt;
+                _boxesLookedAt = 0;
+                Remember(false);
+                KeptSightWrong += WorkOutCannotShow(e) != e.Sight ? 1 : 0;
+                Remember(true);
+                _boxesLookedAt = looked;
+            }
+
+            return e.Sight;
+        }
+
+        bool cannot = WorkOutCannotShow(e);
+        // An answer given only because the batch ran out of boxes to look at is not one to keep.
+        if (_boxesLookedAt <= MaxBoxesLookedAt)
+        {
+            e.SightAt = _sight;
+            e.Sight = cannot;
+        }
+
+        return cannot;
+    }
+
+    private bool WorkOutCannotShow(ElementEffects e)
     {
         // A paint with scroll positions of the host's own shows other places than the ones measured here.
         if (_paintedOptions.Scroll is { } scroll && !ReferenceEquals(scroll, _page.Scroll))
@@ -108,15 +174,18 @@ public sealed partial class InteractivePage : IEffectSight
             return false;
         }
 
+        // An element of a drawing shows where its svg does. The outermost svg has SVG properties too, which only its drawing reads.
+        StyledTree.SvgMotionState? drawing = e.Svg ? _page.Styled.SvgStateOf(e.NodeIndex) : null;
+
         // A custom property can be read by any declaration of the element or below it.
-        if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
+        if (e.CustomDriven || e.CustomNames.Length > 0 || (drawing is null && e.CustomNow is { Count: > 0 }))
         {
             return false;
         }
 
         foreach (TransitionInstance t in e.Transitions)
         {
-            if (t.CustomName is not null)
+            if (t.CustomName is not null && (drawing is null || t.CustomName[0] == '-'))
             {
                 return false;
             }
@@ -124,35 +193,38 @@ public sealed partial class InteractivePage : IEffectSight
 
         foreach (AnimationInstance a in e.Animations)
         {
-            if (a.CustomTracks.Length > 0)
+            if (HasCustomTrack(a, drawing is not null))
             {
                 return false;
             }
         }
 
         // Animations whose keyframes name nothing the page can animate change nothing wherever their element is.
-        if (e.Transitions.Count == 0 && e.Touched.Length == 0 && e.Animations.Count > 0)
+        if (drawing is null && e.Transitions.Count == 0 && e.Touched.Length == 0 && e.Animations.Count > 0)
         {
             return true;
         }
 
-        Reach reach = Reach.None;
+        // What an element inside a drawing changes is the content of the svg's box.
+        bool inner = drawing is not null && drawing.Owner != drawing.Node;
+        Reach reach = drawing is null ? Reach.None : Reach.Other;
         foreach (PropertyId id in e.Touched)
         {
-            reach |= ReachOf(id);
+            reach |= inner ? (id == PropertyId.Visibility ? Reach.Visibility : Reach.None) : ReachOf(id);
         }
 
         StyledTree styled = _page.Styled;
-        if ((uint)e.NodeIndex >= (uint)styled.Count)
+        int node = drawing?.Owner ?? e.NodeIndex;
+        if ((uint)node >= (uint)styled.Count)
         {
             return false;
         }
 
-        Box box = _page.Boxes.PrincipalBox(styled.Make(e.NodeIndex));
+        Box box = _page.Boxes.PrincipalBox(styled.Make(node));
         if (box.IsNull)
         {
             // No box under display: none. Without it (display: contents, a shape inside svg) the effect may show through others.
-            for (int i = e.NodeIndex; i >= 0; i = styled.ParentOf(i))
+            for (int i = node; i >= 0; i = styled.ParentOf(i))
             {
                 if (styled.Styles[styled.StyleOf(i)].Display.IsNone)
                 {
@@ -213,6 +285,19 @@ public sealed partial class InteractivePage : IEffectSight
         return (reach & Reach.Moves) != 0
             ? StaysOutOfView(e, box, growth, (reach & Reach.Visibility) != 0)
             : OutOfView(box, growth, (reach & Reach.Visibility) != 0);
+    }
+
+    private static bool HasCustomTrack(AnimationInstance a, bool drawing)
+    {
+        foreach (CustomTrack track in a.CustomTracks)
+        {
+            if (!drawing || track.Name[0] == '-')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasBackgroundImage(in ComputedValues v)
