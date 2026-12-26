@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - `InteractivePage.Animate` no longer styles or lays out the page: the animation reaches its element at the next update, also an element made or inserted since the last one. An element that is not in the document keeps its animation and takes it when it is inserted; `PageAnimation.TargetElement` and `SetTargetElement` name such a target. A new overload animates `::before` or `::after` of a node of the mutable document. Reading the play state or times of a script animation does not bring the page up to date either.
+- Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.
 - A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
 - A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.
 - `InteractivePage.FlushStylesFor` has a form that takes the property to be read. For `display`, `float`, `position`, `visibility`, `direction`, `pointer-events` and `cursor` it does not lay the page out for an element inside a query container unless a rule under `@container` can reach that property.
