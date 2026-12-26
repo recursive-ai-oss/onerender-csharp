@@ -51,7 +51,7 @@ public sealed partial class InteractivePage
     /// <summary>
     /// Tells the page that what an <c>iframe</c>, <c>object</c> or <c>embed</c> element shows has changed: the page of
     /// <see cref="HtmlPageOptions.FrameHost"/> repainted itself, was replaced, appeared or went away. The next
-    /// <c>Repaint</c> paints the whole list; nothing is laid out.
+    /// <c>Repaint</c> shows it, painting no more of the page than it has to; nothing is laid out.
     /// </summary>
     /// <param name="element">The frame's element. One that was removed, or is no frame, is ignored.</param>
     /// <returns><see cref="InputOutcome.Relaid"/> (paint again), or <see cref="InputOutcome.None"/> when the element was ignored.</returns>
@@ -68,8 +68,9 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
-        // The frames a list already shows are painted again by the next repaint; a document that shows for the first time needs a full one.
-        if (_repaintPainter is null || !_repaintPainter.ShowsFrameOfNode(node.Index))
+        // The frames a list shows are painted again by the next repaint, and one it does not show because of its box or style is painted
+        // when that changes. Only an element that was painted without a document has to be come to again, by a full paint.
+        if (_repaintPainter is null || _repaintPainter.MissedFrameOf(node.Index))
         {
             _repaintList = null;
         }
