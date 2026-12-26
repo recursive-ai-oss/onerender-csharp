@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
-
-- `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
-
 ### Changed
 
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
@@ -178,6 +174,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
 - `InteractivePage.RestartCaretBlink()` shows the caret of the focused text field or editing host and starts its blink again, with no event, layout or change of selection.
 - `ImageMemory.Trim()` lets go of everything the image package keeps for the whole process (effect working arrays, glyph outlines, shared font providers and parsed fonts, hyphenation patterns), from any thread, also while others draw; `ImageMemory.EffectArrayLimit` and `GlyphOutlineLimit` keep less. See `docs/memory.md`.
 - `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
