@@ -119,6 +119,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An `input` of type `submit` or `reset` with an empty `value` attribute has no label; the words "Submit" and "Reset" show only where the attribute is missing.
 - A border side without a width no longer draws a hairline when the box is rotated or skewed (chevrons drawn from two borders showed as diamonds).
 - A cancelled press (`pointerdown` or `mousedown`) no longer moves the focus between a page and the documents in its frames. The window of a frame now gets `focus` and `blur` as the focus enters and leaves it, and a frame passed through on the way to a nested one gets neither.
 - A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.

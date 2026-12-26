@@ -2011,9 +2011,10 @@ public sealed partial class HtmlFrontEnd
             {
                 string? value = element.GetAttribute("value");
                 string? type = element.GetAttribute("type");
-                if (string.IsNullOrEmpty(value))
+                if (value is null)
                 {
-                    // HTML §15.5.1: a submit button without a value shows a localized "Submit", a reset button "Reset".
+                    // HTML §15.5.1: a submit button without a value attribute shows a localized "Submit", a reset button "Reset"; an
+                    // empty value is an empty label.
                     value = type is not null && type.Equals("submit", StringComparison.OrdinalIgnoreCase) ? "Submit"
                         : type is not null && type.Equals("reset", StringComparison.OrdinalIgnoreCase) ? "Reset" : string.Empty;
                 }
