@@ -216,6 +216,7 @@ public sealed partial class StyledTree : IStyleHolder
         _nameToNode.Clear();
         _nodeToName.Clear();
         Styles.Diagnostics.Clear();
+        ClearSvgMotion();
     }
 
     // ---- builder front end ----
@@ -706,11 +707,13 @@ public sealed partial class StyledTree : IStyleHolder
             }
 
             // A node that was removed and awaits reclaiming has left the tree: the element built again in its place owns the source.
-            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0))
+            if (moved >= 0 && moved < _sourceToNode.Length && (_parent[i] >= 0 || i == 0) && _kind[i] != SvgMotionKind)
             {
                 _sourceToNode[moved] = i;
             }
         }
+
+        RemapSvgMotion();
     }
 
     // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.
@@ -745,9 +748,9 @@ public sealed partial class StyledTree : IStyleHolder
     public StyledNode FindBySource(int sourceIndex) =>
         (uint)sourceIndex < (uint)_sourceToNode.Length && sourceIndex >= 0 && _sourceToNode[sourceIndex] is var i and >= 0 && _kind[i] != FreeKind ? Make(i) : default;
 
-    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex)
+    internal int NewNode(StyledNodeKind kind, int parent, StyleId style, int sourceIndex, bool detached = false)
     {
-        if (_freeCount == 0 && _deadCount > 0 && !_tracking)
+        if (_freeCount == 0 && _deadCount > 0 && !_tracking && !detached)
         {
             ReclaimRemoved(); // nothing watches this tree's changes, so removed nodes can go at once
         }
@@ -865,7 +868,7 @@ public sealed partial class StyledTree : IStyleHolder
             _sourceToNode[sourceIndex] = i;
         }
 
-        if (_tracking)
+        if (_tracking && !detached)
         {
             Note(i, (byte)NodeChanges.Added);
             if (parent >= 0)

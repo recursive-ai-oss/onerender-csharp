@@ -243,6 +243,7 @@ public sealed partial class Painter
     private const byte PatchAnimTransformKind = 5;
     private const byte PatchAnimOpacityKind = 6;
     private const byte PatchAnchorShiftKind = 7;
+    private const byte PatchAnimSvgKind = 11;
     private const int PartAnchorShift = 36;
     private const int PartMovedFixed = 61;
 
@@ -2425,7 +2426,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount && alone; k++)
         {
             byte kind = _patch[k].Kind;
-            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+            if (kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
             {
                 continue;
             }
@@ -2532,7 +2533,7 @@ public sealed partial class Painter
     // Brings one entry's transform to where the scroll positions put it; 1 when it moved, 0 when it already stood there or is not a scroll-driven entry.
     private int PatchEntryAt(DisplayList list, int k, DamageRegion? damage)
     {
-        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
+        if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind)
         {
             return 0;
         }
@@ -2622,7 +2623,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind or PatchAnimSvgKind) || (uint)e.Box >= (uint)_animStamp.Length || Math.Abs(_animStamp[e.Box]) != _animStampValue)
             {
                 continue;
             }
@@ -2630,7 +2631,15 @@ public sealed partial class Painter
             DamageRegion? damage = _animStamp[e.Box] < 0 ? null : retained.Damage;
 
             ref readonly ComputedValues v = ref _boxes.Make(e.Box).Values;
-            if (e.Kind == PatchAnimTransformKind)
+            if (e.Kind == PatchAnimSvgKind)
+            {
+                if (!PatchSvg(retained, in e, damage))
+                {
+                    needsRepaint = true;
+                    continue;
+                }
+            }
+            else if (e.Kind == PatchAnimTransformKind)
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;

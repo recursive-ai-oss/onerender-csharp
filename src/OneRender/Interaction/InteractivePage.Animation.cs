@@ -150,6 +150,8 @@ public sealed partial class InteractivePage
     private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
     {
         _lastMotion = level;
+        // A frame of a drawing is its markup alone: made again here, then patched into the item or painted with the rest.
+        _page.RemakeSvgs(noteChange: false);
         if (level != MotionLevel.None)
         {
             _motionMoved |= level == MotionLevel.Layout || motion.MovedBoxes;
@@ -297,7 +299,7 @@ public sealed partial class InteractivePage
 
     private void NoteQuiet(ElementEffects e)
     {
-        if (_page.Boxes.PrincipalBox(_page.Styled.Make(e.NodeIndex)) is { IsNull: false } box)
+        if (_page.Boxes.PrincipalBox(_page.Styled.Make(_page.Styled.BoxNodeOf(e.NodeIndex))) is { IsNull: false } box)
         {
             if (_quietCount == _quietBoxes.Length)
             {

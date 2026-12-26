@@ -877,6 +877,7 @@ public sealed partial class HtmlPage
             }
 
             motion.KeyframesMayHaveChanged = false;
+            RemakeSvgs(noteChange: true);
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
@@ -1439,6 +1440,7 @@ public sealed partial class HtmlPage
             if (made >= 0)
             {
                 Motion?.RecalcRebuilt(st, made);
+                RemakeSvgs(noteChange: true);
             }
         }
 

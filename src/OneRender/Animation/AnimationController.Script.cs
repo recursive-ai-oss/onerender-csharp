@@ -357,12 +357,11 @@ internal sealed partial class AnimationController
         if (key >= 0)
         {
             StyledNode n = tree.FindBySource(key);
-            if (n.IsNull)
+            index = n.IsNull ? tree.SvgMotionNodeOf(key) : n.Index;
+            if (index < 0)
             {
                 return -1;
             }
-
-            index = n.Index;
         }
         else
         {

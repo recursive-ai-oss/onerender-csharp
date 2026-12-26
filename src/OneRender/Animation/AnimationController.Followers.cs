@@ -422,7 +422,7 @@ internal sealed partial class AnimationController
         var names = new List<string>();
         foreach (TransitionInstance t in e.Transitions)
         {
-            if (t.CustomName is not null && !names.Contains(t.CustomName))
+            if (t.CustomName is not null && t.CustomName.StartsWith("--", StringComparison.Ordinal) && !names.Contains(t.CustomName))
             {
                 names.Add(t.CustomName);
             }
@@ -432,7 +432,7 @@ internal sealed partial class AnimationController
         {
             foreach (CustomTrack track in a.CustomTracks)
             {
-                if (!names.Contains(track.Name))
+                if (track.Name.StartsWith("--", StringComparison.Ordinal) && !names.Contains(track.Name))
                 {
                     names.Add(track.Name);
                 }

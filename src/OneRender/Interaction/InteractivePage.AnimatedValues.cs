@@ -1,3 +1,4 @@
+using OneRender.Animation;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -30,6 +31,17 @@ public sealed partial class InteractivePage
 
         FlushPending();
         StyledNode s = _page.Styled.FindBySource(element.Index);
+        // An element inside an inline svg has a node only when it can move; its SVG properties are the drawing's.
+        if (pseudo == PseudoElementTarget.None && (s.IsNull ? _page.Styled.SvgMotionNodeOf(element.Index) : s.Index) is var moving and >= 0 && _page.Styled.SvgStateOf(moving) is { } drawn)
+        {
+            if (SvgValues.IsName(property) && motion.DrivesSvg(_page.Styled, moving, property))
+            {
+                return drawn.Animated?.GetValueOrDefault(property) is { } value ? SvgValues.Resolved(property, value) : null;
+            }
+
+            s = _page.Styled.Make(moving);
+        }
+
         if (!s.IsNull && pseudo != PseudoElementTarget.None)
         {
             StyledNodeKind want = pseudo == PseudoElementTarget.Before ? StyledNodeKind.Before : StyledNodeKind.After;

@@ -296,7 +296,7 @@ internal sealed partial class AnimationController : IStyleHolder
         return s >= 0 ? s : -2 - i;
     }
 
-    private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After;
+    private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After or StyledTree.SvgMotionKind;
 
     // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
     // section 3) holds or starts its box, or a CSS animation on it or under it is to start where it is shown. Only a restyle of the whole
@@ -496,6 +496,9 @@ internal sealed partial class AnimationController : IStyleHolder
             RecalcNode(tree, i, previous, false, default, now);
         }
 
+        // The walk above has looked at every node of a drawing that can move.
+        SvgSeen(tree);
+
         // Elements of the previous generation that are gone from the tree: their effects are cancelled.
         _pendingRemoval.Clear();
         foreach (KeyValuePair<int, ElementEffects> kv in _effects)
@@ -590,6 +593,7 @@ internal sealed partial class AnimationController : IStyleHolder
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
         }
 
+        RecalcSvg(tree, now, true);
         RefollowChanged(tree);
         _preserveRows = false;
         SortEvents();
@@ -770,6 +774,7 @@ internal sealed partial class AnimationController : IStyleHolder
         ref readonly ComputedValues after = ref shownRow ? ref e.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         e.Stamp = _stamp;
         e.NodeIndex = i;
+        e.Svg = tree.HasSvgMotion && tree.SvgStateOf(i) is not null;
         bool hadRow = e.HasRow && _sameTable;
         ComputedValues baseValues = after;
         e.Cascaded = baseValues;
@@ -849,6 +854,11 @@ internal sealed partial class AnimationController : IStyleHolder
     {
         if (e.IsEmpty)
         {
+            if (e.Svg && tree.SvgStateOf(node) is { } gone)
+            {
+                tree.SetSvgAnimated(gone, null, default, false);
+            }
+
             // Nothing left to animate: the element shows its cascaded style. Rows of a table that is still in use go back for reuse; the
             // restyle that led here already gave the element and its followers their cascaded styles.
             if (e.HasRow && _sameTable)
@@ -909,6 +919,12 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         SampleElement(e, now, true);
+        if (e.Svg && tree.SvgStateOf(node) is { } drawn)
+        {
+            SampleSvg(e, drawn);
+            node = drawn.Owner;
+        }
+
         AddChanged(node);
     }
 
@@ -981,6 +997,23 @@ internal sealed partial class AnimationController : IStyleHolder
             ElementEffects e = _active[a];
             bool mayMove = MayMoveBoxes(e);
             MotionLevel l = SampleElement(e, now, false);
+            int node = e.NodeIndex;
+            if (e.Svg && _tree!.SvgStateOf(node) is { } state)
+            {
+                // What shows in a drawing is its markup, made again and patched into the svg's item; an element inside has no box.
+                node = state.Owner;
+                if (state.Node != node)
+                {
+                    l = MotionLevel.None;
+                    mayMove = false;
+                }
+
+                if (SampleSvg(e, state) && l < MotionLevel.Compositor)
+                {
+                    l = MotionLevel.Compositor;
+                }
+            }
+
             _movedBoxes |= l == MotionLevel.Layout || (l != MotionLevel.None && mayMove);
             if (l == MotionLevel.Compositor && e.PassesUninherited)
             {
@@ -1000,7 +1033,7 @@ internal sealed partial class AnimationController : IStyleHolder
                     Array.Resize(ref _compositorNodes, _compositorCount * 2);
                 }
 
-                _compositorNodes[_compositorCount++] = e.NodeIndex;
+                _compositorNodes[_compositorCount++] = node;
                 if (level < MotionLevel.Compositor)
                 {
                     level = MotionLevel.Compositor;
@@ -1008,7 +1041,7 @@ internal sealed partial class AnimationController : IStyleHolder
             }
             else if (l != MotionLevel.None)
             {
-                AddChanged(e.NodeIndex);
+                AddChanged(node);
                 if (l >= MotionLevel.Paint)
                 {
                     // Descendants that follow an animated inherited value changed with it and take part in repaint and relayout.
@@ -1036,6 +1069,15 @@ internal sealed partial class AnimationController : IStyleHolder
             if (!IsLive(e))
             {
                 _active.RemoveAt(a);
+            }
+        }
+
+        if (level > MotionLevel.Compositor && _tree is { SvgDirty.Count: > 0 } drawn)
+        {
+            // The page is painted again, so the drawings that moved are among what changed.
+            foreach (int owner in drawn.SvgDirty)
+            {
+                AddChanged(owner);
             }
         }
 

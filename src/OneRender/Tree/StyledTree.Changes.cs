@@ -164,7 +164,7 @@ public sealed partial class StyledTree
     internal StyleId OldStyleOf(int node) => new(_oldStyle[node]);
 
     /// <summary>The custom properties of an element as the cascade computed them (name to computed value text); null for a node without any.</summary>
-    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _custom[node]?.CustomProperties;
+    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _svgStates is not null && _svgStates.TryGetValue(node, out SvgMotionState? s) ? s.Values : _custom[node]?.CustomProperties;
 
     /// <summary>One custom property of an element, without building the set of all of them.</summary>
     internal bool TryGetCustom(int node, string name, out string value)
@@ -174,7 +174,7 @@ public sealed partial class StyledTree
     }
 
     /// <summary>The custom properties a node had before its first change in the current change set (valid for a node with a pending style change).</summary>
-    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _oldCustom[node]?.CustomProperties;
+    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _svgStates is not null && _svgStates.TryGetValue(node, out SvgMotionState? s) ? s.OldValues : _oldCustom[node]?.CustomProperties;
 
     /// <summary>Records the custom properties the cascade computed when the node was built.</summary>
     internal void SetCustom(int node, ComputedStyle? style) => _custom[node] = style;
@@ -336,10 +336,17 @@ public sealed partial class StyledTree
         {
             table.Mark(_oldStyle[PendingNode(k)]);
         }
+
+        MarkSvgStyles(table);
     }
 
     private void FreeSlot(int n)
     {
+        if (_svgStates is { Count: > 0 } && _kind[n] != SvgMotionKind)
+        {
+            RemoveSvgMotionOf(n);
+        }
+
         _gen[n]++;
         ClearName(n);
         // The lookup from a source node must not keep naming the slot once it is free (it is handed out again for another kind of node).

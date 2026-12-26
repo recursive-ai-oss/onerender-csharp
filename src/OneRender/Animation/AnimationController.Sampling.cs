@@ -8,6 +8,20 @@ internal sealed partial class AnimationController
 {
     // ------------------------------------------------------------------------------------------------------------ sampling
 
+    // The values may also be those of SVG properties, which no var() reads.
+    private static bool HasCustomName(Dictionary<string, string> values)
+    {
+        foreach (KeyValuePair<string, string> kv in values)
+        {
+            if (kv.Key[0] == '-')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static MotionLevel LevelOf(PropertyId id)
     {
         switch (id)
@@ -206,7 +220,7 @@ internal sealed partial class AnimationController
     // A tick whose animated values equal the last one's changes nothing and does no work.
     private MotionLevel ApplyCustomDependents(StyleTable table, ElementEffects e, ref ComputedValues row)
     {
-        bool running = e.CustomNow is { Count: > 0 };
+        bool running = e.CustomNow is { Count: > 0 } && HasCustomName(e.CustomNow);
         if (!running && !e.CustomApplied)
         {
             return MotionLevel.None;

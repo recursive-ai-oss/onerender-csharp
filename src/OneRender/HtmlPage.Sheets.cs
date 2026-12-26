@@ -138,6 +138,8 @@ public sealed partial class HtmlPage
             _updater.InvalidateBoxes();
         }
 
+        RemakeSvgs(noteChange: true);
+
         _updater.ChangeFonts(families, versionBefore);
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
@@ -243,7 +245,9 @@ public sealed partial class HtmlPage
             }
         }
 
-        return named is not null && motion.Revisit(st, named, now);
+        bool touched = named is not null && motion.Revisit(st, named, now);
+        RemakeSvgs(noteChange: true);
+        return touched;
     }
 
     private readonly record struct SheetRules(List<string> Fonts, Dictionary<string, string> CounterStyles, Dictionary<string, string> Keyframes)

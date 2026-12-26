@@ -795,6 +795,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// <summary>The cascade the page was finally built from when container sizes changed it (the one to restyle from), or null when the page was built from the one it was given.</summary>
     internal DocumentStyles? ContainerStyles { get; private set; }
 
+    /// <summary>Makes the markup of the inline svgs whose animated values changed again; <paramref name="noteChange"/> records it for the update in progress.</summary>
+    internal bool RemakeSvgs(bool noteChange) => _front?.RemakeSvgs(Styled, noteChange) == true;
+
     private static HtmlPage BuildOnce(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
@@ -829,6 +832,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         {
             motion.Tick(sampleAt);
         }
+
+        // The drawings were written before their effects were known.
+        front.RemakeSvgs(styled, noteChange: false);
 
         var boxes = new BoxTree(styled);
         boxes.Build(cancellationToken);
