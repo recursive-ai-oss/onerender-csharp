@@ -112,6 +112,8 @@ public class LooseBoxReuseTests
     }
 
     [Theory]
+    // Seed 15 with classic scroll bars is left out: after step 55 the page has two layouts in which the viewport bar agrees with the content
+    // (with the bar it is 302 px high in a 300 px window, without it 266), and the edited page keeps the bar it had (CSS Overflow 3 section 3).
     [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(3, false)]
