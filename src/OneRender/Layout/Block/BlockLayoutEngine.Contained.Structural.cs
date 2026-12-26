@@ -93,7 +93,7 @@ public sealed partial class BlockLayoutEngine
         bool done = TryLayoutStructuralCore(boxes, in input, output);
         if (!done && _stMiniRan)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
         }
 
         return done;
@@ -253,7 +253,7 @@ public sealed partial class BlockLayoutEngine
 
                     if (!laid || (FragmentKind)mini.KindOf(0) != FragmentKind.Box || margins.Top != 0 || margins.Bottom != 0 || !FragmentTree.IsPlainTree(mini))
                     {
-                        RevertBars(boxes);
+                        ForgetWantedBars();
                         ok = false;
                         fail = "rows: a new row did not lay out alone";
                         break;
@@ -527,7 +527,7 @@ public sealed partial class BlockLayoutEngine
             if (!ShiftedFigures(boxes, output, p, chainChild, in lcOldRect, in lcNewRect, in lcOldOv, in lcNewOv, lcOldBase, lcNewBase, dyl, pw, pOldH, pNewH, in pv, boxes.BarsOf(output.BoxOf(p)),
                 out Rect pNewOv, out double pNewBase, out string? why))
             {
-                RevertBars(boxes);
+                ForgetWantedBars();
                 return StructRefuse(why!);
             }
 

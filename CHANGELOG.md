@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
 - A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
 - A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
