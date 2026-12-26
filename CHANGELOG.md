@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
+- A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
+- A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
 - A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
 - Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
