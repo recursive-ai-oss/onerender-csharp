@@ -326,7 +326,8 @@ public sealed partial class HtmlPage
         }
 
         // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
-        List<int>? images = null;
+        // An img whose address alone changes may keep its box (see TrySwapPicture).
+        List<int>? images = null, pictures = null, repainted = null;
         List<(Node Element, int Styled)>? fields = null;
         foreach (AttributeChange a in changes.Attributes)
         {
@@ -384,7 +385,15 @@ public sealed partial class HtmlPage
                         return Fail("attribute " + d.LocalName);
                     }
 
-                    (images ??= []).Add(st.FindBySource(el.Index).Index);
+                    int held = st.FindBySource(el.Index).Index;
+                    if (el.LocalName == "img" && d.LocalName is "src" or "srcset" or "sizes")
+                    {
+                        (pictures ??= []).Add(held);
+                    }
+                    else
+                    {
+                        (images ??= []).Add(held);
+                    }
                 }
             }
         }
@@ -853,6 +862,23 @@ public sealed partial class HtmlPage
         // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a
         // contents element no box): the element is built again where it stands, as a build of the whole page makes it.
         List<int>? again2 = stalePseudo;
+        foreach (int node in pictures ?? [])
+        {
+            if (images?.Contains(node) == true || IsDead(st, node))
+            {
+                continue;
+            }
+
+            if (TrySwapPicture(st, view.Document.GetNode(st.SourceIndexOf(node)), node))
+            {
+                (repainted ??= []).Add(node);
+            }
+            else
+            {
+                (images ??= []).Add(node);
+            }
+        }
+
         if (images is not null)
         {
             (again2 ??= []).AddRange(images);
@@ -1004,6 +1030,11 @@ public sealed partial class HtmlPage
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
+        if (repainted is not null)
+        {
+            _updater.Repaint(repainted);
+        }
+
         return true;
     }
 

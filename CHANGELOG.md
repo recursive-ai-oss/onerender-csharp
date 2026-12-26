@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
+- A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.
+- Inserting, moving or removing an element that makes no box (a script, a style sheet, anything with `display: none`) no longer lays the page out.
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
 - A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
 - A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.

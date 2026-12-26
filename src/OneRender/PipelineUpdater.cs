@@ -222,6 +222,13 @@ internal sealed class PipelineUpdater
         return true;
     }
 
+    /// <summary>Notes boxes whose picture alone changed, for paint; after the update of the same change.</summary>
+    internal void Repaint(List<int> nodes)
+    {
+        Boxes.TouchNodes(nodes);
+        LastWork |= FlushWork.BoxesPatched;
+    }
+
     /// <summary>Whether a box whose natural size changed still counts the same towards the content sizes around it.</summary>
     internal bool KeepsIntrinsicSizes(int node)
     {
