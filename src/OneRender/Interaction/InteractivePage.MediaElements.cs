@@ -474,8 +474,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        // A press anywhere else dismisses a menu that is open on another element, and is not a click on what is under it.
-        bool dismissed = false;
+        // A press anywhere else closes a menu that is open on another element, and still reaches what is under it.
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             foreach (HtmlMediaElement other in _page.Form.MediaElements)
@@ -483,7 +482,6 @@ public sealed partial class InteractivePage
                 if (other.Menu != MediaMenuKind.None && !ReferenceEquals(other, under))
                 {
                     CloseMediaMenu(other);
-                    dismissed = true;
                 }
             }
         }
@@ -551,7 +549,7 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
-            under.PressWasPart = part >= 0 || dismissed;
+            under.PressWasPart = part >= 0;
             // The whole of an audio element, and a video's bar with the gaps between its parts, is the controls' own.
             if (part >= 0 || (barVisible && layout.Covers(lx, ly)))
             {

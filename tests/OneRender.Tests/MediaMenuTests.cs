@@ -190,15 +190,18 @@ public class MediaMenuTests
     }
 
     [Fact]
-    public void APressOutsideClosesTheMenuWithoutStartingPlayback()
+    public void APressOnThePictureClosesTheMenuAndIsStillAClick()
     {
         (InteractivePage p, _, HtmlMediaElement m) = Make(MediaHostFeatures.PlaybackRate);
         (double x, double y) = MoreButton(p);
         Click(p, x, y);
         Assert.Equal(MediaMenuKind.Main, m.Menu);
+        var clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "v")), "click", _ => clicks++);
         Click(p, 20, 20);
         Assert.Equal(MediaMenuKind.None, m.Menu);
-        Assert.True(m.Paused);
+        Assert.Equal(1, clicks);
+        Assert.False(m.Paused);
     }
 
     [Fact]
