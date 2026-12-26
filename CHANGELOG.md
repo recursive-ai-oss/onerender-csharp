@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.InvalidateFrame` for a frame the page does not show (hidden, without a box or without a size) no longer makes the next repaint paint the whole page.
 - A repaint that patches the list paints a frame again only when its page, place, size or pictures changed. On a page with frames that does nothing visible, such a repaint takes about half the time it did.
 - Asking for one element's style (`InteractivePage.FlushStylesFor`) repeatedly after a change on a page with query containers no longer looks through all its ancestors each time, and each element is looked at without writing its style value out as text.
+- A change that restyles more than 4096 elements, such as a style sheet arriving on a large page, takes every one of them into account: an element shown or hidden past that number could stay as it was. It no longer builds the whole page again where few elements appear or disappear with it.
 - A change to a page whose form controls have a state (a checked box, a typed value) no longer computes a second set of styles for the whole page.
 - Computing an element's style takes less work (about a third fewer instructions on a large search results page).
 - Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.

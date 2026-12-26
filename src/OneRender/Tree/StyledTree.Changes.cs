@@ -81,6 +81,7 @@ public sealed partial class StyledTree
     private ComputedStyle? _customPrevious;
     private byte[] _chg = new byte[64];
     private int[] _chgList = new int[64];
+    private int _chgLimit = MaxPendingChanges;
     private int _chgCount;
     private bool _chgOverflow;
     private bool _tracking;
@@ -272,8 +273,13 @@ public sealed partial class StyledTree
     internal NodeChanges KindsOf(int node) => (NodeChanges)(_chg[node] & 127);
 
     /// <summary>Forgets the pending changes after the consumers have taken them.</summary>
+    // Holds every change of the set now being made, however many: what takes a change in place needs each node's earlier style. The list
+    // holds a node once, so it is no longer than the tree.
+    internal void ListEveryChange() => _chgLimit = int.MaxValue;
+
     internal void ClearPending()
     {
+        _chgLimit = MaxPendingChanges;
         if (_chgOverflow)
         {
             Array.Clear(_chg, 0, _count);
@@ -414,7 +420,7 @@ public sealed partial class StyledTree
 
         if (_chg[node] == 0)
         {
-            if (_chgCount == MaxPendingChanges)
+            if (_chgCount == _chgLimit)
             {
                 _chgOverflow = true;
                 return;
@@ -975,7 +981,7 @@ public sealed partial class StyledTree
 
         if (_chg[node] == 0)
         {
-            if (_chgCount == MaxPendingChanges)
+            if (_chgCount == _chgLimit)
             {
                 _chgOverflow = true;
                 _chg[node] |= PendingStyleBit;
