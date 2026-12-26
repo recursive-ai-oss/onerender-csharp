@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null, Func<Node, ComputedStyle, int>? styleOf = null)
     {
         // A copy of a referenced element is written as a child is: nothing it inherits where it stands, so that it inherits from its use.
         int rootIndex = referenced ? -1 : root.Index;
@@ -119,6 +119,18 @@ internal static class SvgSerializer
                     geometry = CssGeometry(cascaded, n.LocalName);
                 }
 
+                // A transform about the element's own bounds (or with a part the renderer does not read) is worked out from the finished
+                // markup; until then the element carries what that needs.
+                string? marker = null;
+                if (styleOf is not null && cascaded is not null && n.Index != rootIndex && n.Namespace == ElementNamespace.Svg && offsetTransform is null
+                    && NeedsOwnTransform(n, cascaded, cssTransformDeclared, cssTransform))
+                {
+                    marker = string.Create(CultureInfo.InvariantCulture, $"{styleOf(n, cascaded)}|{(cssTransformDeclared ? "c" : "")}{(cascaded.IsDeclared("transform-origin") ? "o" : "")}|{(cssTransformDeclared ? null : n.GetAttribute("transform"))?.Replace('|', ' ')}|{n.GetAttribute("transform-origin")?.Replace('|', ' ')}");
+                    cssTransformDeclared = true;
+                    cssTransform = null;
+                    originApplied = true;
+                }
+
                 bool styled = false;
                 if (cascaded is not null)
                 {
@@ -147,7 +159,7 @@ internal static class SvgSerializer
                     }
 
                     // The matrix written below already turns about the origin; the renderer would turn about it a second time.
-                    if (originApplied && a.QualifiedName == "transform-origin")
+                    if (originApplied && a.QualifiedName is "transform-origin" or "transform-box")
                     {
                         continue;
                     }
@@ -158,7 +170,7 @@ internal static class SvgSerializer
                         string rest = WithoutDeclarations(a.Value.ToString(), ["transform"]);
                         if (originApplied)
                         {
-                            rest = WithoutDeclarations(rest, ["transform-origin"]);
+                            rest = WithoutDeclarations(rest, ["transform-origin", "transform-box"]);
                         }
 
                         if (rest.Length > 0)
@@ -215,6 +227,13 @@ internal static class SvgSerializer
                         Escape(sb, value, true);
                         sb.Append('"');
                     }
+                }
+
+                if (marker is not null)
+                {
+                    sb.Append(' ').Append(Interaction.SvgHitScene.TransformMarker[0]).Append("=\"");
+                    Escape(sb, marker, true);
+                    sb.Append('"');
                 }
 
                 if (cssTransform is not null)
@@ -482,6 +501,38 @@ internal static class SvgSerializer
     }
 
     private static readonly string[] GeometryProperties = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"];
+
+    // True when the element is transformed and the matrix or its origin is more than the attribute and two pixel values can say: a
+    // transform-box other than the view box, translate, rotate or scale, or an origin or a transform that depends on a size.
+    private static bool NeedsOwnTransform(Node element, ComputedStyle style, bool cssDeclared, string? cssMatrix)
+    {
+        bool individual = style.IsDeclared("translate") || style.IsDeclared("rotate") || style.IsDeclared("scale");
+        if (!individual && (cssDeclared ? cssMatrix is null : !element.HasAttribute("transform")))
+        {
+            return false;
+        }
+
+        if (individual || element.HasAttribute("transform-origin")
+            || (style.IsDeclared("transform-box") && style.GetValue("transform-box") is { IsInitial: false } box && !box.Text.Trim().Equals("view-box", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (cssDeclared && style.GetValue("transform") is { } t && (t.Text.Contains('%', StringComparison.Ordinal) || t.Text.Contains('(', StringComparison.Ordinal) && t.Text.Contains("calc", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        if (!style.IsDeclared("transform-origin") || style.GetValue("transform-origin") is not { IsInitial: false } o)
+        {
+            return false;
+        }
+
+        string[] parts = o.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length != 2 || !IsPixels(parts[0]) || !IsPixels(parts[1]);
+
+        static bool IsPixels(string s) => !s.EndsWith('%') && TryPx(s, out _);
+    }
 
     // CSS Transforms 1: the transform property as an SVG matrix. The origin is 0 0 unless transform-origin gives two lengths in px (SVG elements
     // have no CSS box, so the reference box is the view box and its origin is the user space origin). null with true means transform: none.
@@ -760,7 +811,7 @@ internal static class SvgSerializer
                 ownText = WithoutDeclarations(ownText, decided);
             }
 
-            Escape(sb, dropOwnOrigin ? WithoutDeclarations(ownText, ["transform-origin"]) : ownText, true);
+            Escape(sb, dropOwnOrigin ? WithoutDeclarations(ownText, ["transform-origin", "transform-box"]) : ownText, true);
             open = true;
             if (clipOverride is not null)
             {

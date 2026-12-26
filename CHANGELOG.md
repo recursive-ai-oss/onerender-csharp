@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
+
 ### Changed
 
 - A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
