@@ -121,6 +121,7 @@ public sealed partial class InteractivePage
         outcome |= HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
         outcome |= DrainDomFormState(cancellationToken);
         RunAutofocus();
+        StartWaitingAnimations();
         return outcome;
     }
 
@@ -148,6 +149,7 @@ public sealed partial class InteractivePage
         _carriedOutcome |= DrainDomFormState(default);
         ShowMovedStates(default);
         RunAutofocus();
+        StartWaitingAnimations();
     }
 
     // Hover, press and focus move before their events run (UI Events 5.2, HTML focus update steps), and the cascade follows when the input

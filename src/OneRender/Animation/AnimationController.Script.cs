@@ -315,6 +315,18 @@ internal sealed partial class AnimationController
 
     internal int NodeOf(int key) => NodeOfKey(key);
 
+    /// <summary>Lists the script animations whose element the page has not placed them on.</summary>
+    internal void CollectUnplaced(List<AnimationInstance> into)
+    {
+        foreach (TimedAnimation t in _registry)
+        {
+            if (t is AnimationInstance { IsScript: true, WaitingNode.IsNull: false } a)
+            {
+                into.Add(a);
+            }
+        }
+    }
+
     private int NodeOfKey(int key)
     {
         StyledTree? tree = _tree;
@@ -751,7 +763,7 @@ internal sealed partial class AnimationController
 
         foreach (TimedAnimation t in _registry)
         {
-            if (t is AnimationInstance { IsScript: true, Attached: false } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
+            if (t is AnimationInstance { IsScript: true, Attached: false, WaitingNode.IsNull: true } a && (keys is null || keys.Contains(a.Key)) && IsRelevant(a))
             {
                 found.Add((2, a.Key, a.ListIndex, a.Order, a));
             }

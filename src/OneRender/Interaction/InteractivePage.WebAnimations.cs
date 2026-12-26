@@ -1,4 +1,4 @@
-using OneRender.Animation;
+﻿using OneRender.Animation;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -13,6 +13,14 @@ public sealed partial class InteractivePage
     private List<PageTimeline>? _timelines;
     private InputOutcome _carryOutcome;
     private bool _carryPatch;
+
+    // Script animations made since the last update, which have not been given to their elements yet.
+    private readonly List<AnimationInstance> _waiting = [];
+
+    // Set while a script animation may be for an element that is not in the document; they are looked for again after it changed.
+    private bool _anyUnplaced;
+    private long _placedVersion;
+    private readonly List<AnimationInstance> _unplaced = [];
 
     /// <summary>
     /// The default document timeline (Web Animations 1 §6.3): its current time is <see cref="AnimationTime"/>, the clock the host drives
@@ -49,6 +57,10 @@ public sealed partial class InteractivePage
     /// Makes an animation of <paramref name="target"/> (<c>element.animate()</c>, Web Animations 1 §6.7) and plays it. Play starts at the
     /// next frame (<see cref="PageAnimation.Pending"/> is true until then), and the effect already applies at time 0.
     /// </summary>
+    /// <remarks>
+    /// The call does no styling or layout. The animation reaches its element at the next update: <c>Flush</c>, <see cref="Advance"/>, or
+    /// anything that reads the page. An element without a box then shows no effect until it has one.
+    /// </remarks>
     /// <param name="target">An element of the page.</param>
     /// <param name="keyframes">The keyframes in property/value form; may be empty. Values come out of the style system, so <c>var()</c> is not available in them.</param>
     /// <param name="timing">The timing; null means the specification's defaults (duration auto = 0, one iteration, no fill).</param>
@@ -90,9 +102,19 @@ public sealed partial class InteractivePage
             throw new ArgumentException("The target must be an element of this page.", nameof(target));
         }
 
+        // A mutable document numbers its nodes again when it is shown: the element is kept by its own node until then.
+        return _mutable is null
+            ? AddAnimation(default, KeyOfTarget(target, pseudo), pseudo, keyframes, timing, composite, timeline, play)
+            : AddAnimation(_snap!.ToMutable(target), -1, pseudo, keyframes, timing, composite, timeline, play);
+    }
+
+    private PageAnimation AddAnimation(MutableNode node, int key, PseudoElementTarget pseudo, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing, AnimationComposite composite,
+        PageTimeline? timeline, bool play)
+    {
+        CheckPseudo(pseudo);
         AnimationController motion = _page.Motion ?? throw new AnimationStateException("The page does not animate.");
-        PrepareAnimationOperation();
-        if (motion.ScriptAnimationCount >= AnimationController.MaxScriptAnimations)
+        motion.AdvanceClock(_motionNow);
+        if (motion.ScriptAnimationCount + _waiting.Count >= AnimationController.MaxScriptAnimations)
         {
             throw new AnimationStateException("The page holds the most script animations it takes.");
         }
@@ -102,7 +124,10 @@ public sealed partial class InteractivePage
         {
             IsScript = true,
             Owner = motion,
-            Key = KeyOfTarget(target, pseudo),
+            Key = key,
+            Waiting = true,
+            WaitingNode = node,
+            WaitingPseudo = pseudo,
             Order = motion.NextOrder(),
             ListIndex = AnimationController.ScriptListIndex,
             Composite = composite,
@@ -119,11 +144,86 @@ public sealed partial class InteractivePage
             inst.Play(true);
         }
 
-        AnimationChanged(inst);
+        _waiting.Add(inst);
         return inst.Handle;
     }
 
+    // Gives the animations made since the last update to their elements, now that these have their styles and boxes, and those whose element
+    // was not in the document to the elements that have arrived since.
+    private void StartWaitingAnimations()
+    {
+        bool look = _anyUnplaced && _placedVersion != _seenVersion;
+        if ((_waiting.Count == 0 && !look) || _flushing || _disposed || HasPendingChanges || _page.Motion is not { } motion)
+        {
+            return;
+        }
+
+        motion.AdvanceClock(_motionNow);
+        _placedVersion = _seenVersion;
+        bool changed = _waiting.Count > 0;
+        if (look)
+        {
+            _anyUnplaced = false;
+            motion.CollectUnplaced(_unplaced);
+            foreach (AnimationInstance a in _unplaced)
+            {
+                if (PlaceAnimation(a))
+                {
+                    motion.Reconcile(a);
+                    changed = true;
+                }
+            }
+
+            _unplaced.Clear();
+        }
+
+        foreach (AnimationInstance a in _waiting)
+        {
+            a.Waiting = false;
+            PlaceAnimation(a);
+            motion.Reconcile(a);
+        }
+
+        _waiting.Clear();
+        if (changed)
+        {
+            ShowMotion(motion);
+        }
+    }
+
+    // An animation kept with its element's node takes the element's place in the page once the element is in the document. Web Animations 1
+    // §4.5: the target stays the element whether it is connected or not; only a node that was released is gone.
+    private bool PlaceAnimation(AnimationInstance a)
+    {
+        if (a.WaitingNode.IsNull)
+        {
+            return false;
+        }
+
+        if (a.WaitingNode.IsStale)
+        {
+            a.WaitingNode = default;
+            return false;
+        }
+
+        Node node = _snap!.ToNode(a.WaitingNode);
+        if (node.IsNull)
+        {
+            _anyUnplaced = true;
+            return false;
+        }
+
+        a.Key = KeyOfTarget(node, a.WaitingPseudo);
+        a.WaitingNode = default;
+        return true;
+    }
+
     /// <summary>The same as <see cref="Animate(Node, IReadOnlyList{AnimationKeyframe}, AnimationTiming?, AnimationComposite, PageTimeline?, bool)"/> for an element of the mutable document.</summary>
+    /// <remarks>
+    /// The element may have been made or inserted since the last update, or not be in the document at all. The animation then runs on the
+    /// clock all the same and applies from when the element is inserted, at its time then. An element that is taken out after the animation
+    /// reached it loses it.
+    /// </remarks>
     /// <param name="target">An element of the page's mutable document.</param>
     /// <param name="keyframes">The keyframes.</param>
     /// <param name="timing">The timing.</param>
@@ -132,7 +232,33 @@ public sealed partial class InteractivePage
     /// <param name="play">False makes the animation idle.</param>
     /// <returns>The animation.</returns>
     public PageAnimation Animate(MutableNode target, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
-        PageTimeline? timeline = null, bool play = true) => Animate(NodeOf(target), keyframes, timing, composite, timeline, play);
+        PageTimeline? timeline = null, bool play = true) => Animate(target, PseudoElementTarget.None, keyframes, timing, composite, timeline, play);
+
+    /// <summary><see cref="Animate(MutableNode, IReadOnlyList{AnimationKeyframe}, AnimationTiming?, AnimationComposite, PageTimeline?, bool)"/> for the <c>::before</c> or <c>::after</c> box of an element.</summary>
+    /// <param name="target">An element of the page's mutable document.</param>
+    /// <param name="pseudo">The box; <see cref="PseudoElementTarget.None"/> is the element itself.</param>
+    /// <param name="keyframes">The keyframes.</param>
+    /// <param name="timing">The timing.</param>
+    /// <param name="composite">The effect's composite operation.</param>
+    /// <param name="timeline">The timeline.</param>
+    /// <param name="play">False makes the animation idle.</param>
+    /// <returns>The animation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keyframes"/> is null.</exception>
+    /// <exception cref="ArgumentException">The node is not an element of the page's mutable document, <paramref name="pseudo"/> is not the element, <c>::before</c> or <c>::after</c>, or keyframes or timing are invalid.</exception>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="AnimationStateException">The page already holds 65,536 script animations.</exception>
+    public PageAnimation Animate(MutableNode target, PseudoElementTarget pseudo, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
+        PageTimeline? timeline = null, bool play = true)
+    {
+        ArgumentNullException.ThrowIfNull(keyframes);
+        CheckMutableNode(target);
+        if (target.IsNull || target.Kind != NodeKind.Element)
+        {
+            throw new ArgumentException("The target must be an element of this page.", nameof(target));
+        }
+
+        return AddAnimation(target, -1, pseudo, keyframes, timing, composite, timeline, play);
+    }
 
     /// <summary>
     /// Every relevant animation of the page (<c>document.getAnimations()</c>, Web Animations 1 §6.? ): animations whose effect is current or in
@@ -248,16 +374,52 @@ public sealed partial class InteractivePage
         _page.Motion?.AdvanceClock(_motionNow);
     }
 
+    // An operation on an animation that has not reached its element yet touches nothing of the page.
+    internal void PrepareAnimationOperation(TimedAnimation core)
+    {
+        if (core is AnimationInstance { Waiting: true })
+        {
+            _page.Motion?.AdvanceClock(_motionNow);
+        }
+        else
+        {
+            PrepareAnimationOperation();
+        }
+    }
+
+    // A script animation's play state and times follow from the clock alone; CSS decides whether a CSS animation or transition still runs.
+    internal void PrepareTimingRead(TimedAnimation core)
+    {
+        if (core is AnimationInstance { IsScript: true })
+        {
+            _page.Motion?.AdvanceClock(_motionNow);
+        }
+        else
+        {
+            PrepareAnimationOperation();
+        }
+    }
+
     // The page's reaction to a change of an animation: attach or detach it, sample the element again and bring the page up to date, as
     // a frame would. The patch boxes and outcome wait for the next Advance or Repaint, so the host paints them.
     internal void AnimationChanged(TimedAnimation core)
     {
-        if (_page.Motion is not { } motion)
+        if (_page.Motion is not { } motion || core is AnimationInstance { Waiting: true })
         {
             return;
         }
 
+        if (core is AnimationInstance a && !_flushing)
+        {
+            PlaceAnimation(a);
+        }
+
         motion.Reconcile(core);
+        ShowMotion(motion);
+    }
+
+    private void ShowMotion(AnimationController motion)
+    {
         MotionLevel level = motion.Tick(_motionNow, false);
         InputOutcome outcome = ApplyMotionLevel(motion, level, default);
         motion.ClearChanges();
@@ -282,12 +444,16 @@ public sealed partial class InteractivePage
     // Only the element and its ::before and ::after boxes animate; another pseudo-element must not quietly land on ::before.
     private static int KeyOfTarget(Node target, PseudoElementTarget pseudo)
     {
+        CheckPseudo(pseudo);
+        return target.IsNull ? -1 : pseudo == PseudoElementTarget.None ? target.Index : AnimationKeys.PseudoKey(target.Index, pseudo == PseudoElementTarget.After);
+    }
+
+    private static void CheckPseudo(PseudoElementTarget pseudo)
+    {
         if (pseudo is not (PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After))
         {
             throw new ArgumentException("Only the element itself, ::before and ::after can be animated.", nameof(pseudo));
         }
-
-        return target.IsNull ? -1 : pseudo == PseudoElementTarget.None ? target.Index : AnimationKeys.PseudoKey(target.Index, pseudo == PseudoElementTarget.After);
     }
 
     internal void SetAnimationTarget(TimedAnimation core, Node target, PseudoElementTarget pseudo)
@@ -302,7 +468,16 @@ public sealed partial class InteractivePage
             throw new ArgumentException("The target must be an element of this page.", nameof(target));
         }
 
+        // It takes its first element before it moves to another.
+        if (a.Waiting)
+        {
+            MutableNode node = _mutable is null || target.IsNull ? default : _snap!.ToMutable(target);
+            FlushPending();
+            target = node.IsNull ? target : _snap!.ToNode(node);
+        }
+
         int key = KeyOfTarget(target, pseudo);
+        a.WaitingNode = default;
         if (key == a.Key)
         {
             return;
@@ -323,6 +498,53 @@ public sealed partial class InteractivePage
         }
     }
 
+    internal MutableNode TargetElementOf(TimedAnimation core)
+    {
+        if (_mutable is null)
+        {
+            return default;
+        }
+
+        if (core is AnimationInstance { WaitingNode.IsNull: false } a)
+        {
+            return a.WaitingNode.IsStale ? default : a.WaitingNode;
+        }
+
+        Node node = TargetOfAnimation(core);
+        return node.IsNull ? default : MutableNodeOf(node);
+    }
+
+    internal void SetAnimationTargetElement(TimedAnimation core, MutableNode target, PseudoElementTarget pseudo)
+    {
+        CheckMutableNode(target);
+        CheckPseudo(pseudo);
+        if (core is not AnimationInstance { IsScript: true } a)
+        {
+            throw new ArgumentException("Only the effect of a script animation can change its target.", nameof(target));
+        }
+
+        if (!target.IsNull && target.Kind != NodeKind.Element)
+        {
+            throw new ArgumentException("The target must be an element of this page.", nameof(target));
+        }
+
+        FlushPending();
+        Node node = target.IsNull ? default : _snap!.ToNode(target);
+        if (target.IsNull || !node.IsNull)
+        {
+            SetAnimationTarget(core, node, pseudo);
+            return;
+        }
+
+        // Off the old element; the new one is not in the document and takes the animation when it arrives.
+        _page.Motion?.DetachScript(a);
+        a.Key = -1;
+        a.WaitingNode = target;
+        a.WaitingPseudo = pseudo;
+        a.Resolved = false;
+        AnimationChanged(a);
+    }
+
     internal void SetAnimationTimeline(TimedAnimation core, PageTimeline timeline)
     {
         ArgumentNullException.ThrowIfNull(timeline);
@@ -341,7 +563,7 @@ public sealed partial class InteractivePage
             return;
         }
 
-        PrepareAnimationOperation();
+        PrepareAnimationOperation(a);
         a.TimelineObject = ReferenceEquals(timeline, DocumentTimeline) ? null : timeline;
         a.TimelineOrigin = timeline.OriginTime;
         // §4.4.3: a resolved start time stays and the hold time goes, then the finished state is brought up to date.
@@ -357,6 +579,16 @@ public sealed partial class InteractivePage
     internal IReadOnlyList<KeyValuePair<string, string>> CommitStylesOf(TimedAnimation core)
     {
         var result = new List<KeyValuePair<string, string>>();
+        if (core is AnimationInstance { Waiting: true })
+        {
+            FlushPending();
+        }
+
+        if (core is AnimationInstance { WaitingNode.IsNull: false })
+        {
+            throw new AnimationStateException("The target of the animation is not being rendered.");
+        }
+
         if ((core.Key < 0 && !AnimationKeys.IsPseudo(core.Key)) || _page.Motion is not { } motion)
         {
             return result;
@@ -374,10 +606,22 @@ public sealed partial class InteractivePage
         return result;
     }
 
-    internal Node TargetOfAnimation(TimedAnimation core) =>
-        core.Key >= 0 ? _page.Document.GetNode(core.Key) : AnimationKeys.IsPseudo(core.Key) ? _page.Document.GetNode(AnimationKeys.ElementOf(core.Key)) : default;
+    internal Node TargetOfAnimation(TimedAnimation core)
+    {
+        if (core is AnimationInstance { } a && (a.Waiting || !a.WaitingNode.IsNull))
+        {
+            FlushPending();
+            if (!_flushing)
+            {
+                PlaceAnimation(a);
+            }
+        }
+
+        return core.Key >= 0 ? _page.Document.GetNode(core.Key) : AnimationKeys.IsPseudo(core.Key) ? _page.Document.GetNode(AnimationKeys.ElementOf(core.Key)) : default;
+    }
 
     internal static PseudoElementTarget PseudoOf(TimedAnimation core) =>
+        core is AnimationInstance w && (w.Waiting || !w.WaitingNode.IsNull) ? w.WaitingPseudo :
         !AnimationKeys.IsPseudo(core.Key) ? PseudoElementTarget.None : AnimationKeys.IsAfter(core.Key) ? PseudoElementTarget.After : PseudoElementTarget.Before;
 
     internal PageTimeline TimelineOf(TimedAnimation core) => core.TimelineObject ?? DocumentTimeline;
