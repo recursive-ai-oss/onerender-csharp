@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
+- A positioned box outside a box that clips (`opacity` with `overflow: hidden`, say), which the clip does not apply to, is now found by a hit test there.
 - Grid: an item without an automatic minimum size, such as a scroll container, no longer widens the min-content size of its grid, so a grid nested in another grid around a scrolling row keeps the outer column to its width, as in Chrome. A scrollbar no longer counts toward the minimum of such an item, and `min-width` given as a `calc()`, percentage or keyword is the item's minimum.
 - Laying out a grid again measures less of an item that did not change: a percentage height or a picture somewhere in the item no longer has all of its content measured again at every row height.
 - The engine's own style sheets are parsed once per process, not again for every page.

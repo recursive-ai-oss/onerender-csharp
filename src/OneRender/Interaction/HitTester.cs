@@ -132,8 +132,18 @@ public sealed class HitTester
     private const ushort FlagSnap = 1024;
     private const ushort FlagAnchorShift = 2048;
 
-    // The entry's area cannot be bounded cheaply (its own mapping differs from its list's); it is always tried.
+    // The entry's area cannot be bounded; it is always tried.
     private const ushort FlagUnbounded = 4096;
+
+    // The entry is bounded in another space than its list's: a query maps the point into that space before it compares.
+    private const ushort FlagForeign = 8192;
+
+    // The unit lists, itself or through a unit below it, something its clip and scrolling do not apply to (a positioned box whose containing
+    // block is further out): nothing around it may take its box for the area of what it lists.
+    private const ushort FlagLeaks = 16384;
+
+    // Effects of a box's own that move the point before it reaches the box. A clip-path only leaves points out.
+    private const ushort FlagMoves = FlagTransform | FlagSticky | FlagAnchorShift;
 
     // Lists at least this long get a bounding tree; shorter ones are scanned.
     private const int TreeThreshold = 32;
@@ -166,7 +176,8 @@ public sealed class HitTester
     private int[] _order = new int[64];
     private int _orderCount;
 
-    // Where each entry can be hit, in the layout space of the unit that lists it (see BoundOf); empty for unbounded entries.
+    // Where each entry can be hit, in the layout space of the unit that lists it, or in its own when that differs (FlagForeign, see BoundOf);
+    // empty for unbounded entries.
     private double[] _bx0 = new double[64];
     private double[] _by0 = new double[64];
     private double[] _bx1 = new double[64];
@@ -202,6 +213,15 @@ public sealed class HitTester
     private readonly double[] _chainDx = new double[MaxEffectChain + 2];
     private readonly double[] _chainDy = new double[MaxEffectChain + 2];
     private readonly HitResult[] _one = new HitResult[1];
+
+    // The query's point in the spaces of foreign entries, each mapped once per query: slot 2a is the space inside the effect a, slot 2f+1 the
+    // space of the box f behind its own transform or shift. Nothing is kept between queries, so scrolling and animating cost nothing here.
+    private int[] _mapStamp = [];
+    private bool[] _mapOk = [];
+    private double[] _mapX = [];
+    private double[] _mapY = [];
+    private int _query;
+    private double _queryX, _queryY;
 
     // Tests and measurements: fragments examined by queries, and a switch that visits every listed entry as the walk did before the index.
     internal long TestedFragments;
@@ -1039,6 +1059,10 @@ public sealed class HitTester
         _indexPending = false;
         _lazyVersion = -1;
         _seen = new int[64];
+        _mapStamp = [];
+        _mapOk = [];
+        _mapX = [];
+        _mapY = [];
         _sortCount = 0;
         _tb = Array.Empty<double>();
         _treeUsed = 0;
@@ -1654,6 +1678,15 @@ public sealed class HitTester
             return 0;
         }
 
+        if (_query == int.MaxValue)
+        {
+            Array.Clear(_mapStamp);
+            _query = 0;
+        }
+
+        _query++;
+        _queryX = x;
+        _queryY = y;
         int found = 0;
         int sp = 0;
         PushUnit(ref sp, 0, x, y);
@@ -1858,7 +1891,9 @@ public sealed class HitTester
             for (int k = limit - 1; k >= 0; k--)
             {
                 int f = _items[start + k];
-                if ((_flags[f] & FlagUnbounded) != 0 || (valid && qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f]))
+                ushort flags = _flags[f];
+                if ((flags & FlagUnbounded) != 0
+                    || ((flags & FlagForeign) != 0 ? ForeignCanHit(f) : valid && qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f]))
                 {
                     return k;
                 }
@@ -1874,7 +1909,8 @@ public sealed class HitTester
             best = TreeFind(big, 1, 0, leaves * LeafSize, limit, start, _slotStart[slot + 1] - start, qx, qy);
         }
 
-        // Unbounded positions are kept in order apart from the tree; the last one before the limit competes with the tree's answer.
+        // Unbounded and foreign positions are kept in order apart from the tree; the last one before the limit that can be hit competes with the
+        // tree's answer.
         int lo = _bigInfStart[big], hi = lo + _bigInfCount[big];
         while (lo < hi)
         {
@@ -1889,12 +1925,52 @@ public sealed class HitTester
             }
         }
 
-        if (lo > _bigInfStart[big] && _infPos[lo - 1] > best)
+        for (int i = lo - 1; i >= _bigInfStart[big] && _infPos[i] > best; i--)
         {
-            best = _infPos[lo - 1];
+            int f = _items[start + _infPos[i]];
+            if ((_flags[f] & FlagUnbounded) != 0 || ForeignCanHit(f))
+            {
+                return _infPos[i];
+            }
         }
 
         return best;
+    }
+
+    // Whether the query's point, mapped into the space a foreign entry is bounded in, lies within its bound.
+    private bool ForeignCanHit(int f)
+    {
+        bool own = (_flags[f] & FlagMoves) != 0;
+        int effect = _effectParent[f];
+        double qx = _queryX, qy = _queryY;
+        if (own || effect >= 0)
+        {
+            int slot = own ? (f * 2) + 1 : effect * 2;
+            if (slot >= _mapStamp.Length)
+            {
+                int size = _flags.Length * 2;
+                Array.Resize(ref _mapStamp, size);
+                Array.Resize(ref _mapOk, size);
+                Array.Resize(ref _mapX, size);
+                Array.Resize(ref _mapY, size);
+            }
+
+            if (_mapStamp[slot] != _query)
+            {
+                _mapStamp[slot] = _query;
+                _mapOk[slot] = own ? MapToFragment(f, _queryX, _queryY, out _mapX[slot], out _mapY[slot]) : MapThrough(effect, _queryX, _queryY, out _mapX[slot], out _mapY[slot]);
+            }
+
+            if (!_mapOk[slot])
+            {
+                return false;
+            }
+
+            qx = _mapX[slot];
+            qy = _mapY[slot];
+        }
+
+        return qx >= _bx0[f] && qx < _bx1[f] && qy >= _by0[f] && qy < _by1[f];
     }
 
     private int TreeFind(int big, int node, int lo, int hi, int limit, int start, int count, double qx, double qy)
@@ -1991,19 +2067,31 @@ public sealed class HitTester
         _bx1[f] = _by1[f] = double.NegativeInfinity;
     }
 
-    // Where the entry, and for a unit everything it lists, can be hit, in the space of the list it is in. Anything whose own mapping is not the
-    // list's (a transform, a sticky or anchored shift, a fixed box, one that sits in another effect's space) is left unbounded and always tried.
+    // Where the entry, and for a unit everything it lists, can be hit. An entry that sits in another effect's space than its list (a positioned
+    // box in a scroll container), or that its own transform or shift moves, is bounded in its own space and marked foreign. A unit that lists
+    // something its own bound cannot cover is left unbounded and always tried.
     private void BoundOf(int f)
     {
         ushort flags = _flags[f];
         Rect bb = _tree.BorderBoxOf(f);
         double x0 = _absX[f], y0 = _absY[f], x1 = x0 + bb.Width, y1 = y0 + bb.Height;
         bool unit = (flags & FlagAtomic) != 0;
-        if ((flags & (FlagTransform | FlagClipPath | FlagSticky | FlagAnchorShift | FlagFixed)) != 0
-            || !SameSpace(f, RefOf(_listOwner[f]))
-            || !double.IsFinite(x0) || !double.IsFinite(y0) || !double.IsFinite(x1) || !double.IsFinite(y1)
+        if (!double.IsFinite(x0) || !double.IsFinite(y0) || !double.IsFinite(x1) || !double.IsFinite(y1)
             || (!unit && (flags & (FlagClips | FlagScrollable)) != 0))
         {
+            SetUnbounded(f);
+            return;
+        }
+
+        if ((flags & FlagMoves) != 0 || !SameSpace(f, RefOf(_listOwner[f])))
+        {
+            _flags[f] |= FlagForeign;
+        }
+
+        // A stacking context also lists positioned boxes its clip does not apply to (CSS Overflow 3 §3): its box says nothing about those.
+        if (unit && Leaks(f))
+        {
+            _flags[f] |= FlagLeaks;
             SetUnbounded(f);
             return;
         }
@@ -2035,7 +2123,7 @@ public sealed class HitTester
                 for (int k = _slotStart[slot]; k < _slotStart[slot + 1]; k++)
                 {
                     int e = _items[k];
-                    if ((_flags[e] & FlagUnbounded) != 0)
+                    if ((_flags[e] & (FlagUnbounded | FlagForeign)) != 0)
                     {
                         SetUnbounded(f);
                         return;
@@ -2053,6 +2141,41 @@ public sealed class HitTester
         _by0[f] = y0 - BoundSlack;
         _bx1[f] = x1 + BoundSlack;
         _by1[f] = y1 + BoundSlack;
+    }
+
+    private bool Leaks(int unit)
+    {
+        int space = RefOf(unit);
+        for (int k = _slotStart[unit * PhaseCount], end = _slotStart[(unit + 1) * PhaseCount]; k < end; k++)
+        {
+            int e = _items[k];
+            if ((_flags[e] & FlagLeaks) != 0 || !IsWithin(e, space))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether the effect applies to the fragment (-1, the page, always does); false also when that takes too long to tell.
+    private bool IsWithin(int f, int effect)
+    {
+        if (effect < 0)
+        {
+            return true;
+        }
+
+        int a = _effectParent[f];
+        for (int guard = 0; a >= 0 && guard < 16; guard++, a = _effectParent[a])
+        {
+            if (a == effect)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Whether a point reaches the fragment's layout space as it is in the space `inner`: the fragment's effect chain is `inner`'s, or differs
@@ -2131,7 +2254,7 @@ public sealed class HitTester
         for (int k = 0; k < count; k++)
         {
             int f = _items[start + k];
-            if ((_flags[f] & FlagUnbounded) != 0)
+            if ((_flags[f] & (FlagUnbounded | FlagForeign)) != 0)
             {
                 if (inPlace)
                 {
