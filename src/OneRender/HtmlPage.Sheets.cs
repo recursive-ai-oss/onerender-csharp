@@ -248,15 +248,23 @@ public sealed partial class HtmlPage
         return touched;
     }
 
-    private readonly record struct SheetRules(List<string> Fonts, Dictionary<string, string> CounterStyles, Dictionary<string, string> Keyframes)
+    // One rule of a name with the conditions it stands under. The same parsed rule comes back for every sheet set and every tree that holds
+    // its sheet, so most comparisons end without looking at the text.
+    private readonly record struct RuleText(string Conditions, CssNode Rule)
+    {
+        public bool Same(in RuleText other) => Conditions.Equals(other.Conditions, StringComparison.Ordinal)
+            && ((ReferenceEquals(Rule.Tree, other.Rule.Tree) && Rule.Index == other.Rule.Index) || Rule.Raw.SequenceEqual(other.Rule.Raw));
+    }
+
+    private readonly record struct SheetRules(List<string> Fonts, Dictionary<string, List<RuleText>> CounterStyles, Dictionary<string, List<RuleText>> Keyframes)
     {
         private static readonly string[] s_words = ["@font-", "@counter-style", "keyframes"];
 
         public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
         {
             var fonts = new List<string>();
-            var counters = new Dictionary<string, string>(StringComparer.Ordinal);
-            var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
+            var counters = new Dictionary<string, List<RuleText>>(StringComparer.Ordinal);
+            var keyframes = new Dictionary<string, List<RuleText>>(StringComparer.Ordinal);
             var stack = new Stack<(IEnumerator<CssNode> Rules, string Conditions)>();
             foreach (StyleSheetInfo info in styles.Sheets)
             {
@@ -294,7 +302,7 @@ public sealed partial class HtmlPage
                     if (kind == AtRuleKind.Keyframes)
                     {
                         string name = node.PreludeText.Trim().ToString().Trim('"', '\'');
-                        keyframes[name] = keyframes.GetValueOrDefault(name) + conditions + node.ToString();
+                        Add(keyframes, name, new RuleText(conditions, node));
                     }
                     else if (node.NameEqualsIgnoreCase("font-face") || node.NameEqualsIgnoreCase("font-feature-values") || node.NameEqualsIgnoreCase("font-palette-values"))
                     {
@@ -303,7 +311,7 @@ public sealed partial class HtmlPage
                     else if (node.NameEqualsIgnoreCase("counter-style"))
                     {
                         string name = node.PreludeText.Trim().ToString();
-                        counters[name] = string.Concat(counters.GetValueOrDefault(name), conditions, node.Raw);
+                        Add(counters, name, new RuleText(conditions, node));
                     }
                     else if (node.HasBlock && stack.Count < MaxSheetRuleDepth)
                     {
@@ -315,12 +323,42 @@ public sealed partial class HtmlPage
             return new SheetRules(fonts, counters, keyframes);
         }
 
-        public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)
+        // Every shadow tree that adopts a sheet lists its rules again: they are collected, never joined to one text, which would take time
+        // and memory with the square of their number.
+        private static void Add(Dictionary<string, List<RuleText>> rules, string name, RuleText rule)
+        {
+            if (!rules.TryGetValue(name, out List<RuleText>? list))
+            {
+                rules[name] = list = [];
+            }
+
+            list.Add(rule);
+        }
+
+        private static bool Same(List<RuleText> was, List<RuleText> now)
+        {
+            if (was.Count != now.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < was.Count; i++)
+            {
+                if (!was[i].Same(now[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public static HashSet<string> ChangedNames(Dictionary<string, List<RuleText>> was, Dictionary<string, List<RuleText>> now)
         {
             var changed = new HashSet<string>(StringComparer.Ordinal);
-            foreach ((string name, string text) in was)
+            foreach ((string name, List<RuleText> rules) in was)
             {
-                if (!now.TryGetValue(name, out string? other) || !other.Equals(text, StringComparison.Ordinal))
+                if (!now.TryGetValue(name, out List<RuleText>? other) || !Same(rules, other))
                 {
                     changed.Add(name);
                 }

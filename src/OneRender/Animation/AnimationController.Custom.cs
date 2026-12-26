@@ -341,6 +341,32 @@ internal sealed partial class AnimationController
 // CSS animations of custom properties (CSS Animations 1 §3 with CSS Properties and Values API 1 §5.2).
 internal sealed partial class AnimationController
 {
+    // Finding a rule walks every rule of every sheet, and many elements start the same animation: what was read of a name is kept while
+    // the cascade has the same sheets.
+    private IReadOnlyList<StyleSheetInfo>? _customKeyframeSheets;
+    private Dictionary<string, List<KeyframeCustomProperties.Block>>? _customKeyframeBlocks;
+
+    /// <summary>How many times the sheets were searched for an animation's custom properties.</summary>
+    internal int KeyframeSearches { get; private set; }
+
+    private List<KeyframeCustomProperties.Block> KeyframeBlocks(DocumentStyles styles, string name)
+    {
+        _customKeyframeBlocks ??= new Dictionary<string, List<KeyframeCustomProperties.Block>>(StringComparer.Ordinal);
+        if (!ReferenceEquals(_customKeyframeSheets, styles.Sheets))
+        {
+            _customKeyframeSheets = styles.Sheets;
+            _customKeyframeBlocks.Clear();
+        }
+
+        if (!_customKeyframeBlocks.TryGetValue(name, out List<KeyframeCustomProperties.Block>? blocks))
+        {
+            KeyframeSearches++;
+            _customKeyframeBlocks[name] = blocks = KeyframeCustomProperties.Find(styles, name);
+        }
+
+        return blocks;
+    }
+
     private void ResolveCustomKeyframes(AnimationInstance inst, ResolvedKeyframes resolved)
     {
         if (_styles.IsNull)
@@ -348,7 +374,7 @@ internal sealed partial class AnimationController
             return;
         }
 
-        List<KeyframeCustomProperties.Block> blocks = KeyframeCustomProperties.Find(_styles.ToSnapshot(), inst.Name);
+        List<KeyframeCustomProperties.Block> blocks = KeyframeBlocks(_styles.ToSnapshot(), inst.Name);
         if (blocks.Count == 0)
         {
             return;
