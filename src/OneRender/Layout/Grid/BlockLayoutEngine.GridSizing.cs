@@ -1542,6 +1542,12 @@ public sealed partial class BlockLayoutEngine
         {
             // Grid 2 §6.6: the content-based minimum size, clamped by a definite maximum size.
             mnVal = imin;
+            if (v.AspectRatio > 0 || it.Replaced)
+            {
+                // Sizing 4 §5.2: it holds what a preferred aspect ratio carries over from a definite block size.
+                mnVal = Math.Max(mnVal, minC - edges);
+            }
+
             if (v.MaxWidth.Kind == LengthKind.Px)
             {
                 mnVal = Math.Min(mnVal, Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value));
