@@ -613,24 +613,20 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    // Whether a block size can change an inline size somewhere in the box: a percentage or stretched height, an aspect ratio, a replaced
-    // box with a natural ratio that a flex or grid container can stretch, a wrapping column, columns or a turned writing mode.
-    private static bool BlockSizeReachesWidths(Box root)
+    // Whether a block size can change an inline size somewhere in the box.
+    private bool BlockSizeReachesWidths(Box root)
     {
         Box n = root;
         int depth = 0;
         while (true)
         {
-            ref readonly ComputedValues v = ref n.Values;
-            if (BlockLengthNeedsBasis(v.Height) || BlockLengthNeedsBasis(v.MinHeight) || BlockLengthNeedsBasis(v.MaxHeight) || v.AspectRatio > 0 || v.IsMulticol
-                || v.Frame != FlowFrame.HorizontalTb || v.OwnFrame != FlowFrame.HorizontalTb
-                || (n.Kind == BoxKind.Replaced && (depth == 0 || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid))
-                || (n.Context == FormattingContext.Flex && v.FlexWrap != FlexWrapKind.NoWrap && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse))
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (within && PassesBlockSizeOn(n, root))
             {
                 return true;
             }
 
-            if (!n.FirstChild.IsNull)
+            if (within && !n.FirstChild.IsNull)
             {
                 n = n.FirstChild;
                 depth++;
@@ -650,6 +646,61 @@ public sealed partial class BlockLayoutEngine
 
             n = n.NextSibling;
         }
+    }
+
+    // Whether the item's block size can change an inline size at this box of it: a percentage or stretched height, an aspect ratio, a replaced box
+    // with a natural ratio that a flex or grid container can stretch (or the item itself), a wrapping column, columns or a turned writing mode.
+    private bool PassesBlockSizeOn(Box n, Box item)
+    {
+        ref readonly ComputedValues v = ref n.Values;
+        bool itself = n.Index == item.Index;
+        if (BoxTree.TurnsOnBlockSize(in v, n.Context))
+        {
+            return true;
+        }
+
+        return (BoxTree.SizesByBlockSize(in v) || (n.Kind == BoxKind.Replaced && (itself || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid)))
+            && (itself || BlockSizeCanComeFrom(item, n));
+    }
+
+    // Whether the block size the box takes from around it can be the item's: each containing block on the way up must be able to pass it on. One with
+    // a length for a height, or with an automatic height that nothing around it can make definite, is where a percentage ends (CSS2 section 10.5):
+    // it resolves the same, or behaves as auto, whatever the item's height is. Anything less plain counts as passing it on.
+    private bool BlockSizeCanComeFrom(Box item, Box box)
+    {
+        if (_quirks)
+        {
+            return true;
+        }
+
+        Box x = box;
+        for (int steps = 0; steps < 64 && (x.Flags & BoxTraits.OutOfFlow) == 0; steps++)
+        {
+            Box p = x.Parent;
+            while (!p.IsNull && p.Index != item.Index && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+            {
+                p = p.Parent;
+            }
+
+            if (p.IsNull || p.Index == item.Index)
+            {
+                return true;
+            }
+
+            ref readonly ComputedValues v = ref p.Values;
+            if (p.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid
+                && p.Parent.Context is FormattingContext.Block or FormattingContext.FlowRoot
+                && (p.Flags & BoxTraits.OutOfFlow) == 0
+                && !BlockLengthNeedsBasis(v.MinHeight) && !BlockLengthNeedsBasis(v.MaxHeight)
+                && (v.Height.IsPx || (v.Height.Kind == LengthKind.Auto && !(v.AspectRatio > 0))))
+            {
+                return false;
+            }
+
+            x = p;
+        }
+
+        return true;
     }
 
     private static bool BlockLengthNeedsBasis(Length length) => length.IsPercentage || length.Kind == LengthKind.Stretch;
@@ -756,7 +807,65 @@ public sealed partial class BlockLayoutEngine
         {
             _alt[box].Behind = false;
             _alt[box].Mixed = false;
-            InvalidateIntrinsicBelow(_boxes.Make(box));
+            DropSizesTheRowLengthReaches(_boxes.Make(box));
+        }
+    }
+
+    // The walk that last dropped a box's sizes, so that the boxes around several that depend on the row length are dropped once.
+    private int[] _reached = [];
+    private int _reachedWalk;
+
+    // Another row length of an item changes only the sizes of the boxes below it that pass a block size on to a width, and of the boxes between those
+    // and the item. Everything else holds the same content sizes at any height (CSS Sizing 3 section 5.1) and keeps them: dropping the whole inside of
+    // the item had every layout of a grid measure all of it twice because of one percentage height or picture somewhere in it.
+    private void DropSizesTheRowLengthReaches(Box item)
+    {
+        if (_reached.Length < _minContent.Length)
+        {
+            Array.Resize(ref _reached, _minContent.Length);
+        }
+
+        if (++_reachedWalk == int.MaxValue)
+        {
+            Array.Clear(_reached);
+            _reachedWalk = 1;
+        }
+
+        int depth = 0;
+        Box n = item;
+        while (!n.IsNull)
+        {
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (depth > 0 && within && PassesBlockSizeOn(n, item))
+            {
+                for (Box d = n; d.Index != item.Index && _reached[d.Index] != _reachedWalk; d = d.Parent)
+                {
+                    _reached[d.Index] = _reachedWalk;
+                    _lost[d.Index] |= !double.IsNaN(_minContent[d.Index]);
+                    DropSizes(d.Index);
+                    _alt[d.Index] = default;
+                }
+            }
+
+            if (within && !n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                depth++;
+                continue;
+            }
+
+            while (depth > 0 && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                depth--;
+            }
+
+            if (depth == 0)
+            {
+                return;
+            }
+
+            n = n.NextSibling;
         }
     }
 
