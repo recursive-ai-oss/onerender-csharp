@@ -636,6 +636,9 @@ public sealed partial class InteractivePage
         return outcome;
     }
 
+    // How many restyled elements the last mutation flush did not compute again, their custom properties alone having changed.
+    internal int LastKeptStyles => _page.LastKeptStyles;
+
     // Brings the page from the version it shows to the one the step's cascade is of.
     private InputOutcome ApplyStep(StyleStep step, CancellationToken ct)
     {
@@ -721,7 +724,7 @@ public sealed partial class InteractivePage
         if (reason is null)
         {
             _page.KeepTextNodes = _designMode || (!_selAnchor.IsNull && (!_selAnchor.Equals(_selFocus) || _selAnchorOffset != _selFocusOffset));
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules);
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules, everyStyle ? null : step.CustomOnly);
             applied = r.Applied;
             reason = r.Reason;
         }

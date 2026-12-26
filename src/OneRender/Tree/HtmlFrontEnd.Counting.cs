@@ -489,19 +489,28 @@ public sealed partial class HtmlFrontEnd
     // one, so that showing and hiding other elements stays in place.
     private readonly record struct Counting(string? Reset, string? Increment, string? Set, bool ListItem, string Type, string Contain, string? Display, string? Content, string? Quotes)
     {
+        private static readonly CascadeProperty CounterReset = new("counter-reset");
+        private static readonly CascadeProperty CounterIncrement = new("counter-increment");
+        private static readonly CascadeProperty CounterSet = new("counter-set");
+        private static readonly CascadeProperty DisplayProperty = new("display");
+        private static readonly CascadeProperty ListStyleType = new("list-style-type");
+        private static readonly CascadeProperty ContainProperty = new("contain");
+        private static readonly CascadeProperty ContentProperty = new("content");
+        private static readonly CascadeProperty QuotesProperty = new("quotes");
+
         public static Counting Of(ComputedStyle cs, bool generated)
         {
-            string? reset = Value(cs, "counter-reset"), increment = Value(cs, "counter-increment"), set = Value(cs, "counter-set");
-            string display = cs.GetPropertyValue("display");
+            string? reset = Value(cs, CounterReset), increment = Value(cs, CounterIncrement), set = Value(cs, CounterSet);
+            string display = DisplayProperty.TextIn(cs);
             bool listItem = display.Contains("list-item", StringComparison.Ordinal);
             bool counts = generated || listItem || reset is not null || increment is not null || set is not null;
-            return new Counting(reset, increment, set, listItem, cs.GetPropertyValue("list-style-type"), cs.GetPropertyValue("contain"),
-                counts ? display : null, generated ? cs.GetPropertyValue("content") : null, generated ? cs.GetPropertyValue("quotes") : null);
+            return new Counting(reset, increment, set, listItem, ListStyleType.TextIn(cs), ContainProperty.TextIn(cs),
+                counts ? display : null, generated ? ContentProperty.TextIn(cs) : null, generated ? QuotesProperty.TextIn(cs) : null);
         }
 
-        private static string? Value(ComputedStyle cs, string property)
+        private static string? Value(ComputedStyle cs, CascadeProperty property)
         {
-            StyleValue? v = cs.GetValue(property);
+            StyleValue? v = property.ValueIn(cs);
             return v is null || v.IsInitial ? null : v.Text;
         }
     }

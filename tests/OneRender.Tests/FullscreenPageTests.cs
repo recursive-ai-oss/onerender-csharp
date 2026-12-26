@@ -133,16 +133,18 @@ public class FullscreenPageTests
         Assert.True(CanFocus(md, p, "fi"));
     }
 
-    [Fact]
-    public void AnAncestorAndItsDescendantEnteringTogetherShowTheDescendant()
+    [Theory]
+    [InlineData("w", "f", "f")]
+    [InlineData("f", "w", "w")]
+    public void ElementsThatEnterBeforeOneFlushStackInTheOrderTheyEntered(string first, string second, string shown)
     {
         (MutableDocument md, InteractivePage p) = Open();
         for (int round = 0; round < 2; round++)
         {
-            md.SetFormState(Find(md, "f"), FormStateKind.Fullscreen, true);
-            md.SetFormState(Find(md, "w"), FormStateKind.Fullscreen, true);
+            md.SetFormState(Find(md, first), FormStateKind.Fullscreen, true);
+            md.SetFormState(Find(md, second), FormStateKind.Fullscreen, true);
             p.Flush();
-            Assert.Equal(((byte)0, (byte)255, (byte)0), At(Pixels(p), 295, 295));
+            Assert.Equal(shown, Hit(p, 295, 295));
             md.SetFormState(Find(md, "w"), FormStateKind.Fullscreen, null);
             md.SetFormState(Find(md, "f"), FormStateKind.Fullscreen, null);
             p.Flush();
