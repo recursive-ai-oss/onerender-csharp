@@ -83,16 +83,17 @@ public sealed partial class BlockLayoutEngine
         public int Next;
         public bool Trial;
         public byte Mode;
+
+        // Whether the container that asked keeps the box's own answer in its table of measurements, under the key below: the one it was stored under last.
+        public bool Kept;
+
+        // The question's number, never given twice: the answers in the table of measurements name the question they answer by it (FlexMemo.Ask).
+        public long Id;
         public double W;
         public double H;
         public double Height;
         public double Baseline;
         public MemoKey Key;
-
-        // How the flex or grid container that asked keeps the answer in its table of measurements (MemoStore): Noted when it does, Kept when the table has
-        // the box's own baseline and not another the container took for it.
-        public bool Noted;
-        public bool Kept;
         public double KeepW, KeepH, KeepCW, KeepCH, KeepX, KeepY;
     }
 
@@ -133,6 +134,7 @@ public sealed partial class BlockLayoutEngine
 
     private AskRec[] _asks = new AskRec[256];
     private int _askTop;
+    private long _askId;
     private int _askStamp = 1;
     private int _measureNesting;
     private bool _askOff;
@@ -286,6 +288,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         _asks[_askTop] = q;
+        _asks[_askTop].Id = ++_askId;
         return _askTop++;
     }
 
@@ -344,6 +347,8 @@ public sealed partial class BlockLayoutEngine
     // Whether the record of the box holds the question the table of measurements (MemoStore) has this answer to. The table outlives the records: a layout that notes
     // nothing measures boxes too, and an attempt that is undone takes its questions back and not its measurements. A box whose container found such an answer would
     // look like one that was never asked, and a change in it would be taken for one that changes nothing outside. A box no record is made for (NoteAsked) needs none.
+    // One question can stand behind several answers: a grid measures an item before and after its row has a length, a container is laid out at one width and then
+    // another, and the item is asked the same each time. So each answer names its question; the question only remembers where its answer was put last.
     private bool QuestionNoted(in FlexMemo m)
     {
         if (_askOff || _shallowRoot >= 0 || m.Box >= _askedAt.Length || _boxes.Make(m.Box) is not { Kind: BoxKind.Container, Context: FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid })
@@ -352,11 +357,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         AskedRec r = AskedOf(m.Box);
-        for (int a = r.Count == 0 ? -1 : r.Ask; a >= 0; a = _asks[a].Next)
+        for (int a = r.Count == 0 || m.Ask == 0 ? -1 : r.Ask; a >= 0; a = _asks[a].Next)
         {
-            ref readonly AskRec q = ref _asks[a];
-            if (q.Noted && q.Height == m.ResH && Bits(q.KeepW) == Bits(m.W) && Bits(q.KeepH) == Bits(m.H) && Bits(q.KeepCW) == Bits(m.CW) && Bits(PctKey(m.Box, q.KeepCH)) == Bits(m.CH)
-                && Bits(q.KeepX) == Bits(m.X) && Bits(q.KeepY) == Bits(m.Y))
+            if (_asks[a].Id == m.Ask)
             {
                 return true;
             }

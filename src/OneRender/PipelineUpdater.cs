@@ -44,6 +44,9 @@ internal sealed class PipelineUpdater
     /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
     internal int ContainedLayouts => _engine.ContainedLayouts;
 
+    /// <summary>How many item measurements kept from earlier layouts were made again because nothing said which question they answered (a diagnostic for tests).</summary>
+    internal int MeasuredAgain => _engine.MeasuredAgain;
+
     /// <summary>How many spare fragment trees the layout holds for laying out one box alone (a diagnostic for tests).</summary>
     internal int SpareTrees => _engine.SpareTrees;
 
