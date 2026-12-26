@@ -83,7 +83,7 @@ internal sealed partial class InlineWorker
     private byte[] _plv = new byte[32];
     private Seg[] _sg = new Seg[16];
     private int _sgn;
-    private PagedArray<BM> _bm = new(9);
+    private PagedArray<BM, Blocks512> _bm = new(0);
     private int _stamp;
     private int[] _touched = new int[16];
     private int _tn;

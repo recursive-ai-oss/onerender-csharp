@@ -72,7 +72,7 @@ public sealed partial class BlockLayoutEngine
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
 
-    private PagedArray<MemoEntry> _m = new(7);
+    private PagedArray<MemoEntry, Blocks128> _m = new(0);
     private int[] _log = new int[64];
     private int _logCount;
     private int _gen;

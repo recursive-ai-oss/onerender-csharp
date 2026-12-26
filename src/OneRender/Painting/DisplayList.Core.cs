@@ -98,17 +98,18 @@ public sealed partial class DisplayList
         _count++;
     }
 
-    private PushState StateOf(int pushIndex) =>
-        pushIndex < 0
-            ? new PushState { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity }
-            : _states[_items[pushIndex].State];
+    // The state around the root of the list.
+    private static readonly PushState RootState = new() { Ctm = Matrix3x2.Identity, Clip = RectF.Unbounded, Ctx = 0x726f6f74UL, Outer = Matrix4x4.Identity };
+
+    // A reference, since a state is over a hundred bytes and most callers read a field or two of it.
+    private ref readonly PushState StateOf(int pushIndex) => ref pushIndex < 0 ? ref RootState : ref _states[_items[pushIndex].State];
 
     private void Finish(int idx)
     {
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState st = StateOf(rec.Parent);
+        ref readonly PushState st = ref StateOf(rec.Parent);
         rec.CtxHash = st.Ctx;
         SetBounds(ref rec, in st);
         if (_ow >= 0)
@@ -122,7 +123,7 @@ public sealed partial class DisplayList
         ref ItemRecord rec = ref _items[idx];
         rec.ContentHash = _hash;
         rec.NumN = _numCount - rec.Num;
-        PushState parent = StateOf(rec.Parent);
+        ref readonly PushState parent = ref StateOf(rec.Parent);
         rec.CtxHash = parent.Ctx;
         if (_ow >= 0)
         {
@@ -248,7 +249,7 @@ public sealed partial class DisplayList
 
         _items.Grow(_count + 1);
         int parent = _items[top].Parent;
-        PushState ps = StateOf(parent);
+        ref readonly PushState ps = ref StateOf(parent);
         _items[_count] = new ItemRecord
         {
             Kind = popKind,
@@ -470,7 +471,7 @@ public sealed partial class DisplayList
     // line, an IME underline, a longer selection). The new items are built at the tail as usual, with the parent the old stretch had, and are then moved
     // over the old ones; the items after the stretch move by the difference. Nothing is allocated once the list has warmed up.
 
-    private PagedArray<ItemRecord> _spliceTmp = new(8);
+    private PagedArray<ItemRecord, Blocks256> _spliceTmp = new(0);
     private int _stageSavedTop;
     private int _stageSavedDepth;
     private int _stageBaseTop;
@@ -782,7 +783,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             ulong oldCtx = rec.CtxHash;
             RectF oldDevice = rec.Device;
             rec.CtxHash = ps.Ctx;
@@ -962,7 +963,7 @@ public sealed partial class DisplayList
         for (int j = push + 1; j < end; j++)
         {
             ref ItemRecord rec = ref _items[j];
-            PushState ps = StateOf(rec.Parent);
+            ref readonly PushState ps = ref StateOf(rec.Parent);
             rec.CtxHash = ps.Ctx;
             if (IsPush(rec.Kind))
             {

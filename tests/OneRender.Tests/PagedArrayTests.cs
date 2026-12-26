@@ -22,7 +22,7 @@ public class PagedArrayTests
     [Fact]
     public void GrowingKeepsWhatItHolds()
     {
-        var a = new PagedArray<int>(4);
+        var a = new PagedArray<int, Blocks128>(0);
         for (int i = 0; i < 1000; i++)
         {
             a.Grow(i + 1);
@@ -48,8 +48,8 @@ public class PagedArrayTests
     public void CopyingWithinAndBetweenMatchesAnArray()
     {
         var random = new Random(7);
-        var paged = new PagedArray<int>(3, 200);
-        var other = new PagedArray<int>(5, 200);
+        var paged = new PagedArray<int, Blocks128>(400);
+        var other = new PagedArray<int, Blocks256>(400);
         var plain = new int[200];
         var second = new int[200];
         for (int i = 0; i < 200; i++)
@@ -93,12 +93,12 @@ public class PagedArrayTests
         int checkedArrays = 0;
         foreach (object owner in new object[]
         {
-            new StyleTable(), new DisplayList(), new TextShaper(TestFonts.Defaults()), new BlockLayoutEngine(), new InlineWorker(), live.TrackLayoutChanges(),
+            new DisplayList(), new TextShaper(TestFonts.Defaults()), new BlockLayoutEngine(), new InlineWorker(), live.TrackLayoutChanges(),
         })
         {
             foreach (FieldInfo field in owner.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
             {
-                if (!field.FieldType.IsGenericType || field.FieldType.GetGenericTypeDefinition() != typeof(PagedArray<>))
+                if (!field.FieldType.IsGenericType || field.FieldType.GetGenericTypeDefinition() != typeof(PagedArray<,>))
                 {
                     continue;
                 }
@@ -114,7 +114,7 @@ public class PagedArrayTests
             }
         }
 
-        Assert.Equal(8, checkedArrays);
+        Assert.Equal(7, checkedArrays);
     }
 
     [Fact]

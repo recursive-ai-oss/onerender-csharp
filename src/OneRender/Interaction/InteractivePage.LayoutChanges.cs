@@ -106,7 +106,7 @@ public sealed partial class InteractivePage
         private readonly Dictionary<ulong, int> _places = [];
         private readonly Stack<int> _free = new();
         private readonly List<int> _order = [];
-        private PagedArray<Entry> _entries = new(8);
+        private PagedArray<Entry, Blocks256> _entries = new(0);
         private int _used;
         private Below[] _below = new Below[64];
         // Where each fragment stands in the document, and for each text box what its fragments add up to.

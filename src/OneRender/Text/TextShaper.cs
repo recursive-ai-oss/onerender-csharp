@@ -34,7 +34,7 @@ public sealed class TextShaper
     }
 
     private readonly FontCatalog _fonts;
-    private PagedArray<CacheEntry> _cache;
+    private PagedArray<CacheEntry, Blocks1024> _cache;
     private readonly int _capacity;
     private int _mask; // over the entries there are now: they grow to _capacity as the cache fills
     private int _tick;
@@ -71,7 +71,7 @@ public sealed class TextShaper
 
         _capacity = size;
         size = Math.Min(size, FirstCacheEntries);
-        _cache = new PagedArray<CacheEntry>(10, size);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
         _mask = size - 1;
     }
 
@@ -189,9 +189,9 @@ public sealed class TextShaper
     // Four times the entries, each run put where a look-up will now ask for it. A run whose two sets are full is dropped.
     private void GrowCache()
     {
-        PagedArray<CacheEntry> old = _cache;
+        PagedArray<CacheEntry, Blocks1024> old = _cache;
         int size = Math.Min(_capacity, old.Length * 4);
-        _cache = new PagedArray<CacheEntry>(10, size);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
         _mask = size - 1;
         _cached = 0;
         for (int i = 0; i < old.Length; i++)
