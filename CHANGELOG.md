@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A picture that arrives on a page with frames no longer paints the whole page again: only what shows it is painted.
 - A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
 - A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.
 - Inserting, moving or removing an element that makes no box (a script, a style sheet, anything with `display: none`) no longer lays the page out.
@@ -85,6 +86,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A positioned, transformed or translucent box in a scroll container no longer paints over the container's scroll bars.
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
 - A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
 - A click listener that sets `novalidate` or `formnovalidate` turns validation off for the submission that follows.
