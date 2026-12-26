@@ -214,6 +214,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Elements of an inline SVG take focus: with a `tabindex`, and an SVG `a` with `href` or `xlink:href` without one. A press and Tab reach them, Enter on the link clicks it, `:focus`, `:focus-visible` and the focus events follow, and focusing one scrolls it into view.
+
 - `PageFontFace.BaseUrl`: the address of the style sheet that holds an `@font-face` rule. With `GetFontFaces`, a host can tell which files a page's fonts name without computing the page's styles a second time.
 - `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
 - `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
