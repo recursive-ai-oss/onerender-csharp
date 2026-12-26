@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Grid: a row of `0fr` around a scroll container, the usual closed accordion, is 0 high, as are columns of `0fr` in a grid as wide as its content. An item in tracks of `0fr` alone no longer makes the other flexible tracks larger, and flexible rows cut to a `max-height` leave the grid that high.
+- Asking whether an animated element can be seen (`NextAnimationFrameTime`, `VisualVersion`, `Advance`) costs a small fraction of what it did: the answer is kept while nothing it rests on has changed, and elements share the transforms and clips of their ancestors.
 - A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
 - A positioned box outside a box that clips (`opacity` with `overflow: hidden`, say), which the clip does not apply to, is now found by a hit test there.
 - Grid: an item without an automatic minimum size, such as a scroll container, no longer widens the min-content size of its grid, so a grid nested in another grid around a scrolling row keeps the outer column to its width, as in Chrome. A scrollbar no longer counts toward the minimum of such an item, and `min-width` given as a `calc()`, percentage or keyword is the item's minimum.
@@ -109,6 +110,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.
+- Grid and flex sizes that differed from Chrome: a box with a preferred aspect ratio stretched to a definite height takes its width from it; a scroll container in a grid or flex layout is no wider than its area or its own width when that is narrower than its scrollbar (two `flex: 1` items, one of which scrolls, are now equally wide); an item spanning flexible grid tracks, one of them with a `min-content` or length minimum, sizes them as Chrome does; and `calc-size(auto, ...)` as a minimum width no longer adds to the automatic minimum of a grid item or of an item in a flex column.
 - The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
 - Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
 - A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.

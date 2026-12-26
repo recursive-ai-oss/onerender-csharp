@@ -122,7 +122,7 @@ public sealed partial class LayoutQueries
                 continue;
             }
 
-            if (BoxClipOf(c, in scrollMargin, out Rect clip))
+            if (AncestorClipOf(c, in scrollMargin, out Rect clip))
             {
                 empty = !IntersectRects(rect, clip, out rect);
             }
@@ -143,6 +143,33 @@ public sealed partial class LayoutQueries
         }
 
         return !empty;
+    }
+
+    // Clips already worked out, while a caller that changes nothing asks about many boxes. Such a caller asks without a scroll margin.
+    private readonly Dictionary<int, (bool Has, Rect Clip)> _clips = [];
+    private bool _remembering;
+
+    internal void RememberClips(bool on)
+    {
+        _remembering = on;
+        _clips.Clear();
+    }
+
+    private bool AncestorClipOf(int c, in IntersectionMargin scrollMargin, out Rect clip)
+    {
+        if (!_remembering)
+        {
+            return BoxClipOf(c, in scrollMargin, out clip);
+        }
+
+        if (!_clips.TryGetValue(c, out (bool Has, Rect Clip) known))
+        {
+            known.Has = BoxClipOf(c, in scrollMargin, out known.Clip);
+            _clips.Add(c, known);
+        }
+
+        clip = known.Clip;
+        return known.Has;
     }
 
     // Overflow 3 §3 and Containment 2 §3.3 (paint): what a box's content is cut to, in viewport coordinates.

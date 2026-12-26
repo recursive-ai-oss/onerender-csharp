@@ -21,6 +21,7 @@ internal sealed partial class AnimationController
     /// <summary>The containers have settled: the styles shown are those the next change starts from.</summary>
     internal void ForgetBeforeContainers()
     {
+        EffectsMayChange();
         ContainerPass = false;
         _beforeContainers.Clear();
     }

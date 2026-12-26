@@ -36,6 +36,9 @@ public sealed partial class BlockLayoutEngine
     private byte[] _sbFound = [];
     private int _sbRun;
 
+    // Per box, from one layout to the next: the scrollport its automatic bars were last accepted in.
+    private (double W, double H)[] _sbHeld = [];
+
     // Per box and pass, beside what it wants: the size of its scrollport without automatic bars, and the bars it has whatever its content is.
     private (double W, double H)[] _sbPort = [];
     private byte[] _sbBase = [];
@@ -75,6 +78,7 @@ public sealed partial class BlockLayoutEngine
             Array.Resize(ref _sbClimbRun, n);
             Array.Resize(ref _sbClimbPort, n);
             Array.Resize(ref _sbFound, n);
+            Array.Resize(ref _sbHeld, n);
             _sbPass = 0;
         }
 
@@ -174,9 +178,21 @@ public sealed partial class BlockLayoutEngine
     {
         if (_sbStamp[box] != _sbPass)
         {
-            if (_boxes.BarsOf(box) == want)
+            byte had = _boxes.BarsOf(box);
+            if (had == want)
             {
-                return;
+                // A bar left by an earlier layout stands while the content calls for it, but it also takes the room that makes the content call
+                // for it: text that fits in two lines takes three beside the bar. In a scrollport that has grown since, the bars are found again
+                // from none, as on a fresh page.
+                (double heldW, double heldH) = _sbHeld[box];
+                bool grown = had != always && _sbClimbRun[box] != _sbRun && (port.W > heldW + 0.001 || port.H > heldH + 0.001);
+                _sbHeld[box] = port;
+                if (!grown)
+                {
+                    return;
+                }
+
+                want = always;
             }
 
             _sbStamp[box] = _sbPass;

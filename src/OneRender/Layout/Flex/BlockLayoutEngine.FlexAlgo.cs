@@ -113,8 +113,13 @@ public sealed partial class BlockLayoutEngine
         return Math.Max(0, bb ? r - it.PBMain : r);
     }
 
-    private static double DropGutter(Length l, double size, double gutter) =>
-        !double.IsNaN(size) && l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? Math.Max(0, size - gutter) : size;
+    // A width as a content size beside the box's scrollbar, where ph holds the gutter. A scrollbar comes out of a given width and never adds
+    // to it (CSS Overflow 3 section 3): a border box narrower than the bar stays that narrow. Content sizes leave the gutter out, so for such
+    // a box they go below zero, down to the gutter's width.
+    private double ResolveWidthBesideGutter(Box c, Length l, double containing, double ph, double gutter, BoxSizingKind sizing, double available, bool isMin) =>
+        gutter > 0 && l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc
+            ? ResolveWidthLength(c, l, containing, ph - gutter, sizing, available, isMin, gutterInPadding: true) - gutter
+            : ResolveWidthLength(c, l, containing, ph, sizing, available, isMin, gutterInPadding: true);
 
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
@@ -313,7 +318,8 @@ public sealed partial class BlockLayoutEngine
         it.Shrink = iv.FlexShrink;
         bool borderBox = iv.BoxSizing == BoxSizingKind.BorderBox;
         double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = BlockPad(iv.PaddingTop, cw), pb = BlockPad(iv.PaddingBottom, cw);
-        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + GutterWidth(k.Index, in iv);
+        double gutter = GutterWidth(k.Index, in iv);
+        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + gutter;
         double pv = pt + pb + iv.BorderTopWidth + iv.BorderBottomWidth;
         bool mlA = iv.MarginLeft.IsAuto, mrA = iv.MarginRight.IsAuto, mtA = iv.MarginTop.IsAuto, mbA = iv.MarginBottom.IsAuto;
         double mL = mlA ? 0 : MarginPx(iv.MarginLeft, cw), mR = mrA ? 0 : MarginPx(iv.MarginRight, cw);
@@ -349,6 +355,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             it.PBMain = ph;
+            it.MainGutter = gutter;
             it.PBCross = pv;
         }
         else
@@ -442,19 +449,19 @@ public sealed partial class BlockLayoutEngine
         // Flexbox 2 section 6.1: with flex-line-count N the room the items of a wrapping column are measured in is one of N equal shares of the
         // cross size less the N - 1 gaps; percentages still resolve against the container.
         double shareW = !row && fx.Wrap && fx.MinLines > 1 ? Math.Max(0, (cw - ((fx.MinLines - 1) * fx.CrossGap)) / fx.MinLines) : cw;
-        double availInner = Math.Max(0, shareW - mL - mR - ph);
-        double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
-        double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true, gutterInPadding: true);
-        double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
-        double gutter = GutterWidth(k.Index, in iv);
-        if (gutter > 0 && !borderBox)
+        double availInner = Math.Max(-gutter, shareW - mL - mR - ph);
+        // The least a content size can be: below zero the gutter gives way (see ResolveWidthBesideGutter).
+        double mainFloor = row ? -gutter : 0, crossFloor = row ? 0 : -gutter;
+        double wS = ResolveWidthBesideGutter(k, iv.Width, cw, ph, gutter, iv.BoxSizing, availInner, false);
+        // In a column the width is the cross axis, where the automatic minimum is 0: calc-size(auto, ...) works on that.
+        if (!row && AutoBasedCalcMin(iv.MinWidth))
         {
-            // CSS Overflow 3 §3: a classic scrollbar takes its room from the content box, so a content width of 200px is a 200px box with the
-            // scrollbar inside it, not one that grows by the scrollbar.
-            wS = DropGutter(iv.Width, wS, gutter);
-            wMin = DropGutter(iv.MinWidth, wMin, gutter);
-            wMax = DropGutter(iv.MaxWidth, wMax, gutter);
+            _calcSizeAuto = 0;
         }
+
+        double wMin = ResolveWidthBesideGutter(k, iv.MinWidth, cw, ph, gutter, iv.BoxSizing, availInner, true);
+        _calcSizeAuto = double.NaN;
+        double wMax = ResolveWidthBesideGutter(k, iv.MaxWidth, cw, ph, gutter, iv.BoxSizing, availInner, false);
 
         if (k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
         {
@@ -503,7 +510,7 @@ public sealed partial class BlockLayoutEngine
         it.MainSpec = mainS;
         it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
-        it.MinC = double.IsNaN(minCross) ? 0 : minCross;
+        it.MinC = double.IsNaN(minCross) ? crossFloor : minCross;
         it.MaxC = double.IsNaN(maxCross) ? double.PositiveInfinity : maxCross;
         it.MaxM = double.IsNaN(maxMain) ? double.PositiveInfinity : maxMain;
 
@@ -550,11 +557,7 @@ public sealed partial class BlockLayoutEngine
                     _calcSizeAuto = double.IsNaN(mainS) ? basisMax : mainS;
                 }
 
-                basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false, gutterInPadding: true);
-                if (gutter > 0 && !borderBox)
-                {
-                    basis = DropGutter(fb, basis, gutter);
-                }
+                basis = ResolveWidthBesideGutter(k, fb, cw, ph, gutter, iv.BoxSizing, availInner, false);
                 _calcSizeAuto = double.NaN;
             }
             else
@@ -591,7 +594,7 @@ public sealed partial class BlockLayoutEngine
             if (!double.IsNaN(contCross))
             {
                 double boxCross = Math.Max(0, contCross - it.CS - it.CE);
-                crossForRatio = Math.Max(0, boxCross - it.PBCross);
+                crossForRatio = Clamp(Math.Max(0, boxCross - it.PBCross), it.MinC, it.MaxC);
             }
         }
 
@@ -664,14 +667,14 @@ public sealed partial class BlockLayoutEngine
             needBaseTrial = true;
         }
 
-        it.Base = Math.Max(0, baseSize);
+        it.Base = Math.Max(mainFloor, baseSize);
 
         // Flexbox §4.5: the automatic minimum size.
         if (minAuto)
         {
             if (scroll)
             {
-                it.MinM = 0;
+                it.MinM = AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight) ? ApplyCalcMin(in it, row, 0) : mainFloor;
             }
             else if (row)
             {
@@ -736,7 +739,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            it.MinM = double.IsNaN(minMain) ? 0 : minMain;
+            it.MinM = double.IsNaN(minMain) ? mainFloor : minMain;
         }
 
         if (!row && k.Kind == BoxKind.Container && k.Context == FormattingContext.Table && !scroll)
@@ -1237,7 +1240,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     double f = grow ? it.Grow : it.Shrink;
                     sumFactor += f;
-                    scaledSum += it.Shrink * it.Base;
+                    scaledSum += it.Shrink * Math.Max(0, it.Base + it.MainGutter);
                 }
             }
 
@@ -1269,13 +1272,15 @@ public sealed partial class BlockLayoutEngine
                 }
                 else if (scaledSum > 0)
                 {
-                    t = it.Base + remaining * (it.Shrink * it.Base) / scaledSum;
+                    t = it.Base + remaining * (it.Shrink * Math.Max(0, it.Base + it.MainGutter)) / scaledSum;
                 }
 
                 double clamped = Clamp(t, it.MinM, it.MaxM);
-                if (clamped < 0)
+                // Below zero only as far as the minimum goes there (see ResolveWidthBesideGutter).
+                double least = Math.Min(0, it.MinM);
+                if (clamped < least)
                 {
-                    clamped = 0;
+                    clamped = least;
                 }
 
                 total += clamped - t;

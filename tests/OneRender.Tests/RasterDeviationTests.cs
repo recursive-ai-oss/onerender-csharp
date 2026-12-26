@@ -360,10 +360,10 @@ public class RasterDeviationTests
     [Fact]
     public void CalcSizeMinimumWidthOfAGridItemWorksOnItsAutomaticMinimum()
     {
-        // Grid 2 section 6.6: the automatic minimum is the 40px of content (the 10px width limits it to 10px), so the 40px calculation gives 50px.
+        // The calculation works on 0, not on the content-based minimum (10px here, limited by the width): the item is 40px, as in Chrome.
         RgbaImage img = Render(
             "<div style='display:grid;grid-template-columns:auto 1fr;justify-items:start;width:150px'><div style='background:red;min-width:calc-size(auto, size + 40px);width:10px'><div style='width:40px;height:10px'></div></div><div></div></div>");
-        AssertColor(img, 45, 5, "255,0,0");
-        AssertColor(img, 55, 5, "255,255,255");
+        AssertColor(img, 35, 5, "255,0,0");
+        AssertColor(img, 45, 5, "255,255,255");
     }
 }

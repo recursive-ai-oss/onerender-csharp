@@ -61,8 +61,9 @@ public sealed partial class InteractivePage : IEffectSight
 
             if (_page.Motion is { } motion && next > now)
             {
-                _boxesLookedAt = 0;
+                BeginSight(motion);
                 next = Math.Min(next, motion.NextFrameTime(this, now));
+                EndSight();
             }
 
             return Math.Max(next, now);
@@ -100,7 +101,72 @@ public sealed partial class InteractivePage : IEffectSight
         _ => Reach.Unknown,
     };
 
+    // Questions come in batches that only read the page: before and after a tick, and for the next frame time, which a host asks several
+    // times a frame. An answer is kept for as long as nothing it rests on has changed, and within a batch the transforms and clips of
+    // ancestors are worked out once for all elements.
+    private readonly record struct SightState(VisualStamp Page, long Effects, Rect Area, ScrollState? Painted);
+
+    private SightState _sightState;
+    private long _sight;
+
+    // For tests: whether each answer taken from an earlier question is also worked out afresh, how many were taken and how many differed.
+    internal bool CheckKeptSight;
+    internal int KeptSightUsed, KeptSightWrong;
+
+    private void BeginSight(AnimationController motion)
+    {
+        var now = new SightState(Stamp(0), motion.EffectsRevision, SeenArea(), _paintedOptions.Scroll);
+        // Changes not applied yet are told by no counter.
+        bool pending = HasPendingChanges;
+        if (pending || !now.Equals(_sightState))
+        {
+            // What is answered before changes are applied holds for this batch only.
+            _sightState = pending ? default : now;
+            _sight++;
+        }
+
+        _boxesLookedAt = 0;
+        Remember(true);
+    }
+
+    private void EndSight() => Remember(false);
+
+    private void Remember(bool on)
+    {
+        _hits.RememberTransforms(on);
+        _queries.RememberClips(on);
+    }
+
     bool IEffectSight.CannotShow(ElementEffects e)
+    {
+        if (e.SightAt == _sight)
+        {
+            KeptSightUsed++;
+            if (CheckKeptSight)
+            {
+                int looked = _boxesLookedAt;
+                _boxesLookedAt = 0;
+                Remember(false);
+                KeptSightWrong += WorkOutCannotShow(e) != e.Sight ? 1 : 0;
+                Remember(true);
+                _boxesLookedAt = looked;
+            }
+
+            return e.Sight;
+        }
+
+        bool cannot = WorkOutCannotShow(e);
+        // An answer given only because the batch ran out of boxes to look at is not one to keep.
+        if (_boxesLookedAt <= MaxBoxesLookedAt)
+        {
+            e.SightAt = _sight;
+            e.Sight = cannot;
+        }
+
+        return cannot;
+    }
+
+    private bool WorkOutCannotShow(ElementEffects e)
     {
         // A paint with scroll positions of the host's own shows other places than the ones measured here.
         if (_paintedOptions.Scroll is { } scroll && !ReferenceEquals(scroll, _page.Scroll))
