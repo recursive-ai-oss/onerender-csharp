@@ -82,6 +82,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
+- A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
+- A click listener that sets `novalidate` or `formnovalidate` turns validation off for the submission that follows.
 - In an editable element inside a shadow tree, the caret and the selection now work by mouse, keyboard and script, and copy and paint follow them. `ExtendSelection` to a node of another tree puts the caret there.
 - A frame (`iframe`, `object`, `embed`) removed from the page is let go by the next flush or layout: the painter and the pointer and keyboard focus no longer hold its document, a `LivePage` no longer keeps removed frames, and the media players of a removed frame the engine made itself are disposed, as are those of every such frame when the page is disposed.
 - Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.

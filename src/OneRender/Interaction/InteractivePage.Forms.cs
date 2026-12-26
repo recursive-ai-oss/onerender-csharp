@@ -901,13 +901,15 @@ public sealed partial class InteractivePage
         Node form = _bridge.ToNode(formNode);
         Node submitter = _bridge.ToNode(submitterNode);
 
+        // A click listener may just have changed the form or the button, and activation reads them as they are now (HTML §4.10.6), so the
+        // attributes here come from the live nodes: the page's snapshot takes them in only after the event.
         // OneHtml takes every button without a type for a submit button; one that is none submits nothing.
-        if (!submitter.IsNull && FocusRules.IsHtml(submitter, "button") && !IsSubmitter(submitter))
+        if (!submitterNode.IsNull && IsCommandButton(submitterNode))
         {
             return false;
         }
 
-        if (form.IsNull || FocusRules.HasAttribute(form, "novalidate") || (!submitter.IsNull && FocusRules.HasAttribute(submitter, "formnovalidate")))
+        if (form.IsNull || formNode.HasAttribute("novalidate") || (!submitterNode.IsNull && submitterNode.HasAttribute("formnovalidate")))
         {
             return true;
         }
@@ -935,6 +937,25 @@ public sealed partial class InteractivePage
         }
 
         return false;
+    }
+
+    // A button with no type keyword that has a command or commandfor, or is a child of a select, and so submits nothing (see IsSubmitter).
+    private static bool IsCommandButton(MutableNode n)
+    {
+        if (n.Namespace != ElementNamespace.Html || n.LocalName != "button")
+        {
+            return false;
+        }
+
+        string? type = n.GetAttribute("type");
+        if (type is not null && (type.Equals("submit", StringComparison.OrdinalIgnoreCase) || type.Equals("button", StringComparison.OrdinalIgnoreCase) || type.Equals("reset", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        MutableNode parent = n.Parent;
+        return n.HasAttribute("command") || n.HasAttribute("commandfor")
+            || (!parent.IsNull && parent.Kind == NodeKind.Element && parent.Namespace == ElementNamespace.Html && parent.LocalName == "select");
     }
 
     // The submit and reset requests of OneHtml's form buttons (EventBridge calls these when the events were not canceled).

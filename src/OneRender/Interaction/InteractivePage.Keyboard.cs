@@ -235,7 +235,7 @@ public sealed partial class InteractivePage
         }
 
         // Enter and Space click whatever modifiers are held, and the click carries them, so that the host can open a new tab.
-        if (ActivationKey(key, input.Down, _focused))
+        if (ActivationKey(key, input.Down, input.Repeat, _focused))
         {
             outcome |= Activate(_focused, input.Time, input.Modifiers);
         }
@@ -334,8 +334,9 @@ public sealed partial class InteractivePage
         return root;
     }
 
-    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1).
-    private bool ActivationKey(string key, bool down, Node focused)
+    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1). Which keys
+    // activate is the browser's choice: as in Chrome, a held Enter clicks a button again with every repeat, but follows a link only once.
+    private bool ActivationKey(string key, bool down, bool repeat, Node focused)
     {
         if (focused.IsNull)
         {
@@ -346,7 +347,7 @@ public sealed partial class InteractivePage
         bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused) || IsFileInput(focused) || IsColorInput(focused);
         if (key == "Enter" && down)
         {
-            return link || button;
+            return (link && !repeat) || button;
         }
 
         // Space on a radio button that is already checked does nothing, not even a click, as in Chrome.
