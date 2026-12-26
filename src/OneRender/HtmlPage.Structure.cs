@@ -299,6 +299,13 @@ public sealed partial class HtmlPage
                 }
             }
 
+            // The options of a drop-down have no box: the select shows the chosen one's label and is as wide as the widest.
+            if (!el.IsNull && st.FindBySource(el.Index).IsNull && SelectShowing(el, a) is { IsNull: false } select && st.FindBySource(select.Index) is { IsNull: false } shown)
+            {
+                st.MarkStyleDirty(shown.Index);
+                (fields ??= []).Add((select, shown.Index));
+            }
+
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (apart.Count > 0 && (apart.Contains(el.Index) || InsideInserted(el, apart))))
             {
                 continue;
@@ -686,7 +693,7 @@ public sealed partial class HtmlPage
             // An element built again above already shows it, and its old slot is free.
             if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
             {
-                _front.RefreshFieldText(element, styled);
+                _front.RefreshContent(element, styled);
             }
         }
 
@@ -1883,6 +1890,28 @@ public sealed partial class HtmlPage
 
     // The fieldset to build again for a change among the children of an element: a fieldset and its legend arrange their children as a
     // whole (HTML rendering, the fieldset and legend elements), so one is not added or removed alone. The outermost, or none.
+    private static Node SelectShowing(Node element, AttributeChange change)
+    {
+        if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("option" or "optgroup"))
+        {
+            return default;
+        }
+
+        bool shown = false;
+        foreach (AttributeDelta d in change.Deltas)
+        {
+            shown |= d.LocalName is "label" or "selected";
+        }
+
+        Node select = shown ? element.Parent : default;
+        if (!select.IsNull && select.IsElement && select.LocalName == "optgroup")
+        {
+            select = select.Parent;
+        }
+
+        return !select.IsNull && select.IsElement && select.Namespace == ElementNamespace.Html && select.LocalName == "select" ? select : default;
+    }
+
     private static Node FieldsetToBuildAgain(Node parent)
     {
         if (parent.IsNull || !parent.IsElement || parent.Namespace != ElementNamespace.Html || parent.LocalName is not ("fieldset" or "legend"))

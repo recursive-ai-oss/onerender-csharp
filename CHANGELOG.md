@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
+- A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
+- A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
 - A change to a page is laid out from the box that changed upward, as far as it reaches, and the rest of the page keeps its layout. Before, many such changes laid out the whole page. A page that changes keeps a little more memory for it.
 - Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page, and `offsetParent`, `offsetLeft` and `offsetTop` walk the ancestors once, not once for each of them.
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.

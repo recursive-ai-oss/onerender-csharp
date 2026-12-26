@@ -295,16 +295,18 @@ public sealed partial class BlockLayoutEngine
                 return EdgeKind.Stop;
             }
 
-            // A minimum height does not stop them: a block whose content is taller than it lets its last child's margin through, as layout does.
-            if (cv.Height.Kind != LengthKind.Auto)
+            // A height keeps the last child's margin inside a box, not the first child's (CSS2 section 8.3.1); a percentage may behave as auto and
+            // keeps neither. A minimum height does not stop them: a block whose content is taller than it lets its last child's margin through.
+            bool high = cv.Height.Kind == LengthKind.Px && cv.Height.Value > 0;
+            if (high && !top)
             {
                 return EdgeKind.Stop;
             }
 
             EdgeKind inner = EdgeMarginKind(boxes, ch, top, ref budget);
-            if (inner != EdgeKind.Pass)
+            if (inner != EdgeKind.Pass || high)
             {
-                return inner;
+                return inner == EdgeKind.Fail ? EdgeKind.Fail : EdgeKind.Stop;
             }
         }
 
