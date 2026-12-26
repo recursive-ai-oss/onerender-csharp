@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Laying out a grid again measures less of an item that did not change: a percentage height or a picture somewhere in the item no longer has all of its content measured again at every row height.
 - The engine's own style sheets are parsed once per process, not again for every page.
 - `InteractivePage.Animate` no longer styles or lays out the page: the animation reaches its element at the next update, also an element made or inserted since the last one. An element that is not in the document keeps its animation and takes it when it is inserted; `PageAnimation.TargetElement` and `SetTargetElement` name such a target. A new overload animates `::before` or `::after` of a node of the mutable document. Reading the play state or times of a script animation does not bring the page up to date either.
 - Computing an element's style takes less work (about a third fewer instructions on a large search results page).

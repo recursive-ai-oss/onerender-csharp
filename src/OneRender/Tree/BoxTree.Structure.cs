@@ -620,9 +620,10 @@ public sealed partial class BoxTree
 
         for (int b = _parent[c]; b >= 0; b = _parent[b])
         {
+            bool uses = _usesBlockSize[b];
             byte h = SubtreeHazard(b);
 
-            if (_hazard[b] == h)
+            if (_hazard[b] == h && _usesBlockSize[b] == uses)
             {
                 break;
             }

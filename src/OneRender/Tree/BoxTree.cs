@@ -358,6 +358,7 @@ public sealed partial class BoxTree : IStyleHolder
         {
             Array.Resize(ref _dirty, n);
             Array.Resize(ref _hazard, n);
+            Array.Resize(ref _usesBlockSize, n);
         }
     }
 }
