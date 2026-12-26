@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
 - A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.
 - `InteractivePage.FlushStylesFor` has a form that takes the property to be read. For `display`, `float`, `position`, `visibility`, `direction`, `pointer-events` and `cursor` it does not lay the page out for an element inside a query container unless a rule under `@container` can reach that property.
 - A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
@@ -96,6 +97,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
 - `Repaint` and `PatchAnimations` no longer leave a box in an old place when the page was advanced more than once since the last paint (an animation that ended in the first of two frames).
 - Content added after a block whose margin reached through the end of the box around it keeps that margin inside, as a fresh page does: the page could stay taller or shorter by that margin.
 - A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
