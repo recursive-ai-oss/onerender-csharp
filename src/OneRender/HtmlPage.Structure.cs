@@ -9,6 +9,9 @@ namespace OneRender;
 
 public sealed partial class HtmlPage
 {
+    // Set by the page's host while something follows text nodes themselves (design mode, a selected range): a replaced one is then removed and placed.
+    internal bool KeepTextNodes { get; set; }
+
     // Why the last mutation was not applied in place (null when it was); read by tests and diagnostics.
     internal string? MutationFallbackReason { get; private set; }
 
@@ -126,10 +129,56 @@ public sealed partial class HtmlPage
     /// <returns>False when the change reaches something that is only built as a whole (a control's content, generated content that the change
     /// can create or drop, a display that came or went); the page is then stale and the caller builds a new one with <see cref="Rebuild"/>.</returns>
     internal MutationResult TryApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false, bool newRules = false)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false, bool newRules = false, IReadOnlyList<int>? customOnly = null)
     {
-        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, newRules || fullRestyle, cancellationToken);
+        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, newRules || fullRestyle, customOnly ?? [], cancellationToken);
         return new MutationResult(ok, ok ? null : MutationFallbackReason);
+    }
+
+    /// <summary>How many restyled elements the last mutation left as they were, their custom properties alone having changed.</summary>
+    internal int LastKeptStyles { get; private set; }
+
+    // The restyled elements that have to be computed again. The others differ in custom properties only and take their new style object
+    // here; the pseudo-element boxes of all of them are compared as ever.
+    private int[] NotKept(StyledTree st, DocumentChanges changes, WorkingSnapshot to, StyleSource styles, ReadOnlySpan<int> restyled, IReadOnlyList<int> customOnly)
+    {
+        var listed = new HashSet<int>(customOnly);
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            Node el = to.ToNode(a.Element);
+            if (!el.IsNull)
+            {
+                listed.Remove(el.Index);
+            }
+        }
+
+        foreach (MovedNode m in changes.Moved)
+        {
+            Node n = to.ToNode(m.Node);
+            if (!n.IsNull)
+            {
+                listed.Remove(n.Index);
+            }
+        }
+
+        var compute = new List<int>();
+        foreach (int index in restyled)
+        {
+            if (listed.Contains(index))
+            {
+                // Without a styled node there is nothing to bring up to date: an element that is not rendered, or a shape of an inline
+                // svg, whose markup is written from the standard properties.
+                StyledNode sn = st.FindBySource(index);
+                if (sn.IsNull || (st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front!.TryKeepStyle(st, sn.Index, styles, Motion)))
+                {
+                    continue;
+                }
+            }
+
+            compute.Add(index);
+        }
+
+        return [.. compute];
     }
 
     /// <summary>Whether a mutation was applied in place, and why not when it was not.</summary>
@@ -144,7 +193,7 @@ public sealed partial class HtmlPage
     }
 
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, bool newRules, CancellationToken cancellationToken)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, bool newRules, IReadOnlyList<int> customOnly, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
         Document doc = to.Document;
@@ -152,11 +201,20 @@ public sealed partial class HtmlPage
         _recount = _countAfterSheets;
         _countAfterSheets = false;
 
+        // A text node taken out with another put in its place keeps its styled node and box, and only its characters may differ.
+        List<(int Styled, Node Old, MutableNode Now)>? replacedText = ReplacedText(changes, from, to);
+        HashSet<MutableNode>? kept = null;
+        foreach ((_, Node old, MutableNode put) in replacedText ?? [])
+        {
+            (kept ??= []).Add(from.ToMutable(old));
+            kept.Add(put);
+        }
+
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
         foreach (RemovedNode r in changes.Removed)
         {
-            StyledNode sn = from.Contains(r.Node) ? st.FindBySource(from.ToNode(r.Node).Index) : default;
+            StyledNode sn = from.Contains(r.Node) && kept?.Contains(r.Node) != true ? st.FindBySource(from.ToNode(r.Node).Index) : default;
             if (!sn.IsNull)
             {
                 removedStyled.Add(sn.Index);
@@ -186,6 +244,12 @@ public sealed partial class HtmlPage
         st.RemapSource(doc, oldToNew, doc.NodeCount);
         Document = doc;
         Motion?.RemapKeys(oldToNew);
+        foreach ((int styled, _, MutableNode put) in replacedText ?? [])
+        {
+            st.RebindText(styled, to.ToNode(put).Index);
+            textStyled.Add((styled, put));
+        }
+
         if (_updater is null || _front is null)
         {
             return Fail("no incremental pipeline");
@@ -281,6 +345,13 @@ public sealed partial class HtmlPage
                 }
             }
 
+            // The options of a drop-down have no box: the select shows the chosen one's label and is as wide as the widest.
+            if (!el.IsNull && st.FindBySource(el.Index).IsNull && SelectShowing(el, a) is { IsNull: false } select && st.FindBySource(select.Index) is { IsNull: false } shown)
+            {
+                st.MarkStyleDirty(shown.Index);
+                (fields ??= []).Add((select, shown.Index));
+            }
+
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (apart.Count > 0 && (apart.Contains(el.Index) || InsideInserted(el, apart))))
             {
                 continue;
@@ -364,7 +435,7 @@ public sealed partial class HtmlPage
         foreach (InsertedNode ins in changes.Inserted)
         {
             Node n = to.ToNode(ins.Node);
-            if (!n.IsNull)
+            if (!n.IsNull && kept?.Contains(ins.Node) != true)
             {
                 insertedRoot.Add(n.Index);
             }
@@ -591,13 +662,18 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Elements whose custom properties alone changed keep what was made from them. An element with a changed attribute is computed
+        // again all the same, since boxes and hints are read from attributes too.
+        ReadOnlySpan<int> compute = customOnly.Count == 0 || fullRestyle ? restyled : NotKept(st, changes, to, styles, restyled, customOnly);
+        LastKeptStyles = fullRestyle ? 0 : restyled.Length - compute.Length;
+
         // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
-        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges;
+        bool everyNode = fullRestyle || compute.Length > StyledTree.MaxPendingChanges;
         if (!everyNode)
         {
-            foreach (int index in restyled)
+            foreach (int index in compute)
             {
                 StyledNode sn = st.FindBySource(index);
                 if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
@@ -668,7 +744,7 @@ public sealed partial class HtmlPage
             // An element built again above already shows it, and its old slot is free.
             if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
             {
-                _front.RefreshFieldText(element, styled);
+                _front.RefreshContent(element, styled);
             }
         }
 
@@ -1770,6 +1846,67 @@ public sealed partial class HtmlPage
         return false;
     }
 
+    // The text nodes of a change that stand where a removed text node stood: same parent, same neighbours, and characters on both sides. None where
+    // something follows the node itself (an editing host, a selection) or where the text is split into more than its own box.
+    private List<(int Styled, Node Old, MutableNode Now)>? ReplacedText(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
+    {
+        StyledTree st = Styled;
+        if (changes.Removed.Count == 0 || changes.Inserted.Count == 0 || KeepTextNodes || _updater is null || _front is null || _lineRules || st.HasLineSplit
+            || _front.HasShadowContent)
+        {
+            return null;
+        }
+
+        Dictionary<(MutableNode Parent, MutableNode? Previous, MutableNode? Next), Node>? gone = null;
+        foreach (RemovedNode r in changes.Removed)
+        {
+            Node old = from.Contains(r.Node) ? from.ToNode(r.Node) : default;
+            if (!old.IsNull && old.Kind == NodeKind.Text && !old.Parent.IsNull && !old.Data.IsEmpty)
+            {
+                (gone ??= [])[Place(from, old)] = old;
+            }
+        }
+
+        if (gone is null)
+        {
+            return null;
+        }
+
+        List<(int, Node, MutableNode)>? found = null;
+        foreach (InsertedNode i in changes.Inserted)
+        {
+            Node n = to.ToNode(i.Node);
+            if (n.IsNull || n.Kind != NodeKind.Text || n.Parent.IsNull || n.Data.IsEmpty || !gone.Remove(Place(to, n), out Node old) || InEditingHost(n.Parent))
+            {
+                continue;
+            }
+
+            int styled = TextStyledOf(st, old.Index);
+            if (styled >= 0 && st.ParentOf(styled) >= 0 && st.SourceIndexOf(st.ParentOf(styled)) == old.Parent.Index)
+            {
+                (found ??= []).Add((styled, old, i.Node));
+            }
+        }
+
+        return found;
+
+        static (MutableNode, MutableNode?, MutableNode?) Place(WorkingSnapshot snapshot, Node n) =>
+            (snapshot.ToMutable(n.Parent), n.PreviousSibling.IsNull ? null : snapshot.ToMutable(n.PreviousSibling), n.NextSibling.IsNull ? null : snapshot.ToMutable(n.NextSibling));
+
+        static bool InEditingHost(Node element)
+        {
+            for (Node a = element; !a.IsNull; a = a.Parent)
+            {
+                if (a.IsElement && Interaction.FocusRules.IsEditingHost(a))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private static int TextStyledOf(StyledTree st, int sourceIndex)
     {
         StyledNode n = st.FindBySource(sourceIndex);
@@ -1804,6 +1941,28 @@ public sealed partial class HtmlPage
 
     // The fieldset to build again for a change among the children of an element: a fieldset and its legend arrange their children as a
     // whole (HTML rendering, the fieldset and legend elements), so one is not added or removed alone. The outermost, or none.
+    private static Node SelectShowing(Node element, AttributeChange change)
+    {
+        if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("option" or "optgroup"))
+        {
+            return default;
+        }
+
+        bool shown = false;
+        foreach (AttributeDelta d in change.Deltas)
+        {
+            shown |= d.LocalName is "label" or "selected";
+        }
+
+        Node select = shown ? element.Parent : default;
+        if (!select.IsNull && select.IsElement && select.LocalName == "optgroup")
+        {
+            select = select.Parent;
+        }
+
+        return !select.IsNull && select.IsElement && select.Namespace == ElementNamespace.Html && select.LocalName == "select" ? select : default;
+    }
+
     private static Node FieldsetToBuildAgain(Node parent)
     {
         if (parent.IsNull || !parent.IsElement || parent.Namespace != ElementNamespace.Html || parent.LocalName is not ("fieldset" or "legend"))

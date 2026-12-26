@@ -126,6 +126,15 @@ public class PositionedEditEqualityTests
         }
     }
 
+    // As many more seeds as ONERENDER_EDIT_SEEDS asks for.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsEqualAFreshPage(int seed) => RandomEditsEqualAFreshPage(seed);
+
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsInsidePositionedBoxesEqualAFreshPage(int seed) => RandomEditsInsidePositionedBoxesEqualAFreshPage(seed);
+
     private const string Styles = "<style>.box{position:absolute;left:8px;width:200px;height:60px}.fit{position:absolute}.tall{position:absolute;width:180px}"
         + ".ins{position:absolute;top:2px;bottom:2px;left:2px;right:2px}.fx{display:flex;gap:4px}.gr{display:grid;grid-template-columns:auto 1fr}"
         + ".col{display:flex;flex-direction:column;justify-content:space-between}.mid{position:absolute;left:0;right:0;margin:auto;width:150px;height:40px}"
@@ -168,6 +177,8 @@ public class PositionedEditEqualityTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
+    [InlineData(1005)] // an item measured by a layout that notes no questions, then changed
+    [InlineData(1027)]
     public void RandomEditsInsidePositionedBoxesEqualAFreshPage(int seed)
     {
         (InteractivePage p, MutableDocument md) = Load(Absolutes);

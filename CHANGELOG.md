@@ -6,10 +6,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
+- A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
+- A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
+- A change to a page is laid out from the box that changed upward, as far as it reaches, and the rest of the page keeps its layout. Before, many such changes laid out the whole page. A page that changes keeps a little more memory for it.
+- Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page, and `offsetParent`, `offsetLeft` and `offsetTop` walk the ancestors once, not once for each of them.
+- A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
+- A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
 - A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
 - Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
+- A style sheet that changes only custom properties on an element no longer computes that element again.
+- A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
+- A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
+- A scroll container beside a float keeps room for its classic scrollbar: its content was laid out as wide as the room there, under the bar.
 - On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
 - A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
 - Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
@@ -33,6 +44,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
 - A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
 - Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.
+- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
+- A video or audio element whose size or controls change is built again alone, not the page.
+- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
 - Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
 - A color change on a cell, row, column or row group of a table with collapsed borders lays the table out again, so borders that take their color from it no longer keep the old one.
 - With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.
@@ -43,9 +57,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
 - A script change after elements had been built again alone could leave a box at its old size, or make painting throw.
 - A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
-- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
-- A video or audio element whose size or controls change is built again alone, not the page.
-- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
+- With OneHtml 1.15, a `var()` value that is invalid once substituted still takes its unset value, but no longer raises an `InvalidValue` diagnostic.
+- A change that moves only custom properties, such as a theme variable set on the root, no longer computes or lays out again the elements that differ in nothing else.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
@@ -54,6 +67,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A style sheet added, changed or removed no longer builds the page again because generated content or a list marker mixes pictures with text, or because a select or file input has rules for its parts: those elements alone are built again.
 - Adding or removing a child or a legend of a `fieldset` builds that fieldset again, not the page.
 - A change of a `rel` attribute, as a preloaded style sheet switched on with `this.rel='stylesheet'`, no longer builds the page again.
+- Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it.
 - A small change to a large page costs much less layout: a block holding most of the page is no longer laid out alone ahead of the page, and stretched grid items that no percentage height or ratio reaches keep their measured widths.
 - A checkbox, radio button or other control whose state shows or hides something with `display: none` (a CSS-only menu) builds only that element again instead of the whole page. Transitions that the state change starts now run.
 - The same now holds when an element with text of its own is hidden or shown under the pointer or by focus, when a control state switches `display` to or from `list-item` or `contents` or hides an element's contents, and for menus that are lists on pages with numbered lists.
@@ -71,6 +85,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
 - A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
 - A click listener that sets `novalidate` or `formnovalidate` turns validation off for the submission that follows.
+- In an editable element inside a shadow tree, the caret and the selection now work by mouse, keyboard and script, and copy and paint follow them. `ExtendSelection` to a node of another tree puts the caret there.
 - A frame (`iframe`, `object`, `embed`) removed from the page is let go by the next flush or layout: the painter and the pointer and keyboard focus no longer hold its document, a `LivePage` no longer keeps removed frames, and the media players of a removed frame the engine made itself are disposed, as are those of every such frame when the page is disposed.
 - Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.
 - Text under an animated custom property shows the animated value.
@@ -109,11 +124,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
 - The non-breaking hyphen (U+2011) in a font that lacks it is drawn as that font's hyphen, not as a wide gap. No line breaks at it, and copied and extracted text keep U+2011.
 - A no-break space or figure space in a font that lacks it keeps the text in that font and is as wide as in Chrome (the space, and the digit zero), not as in a fallback font.
+- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
 - Descendants of an animated or transitioning element keep inheriting its values when they are styled again. A descendant that starts an animation of its own, on hover for instance, no longer goes back to the plain value (a button under a panel that an animation had made visible stopped being painted and clickable), one with a `transition` inherits an ancestor's animation, `inherit` follows properties such as an animated `opacity`, a cancelled animation leaves no value behind, and unregistered custom properties that an animation drives read as inherited.
 - An element shown or hidden by an ancestor's class and moved before the same flush gets or loses its boxes; it kept the old ones, so a shown element stayed invisible.
 - A flush that moves an element above its own ancestor no longer throws.
 - `keyCode` follows the keyboard layout for letters, digits and unshifted punctuation (the key labelled Z on a German keyboard gives 90), reports 229 during composition, and gives the number pad and F13 to F24 their own values.
-- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
 - Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
 - With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.

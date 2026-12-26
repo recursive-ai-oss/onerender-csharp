@@ -663,6 +663,11 @@ public sealed partial class BlockLayoutEngine
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));
         // CSS Containment 2 §3.2: a box with layout containment has no baseline of its own, whoever asks (flex, grid and inline layout synthesize one).
         _out.SetBaseline(frag, t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment ? double.NaN : t.FirstBaseline);
+        if (t.Asked)
+        {
+            NoteAnswer(in t, bh);
+        }
+
         double ovB, ovR = t.OvR;
         if (padEnd)
         {
@@ -732,6 +737,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         _out.SetScrollableOverflow(frag, new Rect(t.OvL, t.OvT, ovR - t.OvL, ovB - t.OvT));
+        HandUp(ti, bh, ovR, ovB, emptyClearing, cut);
+    }
+
+    // The rest of closing a box: what its parent takes of it. A box whose inside is known (StandIn) comes here without having been laid out.
+    private void HandUp(int ti, double bh, double ovR, double ovB, bool emptyClearing, bool cut)
+    {
+        int pi = ti - 1;
+        ref Frame t = ref _frames[ti];
+        FrameFlags fl = t.Flags;
+        var frag = new Fragment(_out, t.Frag);
         double x = t.X, y2 = t.Y, wd = t.W, mb = t.MarginBottom, baseline = t.FirstBaseline;
         if (t.Box >= 0 && _boxes.Make(t.Box).Values.HidesBaseline)
         {

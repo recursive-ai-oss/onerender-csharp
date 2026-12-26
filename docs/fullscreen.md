@@ -23,8 +23,8 @@ A full screen `video` asked for through `IMediaHost.SetFullscreen` also needs `M
 
 - The element matches `:fullscreen` and `:-webkit-full-screen`, gets the standard's user agent styles and a black `::backdrop`, and paints
   and is hit above the whole page, whatever clips, transforms, filters or stacking contexts its ancestors have.
-- The elements are stacked in the order they entered. The document does not record the order of states set between two flushes, so
-  elements that enter together are stacked in tree order.
+- The elements are stacked in the order they entered, also when several entered between two flushes. So are modal dialogs and showing
+  popovers, and one closed and opened again moves to the top.
 - A dialog or popover shown afterwards is above them. Inside the full screen element it works as usual. Outside it, a popover is
   painted on top but is inert.
 - Everything outside the topmost full screen element is inert: not hit, not focusable, and focus that was there is dropped. While a

@@ -44,6 +44,9 @@ internal sealed class PipelineUpdater
     /// <summary>How many layouts were done on one contained subtree instead of the page.</summary>
     internal int ContainedLayouts => _engine.ContainedLayouts;
 
+    /// <summary>How many spare fragment trees the layout holds for laying out one box alone (a diagnostic for tests).</summary>
+    internal int SpareTrees => _engine.SpareTrees;
+
     /// <summary>How many of those gave their box another outer size, with the boxes around it moved and resized without a layout of their own.</summary>
     internal int ShiftedLayouts => _engine.ShiftedLayouts;
 
@@ -63,6 +66,9 @@ internal sealed class PipelineUpdater
 
     /// <summary>Why the last attempt at laying out one contained subtree gave up.</summary>
     internal string? ContainedRefusal => _engine.ContainedRefusal;
+
+    /// <summary>Why the last layout that started at the changed boxes left the change to the page; <c>None</c> when it did not, or when none started there.</summary>
+    internal BlockLayoutEngine.Why FromChangeRefusal => _engine.LastWhy;
 
     /// <summary>The numbers that say which condition made the last attempt to lay out a block of another size give up.</summary>
     internal string ContainedRefusalDetail => _engine.ContainedRefusalDetail;

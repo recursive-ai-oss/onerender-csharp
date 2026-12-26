@@ -62,25 +62,26 @@ public sealed partial class FragmentTree
     /// <summary>
     /// True when the subtree of this tree below fragment <paramref name="dst"/> can be replaced by <paramref name="src"/> (rooted at its fragment 0) even though they
     /// do not have the same shape: both are made of boxes, lines and text only, hold no table, gap or grid record, and the roots are the same box.
+    /// With <paramref name="tracks"/> the track sizes of a grid do not count, as in <see cref="CanSplice"/>.
     /// </summary>
-    internal bool CanSpliceReshaped(FragmentTree src, int dst)
+    internal bool CanSpliceReshaped(FragmentTree src, int dst, bool tracks = false)
     {
         if (src._count == 0 || (uint)dst >= (uint)_count || _kind[dst] != src._kind[0] || _box[dst] != src._box[0])
         {
             return false;
         }
 
-        return SubtreeIsPlain(this, dst) && SubtreeIsPlain(src, 0);
+        return SubtreeIsPlain(this, dst, tracks) && SubtreeIsPlain(src, 0, tracks);
     }
 
-    private static bool SubtreeIsPlain(FragmentTree t, int root)
+    private static bool SubtreeIsPlain(FragmentTree t, int root, bool tracks = false)
     {
         int sp = 0;
         t.PushOne(ref sp, root);
         while (sp > 0)
         {
             int f = t._spliceStack[--sp];
-            if (!SpliceKind(t._kind[f]) || t.HasSideData(f))
+            if (!SpliceKind(t._kind[f]) || t.HasSideData(f, tracks))
             {
                 return false;
             }
@@ -175,6 +176,7 @@ public sealed partial class FragmentTree
         LinkChainsBelow(dst);
         SlotsOutOfTreeOrder = true;
         TakeBaseline(src, dst, delta);
+        OverwriteGridTracks(src, 0, dst);
         if (!SameOverflowAs(dst, src, 0))
         {
             Rect ov = src.OverflowOf(0);
@@ -233,6 +235,7 @@ public sealed partial class FragmentTree
             _srcOf[f] = -1;
             _ex[f] = 0;
             _ox[f] = 0;
+            DropGridTracks(f);
             if (_freeCount == _free.Length)
             {
                 Array.Resize(ref _free, _freeCount * 2);

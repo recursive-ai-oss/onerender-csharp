@@ -72,15 +72,11 @@ public sealed partial class LayoutQueries
         Sync();
         int tb = BoxIndex(text);
         bool any = false;
-        for (int i = 0; i < _fragments.Count; i++)
+        for (int i = _fragments.FirstTextOf(tb); i >= 0; i = _fragments.NextTextOf(i))
         {
-            Fragment f = new(_fragments, i);
-            if (f.Kind == FragmentKind.Text && f.Box.Index == tb)
-            {
-                Rect r = WholeOf(f);
-                rect = any ? rect.Union(r) : r;
-                any = true;
-            }
+            Rect r = WholeOf(new(_fragments, i));
+            rect = any ? rect.Union(r) : r;
+            any = true;
         }
 
         return any;
