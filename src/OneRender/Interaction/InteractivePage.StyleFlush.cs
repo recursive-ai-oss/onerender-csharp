@@ -38,10 +38,16 @@ public sealed partial class InteractivePage
         // Whether these styles were given out for one element without the layout the containers elsewhere call for: the styles of
         // the elements inside those still answer for the sizes of the last layout.
         public bool LeftContainers;
+
+        // The latest element and property found to need no layout for these styles, so that asking again reads nothing.
+        public (MutableNode Element, string Property) NotReached;
     }
 
     // The element the style-only flush in progress is asked about; null when every element's style is asked for.
     private MutableNode _askedStyleOf;
+
+    // The one property of it that is read; null when any of them may be.
+    private string? _askedProperty;
 
     private StyleStep? _styleStep;
 
@@ -76,6 +82,7 @@ public sealed partial class InteractivePage
     public DocumentStyles FlushStyles(CancellationToken cancellationToken = default)
     {
         _askedStyleOf = default;
+        _askedProperty = null;
         return FlushStylesCore(cancellationToken);
     }
 
@@ -91,7 +98,31 @@ public sealed partial class InteractivePage
     /// <exception cref="ArgumentException"><paramref name="element"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
-    public DocumentStyles FlushStylesFor(MutableNode element, CancellationToken cancellationToken = default)
+    public DocumentStyles FlushStylesFor(MutableNode element, CancellationToken cancellationToken = default) => FlushStylesOf(element, null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="FlushStylesFor(MutableNode, CancellationToken)"/> for a caller that reads one property of one element, such as
+    /// <c>getComputedStyle(element).visibility</c>. Inside a query container it also leaves out the layout when no rule under
+    /// <c>@container</c> can declare that property for the element or an ancestor of it (CSS Conditional 5 section 5). This is answered for
+    /// <c>display</c>, <c>float</c>, <c>position</c>, <c>visibility</c>, <c>direction</c>, <c>pointer-events</c> and <c>cursor</c>; for any other
+    /// property the call is the same as the one without it.
+    /// </summary>
+    /// <param name="element">The element, or a text or other node whose parent element is meant.</param>
+    /// <param name="property">The longhand property that will be read, ASCII case-insensitive.</param>
+    /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
+    /// <returns>The styles. Read <paramref name="property"/> of <paramref name="element"/> or of its pseudo-elements: other values of elements
+    /// inside query containers may still answer for the sizes of the last layout.</returns>
+    /// <exception cref="ArgumentException"><paramref name="element"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public DocumentStyles FlushStylesFor(MutableNode element, string property, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        return FlushStylesOf(element, property, cancellationToken);
+    }
+
+    private DocumentStyles FlushStylesOf(MutableNode element, string? property, CancellationToken cancellationToken)
     {
         if (element.IsNull)
         {
@@ -99,6 +130,7 @@ public sealed partial class InteractivePage
         }
 
         _askedStyleOf = element;
+        _askedProperty = property;
         try
         {
             return FlushStylesCore(cancellationToken);
@@ -106,6 +138,7 @@ public sealed partial class InteractivePage
         finally
         {
             _askedStyleOf = default;
+            _askedProperty = null;
         }
     }
 
@@ -439,6 +472,11 @@ public sealed partial class InteractivePage
     // @container rule and can sit in a style attribute, so any query container counts.
     private bool StylesNeedLayout(StyleStep step)
     {
+        if (_askedProperty is not null && step.NotReached.Property == _askedProperty && step.NotReached.Element == _askedStyleOf)
+        {
+            return false;
+        }
+
         if (!_page.MayHaveContainers && !step.LeftContainers && !RestyledAContainer(step))
         {
             return false;
@@ -449,6 +487,13 @@ public sealed partial class InteractivePage
         if (!_askedStyleOf.IsNull && !InAContainer(step, _askedStyleOf))
         {
             step.LeftContainers = true;
+            return false;
+        }
+
+        if (!_askedStyleOf.IsNull && _askedProperty is { } property && !QueriesMayReach(step, _askedStyleOf, property))
+        {
+            step.LeftContainers = true;
+            step.NotReached = (_askedStyleOf, property);
             return false;
         }
 
