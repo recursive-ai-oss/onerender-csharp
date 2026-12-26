@@ -1238,7 +1238,7 @@ public sealed partial class BlockLayoutEngine
 
     // ---- contributions ----
 
-    private static bool AutomaticMinimumApplies(GridAxis ax, in ComputedValues v, int axis, int start, int end)
+    private static bool AutomaticMinimumApplies(GridAxis ax, in ComputedValues v, int axis, int start, int end, bool calcSize = false)
     {
         OverflowKind o = axis == 0 ? v.OverflowX : v.OverflowY;
         if (o is not (OverflowKind.Visible or OverflowKind.Clip))
@@ -1247,7 +1247,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Grid 2 section 6.6: the content-based minimum only replaces a min size of auto; a percentage or calc() min size is the item's own.
-        if ((axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
+        if (!calcSize && (axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
         {
             return false;
         }
@@ -1509,19 +1509,45 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (v.MinWidth.Kind == LengthKind.Px)
+        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.Calc or LengthKind.Percent or LengthKind.Stretch)
         {
-            mnVal = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
+            // A minimum width of its own: a percentage in it is cyclic here and counts as 0. A scrollbar comes out of the width it gives, so
+            // the contribution holds the padding and border only, however small the minimum (CSS Overflow 3 section 3.2; Chrome's widths).
+            double plain = PlainPadding(in v);
+            double given = Math.Max(0, v.MinWidth.Resolve(0));
+            double outerWidth = v.BoxSizing == BoxSizingKind.BorderBox ? Math.Max(given, plain) : given + plain;
+            si.MinContribution = outerWidth + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0) + extra;
+            return;
         }
-        else if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent)
+
+        if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent or LengthKind.FitContent)
         {
-            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too.
-            mnVal = v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin;
+            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too
+            // (fit-content is the min-content size where nothing is available).
+            si.MinContribution = (v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin) + edges + extra;
+            return;
         }
-        else if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End))
+
+        if (v.MinWidth.Kind == LengthKind.CalcSize)
+        {
+            // calc-size() on the automatic minimum, or on the keyword it names.
+            double automatic = AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End, calcSize: true) ? imin : 0;
+            bool keyword = v.MinWidth.CalcSize!.Basis.Kind is LengthKind.MinContent or LengthKind.MaxContent;
+            CalcSizePair(v.MinWidth.CalcSize, keyword ? imin : automatic, keyword ? imax : automatic, ph, v.BoxSizing == BoxSizingKind.BorderBox, out double low, out _);
+            si.MinContribution = low + edges + extra;
+            return;
+        }
+
+        if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End))
         {
             // Grid 2 §6.6: the content-based minimum size, clamped by a definite maximum size.
             mnVal = imin;
+            if (v.AspectRatio > 0 || it.Replaced)
+            {
+                // Sizing 4 §5.2: it holds what a preferred aspect ratio carries over from a definite block size.
+                mnVal = Math.Max(mnVal, minC - edges);
+            }
+
             if (v.MaxWidth.Kind == LengthKind.Px)
             {
                 mnVal = Math.Min(mnVal, Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value));
@@ -1548,14 +1574,13 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // Grid 2 section 6.6: no automatic minimum, a scroll container's case. Its padding, border and margins remain; its scrollbar
+            // does not (Chrome's widths).
             mnVal = 0;
+            edges = PlainPadding(in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
         si.MinContribution = Math.Min(si.MinContent, mnVal + edges + extra);
-        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.MaxContent or LengthKind.MinContent)
-        {
-            si.MinContribution = mnVal + edges + extra;
-        }
     }
 
     private void RowContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
