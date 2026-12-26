@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The engine's own style sheets are parsed once per process, not again for every page.
 - `InteractivePage.Animate` no longer styles or lays out the page: the animation reaches its element at the next update, also an element made or inserted since the last one. An element that is not in the document keeps its animation and takes it when it is inserted; `PageAnimation.TargetElement` and `SetTargetElement` name such a target. A new overload animates `::before` or `::after` of a node of the mutable document. Reading the play state or times of a script animation does not bring the page up to date either.
 - Computing an element's style takes less work (about a third fewer instructions on a large search results page).
 - Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.
@@ -199,6 +200,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `PageFontFace.BaseUrl`: the address of the style sheet that holds an `@font-face` rule. With `GetFontFaces`, a host can tell which files a page's fonts name without computing the page's styles a second time.
 - `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
 - `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
 - `InteractivePage.RestartCaretBlink()` shows the caret of the focused text field or editing host and starts its blink again, with no event, layout or change of selection.
