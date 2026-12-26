@@ -22,7 +22,10 @@ public sealed partial class InteractivePage
         Direction = 16,
         PointerEvents = 32,
         Cursor = 64,
-        All = 127,
+
+        // An animation or a transition. Its keyframes can declare any property, and a transition holds the old value of the property it is for.
+        Motion = 128,
+        All = 255,
     }
 
     // A compound selector as far as it is read here: what an element must have to be its subject. All null: any element.
@@ -65,6 +68,16 @@ public sealed partial class InteractivePage
         }
 
         Node first = step.To.ToNode(element);
+
+        // The rules of a shadow tree are not among the document's sheets. They reach its own elements, its host (:host) and what the host's
+        // children are slotted as (::slotted), all of which have the host on the way up.
+        for (Node n = first; !n.IsNull; n = n.FlatParent)
+        {
+            if (n.IsElement && !n.ShadowRoot.IsNull)
+            {
+                return true;
+            }
+        }
         IReadOnlyList<StyleSheetInfo> sheets = step.Styles.Sheets;
         bool custom = false, indirect = false;
         for (int i = 0; i < sheets.Count; i++)
@@ -79,7 +92,7 @@ public sealed partial class InteractivePage
             indirect |= (reach.Indirect & wanted) != 0;
             foreach (Queried block in reach.Queried)
             {
-                bool declares = (block.Declares & wanted) != 0;
+                bool declares = (block.Declares & (wanted | QueryReach.Motion)) != 0;
                 if (!declares && (!block.Custom || custom))
                 {
                     continue;
@@ -229,7 +242,16 @@ public sealed partial class InteractivePage
 
                 declares |= property;
                 string value = declaration.ValueText.ToString();
-                if (value.Contains('(', StringComparison.Ordinal) || value.Contains('\\', StringComparison.Ordinal))
+                if (property == QueryReach.Motion)
+                {
+                    // What an animation or transition is made of may be given through a custom property, and it then stands for any property.
+                    // A timing function is a function too, so only a reference to a custom name counts.
+                    if (value.Contains("--", StringComparison.Ordinal) || value.Contains('\\') || value.Contains("if(", StringComparison.OrdinalIgnoreCase))
+                    {
+                        indirect |= QueryReach.All;
+                    }
+                }
+                else if (value.Contains('(', StringComparison.Ordinal) || value.Contains('\\', StringComparison.Ordinal))
                 {
                     indirect |= property;
                 }
@@ -259,7 +281,18 @@ public sealed partial class InteractivePage
         : d.NameEqualsIgnoreCase("direction") ? QueryReach.Direction
         : d.NameEqualsIgnoreCase("pointer-events") ? QueryReach.PointerEvents
         : d.NameEqualsIgnoreCase("cursor") ? QueryReach.Cursor
+        : IsMotion(d.Name) ? QueryReach.Motion
         : QueryReach.None;
+
+    private static bool IsMotion(ReadOnlySpan<char> name)
+    {
+        if (name.StartsWith("-webkit-", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[8..];
+        }
+
+        return name.StartsWith("animation", StringComparison.OrdinalIgnoreCase) || name.StartsWith("transition", StringComparison.OrdinalIgnoreCase);
+    }
 
     // What the subject of each selector of a list must have. Null (anyone) for a list this does not read for certain.
     private static Subject[]? SubjectsOf(ReadOnlySpan<char> list)
