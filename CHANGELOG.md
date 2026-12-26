@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A hit test (`ElementsFromPoint`) after a change that laid nothing out, such as equal text put back by `textContent`, no longer reads the whole page again.
 - A change to a page with no video, audio or scroll snapping costs nothing for them any more, and a video or audio element inside a `template` is no longer loaded when the page changes.
 - A click that a listener answers by changing the button (`popovertarget`, `command`, `disabled`) runs what the button says after the change.
 - A grid no longer scrolls to what one of its items clips or scrolls (a carousel placed straight in a grid made the page wide), nor a table to what its caption or a cell clips.
