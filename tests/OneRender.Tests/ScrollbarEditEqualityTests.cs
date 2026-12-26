@@ -130,10 +130,18 @@ public class ScrollbarEditEqualityTests
     public void TheOtherWaysToLoseAScrollbar(string body, string id, string style) =>
         Run(body, 1, (md, _) => (id == "html" ? md.DocumentElement : Find(md, id)).SetAttribute("style", style));
 
+    // The box around narrows the inline block, which gets a bar; when it widens again the content fits without one, though not beside it.
+    [Fact]
+    public void ABarGoesWhenTheBoxGetsRoomForItsContentWithoutIt() =>
+        Run("<style>html{overflow:hidden}body{overflow-x:hidden;width:60px}</style><div class=ib style='overflow-y:auto'><div class=mh>in line block text</div></div>"
+            + "<table><tr><td><div class=mh>in a cell of a table</div></td><td>b</td></tr></table>", 1,
+            (md, _) => md.DocumentElement.LastChild.SetAttribute("style", "overflow-x:visible"));
+
     public static TheoryData<int> Seeds() => EditSeeds.With(12);
 
     [Theory]
     [MemberData(nameof(Seeds))]
+    [InlineData(1119)]
     public void RandomChangesOfOverflowAndScrollbarsEqualAFreshPage(int seed)
     {
         var random = new Random(seed);

@@ -135,6 +135,9 @@ public sealed partial class BlockLayoutEngine
         public double Target;
         public double CrossStyle;
         public double MinC, MaxC;
+
+        // The part of PBMain that is a scrollbar's: the reference browser counts it in the content box the item shrinks by.
+        public double MainGutter;
         public double HypoCross;
         public double Cross;
         public double TrialH;
