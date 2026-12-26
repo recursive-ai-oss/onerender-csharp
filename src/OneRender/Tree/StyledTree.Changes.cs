@@ -1063,9 +1063,9 @@ public sealed partial class StyledTree
 
     // Marks the nodes whose style can come out otherwise when faces came or went, for a restyle after the style table has forgotten what it
     // computed: the root; styles with a unit measured from a font; controls, whose sizes are read from their font, and everything inside
-    // them; the other parts the engine adds; scrollbars made from rules of their own; and inline svg, whose drawing is written with lengths
-    // resolved. A style outside these is the same whatever the font measures, and what is laid out in the new faces is found by family.
-    internal void MarkFontDependent()
+    // them; the other parts the engine adds; scrollbars made from rules of their own; inline svg, whose drawing is written with lengths
+    // resolved; and what motion runs on, as keyframes are resolved against the font too. A style outside these is the same whatever the font measures, and what is laid out in the new faces is found by family.
+    internal void MarkFontDependent(Animation.AnimationController? motion)
     {
         _fontsMoved = true;
         if (_count == 0)
@@ -1087,6 +1087,7 @@ public sealed partial class StyledTree
             bool control = v.Control != Forms.ControlKind.None;
             if (n == 0 || inControl || v.ReadsFontMetrics
                 || (kind == StyledNodeKind.Element && (control || SourceIndexOf(n) < 0 || v.CustomScrollbar is not null || ReplacedOf(n) == ReplacedKind.Svg))
+                || motion?.Animates(this, n) == true
                 || (kind == StyledNodeKind.Text && IsPlaceholderNode(_parent[n], n, new StyleId(_style[_parent[n]]))))
             {
                 MarkStyleDirty(n);

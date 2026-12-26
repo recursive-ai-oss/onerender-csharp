@@ -83,6 +83,21 @@ public class FontUnitRestyleTests
         Assert.Equal(0, p.MutationRebuildCount);
     }
 
+    // An element whose own declarations read no font still has its keyframes looked at again.
+    [Fact]
+    public void KeyframesInFontUnitsFollowAFace()
+    {
+        MutableDocument md = MutableDocument.Parse(Head("html{font:16px x}@keyframes k{from{width:10ex}to{width:30ex}}#k{animation:k 100s linear -50s paused}")
+            + "<div id=k></div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        double without = p.GetBoundingClientRect(md.GetElementById("k")).Width;
+        MutableNode style = md.CreateElement("style");
+        style.AppendChild(md.CreateTextNode(Rule));
+        md.DocumentElement.FirstChild.AppendChild(style);
+        StructuralEditEqualityTests.AssertSameAsFresh(p, md, "animated", Options());
+        Assert.NotEqual(without, p.GetBoundingClientRect(md.GetElementById("k")).Width);
+    }
+
     // What the same change names and what the face moves are both taken.
     [Fact]
     public void ASheetWithAFaceAndRulesAppliesBoth()

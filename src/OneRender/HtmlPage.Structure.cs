@@ -729,7 +729,7 @@ public sealed partial class HtmlPage
         // Faces that came or went move what was measured from a font, which the cascade does not name (CSS Values 4 section 6.1.1).
         if (!everyNode && SheetsChangedFonts)
         {
-            st.MarkFontDependent();
+            st.MarkFontDependent(Motion);
         }
 
         if (!everyNode)

@@ -279,6 +279,9 @@ internal sealed partial class AnimationController : IStyleHolder
     // Set once any effect has followers through a custom property.
     private bool _customDriven;
 
+    // Whether effects run on the node or its filled ones still hold.
+    internal bool Animates(StyledTree tree, int node) => _effects.ContainsKey(KeyOf(tree, node));
+
     private static int KeyOf(StyledTree tree, int i)
     {
         byte kind = tree.KindOf(i);

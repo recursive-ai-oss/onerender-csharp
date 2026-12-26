@@ -117,7 +117,7 @@ public sealed partial class HtmlPage
         _front.CurrentStyles = styles;
         st.Styles.ForgetComputed();
         st.ListEveryChange();
-        st.MarkFontDependent();
+        st.MarkFontDependent(Motion);
         _updater.Restyle();
 
         SyncTopLayer(styles);
