@@ -1,4 +1,5 @@
 using OneRender.Interaction;
+using OneRender.Image;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Events;
 using RecursiveAI.OneHtml.Mutation;
@@ -69,6 +70,29 @@ public class ActivationFaultTests
         Assert.Equal(1, submits);
         Assert.Equal(0, clicks);
         Assert.False(p.IsModalElement(Ix.Id(p, "d")));
+    }
+
+    [Theory]
+    [InlineData("<button id=b>b</button>", "popovertarget", "d", true)]
+    [InlineData("<button id=b>b</button>", "commandfor command", "d toggle-popover", true)]
+    [InlineData("<input id=b type=text>", "type popovertarget", "button d", true)]
+    [InlineData("<button id=b popovertarget=d>b</button>", "disabled", "x", false)]
+    [InlineData("<button id=b popovertarget=d>b</button>", "popovertargetaction", "hide", false)]
+    public void AnInvokerIsReadAsAClickListenerLeftIt(string button, string names, string values, bool opens)
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html>" + button + "<div id=d popover>d</div>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        MutableNode b = md.Root.QuerySelector("#b")!;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "b")), "click", _ =>
+        {
+            string[] n = names.Split(' '), v = values.Split(' ');
+            for (int i = 0; i < n.Length; i++)
+            {
+                b.SetAttribute(n[i], v[i]);
+            }
+        });
+        p.Click(Ix.Id(p, "b"), 0);
+        Assert.Equal(opens, p.IsPopoverShowing(Ix.Id(p, "d")));
     }
 
     [Fact]
