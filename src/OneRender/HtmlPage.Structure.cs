@@ -44,6 +44,23 @@ public sealed partial class HtmlPage
         "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
     }, StringComparer.Ordinal);
 
+    // False for an attribute that names a resource, or says how to load it, on an element that has no such resource (HTML §4.8).
+    private static bool ReadsResource(string element, string name) => name switch
+    {
+        "src" => element is "img" or "input" or "iframe" or "embed" or "video" or "audio" or "source",
+        "srcset" or "sizes" => element is "img" or "source",
+        "loading" => element is "img",
+        "srcdoc" => element is "iframe",
+        "data" => element is "object",
+        "poster" => element is "video",
+        _ => true,
+    };
+
+    // A source of a picture says which image the img after it shows (HTML §4.8.1): those are the boxes it is read by. Null for any other element.
+    private static Node PictureOfSource(Node element) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName == "source" && element.Parent is { IsElement: true, LocalName: "picture" } picture
+            ? picture : default;
+
     // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
     // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), value for the elements that do not show it,
     // and the name of an input other than a radio button, which only form data reads.
@@ -51,6 +68,7 @@ public sealed partial class HtmlPage
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
             || !s_readAttributes.Contains(name)
+            || !ReadsResource(element.LocalName, name)
             || name == "popover"
             || (name == "open" && element.LocalName == "dialog")
             || (name == "value" && ValueIsNotShown(element))
@@ -82,15 +100,20 @@ public sealed partial class HtmlPage
     private static bool ImageAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
 
-    // A canvas takes its size from its attributes (HTML section 4.12.5), a control or a bar shows its value, and a media element has its
-    // controls or not: boxes of their own, built again alone.
+    // A canvas takes its size from its attributes (HTML section 4.12.5), a control or a bar shows its value, a media element has its
+    // controls or not, and an element that shows a resource shows another: boxes of their own, built again alone.
     private static bool MadeAloneFor(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && element.LocalName switch
         {
             "canvas" => name is "width" or "height",
-            "input" or "progress" or "meter" => name == "value",
-            "video" or "audio" => name == "controls",
+            "input" => name is "value" or "src",
+            "progress" or "meter" => name == "value",
+            "video" => name is "controls" or "src" or "poster",
+            "audio" => name is "controls" or "src",
+            "iframe" => name is "src" or "srcdoc",
+            "embed" => name == "src",
+            "object" => name == "data",
             _ => false,
         };
 
@@ -352,6 +375,19 @@ public sealed partial class HtmlPage
             {
                 st.MarkStyleDirty(shown.Index);
                 (fields ??= []).Add((select, shown.Index));
+            }
+
+            if (!el.IsNull && PictureOfSource(el) is { IsNull: false } picture)
+            {
+                for (Node child = picture.FirstChild; !child.IsNull; child = child.NextSibling)
+                {
+                    if (child.IsElement && child.LocalName == "img" && st.FindBySource(child.Index) is { IsNull: false } img)
+                    {
+                        (images ??= []).Add(img.Index);
+                    }
+                }
+
+                continue;
             }
 
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (apart.Count > 0 && (apart.Contains(el.Index) || InsideInserted(el, apart))))
