@@ -17,6 +17,8 @@ public class RegionPictureTests
     [InlineData("<div style='width:100px;height:40px;background:conic-gradient(red,blue)'></div>")]
     // Sampling between source pixels.
     [InlineData("<img src=a style='width:37.3px;height:23.7px;margin:3.3px'><img src=a style='width:141px;height:77px'>")]
+    // A vector picture whose edges lie half way between two device pixels.
+    [InlineData("<div style='width:30px;height:18px;margin:10px;transform:translate(.4px,.4px);background:url(v) 0 0/30px 18px no-repeat'></div>")]
     public void ARegionDrawsAsTheWholeDoes(string body)
     {
         byte[] pixels = new byte[19 * 13 * 4];

@@ -944,8 +944,10 @@ internal sealed partial class Rasterizer : IDisposable
             return r;
         }
 
-        float x0 = MathF.Round(m.M31 + (r.X * m.M11), MidpointRounding.AwayFromZero), x1 = MathF.Round(m.M31 + (r.Right * m.M11), MidpointRounding.AwayFromZero);
-        float y0 = MathF.Round(m.M32 + (r.Y * m.M22), MidpointRounding.AwayFromZero), y1 = MathF.Round(m.M32 + (r.Bottom * m.M22), MidpointRounding.AwayFromZero);
+        // Rounded in surface pixels: a half rounds away from zero, which is another way on the far side of a canvas's own origin.
+        Matrix3x2 s = ToSurface(m);
+        float x0 = MathF.Round(s.M31 + (r.X * m.M11), MidpointRounding.AwayFromZero) - _off.X, x1 = MathF.Round(s.M31 + (r.Right * m.M11), MidpointRounding.AwayFromZero) - _off.X;
+        float y0 = MathF.Round(s.M32 + (r.Y * m.M22), MidpointRounding.AwayFromZero) - _off.Y, y1 = MathF.Round(s.M32 + (r.Bottom * m.M22), MidpointRounding.AwayFromZero) - _off.Y;
         if (x1 <= x0 || y1 <= y0)
         {
             return r;
