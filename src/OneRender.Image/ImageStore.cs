@@ -12,7 +12,9 @@ namespace OneRender.Image;
 /// Nothing is fetched here: <c>resources</c> is the host's lookup.
 /// </summary>
 /// <remarks>
-/// Each address is looked up once; a failure is remembered too. Pixels are decoded when first asked for and kept while they fit
+/// Each address is looked up once; a failure is remembered too. A fragment on the address of an SVG image selects what the drawing shows
+/// (<c>:target</c>, a <c>view</c> element or <c>svgView()</c>); the addresses of one file that differ only in their fragments share its
+/// bytes. The host is asked for the address with its fragment and, having no such entry, for the address without it. Pixels are decoded when first asked for and kept while they fit
 /// <see cref="MaxDecodedBytes"/>; the least recently used are dropped first and decoded again when needed. Not thread-safe, except that
 /// several threads may resolve handles at once (<see cref="ResolveAll"/> among them), which decodes different pictures at the same time.
 /// </remarks>
@@ -29,6 +31,9 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
 
     // The pixels as stored in the file, for image-orientation: none. A map of its own: a joined key would copy the address, all of a data: one.
     private readonly Dictionary<string, int> _storedByAddress = new(StringComparer.Ordinal);
+    // SVG files asked for with a fragment, by address without it: one copy of the markup however many parts of it a page shows.
+    private readonly Dictionary<string, SvgFile> _files = new(StringComparer.Ordinal);
+
     private readonly List<RgbaImage?> _images = [];
     private readonly List<SvgImage?> _svg = [];
 
@@ -78,14 +83,20 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     /// the bytes behind an address have arrived or changed, then <c>ImageAvailable()</c> on the page.
     /// </summary>
     /// <param name="address">The address as written in the document, or its absolute form: every way of writing it that resolves to the
-    /// same address is dropped. Pixels registered with <see cref="Add"/> are dropped too. An address the store does not hold changes nothing.</param>
+    /// same address is dropped, with any fragment. Pixels registered with <see cref="Add"/> are dropped too. An address the store does not
+    /// hold changes nothing.</param>
     /// <remarks>Handles given out for the image are not used again and stop resolving, so a display list painted before draws nothing there
     /// until it is painted again.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
     public void Forget(string address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        string absolute = ResourceAddress.Resolve(_baseUrl, address);
+        string absolute = FileAddress(address);
+        lock (_gate)
+        {
+            _files.Remove(absolute);
+        }
+
         ForgetIn(_byAddress, address, absolute);
         ForgetIn(_storedByAddress, address, absolute);
         Report();
@@ -96,7 +107,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         List<string> keys = [];
         foreach (string written in map.Keys)
         {
-            if (written == address || ResourceAddress.Resolve(_baseUrl, written) == absolute)
+            if (written == address || FileAddress(written) == absolute)
             {
                 keys.Add(written);
             }
@@ -119,6 +130,9 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
             }
         }
     }
+
+    // The absolute address of the file, which one fragment or another does not change.
+    private string FileAddress(string address) => ResourceAddress.Resolve(_baseUrl, SvgFragment.TrySplit(address, out string bare, out _) ? bare : address);
 
     private void Release(int handle)
     {
@@ -458,8 +472,28 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         SvgImage? vector = null;
         Animation? animation = null;
         OneImage.Image? still = null;
-        byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
-        if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
+        SvgFile? file = null;
+        string? fileAddress = null;
+        byte[]? bytes = null;
+        if (SvgFragment.TrySplit(address, out string bare, out string fragment))
+        {
+            fileAddress = ResourceAddress.Resolve(_baseUrl, bare);
+            lock (_gate)
+            {
+                _files.TryGetValue(fileAddress, out file);
+            }
+
+            if (file is null)
+            {
+                bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? _resources(fileAddress) ?? ResourceAddress.DecodeDataUrl(bare);
+            }
+        }
+        else
+        {
+            bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
+        }
+
+        if (bytes is null && file is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
             return upright; // pixels the host registered itself have no orientation to ignore
         }
@@ -468,9 +502,17 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
         {
             // SVG as an image (CSS Images 3 §5): kept as markup and drawn at the size it is shown at, never as a stretched bitmap.
             string markup = System.Text.Encoding.UTF8.GetString(bytes);
-            if (SvgMarkup.Intrinsic(markup, out double iw, out double ih, out bool ratioOnly))
+            if (fileAddress is not null)
             {
-                vector = new SvgImage(markup, iw, ih) { RatioOnly = ratioOnly };
+                file = new SvgFile(markup);
+                lock (_gate)
+                {
+                    _files[fileAddress] = file;
+                }
+            }
+            else
+            {
+                vector = SvgImage.Of(markup);
             }
         }
         else if (bytes is not null)
@@ -496,6 +538,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
 
         lock (_gate)
         {
+            vector ??= file?.Show(fragment);
             index = _images.Count;
             _images.Add(null);
             _svg.Add(vector);
@@ -658,9 +701,44 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
     }
 }
 
+// An SVG file and the parts of it asked for so far.
+internal sealed class SvgFile(string markup)
+{
+    // Each part is read from the whole file and drawn from the whole file, so a file's parts may together be this many characters of it;
+    // a fragment past that is ignored.
+    internal const long MaxPartCharacters = 128L << 20;
+
+    private long _characters;
+
+    public SvgImage? Show(string fragment)
+    {
+        if (_characters + markup.Length > MaxPartCharacters)
+        {
+            return SvgImage.Of(markup);
+        }
+
+        _characters += markup.Length;
+        return SvgImage.Of(markup, fragment);
+    }
+}
+
 /// <summary>An SVG file used as an image: its markup and the intrinsic size in CSS px (0 or less for an axis it does not have).</summary>
-internal sealed record SvgImage(string Markup, double Width, double Height)
+internal sealed record SvgImage(string Document, double Width, double Height)
 {
     /// <summary>True when the size is only a stand-in for the ratio of a <c>viewBox</c> (the document has no <c>width</c> or <c>height</c>).</summary>
     public bool RatioOnly { get; init; }
+
+    /// <summary>The fragment that changes what the document shows, or null.</summary>
+    public string? Fragment { get; init; }
+
+    // Made when the picture is drawn and not kept: a page may show many parts of one large file.
+    public string Markup => Fragment is null ? Document : SvgFragment.Apply(Document, Fragment);
+
+    public static SvgImage? Of(string document, string? fragment = null)
+    {
+        string shown = fragment is null ? document : SvgFragment.Apply(document, fragment);
+        return SvgMarkup.Intrinsic(shown, out double width, out double height, out bool ratioOnly)
+            ? new SvgImage(document, width, height) { RatioOnly = ratioOnly, Fragment = ReferenceEquals(shown, document) ? null : fragment }
+            : null;
+    }
 }
