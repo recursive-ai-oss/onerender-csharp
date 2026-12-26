@@ -1202,7 +1202,8 @@ public sealed partial class BlockLayoutEngine
         double ph = FixedPadding(c.Index, in v);
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         // What a given width holds besides the content: padding and border in the border box, and the scrollbar either way.
-        double gutters = borderBox ? 0 : GutterWidth(c.Index, in v);
+        double bar = GutterWidth(c.Index, in v);
+        double gutters = borderBox ? 0 : bar;
         Length w = v.Width;
         if (v.ControlInnerPadding > 0 && w.IsPercentage)
         {
@@ -1213,7 +1214,7 @@ public sealed partial class BlockLayoutEngine
         switch (w.Kind)
         {
             case LengthKind.Px:
-                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters);
+                a = b = Math.Max(-bar, borderBox ? w.Value - ph : w.Value - gutters);
                 break;
             case LengthKind.MinContent:
                 b = a;
@@ -1238,7 +1239,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MaxWidth.IsPx)
         {
-            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value - gutters);
+            double mx = Math.Max(-bar, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value - gutters);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
@@ -1250,7 +1251,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MinWidth.IsPx)
         {
-            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
+            double mn = Math.Max(-bar, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
         }
