@@ -24,6 +24,12 @@ public class CommitInDispatchTests
         "#open{position:absolute;left:20px;top:20px;width:100px;height:30px}" +
         "</style></head><body><button id=open>Open</button><input id=pre type=text><input id=box type=checkbox></body></html>";
 
+    // A list written with a counter style of the page's own: a sheet that changes the style has to build the page again.
+    private const string Ticked =
+        "<style>@counter-style tick{system:cyclic;symbols:x}#ticks{list-style:tick;position:absolute;left:0;top:300px}</style><ul id=ticks><li></li></ul>";
+
+    private const string Retick = "@counter-style tick{system:cyclic;symbols:y}";
+
     public static TheoryData<string, string> Cases()
     {
         var data = new TheoryData<string, string>();
@@ -90,7 +96,7 @@ public class CommitInDispatchTests
     public void TheDispatchSurvivesACommitInsideAListener(string mode, string rebuild)
     {
         bool css = rebuild != "style";
-        MutableDocument doc = MutableDocument.Parse(css ? Html.Replace("</style>", DialogCss + "</style>") : Html);
+        MutableDocument doc = MutableDocument.Parse((css ? Html.Replace("</style>", DialogCss + "</style>") : Html).Replace("</body>", Ticked + "</body>"));
         InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 500, ViewportHeight = 400 });
         MutableNode open = Find(doc.Root, "open");
         MutableNode body = Tag(doc.Root, "body");
@@ -113,9 +119,9 @@ public class CommitInDispatchTests
             Seen("button", e);
             if (rebuild == "style")
             {
-                // A counter style rule builds the page again; plain rules are taken in place.
+                // A counter style in use that changes builds the page again; plain rules are taken in place.
                 MutableNode st = doc.CreateElement("style");
-                st.AppendChild(doc.CreateTextNode(DialogCss + "@counter-style tick{system:cyclic;symbols:x}"));
+                st.AppendChild(doc.CreateTextNode(DialogCss + Retick));
                 Tag(doc.Root, "head").AppendChild(st);
             }
             else if (rebuild == "type")

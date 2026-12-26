@@ -9,6 +9,71 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
 - The packaged fonts are held in memory once for both page text and SVG text, not once for each: with SVG text in use a process holds about 16 MB less with the default fonts, and about 63 MB less with the CJK and emoji packages.
 - A strip of a text page drawn again allocates about a third of what it did.
+- A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
+- A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
+- A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
+- A hit test (`ElementsFromPoint`) after a change that laid nothing out, such as equal text put back by `textContent`, no longer reads the whole page again.
+- A change to a page with no video, audio or scroll snapping costs nothing for them any more, and a video or audio element inside a `template` is no longer loaded when the page changes.
+- A click that a listener answers by changing the button (`popovertarget`, `command`, `disabled`) runs what the button says after the change.
+- A grid no longer scrolls to what one of its items clips or scrolls (a carousel placed straight in a grid made the page wide), nor a table to what its caption or a cell clips.
+- A picture that arrives on a page with frames no longer paints the whole page again: only what shows it is painted.
+- A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
+- A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.
+- Inserting, moving or removing an element that makes no box (a script, a style sheet, anything with `display: none`) no longer lays the page out.
+- Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
+- A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
+- A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
+- A change to a page is laid out from the box that changed upward, as far as it reaches, and the rest of the page keeps its layout. Before, many such changes laid out the whole page. A page that changes keeps a little more memory for it.
+- Computing the style of an element costs about a third less.
+- Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page, and `offsetParent`, `offsetLeft` and `offsetTop` walk the ancestors once, not once for each of them.
+- A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
+- A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
+- A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
+- Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
+- Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
+- The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
+- A style sheet that changes only custom properties on an element no longer computes that element again.
+- A positioned box that no longer reaches out of the box it stands in (its containing block moved inside) no longer leaves the boxes around it scrolling to where it was.
+- A scrolling box whose content is as wide as it is and a little more (an offset or a transform) gets both classic scrollbars where the one at the bottom hides some of it, not only one, and the same after an edit as on a fresh page.
+- A scroll container beside a float keeps room for its classic scrollbar: its content was laid out as wide as the room there, under the bar.
+- On a page with query containers, `InteractivePage.FlushStyles` and `FlushStylesFor` no longer lay the page out after a change that moves no box, such as a new `data-*` attribute, a colour, or an added `script` element.
+- A layout of the page takes a part with floats from the one before it when the floats end inside the part (a `flow-root`, a box that clips or scrolls, a table cell, a flex or grid item).
+- Adding a large subtree looks at each of its elements once for animations and transitions, not once for every level above it.
+- A layout of the page takes whole tables, and the content of table cells, from the one before it where nothing in them changed.
+- Adding elements to a page costs a few percent less: an element with no transition or animation, and no control, link or other special case, no longer pays for copies of its computed style.
+- A layout of the page takes a part from the one before it also when an absolutely positioned box placed from further out reaches beyond the boxes it stands in.
+- A scrolling box taken from the layout before no longer scrolls further, or less far, than one laid out: a flex or grid scroller with padding, or a dialog, could differ after a change elsewhere.
+- A restyle of the whole page no longer gives the alt text of a broken image the style of the image, which built the image again each time.
+- A resized `canvas`, and a new `value` attribute on an `input`, `progress` or `meter`, build that element again, not the page. Removing content that holds a range input no longer builds the page either.
+- After an edit, a rule that starts or stops to apply to the placeholder, a slider part, a progress or meter part, a file button, a colour swatch or the content of a `details` element shows, although nothing else about the element changed.
+- A style sheet that is added, removed or replaced computes only the styles the cascade says may differ, not every element of the page. A page whose script replaces sheets often updates much faster.
+- A layout of the page takes more from the one before it: parts that hold an absolutely positioned box placed by something further out, absolutely positioned boxes themselves, and flex and grid items with `float` are no longer laid out again when nothing in them changed.
+- A style sheet that arrives with `@counter-style` rules builds the page again only when something on it is already written with one of them.
+- A style sheet that starts the page counting (counter properties, `counter()`, or list items) no longer builds the page again: the counts are worked out where the boxes stand.
+- An animation nobody can see no longer moves `InteractivePage.VisualVersion` or leaves damage, so it asks for no repaint. That includes shadows, outlines and filters outside the viewport.
+- `InteractivePage.Repaint` with nothing changed since the last one leaves the list as it is, on every page, and allocates nothing.
+- Damage now covers what a change shows through filters and backdrop filters: a canvas, video or animated picture that changed behind a frosted bar or under a blur no longer leaves old pixels beside it, and neither does any other change there.
+- Rows added, removed or moved are followed in place on pages with frames and with boxes painted from their parts (a select, a range, an ellipsis) too. A background that appears after such a change is no longer drawn at another place in the paint order.
+- A box that changes and has a transform, an opacity group, a clip or a scroll area of its own (a fade, a sliding panel) is painted again where it stands, not the whole page, and so is an inline block or positioned box whose shadow or background comes or goes.
+- A new frame of an animated picture is written into the retained list instead of painting the whole page again, on pages with frames too.
+- A small change no longer paints the whole page again because the page somewhere has an ellipsis (`text-overflow`), a select or range control, a fieldset, a sticky box, columns, a table with collapsed borders or column or row group backgrounds, or gap rules: the display list is patched, and only a change inside such a box (for a sticky box also any change of layout) paints in full.
+- A change to a page costs less where elements declare no transition or animation: their values are no longer read as text to see whether one starts.
+- Taking over style sheets that arrive, and settling container queries, cost much less on pages with large sheets: a sheet is read once for every word the engine looks for, not once for each.
+- A page whose style sheets say `string-set: none` and use counters is no longer built again as a whole at script changes.
+- A video or audio element whose size or controls change is built again alone, not the page.
+- `InteractivePage.PageRebuildCount` and `LastPageRebuildReason` report every whole-page rebuild.
+- Adding, moving or replacing rows, cells, captions and columns directly in a `table`, a row or a `colgroup`, in the document or in a shadow tree, no longer builds the whole page again: only that table is generated and laid out again.
+- A color change on a cell, row, column or row group of a table with collapsed borders lays the table out again, so borders that take their color from it no longer keep the old one.
+- With `:has()` in a style sheet, a hover or checkbox change no longer asks the `::before`, `::after` and `::marker` rules of every element again, unless such a rule itself selects through `:has()`.
+- A style change no longer compares every property of an element with `transition: all` when nothing but a running transition differs, and elements whose styles stayed the same cost no allocation.
+- Reading a size or position after a change costs much less on large pages: the element and its ancestors are read, not the whole tree. The hit tester walks the tree and builds its index when a hit test asks.
+- A change inside an element with a `::first-letter` or `::first-line` rule that scrolls, hides its overflow or holds a form control builds that element again, not the page.
+- A style sheet that adds, changes or removes an `@property` rule no longer builds the page again, and a page with `@property` rules is styled once, not twice, when it loads.
+- A container query with `::before`, `::after` or `::marker` rules no longer builds the page again each time a container changes size.
+- A script change after elements had been built again alone could leave a box at its old size, or make painting throw.
+- A change that adds many boxes, or that gives a box its scroll bar, no longer lays out the whole page again: the clean parts are still taken from the layout before.
+- With OneHtml 1.15, a `var()` value that is invalid once substituted still takes its unset value, but no longer raises an `InvalidValue` diagnostic.
+- A change that moves only custom properties, such as a theme variable set on the root, no longer computes or lays out again the elements that differ in nothing else.
 - The first picture of a page that has an inline SVG, or draws an SVG picture, costs less: the fonts are read for an SVG document only when it has text, which matters most with the opt-in font packages.
 - Shaping text for the first time allocates less.
 - Showing and hiding an element through a control costs less on large pages: no copy of the whole document's styles is made for it, and the hit-test index is built when a pointer first needs it. A checkbox that shows a menu no longer has the `::before` and `::after` rules of the whole page asked again.
@@ -32,6 +97,59 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Content added after a block whose margin reached through the end of the box around it keeps that margin inside, as a fresh page does: the page could stay taller or shorter by that margin.
+- A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
+- `flow-tolerance` takes effect; only its other name, `fit-tolerance`, did before.
+- A positioned, transformed or translucent box in a scroll container no longer paints over the container's scroll bars.
+- A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
+- A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
+- A click listener that sets `novalidate` or `formnovalidate` turns validation off for the submission that follows.
+- In an editable element inside a shadow tree, the caret and the selection now work by mouse, keyboard and script, and copy and paint follow them. `ExtendSelection` to a node of another tree puts the caret there.
+- A frame (`iframe`, `object`, `embed`) removed from the page is let go by the next flush or layout: the painter and the pointer and keyboard focus no longer hold its document, a `LivePage` no longer keeps removed frames, and the media players of a removed frame the engine made itself are disposed, as are those of every such frame when the page is disposed.
+- Text under an element with a running or finished animation no longer takes the look of another element after a restyle, and a new style sheet no longer lays such text out again for nothing.
+- Text under an animated custom property shows the animated value.
+- A box in a vertical writing mode takes its new height when a scroll bar of the viewport comes or goes after an edit. Container units that resolve against such a box, in `::before` for one, followed the old height.
+- Container queries and container units are evaluated again while an animation or a transition changes the size of a query container.
+- PDF: images with transparency, image backgrounds, image borders and gradients with translucent stops keep the CSS mask they are under.
+- `HtmlPdf.ToPdf` no longer throws for an element with `filter: url(#...)`, and the picture it writes reaches as far as the filter draws.
+- HTML inside an inline SVG's `foreignObject` could be painted twice, the copy sometimes beside the text, or disappear, after something else on the page changed.
+- `opacity`, `filter`, `mask` and `clip-path` of an outermost inline `<svg>` are applied once, and a masked `<svg>` is masked in PDF too.
+- An element that moves under one whose class change shows it as its children (`display: contents`), and whose own display changes with it, was built twice. A later move of it left its old content behind, drawn twice.
+- An absolutely positioned or fixed box inside columns, placed against something outside them, adds to the scrollable area where the columns put it. It could give the page a scroll bar that leads to nothing.
+- A transform on an outermost inline `<svg>` (style attribute or `transform` attribute) is applied once, not once to the box and again to the drawing.
+- `vector-effect: non-scaling-stroke` now keeps the stroke width inside nested `<svg>` viewports and in `use` instances, with gradient strokes, clips and masks in place, and follows CSS `zoom`.
+- `<use>` now draws an element of an external SVG file named with `xlink:href`, and a file that arrives after the page was built shows up at `ImageAvailable()`.
+- A scrolled element keeps its scroll position when the page is built again around it, when nodes come and go before it, and while it or an ancestor has `display: none`; before, the position could be lost or go to another element. An element that is moved or removed starts at 0 again, and so does the document of a moved `iframe`, as in browsers.
+- A grid or flex container taken from the layout before keeps its gap decorations and its used track sizes.
+- Columns inside a table cell of a collapsed column no longer cut up the content laid out after it.
+- An `input type=image` shows its image, and without one its alt text as wide as the text, not a box of no width.
+- Presses and clicks on the controls of audio and video no longer reach the page.
+- A frame inserted into a page that had none takes pointer input before the page is painted again.
+- A drag or a click in a gap between paragraphs next to a float no longer lands in the float.
+- A click on the text of a label no longer replaces the activation behaviour a host registered on the text field or button it labels.
+- A button with `command` or `commandfor` and no `type` is no submit button: in a form it neither submits nor is pressed by Enter.
+- Enter clicks a link or button, Space a button or checkbox, and Enter in a form presses its button, whatever keys are held; the click carries them.
+- An `@font-face` rule named like a packaged font ("Liberation Sans") no longer takes over text that asks for another name the packaged font stands in for, such as Arial or `sans-serif`, in the page or in SVG.
+- After a transition or animation ended, a later element could get an anonymous box styled like the animated one had been (another font size, say), so an updated page differed from a fresh one, for example by text a pixel off.
+- Text in an SVG file used as an image (`<img>`, `background-image`) that asks for Arial, Helvetica, Times New Roman, Courier New, Calibri, Cambria or another name the default fonts stand in for is drawn in that font, not in a serif one.
+- The button of a file input, the swatch of a colour input and the segments of date and time inputs follow a new style of the input; they kept the font and colour they were built with.
+- A running CSS animation takes the new frames when its `@keyframes` rule is redefined in a shadow tree.
+- Text is no longer extremely slow to lay out while a web font it names is still loading.
+- A `position: fixed` box inside a stacking context that is clipped (a scrolling fixed panel, say) no longer covers boxes of that context with a higher z-index, or later at the same one, in painting and in hit tests.
+- Inline SVG shapes are no longer black when their `style` attribute sets a colour with `color()`, `light-dark()`, `oklch()`, `lab()`, a `var()` or another form the SVG renderer does not read, nor when such a colour is the fallback after a paint `url()`.
+- Content in a vertical writing mode was turned a second time when a layout reused it: after an edit, and on any page with a viewport scroll bar. Boxes, painting and the values `getComputedStyle` and size reads report came out with their axes swapped.
+- Text in SVG, inline or as a picture, is drawn with the host's installed fonts for emoji and for other characters the packaged fonts lack, as HTML text is; nothing new has to be set. Inline SVG text also uses the opt-in font packages.
+- Bold and italic text in a fallback font of the host's (Chinese, Japanese and Korean above all) is drawn bold and italic, not regular. `ISystemFontProvider` has a `FindFallback` overload that receives the weight and style; existing providers keep working.
+- COLR version 1 colour glyphs: the composite modes `src-in`, `src-out`, `src-atop`, `dest-in`, `dest-out`, `dest-atop` and `xor` are drawn as specified, not as `src-over`, which put a grey square behind some emoji.
+- The non-breaking hyphen (U+2011) in a font that lacks it is drawn as that font's hyphen, not as a wide gap. No line breaks at it, and copied and extracted text keep U+2011.
+- A no-break space or figure space in a font that lacks it keeps the text in that font and is as wide as in Chrome (the space, and the digit zero), not as in a fallback font.
+- Removing text with a `::first-line` style and then adding content to a page no longer lays the new content out with the old first-line styles, which could also throw `ArgumentOutOfRangeException` from layout.
+- Descendants of an animated or transitioning element keep inheriting its values when they are styled again. A descendant that starts an animation of its own, on hover for instance, no longer goes back to the plain value (a button under a panel that an animation had made visible stopped being painted and clickable), one with a `transition` inherits an ancestor's animation, `inherit` follows properties such as an animated `opacity`, a cancelled animation leaves no value behind, and unregistered custom properties that an animation drives read as inherited.
+- An element shown or hidden by an ancestor's class and moved before the same flush gets or loses its boxes; it kept the old ones, so a shown element stayed invisible.
+- A flush that moves an element above its own ancestor no longer throws.
+- `keyCode` follows the keyboard layout for letters, digits and unshifted punctuation (the key labelled Z on a German keyboard gives 90), reports 229 during composition, and gives the number pad and F13 to F24 their own values.
+- Dialogs, popovers and full screen elements set on a mutable document between two flushes are stacked in the order they were set.
+- With classic scrollbars, a flex or grid item with a given width is no longer widened by its scrollbar, a grid item keeps its bar after it is measured, and more edited pages lay out like fresh ones.
 - A drop-down `select` that showed nothing now shows the option chosen afterwards. When options are added or removed it selects one again as a browser does, and its label follows a removed option.
 - `SetOptionSelected` with false on the option a drop-down shows selects the first enabled option.
 - A `position: fixed` box inside another fixed box is no longer drawn further down by the page's scroll, and the same holds for sticky boxes and fixed backgrounds inside a fixed box.
@@ -75,11 +193,38 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
+- `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
+- `InteractivePage.RestartCaretBlink()` shows the caret of the focused text field or editing host and starts its blink again, with no event, layout or change of selection.
+- `ImageMemory.Trim()` lets go of everything the image package keeps for the whole process (effect working arrays, glyph outlines, shared font providers and parsed fonts, hyphenation patterns), from any thread, also while others draw; `ImageMemory.EffectArrayLimit` and `GlyphOutlineLimit` keep less. See `docs/memory.md`.
+- `InteractivePage.ReleaseDefaultPrevented` says whether a listener canceled the `pointerup` or `mouseup` of the last pointer input.
+- `LoadFontFaces` and `CheckFontFaces` take a weight, style and stretch and pick the faces text of them would use, and `LoadFontFace(index)` loads one `@font-face` face by itself.
+- `InteractivePage.LastAdvanceMovedBoxes` tells a frame that only repainted from one that may have moved or resized a box.
+- `InteractivePage.NextAnimationFrameTime` says when the next frame is needed because of animations: now, at a later time, or not until the page changes. An animation nobody can see (hidden, fully transparent, without a box, on an empty box, outside the viewport or a clipping box) no longer needs every frame.
+- `InteractivePage.TrackLayoutChanges()`: a host can ask which elements moved, changed size, or gained or lost a box, and which elements and text nodes may have come into sight, since it last asked. See `docs/layout-changes.md`.
+- Text waiting for a web font in its block period can be held back: with `HtmlPageOptions.FontBlocking` (or `IFontResourceResolver.IsBlocking`), a shown page lays it out in the fallback and does not paint its glyphs, and `InteractivePage.FontBlockEnded` paints it when the period is over, without layout (CSS Fonts 4 section 4.9). Hosts that set nothing paint the fallback at once, as before.
+- `InteractivePage.VisualVersion`, a number that changes with every change of what a repaint would paint, so that a host can tell whether to repaint without painting.
+- `InteractivePage.FlushStylesFor(element)` brings styles up to date for a read of one element, such as `getComputedStyle`, and lays out only when a query container above that element can change the answer.
+- `KeyInput.ShortcutLetter`: the Latin letter a layout gives a key, so that editing shortcuts and `keyCode` work on Russian, Greek and other layouts without sending a second key event.
 - `ImageStore.ResolveAll` decodes a set of pictures, several at once, with a limit on the degree of parallelism.
 - `IImageSource.AllowsEmbeddedResource` and `IResourceResolver.AllowsEmbeddedResource`: a host can refuse the address an `iframe`, `object` or `embed` names, and then nothing looks it up. A refused `object` shows its fallback content. A class that wraps an image source or resolver has to forward the member.
 - A font file that is not there yet: `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`) keeps the face loading and text in the next family, and `InteractivePage.FontArrived` asks again and lays out only the text set in the families that waited.
 
-## [1.13.0] - 2026-12-24
+## [1.13.1] - 2026-12-25
+
+### Fixed
+
+- Printed pages lacked `position: fixed` headers and footers after a few hundred or thousand pages of a long document (a header of 600 elements stopped at page 112): the limit on their copies now grows with the pages that have content of their own, up to 2,000,000 layout fragments (`docs/untrusted-input.md`). Pages that only a tall empty box makes add nothing to the limit, and each copy counts five fragments more than it has, so a document of that kind can show fixed boxes on fewer pages than in 1.13.0.
+  - Documents whose headers were cut off in 1.13.0 now need more memory: the largest we measured took about 1.1 GB, where 1.13.0 took 0.35 GB and left the headers out. Documents whose headers were complete need the same as before.
+  - If the copies bring a document above 1,048,576 drawn items, `HtmlPdf` throws `PdfRenderException`. 1.13.0 wrote the PDF without the later headers; 1.12.1 threw `DisplayListLimitException`. A tagged PDF of 1,000 pages with a header of 600 elements is above it; the same PDF with `Tagged = false` is written in full.
+- A `position: fixed` image, inline SVG, canvas, video, iframe, embed or object was not on every printed page; it is now repeated like other fixed boxes.
+- Long documents lost patterns after a few hundred pages: a tiled background image was no longer drawn in PDF, and tiled gradients turned into their average colour. The limits on tiles now grow with the pages that have content (images) and reach what a display list holds (gradients).
+
+### Known issues
+
+- `HtmlPdf.ToPdf` throws `ArgumentOutOfRangeException` when an element has an SVG filter, `filter: url(#id)`; 1.12.1 does too. Until the next version, leave the filter out in print, for example `@media print { .card { filter: none } }`. The filter functions, such as `blur()` and `drop-shadow()`, do not throw.
+
+## [1.13.0] - 2026-12-25
 
 ### Added
 
@@ -125,7 +270,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `offsetWidth` and `offsetHeight` of an inline box over several lines cover all its lines, and `scrollWidth` and `scrollHeight` of an inline box are 0.
 - A `select multiple` or listbox always has its vertical scroll bar, as in browsers, so it is as wide as theirs.
 - An `inline-block` holding a flex or grid container takes that container's baseline, not the last line inside it, and a `row-reverse` flex container takes its baseline from the same item as browsers.
-- In a page without a doctype, the default margins of paragraphs, headings and lists at the start and end of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low.
+- In a page without a doctype, the default margins of paragraphs, headings and lists at the start of the body and of table cells are left out, as browsers do; such pages sat 8 px or more too low. At the end of a table cell, and of a body with a border or padding, only paragraphs and preformatted blocks lose their bottom margin; headings and lists keep theirs.
 - A list item with a `::marker` rule keeps its number when the page is changed; it could show 1.
 - The caret of an empty field is drawn over its placeholder, not under it.
 - In text fields and editing hosts, Ctrl+arrow and Ctrl+Delete stop where Chrome does around punctuation, underscores and line breaks, and a double click past the end of a line takes its line break.
@@ -168,7 +313,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - A change of custom properties on a page with transitions or animations no longer styles the boxes of the whole page again and lays them out: only elements that animate, or transition a custom property, are followed.
-- Uses OnePdf 1.28.3. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
+- Uses OnePdf 1.29.0. Arabic, Indic and Thai text in PDF/UA-1 output passes veraPDF's rule 7.21.7, and OnePdf's text extraction no longer puts spaces inside Arabic and pointed Hebrew words.
 - Container query sizes are taken without building the page again where possible, so a large page with query containers loads faster.
 - Uses OneHtml 1.14.1, which reads `page-break-*`, `match-parent` on `text-align` and several old `-webkit-` value forms as browsers do.
 - Uses OneFont 1.10.1: small hostile fonts no longer take minutes or gigabytes, and keycap sequences with a variation selector form their glyph.

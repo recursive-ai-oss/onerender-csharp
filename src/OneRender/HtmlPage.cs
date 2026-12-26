@@ -47,6 +47,18 @@ public sealed class HtmlPageOptions
     public Func<string, bool>? FontPending { get; init; }
 
     /// <summary>
+    /// Asked about a file <see cref="FontPending"/> said is not there yet, with its address and the <c>font-display</c> of its rule: true
+    /// while the block period of its font download timer lasts (CSS Fonts 4 section 4.9). Text that would come from it is then laid out in
+    /// the fallback and not painted: glyphs, their shadows and emphasis marks; decorations, backgrounds and borders are. The engine has no
+    /// clock, so the host measures the period from when it began the download (3 seconds is recommended for <c>block</c> and <c>auto</c>,
+    /// 100 ms or less for <c>fallback</c> and <c>optional</c>; <c>swap</c> has none and is not asked) and calls
+    /// <see cref="Interaction.InteractivePage.FontBlockEnded"/> when an answer turns false. Only an
+    /// <see cref="Interaction.InteractivePage"/> asks; documents are rendered with all their text. Null (the default) paints the fallback
+    /// at once.
+    /// </summary>
+    public Func<string, FontDisplay, bool>? FontBlocking { get; init; }
+
+    /// <summary>
     /// Returns the <c>charset</c> of the transport's <c>Content-Type</c> for a sheet returned by <see cref="StylesheetBytes"/>, or null when there is none.
     /// Per CSS Syntax 3 §3.2 that label decides how the bytes are decoded ahead of an <c>@charset</c> rule and a byte order mark;
     /// without it the sheet's own <c>@charset</c>, then UTF-8, decide. Null (the default) gives no sheet a label.
@@ -218,6 +230,7 @@ public sealed class HtmlPageOptions
         BaseUrl = baseUrl,
         StylesheetBytes = StylesheetBytes,
         FontPending = FontPending,
+        FontBlocking = FontBlocking,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = replaced,
         Images = images,
@@ -257,6 +270,7 @@ public sealed class HtmlPageOptions
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
         FontPending = FontPending,
+        FontBlocking = FontBlocking,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -290,6 +304,7 @@ public sealed class HtmlPageOptions
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
         FontPending = FontPending,
+        FontBlocking = FontBlocking,
         StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
@@ -577,7 +592,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         options = WithDocumentBase(document, options);
         var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
-        StyleSourceOptions MakeOptions(string? registered)
+        StyleSourceOptions MakeOptions()
         {
             var sheets = new List<Stylesheet>(2);
             if (options.UserAgentStyles)
@@ -604,11 +619,6 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 sheets.Add(Stylesheet.Parse(QuirksSupplement, null, null, cancellationToken));
             }
 
-            if (registered is not null)
-            {
-                sheets.Add(Stylesheet.Parse(registered, null, null, cancellationToken));
-            }
-
             if (MetaColorScheme(document) is { } scheme)
             {
                 // HTML Standard section 4.2.5 (meta name=color-scheme): the document's supported color schemes, applied to the root below author rules.
@@ -630,16 +640,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             return styleSources is null ? made : styleSources(made);
         }
 
-        DocumentStyles styles = DocumentStyles.Create(document, context, MakeOptions(null), cancellationToken);
-
-        // @property registrations are not part of the cascade, so their initial values are fed back as a user-origin sheet. Only a
-        // document that registers something pays for the second pass.
-        if (PropertyRegistrations.InitialValueSheet(styles, cancellationToken) is { } registered)
-        {
-            styles = DocumentStyles.Create(document, context, MakeOptions(registered), cancellationToken);
-        }
-
-        return styles;
+        return DocumentStyles.Create(document, context, MakeOptions(), cancellationToken);
     }
 
     // The value of the first <meta name="color-scheme"> in the head when it is a list of the keywords normal, light, dark and only; null otherwise.
@@ -700,9 +701,10 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         FontCatalog catalog = options.Fonts.Catalog;
         IFontResourceResolver? savedResolver = catalog.Resolver;
         catalog.ClearFontFaces();
+        catalog.StartDocument(incremental);
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, options.BaseUrl, options.FontPending);
+            catalog.ScopeResolver(new PageFontResolver(bytes, options.BaseUrl, options.FontPending, options.FontBlocking));
         }
 
         try
@@ -719,7 +721,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
         finally
         {
-            catalog.Resolver = savedResolver;
+            catalog.ScopeResolver(savedResolver);
         }
     }
 
@@ -819,10 +821,11 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
+        // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay, also
+        // those of frames that have no box for now.
+        styled.Frames ??= incremental ? previous?.Frames : null;
         if (styled.HasEmbedded)
         {
-            // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay.
-            styled.Frames ??= incremental ? previous?.Frames : null;
             styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth) { Interactive = incremental };
         }
 
@@ -1161,8 +1164,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
     }
 
-    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending) : IFontResourceResolver
+    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase, Func<string, bool>? pending, Func<string, FontDisplay, bool>? blocking) : IFontResourceResolver
     {
+        public bool CanBlock => blocking is not null;
+
+        public bool IsBlocking(string url, string? baseUrl, FontDisplay display) => blocking?.Invoke(ResourceAddress.Resolve(baseUrl ?? documentBase, url), display) == true;
+
         public byte[]? LoadFont(string url, string? baseUrl) => bytes(ResourceAddress.Resolve(baseUrl ?? documentBase, url));
 
         public bool IsPending(string url, string? baseUrl) => pending?.Invoke(ResourceAddress.Resolve(baseUrl ?? documentBase, url)) == true;

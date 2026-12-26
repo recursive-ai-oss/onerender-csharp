@@ -16,10 +16,32 @@ public partial struct ComputedValues
             return false;
         }
 
+        // Collapsed borders take their colors from the cells, rows, columns and table when the table is laid out (CSS 2 section 17.6.2),
+        // so a color that changes on a part of such a table lays it out again.
+        if (b.BorderCollapse == BorderCollapseKind.Collapse && b.Display.Inside is InnerDisplay.Table or (>= InnerDisplay.TableRowGroup and <= InnerDisplay.TableColumn)
+            && (!a.Color.Equals(b.Color) || !a.BorderTopColor.Equals(b.BorderTopColor) || !a.BorderRightColor.Equals(b.BorderRightColor)
+                || !a.BorderBottomColor.Equals(b.BorderBottomColor) || !a.BorderLeftColor.Equals(b.BorderLeftColor)))
+        {
+            return false;
+        }
+
         ComputedValues t = a;
         // The size of the container around the box is kept for the styles computed below it; what its own cq lengths come to is in their values.
         t.ContainerW = b.ContainerW;
         t.ContainerH = b.ContainerH;
+        t.OwnContainerW = b.OwnContainerW;
+        t.OwnContainerH = b.OwnContainerH;
+        // What a later change will move over time, or how input and scrolling treat the box: none of it places anything.
+        t.TransitionProperty = b.TransitionProperty;
+        t.TransitionDuration = b.TransitionDuration;
+        t.TransitionTimingFunction = b.TransitionTimingFunction;
+        t.TransitionDelay = b.TransitionDelay;
+        t.TransitionBehavior = b.TransitionBehavior;
+        t.PointerEvents = b.PointerEvents;
+        t.TouchAction = b.TouchAction;
+        t.ScrollBehavior = b.ScrollBehavior;
+        t.OverflowAnchor = b.OverflowAnchor;
+        t.Ext.UserSelect = b.Ext.UserSelect;
         t.Color = b.Color;
         t.BackgroundColor = b.BackgroundColor;
         t.BorderTopColor = b.BorderTopColor;

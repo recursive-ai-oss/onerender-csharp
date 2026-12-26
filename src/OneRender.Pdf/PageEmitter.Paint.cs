@@ -291,13 +291,10 @@ internal sealed partial class PageEmitter
             return;
         }
 
-        if (Translucent(stops))
-        {
-            PdfGradient? alpha = Build(stops, true, st => PdfGradient.Axial(x0 + (dx * lo), y0 + (dy * lo), x0 + (dx * hi), y0 + (dy * hi), st.ToArray()));
-            SetAlphaMask(alpha, in area);
-        }
-
-        _b.PaintGradient(colors);
+        PdfGradient? alpha = Translucent(stops)
+            ? Build(stops, true, st => PdfGradient.Axial(x0 + (dx * lo), y0 + (dy * lo), x0 + (dx * hi), y0 + (dy * hi), st.ToArray()))
+            : null;
+        PaintShading(colors, alpha, in area);
     }
 
     private void PaintRadial(GradientView g, List<Stop> stops, in RectF area)
@@ -341,27 +338,37 @@ internal sealed partial class PageEmitter
         _b.Save();
         _b.Translate(cx, cy);
         _b.Scale(1, ry / rx);
-        if (Translucent(stops))
-        {
-            SetAlphaMask(Build(stops, true, Make), new RectF((float)(area.X - cx), (float)((area.Y - cy) * rx / ry), area.Width, (float)(area.Height * rx / ry)));
-        }
-
-        _b.PaintGradient(colors);
+        var scaled = new RectF((float)(area.X - cx), (float)((area.Y - cy) * rx / ry), area.Width, (float)(area.Height * rx / ry));
+        PaintShading(colors, Translucent(stops) ? Build(stops, true, Make) : null, in scaled);
         _b.Restore();
     }
 
-    private void SetAlphaMask(PdfGradient? alpha, in RectF area)
+    // A shading and, where its stops are not opaque, the grey shading of their alpha as a soft mask.
+    private void PaintShading(PdfGradient colors, PdfGradient? alpha, in RectF area)
     {
         if (alpha is null)
         {
+            _b.PaintGradient(colors);
             return;
         }
 
-        PdfFormContentBuilder fb = _s.Writer.BeginForm(new PdfRectangle(area.X - 2, area.Y - 2, area.Right + 2, area.Bottom + 2));
+        var bounds = new PdfRectangle(area.X - 2, area.Y - 2, area.Right + 2, area.Bottom + 2);
+        PdfFormContentBuilder fb = _s.Writer.BeginForm(bounds);
         fb.SetTransparencyGroup(true);
         fb.PaintGradient(alpha);
         PdfFormXObject mask = fb.Commit();
-        _b.SetSoftMask(mask, PdfSoftMaskKind.Luminosity);
+        if (!UnderSoftMask())
+        {
+            _b.SetSoftMask(mask, PdfSoftMaskKind.Luminosity);
+            _b.PaintGradient(colors);
+            return;
+        }
+
+        PdfFormContentBuilder group = _s.Writer.BeginForm(bounds);
+        group.SetTransparencyGroup(true);
+        group.SetSoftMask(mask, PdfSoftMaskKind.Luminosity);
+        group.PaintGradient(colors);
+        _b.DrawForm(group.Commit());
     }
 
     private void PaintConic(GradientView g, List<Stop> stops, in RectF area)

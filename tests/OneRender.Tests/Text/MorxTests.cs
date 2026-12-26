@@ -5,8 +5,8 @@ using OneRender.Text;
 
 namespace OneRender.Tests.Text;
 
-// AAT morx (Apple Color Emoji forms flags, keycaps, skin tones and families with it): the subtype machines on generated fonts, and the lookup
-// table formats they read. The tables are written from the Apple TrueType Reference Manual's description.
+// AAT morx (Apple Color Emoji forms flags, keycaps, skin tones and families with it): the runs the engine takes from a face that shapes
+// through it, on generated fonts. The tables are written from the Apple TrueType Reference Manual's description.
 public class MorxTests
 {
     private sealed class Ids
@@ -161,16 +161,18 @@ public class MorxTests
     }
 
     [Fact]
-    public void AFontWithGsubIgnoresItsMorx()
+    public void AFontWithGsubIsStillShapedThroughItsMorx()
     {
         var fb = new FontBuilder(1000) { FamilyName = "MorxTest" };
         int a = fb.AddGlyph(ColorFontMaker.Box(0, 0, 400, 700), 500);
         int b = fb.AddGlyph(ColorFontMaker.Box(0, 0, 400, 700), 500);
         fb.Map('A', a);
-        fb.Map('B', fb.AddGlyph(ColorFontMaker.Box(0, 0, 400, 700), 500));
+        int c = fb.AddGlyph(ColorFontMaker.Box(0, 0, 400, 700), 500);
+        fb.Map('B', c);
         fb.MapSequence([0x41, 0x42], b);
         byte[] font = MorxFontMaker.WithMorx(fb.Build(), MorxFontMaker.Morx(2, MorxFontMaker.Noncontextual(MorxFontMaker.Lookup8(b, [a]))), dropGsub: false);
-        Assert.Equal([b], Glyphs(Shape(font, "AB")));
+        // The table only touches the ligature glyph, which nothing makes: GSUB, which would, is not run.
+        Assert.Equal([a, c], Glyphs(Shape(font, "AB")));
     }
 
     // ---- the other subtables -------------------------------------------------------------------------------------------------
@@ -282,47 +284,6 @@ public class MorxTests
         CoversTheText(run, "ABCDE");
     }
 
-    // ---- lookup tables -----------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void EveryLookupFormatAnswers()
-    {
-        static int? Find(byte[] table, int glyph) => MorxRunner.Lookup(table, 0, glyph, out int v) ? v : null;
-
-        byte[] f0 = MorxFontMaker.Lookup0([7, 8, 9]);
-        Assert.Equal(8, Find(f0, 1));
-        Assert.Null(Find(f0, 3));
-
-        byte[] f2 = MorxFontMaker.Lookup2((3, 5, 40), (9, 9, 50), (20, 30, 60));
-        Assert.Equal(40, Find(f2, 4));
-        Assert.Equal(50, Find(f2, 9));
-        Assert.Equal(60, Find(f2, 30));
-        Assert.Null(Find(f2, 6));
-        Assert.Null(Find(f2, 31));
-
-        byte[] f4 = MorxFontMaker.Lookup4((10, [1, 2, 3]), (50, [9]));
-        Assert.Equal(3, Find(f4, 12));
-        Assert.Equal(9, Find(f4, 50));
-        Assert.Null(Find(f4, 13));
-
-        byte[] f6 = MorxFontMaker.Lookup6((5, 1), (6, 2), (90, 3), (400, 4));
-        Assert.Equal(3, Find(f6, 90));
-        Assert.Equal(4, Find(f6, 400));
-        Assert.Null(Find(f6, 7));
-
-        byte[] f8 = MorxFontMaker.Lookup8(100, [4, 5, 6]);
-        Assert.Equal(5, Find(f8, 101));
-        Assert.Null(Find(f8, 99));
-        Assert.Null(Find(f8, 103));
-
-        foreach (int unit in new[] { 1, 2, 4, 8 })
-        {
-            byte[] f10 = MorxFontMaker.Lookup10(10, [3, 4, 5], unit);
-            Assert.Equal(4, Find(f10, 11));
-            Assert.Null(Find(f10, 13));
-        }
-    }
-
     // ---- hostile data -----------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -367,7 +328,7 @@ public class MorxTests
     [Fact]
     public void AnInsertionTableThatNeverStopsCannotMultiplyTheText()
     {
-        // Every A inserts 31 glyphs before itself and asks not to advance: the glyph limit (8 per glyph and 64) and the step budget end it.
+        // Every A inserts 31 glyphs before itself and asks not to advance: the glyph limit (8 per character and 256) and the step budget end it.
         byte[] font = Font(out Ids g, i =>
         {
             byte[] classes = MorxFontMaker.Lookup6((i.A, 4));
@@ -377,7 +338,7 @@ public class MorxTests
             return [MorxFontMaker.Subtable(5, MorxFontMaker.Stx(5, classes, states, entries, list))];
         });
         ShapedText run = Shape(font, "AAAA");
-        Assert.InRange(run.GlyphCount, 4, (8 * 4) + 64);
+        Assert.InRange(run.GlyphCount, 4, (8 * 4) + 256);
         CoversTheText(run, "AAAA");
         Assert.Contains(g.A, Glyphs(run));
     }

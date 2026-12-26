@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Text;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -25,6 +24,12 @@ public sealed partial class HtmlPage
 
     // The families whose faces the last sheet change replaced, with the catalog's version from before it.
     private (HashSet<string> Families, int VersionBefore)? _fontChange;
+
+    // Set when the sheets turned counting on for a page that was built without it: every count is then worked out once.
+    private bool _countAfterSheets;
+
+    /// <summary>True when the last sheet change replaced faces or font values: font-relative lengths of any element may then differ.</summary>
+    internal bool SheetsChangedFonts => _fontChange is not null || _changedFontRules is not null;
 
     /// <summary>Takes a new set of style sheets. Returns why the page has to be built again, or null when it can be restyled in place.</summary>
     internal string? TakeSheets(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
@@ -61,15 +66,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (!was.CounterStyles.Equals(now.CounterStyles, StringComparison.Ordinal))
-        {
-            return "counter style rules";
-        }
-
-        if (!was.Properties.Equals(now.Properties, StringComparison.Ordinal))
-        {
-            return "registered properties";
-        }
+        HashSet<string> counterStyles = SheetRules.ChangedNames(was.CounterStyles, now.CounterStyles);
 
         // Position options are read from the rules at layout time. A rule that changed under a box that names it leaves no trace in the
         // box's style, so only a build notices; other boxes take the new rules when they are next laid out.
@@ -84,9 +81,15 @@ public sealed partial class HtmlPage
             Styled.PositionTryRules = options;
         }
 
-        if (_front is null || _front.SheetUseChanged(after))
+        if (_front is null || !_front.TryTakeSheetUse(after, out bool countNow))
         {
             return "sheets count, quote or take strings differently";
+        }
+
+        _countAfterSheets |= countNow;
+        if (counterStyles.Count > 0 && !_front.TryTakeCounterStyles(after, counterStyles))
+        {
+            return "counter style rules";
         }
 
         // What the old sheets said still counts: boxes and split text made under their rules are on the page now.
@@ -243,15 +246,14 @@ public sealed partial class HtmlPage
         return named is not null && motion.Revisit(st, named, now);
     }
 
-    private readonly record struct SheetRules(List<string> Fonts, string CounterStyles, string Properties, Dictionary<string, string> Keyframes)
+    private readonly record struct SheetRules(List<string> Fonts, Dictionary<string, string> CounterStyles, Dictionary<string, string> Keyframes)
     {
-        private static readonly string[] s_words = ["@font-", "@counter-style", "@property", "keyframes"];
+        private static readonly string[] s_words = ["@font-", "@counter-style", "keyframes"];
 
         public static SheetRules Read(DocumentStyles styles, CancellationToken cancellationToken)
         {
             var fonts = new List<string>();
-            var counters = new StringBuilder();
-            var properties = new StringBuilder();
+            var counters = new Dictionary<string, string>(StringComparer.Ordinal);
             var keyframes = new Dictionary<string, string>(StringComparer.Ordinal);
             var stack = new Stack<(IEnumerator<CssNode> Rules, string Conditions)>();
             foreach (StyleSheetInfo info in styles.Sheets)
@@ -298,11 +300,8 @@ public sealed partial class HtmlPage
                     }
                     else if (node.NameEqualsIgnoreCase("counter-style"))
                     {
-                        counters.Append(conditions).Append(node.Raw);
-                    }
-                    else if (node.NameEqualsIgnoreCase("property"))
-                    {
-                        properties.Append(node.Raw);
+                        string name = node.PreludeText.Trim().ToString();
+                        counters[name] = string.Concat(counters.GetValueOrDefault(name), conditions, node.Raw);
                     }
                     else if (node.HasBlock && stack.Count < MaxSheetRuleDepth)
                     {
@@ -311,7 +310,7 @@ public sealed partial class HtmlPage
                 }
             }
 
-            return new SheetRules(fonts, counters.ToString(), properties.ToString(), keyframes);
+            return new SheetRules(fonts, counters, keyframes);
         }
 
         public static HashSet<string> ChangedNames(Dictionary<string, string> was, Dictionary<string, string> now)

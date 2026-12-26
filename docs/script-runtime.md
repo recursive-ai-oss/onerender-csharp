@@ -51,10 +51,22 @@ The input a script runtime binds to DOM events is described in "Input events" in
 
 `InteractivePage.FlushStyles` commits what is pending on the `MutableDocument`, runs the cascade for it and returns the `DocumentStyles`. It builds no boxes and lays nothing out, so it suits the many reads of `getComputedStyle` that ask only for computed values. The page keeps showing what it showed; `HasPendingChanges` stays true, and the next `Flush`, input or layout query does the rest without cascading again what is up to date.
 
+Container queries and container units answer from laid-out sizes. On a page with query containers the sizes of the last layout are used after a change that moves no box, and any other change lays out before the styles are returned. A caller that reads one element uses `FlushStylesFor(element)`, which also leaves out the layout when neither the element nor one of its flat-tree ancestors is a query container; other elements inside containers may then still answer for the sizes of the last layout.
+
+The changes known to move no box are these. Every other change lays out.
+
+- **Styles.** Differences in colours, backgrounds, `border-radius`, outlines, shadows, text decoration, `opacity`, `z-index`, `visibility` (other than to or from `collapse`), `cursor` and the other properties of the pointer and the selection, and transition declarations; `top`, `right`, `bottom` and `left` on a box that is not positioned; custom properties that no other value picks up. Transforms, filters and font, text, size, margin, padding and overflow properties are not among them.
+- **Attributes.** `data-*`, `aria-*`, `class`, `id`, `style` and names the engine does not read, judged by what they do to the styles. Not where generated text quotes an attribute with `attr()`.
+- **Nodes.** Inserting, removing, moving or editing what is `display: none`, such as a `script` or a `style` element. Not the sources of pictures and media, the options of a `select`, a `summary` or `base`.
+- **Sheets.** A sheet that comes or goes with `@import`, `@font-face`, `@font-feature-values`, `@counter-style`, `@keyframes`, `@position-try`, `@page` or `::-webkit-scrollbar` rules lays out.
+- **Animations.** A layout is also made when an animation or transition has changed a container's size since the cascade was told of it, and, while one runs, when a transition declaration or a custom property changes.
+
+Layouts that would move a box are not examined further: a scroll bar that comes or goes, a float, or an ancestor sized by its content can carry a change to a container far from where it was made.
+
 - **Which node to ask about.** After the call, `MutableDocument.Snapshot()` is the version the styles are of: `styles.GetStyle(document.Snapshot().ToNode(element))`. `NodeOf` is not for this, since it lays out. A node of another version is refused with an `ArgumentException`, so take the node after each call rather than keeping it.
 - **State.** The styles include hover, active, focus and form state. Links show their unvisited colours. They hold no animated values: for those, and for values that depend on layout, use `GetResolvedValue`.
 - **Style change events.** A call is a style change event (CSS Transitions 1 §3). When a later change starts a transition or restarts an animation, it starts from the values the call returned.
-- **When it lays out.** A page with query containers (an element whose `container-type` is not `normal`); a change that removes or moves the focused, hovered or pressed element; a change to form controls of a page with form state of its own, or form state set from script since the last flush; and the first change that starts a transition or animation from an earlier call's styles. The next `Flush` still reports what changed.
+- **When it lays out.** A page with query containers (an element whose `container-type` is not `normal`) and a change that may move a box, as above; a change that removes or moves the focused, hovered or pressed element; a change to form controls of a page with form state of its own, or form state set from script since the last flush; and the first change that starts a transition or animation from an earlier call's styles. The next `Flush` still reports what changed.
 - **Cost.** With nothing changed the same object is returned and nothing is allocated.
 
 `InteractivePage.SetRegisteredProperties` sets the registrations of `CSS.registerProperty` and styles the page again; a list that registers what is registered already does nothing. Transitions and animations do not interpolate these properties.

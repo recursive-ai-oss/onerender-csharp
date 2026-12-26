@@ -13,6 +13,25 @@ public sealed partial class InteractivePage
     private AnimationEvent? _animationEvent;
     private int[] _patchBoxes = new int[64];
     private int _patchCount;
+    private int[] _patchListed = new int[64];
+    private int _patchRound;
+    private bool _unpainted;
+
+    // Boxes the last tick changed where it cannot show, and the visual version they were found so at.
+    private int[] _quietBoxes = new int[16];
+    private int _quietCount;
+    private long _quietVersion;
+
+    // Set by whatever an animation changed that may have moved a box, between frames too, until the next Advance reports it.
+    private bool _motionMoved;
+
+    /// <summary>
+    /// Whether the last <see cref="Advance"/> may have moved or resized any box: it laid out, scrolled, or changed a transform or a clip path
+    /// by an animation, on this page or in a document it shows in a frame. False after a frame that only repainted (colors, shadows,
+    /// opacity, an animated picture): what <c>getBoundingClientRect</c> and resize and intersection observers report is then as before, so a
+    /// host need not ask again. False before the first call. It says nothing about changes made by other calls, which report their own outcome.
+    /// </summary>
+    public bool LastAdvanceMovedBoxes { get; private set; }
     private MotionLevel _lastMotion;
     private PendingMotionEvent[] _eventBatch = new PendingMotionEvent[16];
 
@@ -50,6 +69,8 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
+        FragmentTree fragments = _page.Fragments;
+        int laidOut = fragments.Version, scrolled = _page.Scroll.Version;
         InputOutcome hover = InputOutcome.None;
         if (_hoverPending)
         {
@@ -66,7 +87,11 @@ public sealed partial class InteractivePage
 
         TrimWhenIdle(double.IsNaN(nowMs) ? _motionNow : nowMs);
         // The documents in iframe, object and embed elements run their animations on the same clock.
-        return own | AdvanceFrames(nowMs, cancellationToken);
+        InputOutcome frames = AdvanceFrames(nowMs, cancellationToken);
+        LastAdvanceMovedBoxes = _motionMoved || !ReferenceEquals(fragments, _page.Fragments) || laidOut != _page.Fragments.Version
+            || scrolled != _page.Scroll.Version || (frames != InputOutcome.None && FramesMovedBoxes());
+        _motionMoved = false;
+        return own | frames;
     }
 
     private InputOutcome AdvanceSelf(double nowMs, CancellationToken cancellationToken)
@@ -83,7 +108,8 @@ public sealed partial class InteractivePage
         _lastTime = Math.Max(_lastTime, _motionNow);
         InputOutcome imageFrames = AdvanceImages(_motionNow);
         AnimationController? motion = _page.Motion;
-        if (!_carryPatch)
+        // Boxes changed where nobody could see are still owed to the list, so they stay until a repaint or a patch takes them.
+        if (!_carryPatch && !_unpainted)
         {
             _patchCount = 0;
         }
@@ -104,8 +130,16 @@ public sealed partial class InteractivePage
             return caret;
         }
 
+        long before = CurrentVisualVersion(0);
+        _quietCount = 0;
+        LookBeforeTick(motion, before);
         MotionLevel level = motion.Tick(_motionNow);
         InputOutcome outcome = caret | ApplyMotionLevel(motion, level, cancellationToken) | _carryOutcome;
+        if (level != MotionLevel.None)
+        {
+            KeepNumberForUnseen(motion, level, before);
+        }
+
         _carryOutcome = InputOutcome.None;
         DispatchMotionEvents(motion);
         NoteFontFaces();
@@ -116,6 +150,12 @@ public sealed partial class InteractivePage
     private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
     {
         _lastMotion = level;
+        if (level != MotionLevel.None)
+        {
+            _motionMoved |= level == MotionLevel.Layout || motion.MovedBoxes;
+            _visualEvents++;
+        }
+
         if (level is MotionLevel.Paint or MotionLevel.Layout)
         {
             _hits.StylesMoved();
@@ -134,6 +174,8 @@ public sealed partial class InteractivePage
                 return InputOutcome.Animated | InputOutcome.Relaid;
             case MotionLevel.Layout:
                 RelayoutAnimated(motion, cancellationToken);
+                // CSS Conditional 5 section 5: queries answer from the containers as they are laid out now, also while an animation moves them.
+                SettleContainers(cancellationToken);
                 CollectPatchBoxes(motion.CompositorNodes);
                 return InputOutcome.Animated | InputOutcome.Relaid;
             default:
@@ -152,7 +194,7 @@ public sealed partial class InteractivePage
             {
                 updater.InvalidateBoxes();
                 updater.UpdateBoxesAndLayout(ct);
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
@@ -168,7 +210,7 @@ public sealed partial class InteractivePage
         page.Boxes.Build(ct);
         ILayoutEngine engine = _options.Layout ?? new BlockLayoutEngine();
         engine.Layout(page.Boxes, new LayoutInput(_options.ViewportWidth, _options.ViewportHeight, _options.Fonts) { Scrollbars = _options.EffectiveScrollbars }, page.Fragments, ct);
-        _hits.Rebuild();
+        _hits.Invalidate();
         _generation++;
     }
 
@@ -186,11 +228,24 @@ public sealed partial class InteractivePage
 
         BoxTree boxes = _page.Boxes;
         StyledTree styled = _page.Styled;
+        // Boxes kept from ticks before are not listed twice, so the list stays no longer than the page.
+        if (++_patchRound == int.MaxValue || _patchCount == 0)
+        {
+            Array.Clear(_patchListed);
+            _patchRound = 1;
+        }
+
+        for (int i = 0; i < _patchCount; i++)
+        {
+            Listed(_patchBoxes[i]) = _patchRound;
+        }
+
         for (int i = 0; i < nodes.Length; i++)
         {
             Box b = boxes.PrincipalBox(styled.Make(nodes[i]));
-            if (!b.IsNull)
+            if (!b.IsNull && Listed(b.Index) != _patchRound)
             {
+                Listed(b.Index) = _patchRound;
                 _patchBoxes[_patchCount++] = b.Index;
             }
         }
@@ -210,7 +265,35 @@ public sealed partial class InteractivePage
     {
         ArgumentNullException.ThrowIfNull(painter);
         ArgumentNullException.ThrowIfNull(list);
-        return _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount));
+        int patched = _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount), QuietBoxes());
+        _unpainted &= patched < 0;
+        return patched;
+    }
+
+    // Only while nothing at all has changed since they were looked at.
+    private ReadOnlySpan<int> QuietBoxes() => _quietCount > 0 && CurrentVisualVersion(0) == _quietVersion ? new ReadOnlySpan<int>(_quietBoxes, 0, _quietCount) : default;
+
+    private void NoteQuiet(ElementEffects e)
+    {
+        if (_page.Boxes.PrincipalBox(_page.Styled.Make(e.NodeIndex)) is { IsNull: false } box)
+        {
+            if (_quietCount == _quietBoxes.Length)
+            {
+                Array.Resize(ref _quietBoxes, _quietCount * 2);
+            }
+
+            _quietBoxes[_quietCount++] = box.Index;
+        }
+    }
+
+    private ref int Listed(int box)
+    {
+        if (box >= _patchListed.Length)
+        {
+            Array.Resize(ref _patchListed, Math.Max(box + 1, _patchListed.Length * 2));
+        }
+
+        return ref _patchListed[box];
     }
 
     /// <summary>
@@ -312,29 +395,50 @@ public sealed partial class InteractivePage
         }
 
         // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
+        // Nothing that could show has changed: the list is given back as it is, whatever the page holds.
+        if (ListIsCurrent(painter, list, in options))
+        {
+            return list.Current.Count;
+        }
+
         PaintOptions framed = options with { Frames = _page.NestedFrames, Form = _page.Form, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView, Spelling = _page.Form.Spelling, SmallResizeHandle = !_options.HasFinePointer || _options.FormTheme == Forms.FormTheme.Android, NoResizeHandle = !_options.HandlesResize, FormTheme = _options.FormTheme };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
+        // An animated image that moved on is written into the list first; what else changed is patched as usual.
+        bool framesStand = !_imagePaint || (same && painter.TrySwapImageFrames(list, framed.Images));
+        bool swapped = _imagePaint && framesStand;
+        // A picture that arrived or moved on may be one a frame shows, which the caret's shortcut would not look at.
+        bool frameImages = (_imagesArrived || _imagePaint) && painter.ShowsFrames;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
-        if (same && updater is not null && !MediaNeedsFullPaint && !_imagePaint && !imagesMoved)
+        if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
-            if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
+            if (_patchCount == 0 && !frameImages && painter.TryPatchCaret(fragments, list, in framed))
             {
-                // Only a caret and highlight rectangle were rewritten: no image moved, so the host has nothing new to hear.
+                // Only a caret and highlight rectangle were rewritten, and perhaps frames: the host hears of frames, as which of them it draws decides what plays.
                 MediaAfterPaint(list);
+                if (swapped)
+                {
+                    _imagePaint = false;
+                    ReportImageVisibility(painter, list);
+                }
+
+                list.SpreadDamage();
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
 
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            list.Current.ImagesRewritten = false;
+            list.Current.ImagesRewritten = swapped;
             if ((painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                     || painter.TryRepaintUnit(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan))
-                && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
+                && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount), QuietBoxes()) >= 0))
             {
                 _page.Boxes.ClearTouched();
+                _unpainted = false;
+                _imagePaint = false;
                 MediaAfterPaint(list);
                 if (list.Current.ImagesRewritten || _patchCount != 0)
                 {
@@ -342,17 +446,28 @@ public sealed partial class InteractivePage
                     ReportImageVisibility(painter, list);
                 }
 
+                // The patch damaged item by item; filters and backdrop filters carry that further.
+                list.SpreadDamage();
+                NotePainted(list, in options);
                 return list.Current.Count;
             }
         }
 
         painter.Paint(fragments, list, in framed);
+        // A new frame may have been written into the list before it was painted again, which then finds nothing to compare.
+        if (swapped)
+        {
+            list.SpreadDamage();
+        }
+
         _page.Boxes.ClearTouched();
+        _unpainted = false;
         _repaintPainter = painter;
         _repaintList = list;
         MediaAfterPaint(list);
         _imagePaint = false;
         ReportImageVisibility(painter, list);
+        NotePainted(list, in options);
         return list.Current.Count;
     }
 

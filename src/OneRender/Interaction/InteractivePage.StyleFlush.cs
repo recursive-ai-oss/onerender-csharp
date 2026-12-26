@@ -24,6 +24,9 @@ public sealed partial class InteractivePage
         public required IReadOnlyList<int> Restyled;
         public required IReadOnlyList<int>? PseudoMayDiffer;
 
+        // Those of Restyled whose styles differ from the page's in custom properties at most, ascending.
+        public required IReadOnlyList<int> CustomOnly;
+
         // What the latest cascade alone restyled.
         public required RestyleResult Last;
 
@@ -31,7 +34,14 @@ public sealed partial class InteractivePage
         public required WorkingSnapshot PageSnapshot;
         public required DocumentStyles PageView;
         public required LiveDocumentStyles? PageLive;
+
+        // Whether these styles were given out for one element without the layout the containers elsewhere call for: the styles of
+        // the elements inside those still answer for the sizes of the last layout.
+        public bool LeftContainers;
     }
+
+    // The element the style-only flush in progress is asked about; null when every element's style is asked for.
+    private MutableNode _askedStyleOf;
 
     private StyleStep? _styleStep;
 
@@ -55,7 +65,7 @@ public sealed partial class InteractivePage
     /// the values returned here, as after <c>getComputedStyle</c> in a browser.
     /// </para>
     /// <para>
-    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
+    /// The method does a whole flush, layout included, when the styles depend on it (a page with query containers and a change that can move a box), when the change takes away or moves the focused, hovered or pressed element, when it changes form controls or their
     /// state, and when a transition or animation has to start from an earlier call's styles. <see cref="Flush"/> reports that change.
     /// </para>
     /// </remarks>
@@ -64,6 +74,42 @@ public sealed partial class InteractivePage
     /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public DocumentStyles FlushStyles(CancellationToken cancellationToken = default)
+    {
+        _askedStyleOf = default;
+        return FlushStylesCore(cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="FlushStyles(CancellationToken)"/> for a caller that reads the style of one element, such as <c>getComputedStyle</c>. It lays out
+    /// only when that style can depend on layout: when the element or an ancestor of it in the flat tree is a query container (CSS Conditional 5
+    /// sections 5 and 6), however many containers the page has elsewhere, and the change can move a box.
+    /// </summary>
+    /// <param name="element">The element, or a text or other node whose parent element is meant; a node outside the document depends on nothing.</param>
+    /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
+    /// <returns>The styles. Read those of <paramref name="element"/>, its ancestors and their pseudo-elements: the styles of elements inside other
+    /// query containers may still answer for the sizes of the last layout.</returns>
+    /// <exception cref="ArgumentException"><paramref name="element"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public DocumentStyles FlushStylesFor(MutableNode element, CancellationToken cancellationToken = default)
+    {
+        if (element.IsNull)
+        {
+            throw new ArgumentException("The element is null.", nameof(element));
+        }
+
+        _askedStyleOf = element;
+        try
+        {
+            return FlushStylesCore(cancellationToken);
+        }
+        finally
+        {
+            _askedStyleOf = default;
+        }
+    }
+
+    private DocumentStyles FlushStylesCore(CancellationToken cancellationToken)
     {
         if (_mutable is null)
         {
@@ -92,7 +138,7 @@ public sealed partial class InteractivePage
         if (!md.HasPendingChanges)
         {
             StyleStep? step = PendingStep();
-            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To))
+            if (step is not null && step.To.Version == md.Version && !Feed.HasPending(_bridge.Doc, step.To) && !(step.LeftContainers && StylesNeedLayout(step)))
             {
                 return step.Styles;
             }
@@ -201,6 +247,11 @@ public sealed partial class InteractivePage
             StyleStep? prior = PendingStep();
             if (prior is not null && prior.To.Version == to.Version)
             {
+                if (prior.LeftContainers && StylesNeedLayout(prior))
+                {
+                    return null;
+                }
+
                 return prior.Styles;
             }
 
@@ -260,10 +311,12 @@ public sealed partial class InteractivePage
         bool full = rs.FullRecompute || (prior?.Full ?? false);
         IReadOnlyList<int> restyled = full ? [] : rs.RestyledElements;
         IReadOnlyList<int>? pseudo = rs.PseudoElementsMayDiffer;
+        IReadOnlyList<int> customOnly = full ? [] : rs.CustomPropertiesOnly;
         if (prior is not null && !full)
         {
             var map = new int[from.Document.NodeCount];
             from.MapTo(to, map);
+            customOnly = CustomOnlySince(restyled, customOnly, prior, map);
             restyled = Union(restyled, prior.Restyled, map);
             pseudo = prior.PseudoMayDiffer is null ? pseudo : Union(pseudo ?? [], prior.PseudoMayDiffer, map);
         }
@@ -276,11 +329,40 @@ public sealed partial class InteractivePage
             Full = full,
             Restyled = restyled,
             PseudoMayDiffer = pseudo,
+            CustomOnly = customOnly,
             Last = rs,
             PageSnapshot = _snap!,
             PageView = pageView,
             PageLive = _live,
+            LeftContainers = prior?.LeftContainers ?? false,
         };
+    }
+
+    // An element restyled by more than one cascade differs in custom properties only when each cascade that restyled it says so.
+    private static int[] CustomOnlySince(IReadOnlyList<int> now, IReadOnlyList<int> nowCustom, StyleStep earlier, int[] map)
+    {
+        var set = new SortedSet<int>(nowCustom);
+        var others = new HashSet<int>(now);
+        others.ExceptWith(nowCustom);
+        var earlierCustom = new HashSet<int>(earlier.CustomOnly);
+        foreach (int i in earlier.Restyled)
+        {
+            if (i >= map.Length || map[i] < 0)
+            {
+                continue;
+            }
+
+            if (!earlierCustom.Contains(i))
+            {
+                set.Remove(map[i]);
+            }
+            else if (!others.Contains(map[i]))
+            {
+                set.Add(map[i]);
+            }
+        }
+
+        return [.. set];
     }
 
     private static int[] Union(IReadOnlyList<int> now, IReadOnlyList<int> earlier, int[] map)
@@ -303,6 +385,7 @@ public sealed partial class InteractivePage
         _styleStep = null;
         MutationFlushCount++;
         InputOutcome outcome = ApplyStep(step, ct);
+        ReleaseGoneFrames();
         SettleDetachedHover();
         return outcome;
     }
@@ -356,14 +439,28 @@ public sealed partial class InteractivePage
     // @container rule and can sit in a style attribute, so any query container counts.
     private bool StylesNeedLayout(StyleStep step)
     {
-        if (_page.MayHaveContainers)
+        if (!_page.MayHaveContainers && !step.LeftContainers && !RestyledAContainer(step))
         {
-            return true;
+            return false;
         }
 
+        // Size queries and container units answer from containers above the element, or from itself for its pseudo-elements. Where none
+        // of those is a container, no style on the way down depends on a laid-out size.
+        if (!_askedStyleOf.IsNull && !InAContainer(step, _askedStyleOf))
+        {
+            step.LeftContainers = true;
+            return false;
+        }
+
+        // Where no box moves, every container keeps its size.
+        return !MovesNoBox(step);
+    }
+
+    private static bool RestyledAContainer(StyleStep step)
+    {
         foreach (Node n in LastRestyled(step))
         {
-            if (step.Styles.GetStyle(n) is { } style && style.GetComputedValue("container-type") != "normal")
+            if (IsContainer(step, n))
             {
                 return true;
             }
@@ -371,6 +468,22 @@ public sealed partial class InteractivePage
 
         return false;
     }
+
+    private static bool InAContainer(StyleStep step, MutableNode element)
+    {
+        for (Node n = step.To.ToNode(element); !n.IsNull; n = n.FlatParent)
+        {
+            if (n.IsElement && IsContainer(step, n))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsContainer(StyleStep step, Node element) =>
+        step.Styles.GetStyle(element) is { } style && style.GetComputedValue("container-type") != "normal";
 
     // CSS Transitions 1 section 3 and CSS Animations 1 section 3: whether the change from the styles of the earlier style change event to these
     // starts or restarts something, which needs the earlier event's styles as the page's own.
@@ -438,6 +551,13 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    private static readonly CascadeProperty TransitionDuration = new("transition-duration");
+    private static readonly CascadeProperty TransitionDelay = new("transition-delay");
+    private static readonly CascadeProperty AnimationName = new("animation-name");
+    private static readonly CascadeProperty ComputedDisplay = new("display");
+
+    // None of these three inherits, so an element with no declaration of one has its initial value (0s, none) and needs no reading: a
+    // computed value is written out as text each time it is asked for, and this asks of every restyled element.
     private static bool Starts(ComputedStyle? old, ComputedStyle? now)
     {
         if (old is null || now is null)
@@ -445,14 +565,20 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        if ((HasTime(now.GetComputedValue("transition-duration")) || HasTime(now.GetComputedValue("transition-delay"))) && !old.ValueEquals(now))
+        if (((now.IsDeclared("transition-duration") && HasTime(TransitionDuration.ComputedIn(now)))
+            || (now.IsDeclared("transition-delay") && HasTime(TransitionDelay.ComputedIn(now)))) && !old.ValueEquals(now))
         {
             return true;
         }
 
-        string names = now.GetComputedValue("animation-name");
-        return names != "none" && (old.GetComputedValue("animation-name") != names
-            || (old.GetComputedValue("display") == "none") != (now.GetComputedValue("display") == "none"));
+        if (!now.IsDeclared("animation-name"))
+        {
+            return false;
+        }
+
+        string names = AnimationName.ComputedIn(now);
+        return names != "none" && (AnimationName.ComputedIn(old) != names
+            || (ComputedDisplay.ComputedIn(old) == "none") != (ComputedDisplay.ComputedIn(now) == "none"));
     }
 
     // A computed list of times: anything but zeros.

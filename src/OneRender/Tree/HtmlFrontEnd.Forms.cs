@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Forms;
 using OneRender.Interaction;
 using OneRender.Style;
@@ -809,8 +810,26 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // HTML §15.5.4 (input type=image): a replaced element whose width and height attributes are presentational hints for its size, also
-    // while there is no image to show.
+    private static bool IsImageInput(Node element) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName.Equals("input", StringComparison.Ordinal)
+        && AttributeSpan(element, "type").Equals("image", StringComparison.OrdinalIgnoreCase);
+
+    // What an image button with no image says: its alt text, without the attribute its title or value, else Chrome's "Submit".
+    private static ReadOnlySpan<char> ImageButtonLabel(Node element)
+    {
+        if (FocusRules.TryGetAttribute(element, "alt", out ReadOnlySpan<char> alt))
+        {
+            return alt;
+        }
+
+        ReadOnlySpan<char> other = AttributeSpan(element, "title");
+        other = other.IsEmpty ? AttributeSpan(element, "value") : other;
+        return other.IsEmpty ? "Submit" : other;
+    }
+
+    // HTML rendering, images (input type=image): a replaced element whose width and height attributes are presentational hints for its
+    // size, also while there is no image to show. One that represents no image is a button holding the alternative text, about a line
+    // high and as wide as the text on one line.
     private StyleId AdjustImageInput(Node element, StyleId style)
     {
         StyleTable table = _tree.Styles;
@@ -825,6 +844,31 @@ public sealed partial class HtmlFrontEnd
         if (v.Height.IsAuto && element.GetAttribute("height") is { } h && TryParsePositive(h, out int ph))
         {
             v.Height = Length.FromPx(ph);
+            changed = true;
+        }
+
+        ReadOnlySpan<char> src = AttributeSpan(element, "src");
+        bool shows = v.ContentImage.Kind != ImageSourceKind.None
+            || (!src.IsEmpty && _tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, src, out _, out _));
+        if (!shows && !v.Display.IsNone)
+        {
+            if (ImageButtonLabel(element).IsEmpty)
+            {
+                v.BrokenImage = 4; // an empty alt text: nothing, with no natural size
+            }
+            else
+            {
+                // As Chrome draws it: the box of an img's alt text, the 16 px icon before the text, on one line.
+                v.BrokenImage = 3;
+                v.TextWrapMode = TextWrapModeKind.NoWrap;
+                SetIconHeight(ref v);
+                v.TextIndent = Length.FromPx((v.TextIndent.Kind == LengthKind.Px ? v.TextIndent.Value : 0) + 16);
+                if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+                {
+                    v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                }
+            }
+
             changed = true;
         }
 
@@ -852,9 +896,15 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        ComputedValues v = current;
-        v.InertAttribute = attr;
-        v.Inert = attr || blocked;
+        return InertStyle(style, attr, attr || blocked);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId InertStyle(StyleId style, bool attribute, bool inert)
+    {
+        ComputedValues v = _tree.Styles[style];
+        v.InertAttribute = attribute;
+        v.Inert = inert;
         return _tree.Styles.Derive(style, in v);
     }
 
@@ -874,13 +924,15 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        ComputedValues v = _tree.Styles[style];
         int rank = TopLayerRank.Element(order);
-        if (v.Display.IsNone || v.TopLayerOrder == rank)
-        {
-            return style;
-        }
+        ref readonly ComputedValues current = ref _tree.Styles[style];
+        return current.Display.IsNone || current.TopLayerOrder == rank ? style : TopLayerStyle(style, rank);
+    }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId TopLayerStyle(StyleId style, int rank)
+    {
+        ComputedValues v = _tree.Styles[style];
         v.TopLayerOrder = rank;
         return _tree.Styles.Derive(style, in v);
     }
@@ -893,9 +945,7 @@ public sealed partial class HtmlFrontEnd
             if (FocusRules.TryGetAttribute(element, "contenteditable", out ReadOnlySpan<char> editable)
                 && (editable.IsEmpty || editable.Equals("true", StringComparison.OrdinalIgnoreCase) || editable.Equals("plaintext-only", StringComparison.OrdinalIgnoreCase)))
             {
-                ComputedValues ev = _tree.Styles[style];
-                ev.EditingHost = true;
-                style = _tree.Styles.Derive(style, in ev);
+                style = EditingHostStyle(style);
             }
 
             if (IsHtmlTag(element, "option"))
@@ -911,15 +961,13 @@ public sealed partial class HtmlFrontEnd
             if ((IsHtmlTag(element, "audio") && !MediaHasControls(element)) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
             {
                 // HTML §15.4: audio without controls and embed without an address or a type render nothing; an embed that names a type keeps its box.
-                ComputedValues hv = _tree.Styles[style];
-                if (!hv.Display.IsNone)
+                if (!_tree.Styles[style].Display.IsNone)
                 {
-                    hv.Display = DisplayType.None;
-                    return _tree.Styles.Derive(style, in hv);
+                    return DisplayNoneStyle(style);
                 }
             }
 
-            if (IsHtmlTag(element, "input") && string.Equals(element.GetAttribute("type"), "image", StringComparison.OrdinalIgnoreCase))
+            if (IsImageInput(element))
             {
                 return AdjustImageInput(element, style);
             }
@@ -938,6 +986,21 @@ public sealed partial class HtmlFrontEnd
             return IsRenderedLegend(_current, element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle, !IsHtmlTag(element.Parent, "fieldset")) : style;
         }
 
+        return AdjustControl(element, kind, style, parentStyle);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId EditingHostStyle(StyleId style)
+    {
+        ComputedValues v = _tree.Styles[style];
+        v.EditingHost = true;
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    // Apart from AdjustWidgetStyle, which most elements leave without a control's large values to clear.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId AdjustControl(Node element, ControlKind kind, StyleId style, StyleId parentStyle)
+    {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         if (v.Display.IsNone)
@@ -1289,6 +1352,12 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
+        return SplitFieldsetBox(idx, style);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId SplitFieldsetBox(int idx, StyleId style)
+    {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         // A subgrid fieldset keeps its own grid: the parent grid's tracks reach its items only through the fieldset itself (Grid 2 §9).

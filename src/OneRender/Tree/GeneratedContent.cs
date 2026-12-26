@@ -193,10 +193,19 @@ internal sealed class GeneratedContent
         return false;
     }
 
+    private static readonly CascadeProperty CounterReset = new("counter-reset");
+    private static readonly CascadeProperty CounterIncrement = new("counter-increment");
+    private static readonly CascadeProperty CounterSet = new("counter-set");
+    private static readonly CascadeProperty StringSet = new("string-set");
+    private static readonly CascadeProperty ContentProperty = new("content");
+    private static readonly CascadeProperty PositionProperty = new("position");
+    private static readonly CascadeProperty ContainProperty = new("contain");
+    private static readonly CascadeProperty DisplayProperty = new("display");
+
     /// <summary>The name of <c>position: running(name)</c> on a style, or null when the position is anything else.</summary>
     public static string? RunningName(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("position");
+        StyleValue? v = PositionProperty.ValueIn(cs);
         if (v is null || v.IsInitial)
         {
             return null;
@@ -319,6 +328,24 @@ internal sealed class GeneratedContent
         return use;
     }
 
+    // CSS Generated Content for Paged Media 3 section 1.1: `string-set: none` sets nothing, and the property does not inherit, so the CSS-wide
+    // keywords set nothing either. Sheets that reset every property name it so.
+    private static bool SetsStrings(ReadOnlySpan<char> value)
+    {
+        value = value.Trim();
+        foreach (string keyword in s_noStrings)
+        {
+            if (value.Equals(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static readonly string[] s_noStrings = ["none", "initial", "unset", "inherit", "revert", "revert-layer"];
+
     // Walks the rules with an explicit stack: nesting depth is the author's. Values are searched as written, so a function or keyword that
     // reaches content through a custom property counts too.
     private static SheetUse DeclaredUse(Stylesheet sheet)
@@ -339,7 +366,7 @@ internal sealed class GeneratedContent
                 {
                     use |= SheetUse.Counters;
                 }
-                else if (node.NameEqualsIgnoreCase("string-set"))
+                else if (node.NameEqualsIgnoreCase("string-set") && SetsStrings(node.ValueText))
                 {
                     use |= SheetUse.Strings;
                 }
@@ -445,9 +472,9 @@ internal sealed class GeneratedContent
 
         if (_counters)
         {
-            string? reset = Declared(cs, "counter-reset");
-            string? inc = Declared(cs, "counter-increment");
-            string? set = Declared(cs, "counter-set");
+            string? reset = Declared(cs, CounterReset);
+            string? inc = Declared(cs, CounterIncrement);
+            string? set = Declared(cs, CounterSet);
 
             // CSS Lists 3 section 4: counter properties act on elements that generate a box; display: contents generates none.
             bool noBox = !pseudo && IsDisplayContents(cs);
@@ -461,7 +488,7 @@ internal sealed class GeneratedContent
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
             }
 
-            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && cs.GetValue("counter-reset")?.Source?.Origin == StyleOrigin.UserAgent)
+            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && CounterReset.ValueIn(cs)?.Source?.Origin == StyleOrigin.UserAgent)
             {
                 // The user agent's own reset of a list: the start and reversed attributes of an ol refine it (HTML Standard section 4.4.5).
                 string? st0 = owner.GetAttribute("start");
@@ -517,7 +544,7 @@ internal sealed class GeneratedContent
 
         if (_strings && !pseudo)
         {
-            string? ss = Declared(cs, "string-set");
+            string? ss = Declared(cs, StringSet);
             if (ss is not null)
             {
                 ApplyStringSet(ss, owner);
@@ -593,9 +620,9 @@ internal sealed class GeneratedContent
         }
     }
 
-    private static string? Declared(ComputedStyle cs, string property)
+    private static string? Declared(ComputedStyle cs, CascadeProperty property)
     {
-        StyleValue? v = cs.GetValue(property);
+        StyleValue? v = property.ValueIn(cs);
         if (v is null || v.IsInitial)
         {
             return null;
@@ -727,8 +754,8 @@ internal sealed class GeneratedContent
         void CountPseudo(Node e, PseudoElementKind kind)
         {
             ComputedStyle? ps = _styles!.HasGeneratedContent(e, kind) ? _styles.GetPseudoStyle(e, kind) : null;
-            string? content = ps is null ? null : Declared(ps, "content");
-            string? pinc = ps is null ? null : Declared(ps, "counter-increment");
+            string? content = ps is null ? null : Declared(ps, ContentProperty);
+            string? pinc = ps is null ? null : Declared(ps, CounterIncrement);
             if (content is null || content.Equals("normal", StringComparison.OrdinalIgnoreCase) || pinc is null || !MentionsCounter(pinc, name, 1, out long pv))
             {
                 return;
@@ -772,7 +799,7 @@ internal sealed class GeneratedContent
 
                 if (e.Index != owner.Index)
                 {
-                    string? r = Declared(cs, "counter-reset");
+                    string? r = Declared(cs, CounterReset);
                     // A following sibling list whose author reset names another counter does not start a list-item counter of its own, so its
                     // items are in the scope of this one (CSS Lists 3 section 4.4.1, sibling scopes).
                     if (r is not null && MentionsCounter(r, name, 0, out _))
@@ -791,7 +818,7 @@ internal sealed class GeneratedContent
                     continue; // style containment: the subtree's counter changes are its own
                 }
 
-                string? st = Declared(cs, "counter-set");
+                string? st = Declared(cs, CounterSet);
                 if (name == "list-item" && !NamesListItem(st) && IsListItem(cs) && HasValueAttribute(e.LocalName, e, out int attrValue))
                 {
                     st = "list-item " + attrValue.ToString(System.Globalization.CultureInfo.InvariantCulture); // the value attribute sets the counter
@@ -799,7 +826,7 @@ internal sealed class GeneratedContent
 
                 long inc = 0;
                 bool incremented = false;
-                string? incText = Declared(cs, "counter-increment");
+                string? incText = Declared(cs, CounterIncrement);
                 if (incText is not null && MentionsCounter(incText, name, 1, out long incValue))
                 {
                     inc = incValue;
@@ -858,14 +885,14 @@ internal sealed class GeneratedContent
     // contain: style, content and strict all include style containment.
     private static bool ContainsStyle(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("contain");
+        StyleValue? v = ContainProperty.ValueIn(cs);
         if (v is null || v.IsInitial)
         {
             return false;
         }
 
         // Containment does not apply to an element that generates no box of its own (CSS Containment 2 section 3).
-        StyleValue? display = cs.GetValue("display");
+        StyleValue? display = DisplayProperty.ValueIn(cs);
         if (display is not null && !display.IsInitial && display.Text.Contains("contents", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -877,19 +904,19 @@ internal sealed class GeneratedContent
 
     private static bool IsDisplayContents(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Contains("contents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDisplayNone(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Equals("none", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsListItem(ComputedStyle cs)
     {
-        StyleValue? v = cs.GetValue("display");
+        StyleValue? v = DisplayProperty.ValueIn(cs);
         return v is not null && !v.IsInitial && v.Text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
     }
 

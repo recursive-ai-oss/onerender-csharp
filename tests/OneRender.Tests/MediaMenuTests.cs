@@ -190,15 +190,42 @@ public class MediaMenuTests
     }
 
     [Fact]
-    public void APressOutsideClosesTheMenuWithoutStartingPlayback()
+    public void APressOnThePictureClosesTheMenuAndIsStillAClick()
     {
         (InteractivePage p, _, HtmlMediaElement m) = Make(MediaHostFeatures.PlaybackRate);
         (double x, double y) = MoreButton(p);
         Click(p, x, y);
         Assert.Equal(MediaMenuKind.Main, m.Menu);
+        var clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "v")), "click", _ => clicks++);
         Click(p, 20, 20);
         Assert.Equal(MediaMenuKind.None, m.Menu);
-        Assert.True(m.Paused);
+        Assert.Equal(1, clicks);
+        Assert.False(m.Paused);
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("o")]
+    public void APressBesideAnOpenMenuReachesTheLinkAroundTheVideoOrTheButtonElsewhere(string id)
+    {
+        var host = new Host(MediaHostFeatures.PlaybackRate);
+        InteractivePage p = InteractivePage.Create(
+            "<!DOCTYPE html><body style=margin:0><a id=a href=#x><video id=v src=a.mp4 controls width=300 height=168></video></a><button id=o style=position:absolute;left:320px;top:0;width:60px;height:40px>o</button>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Images = new ImageStore(_ => null), Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        p.MediaHost = host;
+        HtmlMediaElement m = p.GetMedia(Ix.Id(p, "v"))!;
+        host.Sink!.Metadata(10, 320, 180);
+        host.Sink.Ready(MediaReadyState.EnoughData);
+        var clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, id)), "click", e => { clicks++; e.PreventDefault(); });
+        (double x, double y) = MoreButton(p);
+        Click(p, x, y);
+        Assert.Equal(MediaMenuKind.Main, m.Menu);
+        Assert.Equal(0, clicks);
+        Click(p, id == "a" ? 20 : 350, 20);
+        Assert.Equal(MediaMenuKind.None, m.Menu);
+        Assert.Equal(1, clicks);
     }
 
     [Fact]

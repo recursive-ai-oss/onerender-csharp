@@ -259,6 +259,95 @@ public class MediaElementTests
         Assert.True(host.Players[0].Disposed);
     }
 
+    [Fact]
+    public void VideosArrivingDeepInAnInsertedSubtreeOrAShadowTreeAreFollowed()
+    {
+        MutableDocument md = MutableDocument.Parse("<body style='margin:0'><div id=d></div></body>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200, Images = new ImageStore(_ => null) });
+        var host = new Host();
+        p.MediaHost = host;
+        MutableNode d = md.Root.QuerySelector("#d")!;
+
+        // Deep in what arrives, in a shadow tree that arrives with its host, and in a template, which is inert.
+        d.SetInnerHtml("<section><div><video src=a.webm></video></div><p></p></section><template><video src=t.webm></video></template>");
+        MutableNode shadowHost = md.CreateElement("div");
+        shadowHost.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<span><audio src=b.webm></audio></span>");
+        _ = d.AppendChild(shadowHost);
+        _ = p.Flush();
+        Assert.Equal(["a.webm", "b.webm"], host.Players.Select(x => x.Url.Split('/')[^1]).Order());
+
+        // Into a shadow tree that was there before, and then a new address on one that is followed.
+        MutableNode video = md.CreateElement("video");
+        video.SetAttribute("src", "c.webm");
+        _ = shadowHost.ShadowRoot.AppendChild(video);
+        _ = p.Flush();
+        Assert.Equal(3, host.Players.Count);
+        video.SetAttribute("src", "e.webm");
+        _ = p.Flush();
+        Assert.Equal(4, host.Players.Count);
+
+        // Moving keeps the player; taking the host out ends those inside it.
+        _ = md.Root.QuerySelector("body")!.AppendChild(video);
+        _ = p.Flush();
+        Assert.Equal(4, host.Players.Count);
+        Assert.False(host.Players[^1].Disposed);
+        shadowHost.Remove();
+        _ = p.Flush();
+        Assert.True(host.Players.Single(x => x.Url.EndsWith("b.webm", StringComparison.Ordinal)).Disposed);
+    }
+
+    [Theory]
+    [InlineData("shadow attached to an element already there")]
+    [InlineData("template content")]
+    [InlineData("detached tree")]
+    [InlineData("detached host with a shadow tree made earlier")]
+    [InlineData("detached video")]
+    public void AVideoThatComesIntoTheDocumentFromElsewhereIsFollowed(string from)
+    {
+        MutableDocument md = MutableDocument.Parse("<body style='margin:0'><div id=d></div><template id=t><p><video src=a.webm></video></p></template></body>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200, Images = new ImageStore(_ => null) });
+        var host = new Host();
+        p.MediaHost = host;
+        MutableNode d = md.Root.QuerySelector("#d")!;
+        MutableNode kept = md.CreateElement("div");
+        if (from == "detached tree")
+        {
+            kept.SetInnerHtml("<p><video src=a.webm></video></p>");
+        }
+        else if (from == "detached host with a shadow tree made earlier")
+        {
+            kept.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<video src=a.webm></video>");
+        }
+        else if (from == "detached video")
+        {
+            kept = md.CreateElement("video");
+            kept.SetAttribute("src", "a.webm");
+        }
+
+        // A flush between making the nodes and putting them in: nothing of them is new to the document then but their place.
+        d.SetAttribute("class", "x");
+        _ = p.Flush();
+        Assert.Empty(host.Players);
+        switch (from)
+        {
+            case "shadow attached to an element already there":
+                d.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<p><video src=a.webm></video></p>");
+                break;
+            case "template content":
+                _ = d.AppendChild(md.Root.QuerySelector("#t")!.TemplateContent.FirstChild);
+                break;
+            case "detached tree":
+                _ = d.AppendChild(kept.FirstChild);
+                break;
+            default:
+                _ = d.AppendChild(kept);
+                break;
+        }
+
+        _ = p.Flush();
+        Assert.Single(host.Players);
+    }
+
     // Nested documents in a live page built from a MutableDocument, the way an app host builds it.
     [Theory]
     [InlineData("<iframe id=f srcdoc=\"&lt;body style='margin:0;background:#f00'&gt;x\" width=100 height=60 style='border:0'></iframe>")]
@@ -428,5 +517,57 @@ public class MediaElementTests
 
         double mean = sum / (px.Length * 3);
         Assert.True(mean < 3, reference + " mean difference " + mean);
+    }
+
+    // A size or a controls change builds the media element again alone; the page equals one built again as a whole.
+    [Fact]
+    public void SizeAndControlsChangesBuildTheElementAloneAndEqualAWholeBuild()
+    {
+        const string Body = "<p>above <span>text</span></p><video id=v src=a.webm></video><p>between</p><audio id=a src=b.webm controls></audio>"
+            + "<div style=\"height:40px;overflow:auto\"><video id=w src=c.webm style=\"width:50%\"></video></div><video id=hid src=d.webm style=display:none></video><p>below</p>";
+        (InteractivePage p, Host host, _) = Make(Body);
+        (InteractivePage q, Host other, _) = Make(Body);
+        q.DisableInPlaceRestyle = true;
+        var random = new Random(3);
+        string[] ids = ["v", "a", "w", "hid"];
+        p.Advance(1);
+        q.Advance(1);
+        for (int step = 0; step < 40; step++)
+        {
+            string id = ids[random.Next(ids.Length)];
+            int what = random.Next(3), width = 100 + 20 * random.Next(8);
+            foreach ((InteractivePage page, Host h) in new[] { (p, host), (q, other) })
+            {
+                HtmlMediaElement m = page.GetMedia(Ix.Id(page, id))!;
+                if (what == 0)
+                {
+                    m.Controls = !m.Controls;
+                }
+                else if (what == 1)
+                {
+                    h.Players.LastOrDefault(x => x.Url.EndsWith(m.CurrentSrc, StringComparison.Ordinal) && !x.Disposed)?.Sink.Metadata(10, width, width / 2);
+                }
+                else
+                {
+                    m.Load();
+                }
+
+                page.Advance(step + 2);
+            }
+
+            Assert.Equal(q.Page.Styled.Dump() + q.Page.Boxes.Dump() + q.Page.Fragments.Dump(), p.Page.Styled.Dump() + p.Page.Boxes.Dump() + p.Page.Fragments.Dump());
+            var a = new DisplayList();
+            var b = new DisplayList();
+            p.Page.Paint(a);
+            q.Page.Paint(b);
+            Assert.Equal(b.Count, a.Count);
+            for (int k = 0; k < a.Count; k++)
+            {
+                Assert.Equal((b[k].Kind, b[k].ContentHash, b[k].ContextHash, b[k].RootBounds), (a[k].Kind, a[k].ContentHash, a[k].ContextHash, a[k].RootBounds));
+            }
+        }
+
+        Assert.True(p.PageRebuildCount == 0, p.LastPageRebuildReason);
+        Assert.True(q.PageRebuildCount > 0);
     }
 }

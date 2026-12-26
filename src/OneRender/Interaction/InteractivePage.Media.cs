@@ -197,14 +197,13 @@ public sealed partial class InteractivePage
 
             if (!DisableInPlaceRestyle && _page.TryChangeEnvironment(options, source, _motionNow, cancellationToken))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
             else
             {
                 // A media query can change which elements are rendered, so styled node numbers can move; scroll positions follow their elements.
                 HtmlPage old = _page;
-                _page = Rebuilt(old, source.ToSnapshot(), cancellationToken);
-                _page.Scroll.Remap(old.Styled, _page.Styled);
+                _page = Rebuilt(old, source.ToSnapshot(), "environment", cancellationToken);
                 _hits = NewHitTester(_page);
                 _queries = new LayoutQueries(_page, _hits, this);
             }

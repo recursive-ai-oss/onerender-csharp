@@ -10,8 +10,13 @@ namespace OneRender;
 public sealed partial class HtmlPage
 {
     // A page for the same document under a new cascade (another hover, focus or active element), keeping the host's scroll positions.
-    internal HtmlPage Rebuild(DocumentStyles styles, CancellationToken cancellationToken, double now = 0) =>
-        Build(Document, styles, Options, Scroll, null, cancellationToken, _updater is not null, Motion, Styled, now, double.NaN, Form, TextOverrides, ContentOverrides);
+    internal HtmlPage Rebuild(DocumentStyles styles, CancellationToken cancellationToken, double now = 0)
+    {
+        HtmlPage next = Build(Document, styles, Options, Scroll, null, cancellationToken, _updater is not null, Motion, Styled, now, double.NaN, Form, TextOverrides, ContentOverrides);
+        // The new page numbers its styled nodes anew, and the positions are kept by those numbers.
+        Scroll.Remap(Styled, next.Styled);
+        return next;
+    }
 
     internal PipelineUpdater? Updater => _updater;
 
@@ -128,9 +133,15 @@ public sealed partial class HtmlPage
         List<int>? stale = null;
         if (comparePseudo)
         {
-            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, ref stale);
+            ComparePseudoBoxesAfterStateChange(st, styles, stateRoots, changed, ref stale);
         }
-        else if (containerPass || numbered)
+        else if (containerPass && _containerRulesReachGenerated)
+        {
+            // A query can bring or take a ::before, ::after or ::marker box of an element whose own style it leaves alone: what is in the resized containers is asked.
+            ComparePseudoBoxesAfterStateChange(st, styles, ChangedContainers.ToArray(), changed, ref stale);
+        }
+
+        if (!comparePseudo && (containerPass || numbered))
         {
             // A custom property or a list property that changed can reach a pseudo-element's content without any rule for it changing.
             foreach (int index in changed)
@@ -204,6 +215,15 @@ public sealed partial class HtmlPage
 
                 (stale ??= []).Add(RebuiltFor(st, node));
             }
+            else if (PartsMadeAnew(st, node))
+            {
+                (stale ??= []).Add(node);
+            }
+        }
+
+        if (st.PendingOverflowed)
+        {
+            AddControlsWithNewParts(st, ref stale);
         }
 
         if (displays is not null && DisplayKindsDiffer(st, displays))
@@ -223,7 +243,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if ((stale is not null && !TryRebuildElements(st, styles, stale, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        if ((stale is not null && !TryRebuildElements(st, styles, stale, now, cancellationToken)) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
         {
             _front.CurrentStyles = styles;
             return false;
@@ -552,7 +572,7 @@ public sealed partial class HtmlPage
         IFontResourceResolver? saved = catalog.Resolver;
         if (Options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+            catalog.ScopeResolver(new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking));
         }
 
         try
@@ -561,7 +581,7 @@ public sealed partial class HtmlPage
         }
         finally
         {
-            catalog.Resolver = saved;
+            catalog.ScopeResolver(saved);
         }
     }
 
@@ -573,7 +593,7 @@ public sealed partial class HtmlPage
         catalog.ClearFontFaces();
         if (bytes is not null)
         {
-            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending);
+            catalog.ScopeResolver(new PageFontResolver(bytes, Options.BaseUrl, Options.FontPending, Options.FontBlocking));
         }
 
         try
@@ -582,7 +602,7 @@ public sealed partial class HtmlPage
         }
         finally
         {
-            catalog.Resolver = saved;
+            catalog.ScopeResolver(saved);
         }
     }
 

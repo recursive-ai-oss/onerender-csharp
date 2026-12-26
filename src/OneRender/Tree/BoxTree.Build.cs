@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Style;
 
 namespace OneRender.Tree;
@@ -23,6 +24,7 @@ public sealed partial class BoxTree
     {
         StyledTree st = Styled;
         _count = 0;
+        Reserve(st.Count);
         _limitReported = false;
         _structMode = false;
         _regenBox = -1;
@@ -81,6 +83,40 @@ public sealed partial class BoxTree
         }
     }
 
+    // The rows Visit derives are made in methods of their own: a method clears its large value locals on entry, and every node of every
+    // build passes through Visit.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId InlineBlockStyle(StyledTree st, StyleId sid)
+    {
+        ComputedValues v = st.Styles[sid];
+        v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+        return st.Styles.Derive(sid, in v);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId SkippedTextStyle(StyledTree st, StyleId sid)
+    {
+        ComputedValues v = st.Styles[sid];
+        v.Visibility = VisibilityKind.Hidden;
+        v.InSkippedSubtree = true;
+        v.ContentVisibility = ContentVisibilityKind.Visible;
+        return st.Styles.Derive(sid, in v);
+    }
+
+    // Inside combined text an inline box is set horizontally, with the cell's line and spacing.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static StyleId InCombinedStyle(StyledTree st, StyleId sid, StyleId cell)
+    {
+        ComputedValues v = st.Styles[sid];
+        ref readonly ComputedValues pv = ref st.Styles[cell];
+        v.WritingMode = WritingModeKind.HorizontalTb;
+        v.Direction = DirectionKind.Ltr;
+        v.LineHeight = pv.LineHeight;
+        v.LetterSpacing = pv.LetterSpacing;
+        v.TextWrapMode = pv.TextWrapMode;
+        return st.Styles.Derive(sid, in v);
+    }
+
     private void Visit(int s)
     {
         StyledTree st = Styled;
@@ -111,10 +147,7 @@ public sealed partial class BoxTree
                     {
                         // Text of a block that inherits `all` is combined as a run of its own (CSS Writing Modes 4 §9.1).
                         StyleId cellSid = CombinedCellStyle(st, sid);
-                        ComputedValues cellValues = st.Styles[cellSid];
-                        cellValues.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
-                        StyleId boxSid = st.Styles.Derive(cellSid, in cellValues);
-                        int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, boxSid, _node[parentBox], parentBox);
+                        int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, InlineBlockStyle(st, cellSid), _node[parentBox], parentBox);
                         if (cell >= 0)
                         {
                             _childLayout[cell] = (byte)ChildLayout.Inline;
@@ -131,11 +164,7 @@ public sealed partial class BoxTree
                     if (st.Styles[sid].SkipsContents)
                     {
                         // Text directly in a content-visibility: hidden element shares its style: it stays laid out, but hidden (Containment 2 section 3.2).
-                        ComputedValues hv = st.Styles[sid];
-                        hv.Visibility = VisibilityKind.Hidden;
-                        hv.InSkippedSubtree = true;
-                        hv.ContentVisibility = ContentVisibilityKind.Visible;
-                        sid = st.Styles.Derive(sid, in hv);
+                        sid = SkippedTextStyle(st, sid);
                     }
 
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
@@ -166,13 +195,7 @@ public sealed partial class BoxTree
             if (pv.WritingMode == WritingModeKind.HorizontalTb && pv.TextCombineUpright != TextCombineKind.None
                 && ((_flags[parentBox] & (ushort)BoxTraits.CombinedText) != 0 || (BoxKind)_kind[parentBox] == BoxKind.Inline))
             {
-                ComputedValues hv = v;
-                hv.WritingMode = WritingModeKind.HorizontalTb;
-                hv.Direction = DirectionKind.Ltr;
-                hv.LineHeight = pv.LineHeight;
-                hv.LetterSpacing = pv.LetterSpacing;
-                hv.TextWrapMode = pv.TextWrapMode;
-                sid = st.Styles.Derive(sid, in hv);
+                sid = InCombinedStyle(st, sid, new StyleId(_style[parentBox]));
                 v = ref st.Styles[sid];
             }
         }

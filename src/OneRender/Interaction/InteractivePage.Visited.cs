@@ -39,8 +39,7 @@ public sealed partial class InteractivePage
         _live = null;
         _viewStale = false;
         HtmlPage old = _page;
-        _page = Rebuilt(old, styles, cancellationToken);
-        _page.Scroll.Remap(old.Styled, _page.Styled);
+        _page = Rebuilt(old, styles, "visited links", cancellationToken);
         _hits = NewHitTester(_page);
         _queries = new LayoutQueries(_page, _hits, this);
         SettleContainers(cancellationToken);

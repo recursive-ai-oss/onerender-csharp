@@ -447,6 +447,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     AvoidFloats(pi, c, in v, replaced, replacedW, ph, pv, PercentBasisFor(in f, in v), rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
+                    // The width was solved again for the room beside the floats; the scrollbars take theirs out of it as before.
+                    contentW = Math.Max(0, contentW - gutL - gutR);
                     if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch) && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;
@@ -850,8 +852,8 @@ public sealed partial class BlockLayoutEngine
             // must not seed that edge; it is put back after the padding is added.
             OvR = scrollC || v.HasLayoutOrPaintContainment ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
-            CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
-            TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.TfFrag,
+            CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && (frag.Index != 0 || _aloneRun)) ? frag.Index : f.CbFrag,
+            TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && (frag.Index != 0 || _aloneRun)) ? frag.Index : f.TfFrag,
             RelDx = relDx,
             RelDy = relDy,
             Settled = settled,
@@ -877,8 +879,24 @@ public sealed partial class BlockLayoutEngine
             _mcOpen++;
         }
 
+        double askW = w, askH = double.NaN;
+        if (bfc)
+        {
+            askH = PercentBasisFor(in f, in v);
+            if (_replaying)
+            {
+                TakeReplayedInputs(ref nf);
+            }
+        }
+
         PushFrame(in nf);
         int ni = _sp - 1;
+        if (_shallowRoot >= 0 && bfc && c.Index != _shallowRoot && !c.Parent.IsNull && c.Parent.Index == _shallowRoot)
+        {
+            StandIn(ni, c, askW, askH);
+            return;
+        }
+
         if (nf.Clamp && nf.ClampLeft == 0 && c.ChildLayout != ChildLayout.Inline)
         {
             // The clamp point is the start of the container: all its content is visually suppressed.
@@ -888,11 +906,18 @@ public sealed partial class BlockLayoutEngine
         if (bfc)
         {
             PushBfc();
+            NoteAsked(ni, c, askW, askH);
             if (MemoOpen(ni, c))
             {
                 return;
             }
         }
+        else
+        {
+            NoteNotAlone(c.Index);
+        }
+
+        EnterItem(c.Index);
 
         if (tableLevel is not null)
         {

@@ -130,6 +130,9 @@ public sealed class StyleTable
     /// <summary>True once a style with a <c>container-type</c> other than normal has been added: only then does a page look for query containers to measure.</summary>
     internal bool HasContainers { get; private set; }
 
+    /// <summary>True once a style with a <c>scroll-snap-type</c> other than none has been added: only then does a page look for snap containers.</summary>
+    internal bool HasScrollSnap { get; private set; }
+
     /// <summary>True for a row that belongs to one node and changes in place (see <see cref="TryAllocatePrivate"/>).</summary>
     internal bool IsPrivateRow(StyleId id) => id.Index > 0 && id.Index < _count && _private[id.Index];
 
@@ -438,7 +441,7 @@ public sealed class StyleTable
         {
             RememberWeak(key, version, parent.Index, id.Index);
         }
-        else
+        else if (!_private[parent.Index])
         {
             _intern[new StyleKey(key, version, parent.Index, _rootEnv)] = id.Index;
         }
@@ -512,7 +515,12 @@ public sealed class StyleTable
             return parent;
         }
 
-        _anonymous[key] = id.Index;
+        // Nothing is remembered under a private row: it changes in place, and once released its index names another style.
+        if (!_private[parent.Index])
+        {
+            _anonymous[key] = id.Index;
+        }
+
         return id;
     }
 
@@ -684,6 +692,7 @@ public sealed class StyleTable
         _rows[row] = values;
         HasVertical |= values.WritingMode != WritingModeKind.HorizontalTb;
         HasContainers |= values.Ext.ContainerType != 0;
+        HasScrollSnap |= values.ScrollSnapType != ScrollSnapAxis.None;
         _sameHash[row] = 0;
         _private[row] = true;
         id = new StyleId(row);
@@ -763,6 +772,7 @@ public sealed class StyleTable
         }
 
         _computer.CopyProperty(id, ref target, in source, false);
+        HasScrollSnap |= id == PropertyId.ScrollSnapType && target.ScrollSnapType != ScrollSnapAxis.None;
     }
 
     /// <summary>
@@ -837,6 +847,7 @@ public sealed class StyleTable
 
         _rows[slot] = values;
         HasContainers |= values.Ext.ContainerType != 0;
+        HasScrollSnap |= values.ScrollSnapType != ScrollSnapAxis.None;
         if (values.WritingMode != WritingModeKind.HorizontalTb)
         {
             HasVertical = true;

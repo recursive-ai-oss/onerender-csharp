@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OneRender.Forms;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
@@ -114,6 +115,9 @@ public sealed partial class HtmlFrontEnd
         _svgCopiedChars = 0;
         _svgCopies.Clear();
         _spriteFiles.Clear();
+        _spriteMissing.Clear();
+        _spriteWaiters.Clear();
+        _spriteChars = 0;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
@@ -445,9 +449,10 @@ public sealed partial class HtmlFrontEnd
             return 0;
         }
 
-        // The row groups take rows and anything else a table's content model lets through like any other parent: what the table's attributes give its cells (cellpadding,
-        // border) is read from the nearest table when a cell is made, so a row made later gets it too.
-        return element.LocalName is "table" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
+        // Tables, row groups, rows and column groups take children like any other parent: the boxes of the whole table are generated again from the styled
+        // nodes (anonymous rows and cells included, CSS 2 section 17.2.1), and what the table's attributes give its cells (cellpadding, border) is read from
+        // the nearest table when a cell is made, so a row made later gets it too.
+        return element.LocalName is "fieldset" or "legend" or "details" ? -1 : 1;
     }
 
     // Which descendants a build makes follows the cascaded display: an animation or transition writes its own into the row after the build.
@@ -558,7 +563,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx, bool allowDetails = false) =>
-        _cellPadding.ContainsKey(styledIdx) || (!allowDetails && _detailsWrap.ContainsKey(styledIdx)) || _ranges.Contains(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        !allowDetails && (_detailsWrap.ContainsKey(styledIdx) || _ranges.Contains(styledIdx));
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -581,7 +586,7 @@ public sealed partial class HtmlFrontEnd
             LengthKind.Percent => lh.Value / 100 * fs,
             _ => 1.2 * fs,
         };
-        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line);
+        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line, z);
     }
 
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
@@ -593,6 +598,14 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
+        return DisplayNoneStyle(style);
+    }
+
+    // The adjustments that every element passes through copy a style in methods of their own: a method clears its large value locals on
+    // entry, and most elements are left as they are.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private StyleId DisplayNoneStyle(StyleId style)
+    {
         ComputedValues v = _tree.Styles[style];
         v.Display = DisplayType.None;
         return _tree.Styles.Derive(style, in v);
@@ -720,6 +733,11 @@ public sealed partial class HtmlFrontEnd
             ElementNamespace.Svg => tag.Equals("svg", StringComparison.Ordinal) ? ReplacedKind.Svg : ReplacedKind.None,
             _ => ReplacedKind.None,
         };
+        if (IsImageInput(element))
+        {
+            replaced = ReplacedKind.Image;
+        }
+
         _tree.SetElementInfo(idx, tag, replaced);
         if (_inSubtree && !_counting && GeneratedContent.MarkupCounts(element))
         {
@@ -863,7 +881,7 @@ public sealed partial class HtmlFrontEnd
             _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
-            string alt = element.GetAttribute("alt") ?? string.Empty;
+            string alt = IsImageInput(element) ? ImageButtonLabel(element).ToString() : element.GetAttribute("alt") ?? string.Empty;
             int at = alt.Length == 0 ? -1 : _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
             if (at >= 0)
             {
@@ -1724,6 +1742,13 @@ public sealed partial class HtmlFrontEnd
         ref readonly ComputedValues v0 = ref _tree.Styles[_tree.StyleOf(idx)];
         ComputedValues v = v0;
         bool changed = false;
+        if (isTable)
+        {
+            // The slot may have held another table before.
+            _cellPadding.Remove(idx);
+            _tableBorder.Remove(idx);
+        }
+
         foreach (Attr a in element.Attributes)
         {
             ReadOnlySpan<char> name = a.LocalName;
@@ -2183,6 +2208,27 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    /// <summary>
+    /// True when a row group, row or cell that moves from its styled parent to <paramref name="newParent"/> comes under a table whose attributes give
+    /// cells something else: its styles carry the old table's padding and borders, so it has to be made again.
+    /// </summary>
+    internal bool TableHintsMove(int styledIdx, int newParent)
+    {
+        if ((_cellPadding.Count == 0 && _tableBorder.Count == 0) || _tree.KindOf(styledIdx) != (byte)StyledNodeKind.Element
+            || _tree.TagNameOf(styledIdx) is not ("tbody" or "thead" or "tfoot" or "tr" or "td" or "th"))
+        {
+            return false;
+        }
+
+        int from = NearestTable(styledIdx);
+        int to = newParent >= 0 && _tree.KindOf(newParent) == (byte)StyledNodeKind.Element && _tree.TagNameOf(newParent) == "table" ? newParent
+            : newParent >= 0 ? NearestTable(newParent) : -1;
+        return from != to && (PaddingOf(from) != PaddingOf(to) || BorderOf(from) != BorderOf(to));
+
+        double PaddingOf(int table) => table >= 0 && _cellPadding.TryGetValue(table, out double p) ? p : -1;
+        int BorderOf(int table) => table >= 0 && _tableBorder.TryGetValue(table, out int b) ? b : -1;
+    }
+
     private readonly Dictionary<int, double> _cellPadding = [];
     private readonly Dictionary<int, int> _tableBorder = [];
 
@@ -2367,6 +2413,7 @@ public sealed partial class HtmlFrontEnd
         _detailsWrap.Remove(styledIdx);
         _fieldsetOrig.Remove(styledIdx);
         _wrapperOf.Remove(styledIdx);
+        _ranges.Remove(styledIdx);
     }
 
     /// <summary>True when the styled node is the wrapper that holds a details element's content.</summary>

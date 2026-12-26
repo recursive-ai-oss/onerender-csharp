@@ -223,6 +223,12 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool MemoRec;
         public bool MemoHit; // the children were copied from the earlier layout, already in their final places
         public MemoKey MemoKey;
+
+        // The layout from the change (BlockLayoutEngine.Relayout.cs): the inputs of an independent box are noted when it opens, and its answer when it closes.
+        public bool Asked;
+        public double AskW;
+        public double AskH;
+        public MemoKey AskKey;
     }
 
     /// <inheritdoc />
@@ -258,15 +264,24 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
                     KeepMeasures(boxes);
                 }
 
-                _passRepeated = false;
-                ScrollbarsBeginPass(boxes, pass);
-                // A later pass takes nothing from the layout before it, but still records what the next change reuses: without that, the first
-                // change of any page that has a scrollbar lays the whole page out again.
+                // A later scrollbar pass copies what the pass before it laid out, except the boxes whose bars changed and those around them.
+                // A pass repeated with hints laid out under others, so nothing is taken from it; it still records what the next change
+                // reuses: without that, the first change of any page that has a scrollbar lays the whole page out again.
+                _passGen = 0;
                 if (pass > 0)
                 {
-                    _memoValid = false;
+                    if (ReuseAcrossPasses && !_passRepeated && _memoValid)
+                    {
+                        DropRecordsAroundChangedBars(boxes);
+                    }
+                    else
+                    {
+                        _memoValid = false;
+                    }
                 }
 
+                _passRepeated = false;
+                ScrollbarsBeginPass(boxes, pass);
                 LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
                 LayoutPass(boxes, in run, output, cancellationToken);
                 if (guessed)
@@ -301,6 +316,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         _keepMeasures = false;
+        _passGen = 0;
     }
 
     private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
@@ -355,6 +371,10 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     {
         _out = output;
         _inMiniRun = false;
+        _aloneRun = false;
+        _seedX = _seedY = 0;
+        _outerCb = -1;
+        _measureNesting = 0;
         _recording = false;
         _boxes = boxes;
         _fonts = input.Fonts;
@@ -392,6 +412,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         _out.Clear();
+        _out.Reserve(boxes.Count);
         _frag.ClearPlans();
         if (boxes.Root.IsNull)
         {
@@ -433,6 +454,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
 
         ApplyColumns();
+        ApplyMovedOverflow();
         if (reuseRun)
         {
             EndReuse(boxes, in input, output);

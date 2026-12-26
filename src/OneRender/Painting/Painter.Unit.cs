@@ -42,7 +42,8 @@ public sealed partial class Painter
             return false;
         }
 
-        if (layoutRan && (delta is null || (!delta.Aligned && !reshaped)))
+        // A repaint of one unit does not measure sticky boxes again.
+        if (_hasWhole || _hasSticky || (layoutRan && (_journalGaps || fragments.HasGapRules)) || (layoutRan && (delta is null || (!delta.Aligned && !reshaped))))
         {
             return false;
         }

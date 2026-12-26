@@ -71,6 +71,68 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// Loads the faces of <paramref name="family"/> that text of this weight, style and stretch is set in and that cover a character of
+    /// <paramref name="text"/>: <c>document.fonts.load()</c> with a font such as <c>bold 1em X</c> fetches the bold face alone.
+    /// See <see cref="FontCatalog.LoadFontFaces(string, string, float, Style.FontStyleKind, float, float)"/> for the units and errors.
+    /// </summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover; empty leaves no face out for its <c>unicode-range</c>.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for oblique, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal.</param>
+    /// <returns>The faces that matched.</returns>
+    public IReadOnlyList<PageFontFace> LoadFontFaces(string family, string text, float weight, Style.FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        FlushPending();
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            IReadOnlyList<PageFontFace> r = _options.Fonts.Catalog.LoadFontFaces(family, text, weight, style, obliqueAngle, stretch);
+            NoteFontFaces();
+            return r;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+        }
+    }
+
+    /// <summary>True when every face that <see cref="LoadFontFaces(string, string, float, Style.FontStyleKind, float, float)"/> would load is loaded or failed (<c>document.fonts.check()</c>).</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover.</param>
+    /// <param name="weight">The <c>font-weight</c>, from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> keyword.</param>
+    /// <param name="obliqueAngle">The angle in degrees for oblique, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal.</param>
+    /// <returns>Whether nothing would have to load.</returns>
+    public bool CheckFontFaces(string family, string text, float weight, Style.FontStyleKind style, float obliqueAngle, float stretch)
+    {
+        FlushPending();
+        return _options.Fonts.Catalog.CheckFontFaces(family, text, weight, style, obliqueAngle, stretch);
+    }
+
+    /// <summary>Loads one face of <see cref="GetFontFaces"/> by itself (<c>FontFace.load()</c>).</summary>
+    /// <param name="index">The <see cref="PageFontFace.Index"/> of the face.</param>
+    /// <returns>The face with its status after loading.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">No face has this index.</exception>
+    public PageFontFace LoadFontFace(int index)
+    {
+        FlushPending();
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            PageFontFace r = _options.Fonts.Catalog.LoadFontFace(index);
+            NoteFontFaces();
+            return r;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+        }
+    }
+
     /// <summary>True when every face of <paramref name="family"/> that covers <paramref name="text"/> is loaded or failed (<c>document.fonts.check()</c>); a family with no <c>@font-face</c> rule counts as loaded.</summary>
     /// <param name="family">The family name.</param>
     /// <param name="text">The text to cover.</param>
@@ -100,10 +162,18 @@ public sealed partial class InteractivePage
 
         FontCatalog catalog = _options.Fonts.Catalog;
         int version = catalog.Version;
+        bool hidden = catalog.HasBlocked;
         HashSet<string> families = catalog.RetryPendingFaces();
         if (families.Count == 0)
         {
             return outcome;
+        }
+
+        // Text that was held back may be laid out just as before and only now be painted (its font failed, or its block period is
+        // over), which no comparison of fragments shows.
+        if (hidden)
+        {
+            _repaintList = null;
         }
 
         IFontResourceResolver? saved = EnterFontScope();
@@ -113,13 +183,12 @@ public sealed partial class InteractivePage
             if (!DisableInPlaceRestyle && before.TryFontsArrived(new StyleSource(CurrentView()), families, version, _motionNow = Math.Max(_motionNow, _lastTime), cancellationToken))
             {
                 _generation++;
-                _hits.Rebuild();
+                _hits.Invalidate();
                 SettleContainers(cancellationToken);
                 return outcome | InputOutcome.Relaid | ClampScrollPositions();
             }
 
             outcome |= Rebuild(cancellationToken);
-            _page.Scroll.Remap(before.Styled, _page.Styled);
             return outcome;
         }
         finally
@@ -127,6 +196,49 @@ public sealed partial class InteractivePage
             ExitFontScope(saved);
             NoteFontFaces();
         }
+    }
+
+    /// <summary>
+    /// Tells the page that the block period of one or more pending fonts is over: <see cref="HtmlPageOptions.FontBlocking"/> (or
+    /// <see cref="IFontResourceResolver.IsBlocking"/>) is asked again about each font it held text for, and that text is painted in the
+    /// fallback. Nothing is laid out. One call takes every period that has ended; calling it when none has does nothing.
+    /// <see cref="FontArrived"/> needs no call of this before it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when there is more text to paint; <see cref="Generation"/> has moved, so paint again.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome FontBlockEnded(CancellationToken cancellationToken = default)
+    {
+        FlushPending();
+        InputOutcome outcome = FlushStates(cancellationToken);
+        bool changed = _page.Styled.Frames is { } frames && frames.FontBlockEnded(cancellationToken);
+        if (changed)
+        {
+            _pointerFrame = null;
+        }
+
+        FontCatalog catalog = _options.Fonts.Catalog;
+        if (catalog.HasBlocked)
+        {
+            IFontResourceResolver? saved = EnterFontScope();
+            try
+            {
+                changed |= catalog.EndBlocks();
+            }
+            finally
+            {
+                ExitFontScope(saved);
+            }
+        }
+
+        if (!changed)
+        {
+            return outcome;
+        }
+
+        _repaintList = null;
+        _generation++;
+        return outcome | InputOutcome.Relaid;
     }
 
     private HtmlPage.PageFontResolver? _fontResolver;
@@ -139,13 +251,13 @@ public sealed partial class InteractivePage
         IFontResourceResolver? saved = catalog.Resolver;
         if (_options.StylesheetBytes is { } bytes)
         {
-            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending);
+            catalog.ScopeResolver(_fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking));
         }
 
         return saved;
     }
 
-    private void ExitFontScope(IFontResourceResolver? saved) => _options.Fonts.Catalog.Resolver = saved;
+    private void ExitFontScope(IFontResourceResolver? saved) => _options.Fonts.Catalog.ScopeResolver(saved);
 
     // Compares the catalog with the last list handed out and queues what differs. One int comparison while nothing happened.
     private void NoteFontFaces()

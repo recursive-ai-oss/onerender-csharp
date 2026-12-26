@@ -48,6 +48,8 @@ internal static class CounterStyles
 
     private static Dictionary<string, Style> Styles => _styles ??= Parse(CounterStyleDefinitions.Text);
 
+    internal static bool IsPredefined(string name) => Styles.ContainsKey(name);
+
     /// <summary>
     /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
     /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.

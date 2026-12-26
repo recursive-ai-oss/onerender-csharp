@@ -9,6 +9,9 @@ namespace OneRender;
 
 public sealed partial class HtmlPage
 {
+    // Set by the page's host while something follows text nodes themselves (design mode, a selected range): a replaced one is then removed and placed.
+    internal bool KeepTextNodes { get; set; }
+
     // Why the last mutation was not applied in place (null when it was); read by tests and diagnostics.
     internal string? MutationFallbackReason { get; private set; }
 
@@ -34,22 +37,42 @@ public sealed partial class HtmlPage
         "formtarget", "frame", "frameborder", "headers", "height", "hidden", "high", "href", "hreflang", "hspace", "http-equiv", "id", "inert",
         "inputmode", "is", "ismap", "kind", "label", "lang", "language", "leftmargin", "link", "list", "loading", "loop", "low", "marginheight",
         "marginwidth", "max", "maxlength", "media", "method", "min", "minlength", "multiple", "muted", "name", "nohref", "noshade", "novalidate",
-        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "playsinline", "popover", "popovertarget",
+        "nowrap", "open", "optimum", "overflow", "part", "pattern", "placeholder", "popover", "popovertarget",
         "popovertargetaction", "poster", "preload", "readonly", "referrerpolicy", "required", "reversed", "role", "rows", "rowspan",
         "rules", "sandbox", "scope", "scrolling", "selected", "shape", "shadowrootmode", "size", "sizes", "slot", "span", "spellcheck", "src",
         "srcdoc", "srclang", "srcset", "start", "step", "style", "summary", "tabindex", "target", "text", "title", "topmargin", "translate",
         "type", "usemap", "valign", "value", "vlink", "vspace", "webkitdirectory", "width", "wrap", "writingsuggestions",
     }, StringComparer.Ordinal);
 
+    // False for an attribute that names a resource, or says how to load it, on an element that has no such resource (HTML §4.8).
+    private static bool ReadsResource(string element, string name) => name switch
+    {
+        "src" => element is "img" or "input" or "iframe" or "embed" or "video" or "audio" or "source",
+        "srcset" or "sizes" => element is "img" or "source",
+        "loading" => element is "img",
+        "srcdoc" => element is "iframe",
+        "data" => element is "object",
+        "poster" => element is "video",
+        _ => true,
+    };
+
+    // A source of a picture says which image the img after it shows (HTML §4.8.1): those are the boxes it is read by. Null for any other element.
+    private static Node PictureOfSource(Node element) =>
+        element.Namespace == ElementNamespace.Html && element.LocalName == "source" && element.Parent is { IsElement: true, LocalName: "picture" } picture
+            ? picture : default;
+
     // Attributes of an HTML element that change no box outside the cascade although they are not on the list of style-only names: a name
-    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), and value for the elements that do not show it.
+    // nothing reads, popover, the open state of a dialog (both reach boxes through the cascade), value for the elements that do not show it,
+    // and the name of an input other than a radio button, which only form data reads.
     private static bool BoxesIgnore(Node element, string name) =>
         element.Namespace == ElementNamespace.Html
         && (name.Contains('-', StringComparison.Ordinal)
             || !s_readAttributes.Contains(name)
+            || !ReadsResource(element.LocalName, name)
             || name == "popover"
             || (name == "open" && element.LocalName == "dialog")
-            || (name == "value" && ValueIsNotShown(element)));
+            || (name == "value" && ValueIsNotShown(element))
+            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
     private static bool ValueIsNotShown(Node element) => element.LocalName switch
@@ -58,6 +81,13 @@ public sealed partial class HtmlPage
         "input" => HtmlFrontEnd.Classify(element) is ControlKind.Checkbox or ControlKind.Radio,
         _ => true,
     };
+
+    // Whether writing the attribute can change no box but through the cascade. The language picks hyphenation and fonts without it.
+    internal static bool AttributeMovesNoBox(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+            ? name != "lang" && (AttributeIsStyleOnly(name) || CustomElementAttribute(element, name) || BoxesIgnore(element, name))
+            : name is "class" or "id" or "style" or "title" or "role" or "tabindex"
+                || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
 
     // A one-line text field shows its value in a text node of its own, which can be written again where it stands. With dir=auto the
     // value also decides the direction, so such a field is built again.
@@ -69,6 +99,23 @@ public sealed partial class HtmlPage
     // What an img's box is made from, besides its style.
     private static bool ImageAttribute(Node element, string name) =>
         element.Namespace == ElementNamespace.Html && element.LocalName == "img" && name is "src" or "srcset" or "sizes" or "alt" or "width" or "height" or "loading" or "decoding" or "fetchpriority" or "crossorigin" or "referrerpolicy";
+
+    // A canvas takes its size from its attributes (HTML section 4.12.5), a control or a bar shows its value, a media element has its
+    // controls or not, and an element that shows a resource shows another: boxes of their own, built again alone.
+    private static bool MadeAloneFor(Node element, string name) =>
+        element.Namespace == ElementNamespace.Html
+        && element.LocalName switch
+        {
+            "canvas" => name is "width" or "height",
+            "input" => name is "value" or "src",
+            "progress" or "meter" => name == "value",
+            "video" => name is "controls" or "src" or "poster",
+            "audio" => name is "controls" or "src",
+            "iframe" => name is "src" or "srcdoc",
+            "embed" => name == "src",
+            "object" => name == "data",
+            _ => false,
+        };
 
     private bool _scannedGenerated;
     private bool _generatedPseudoRules;
@@ -105,10 +152,56 @@ public sealed partial class HtmlPage
     /// <returns>False when the change reaches something that is only built as a whole (a control's content, generated content that the change
     /// can create or drop, a display that came or went); the page is then stale and the caller builds a new one with <see cref="Rebuild"/>.</returns>
     internal MutationResult TryApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken, bool fullRestyle = false, bool newRules = false, IReadOnlyList<int>? customOnly = null)
     {
-        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, cancellationToken);
+        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, fullRestyle, newRules || fullRestyle, customOnly ?? [], cancellationToken);
         return new MutationResult(ok, ok ? null : MutationFallbackReason);
+    }
+
+    /// <summary>How many restyled elements the last mutation left as they were, their custom properties alone having changed.</summary>
+    internal int LastKeptStyles { get; private set; }
+
+    // The restyled elements that have to be computed again. The others differ in custom properties only and take their new style object
+    // here; the pseudo-element boxes of all of them are compared as ever.
+    private int[] NotKept(StyledTree st, DocumentChanges changes, WorkingSnapshot to, StyleSource styles, ReadOnlySpan<int> restyled, IReadOnlyList<int> customOnly)
+    {
+        var listed = new HashSet<int>(customOnly);
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            Node el = to.ToNode(a.Element);
+            if (!el.IsNull)
+            {
+                listed.Remove(el.Index);
+            }
+        }
+
+        foreach (MovedNode m in changes.Moved)
+        {
+            Node n = to.ToNode(m.Node);
+            if (!n.IsNull)
+            {
+                listed.Remove(n.Index);
+            }
+        }
+
+        var compute = new List<int>();
+        foreach (int index in restyled)
+        {
+            if (listed.Contains(index))
+            {
+                // Without a styled node there is nothing to bring up to date: an element that is not rendered, or a shape of an inline
+                // svg, whose markup is written from the standard properties.
+                StyledNode sn = st.FindBySource(index);
+                if (sn.IsNull || (st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front!.TryKeepStyle(st, sn.Index, styles, Motion)))
+                {
+                    continue;
+                }
+            }
+
+            compute.Add(index);
+        }
+
+        return [.. compute];
     }
 
     /// <summary>Whether a mutation was applied in place, and why not when it was not.</summary>
@@ -123,18 +216,28 @@ public sealed partial class HtmlPage
     }
 
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
-        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, CancellationToken cancellationToken)
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, bool newRules, IReadOnlyList<int> customOnly, CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
         Document doc = to.Document;
         MutationFallbackReason = null;
-        _recount = false;
+        _recount = _countAfterSheets;
+        _countAfterSheets = false;
+
+        // A text node taken out with another put in its place keeps its styled node and box, and only its characters may differ.
+        List<(int Styled, Node Old, MutableNode Now)>? replacedText = ReplacedText(changes, from, to);
+        HashSet<MutableNode>? kept = null;
+        foreach ((_, Node old, MutableNode put) in replacedText ?? [])
+        {
+            (kept ??= []).Add(from.ToMutable(old));
+            kept.Add(put);
+        }
 
         // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
         var removedStyled = new List<int>(changes.Removed.Count);
         foreach (RemovedNode r in changes.Removed)
         {
-            StyledNode sn = from.Contains(r.Node) ? st.FindBySource(from.ToNode(r.Node).Index) : default;
+            StyledNode sn = from.Contains(r.Node) && kept?.Contains(r.Node) != true ? st.FindBySource(from.ToNode(r.Node).Index) : default;
             if (!sn.IsNull)
             {
                 removedStyled.Add(sn.Index);
@@ -164,6 +267,12 @@ public sealed partial class HtmlPage
         st.RemapSource(doc, oldToNew, doc.NodeCount);
         Document = doc;
         Motion?.RemapKeys(oldToNew);
+        foreach ((int styled, _, MutableNode put) in replacedText ?? [])
+        {
+            st.RebindText(styled, to.ToNode(put).Index);
+            textStyled.Add((styled, put));
+        }
+
         if (_updater is null || _front is null)
         {
             return Fail("no incremental pipeline");
@@ -197,7 +306,8 @@ public sealed partial class HtmlPage
         // The element with a first line or letter rule that a change reaches is built again further down; the rest of the page is patched.
         var lineRoots = new HashSet<int>();
         if ((_lineRules || st.HasLineSplit)
-            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle, lineRoots))
+            && !LineRulesStayOutside(st, styles, changes, to, removedStyled, movedStyled, textStyled, fullRestyle ? default : restyled, pseudoMayDiffer, fullRestyle || (newRules && _lineRules),
+                replacedText?.Count == changes.Inserted.Count && replacedText.Count == changes.Removed.Count && changes.Moved.Count == 0, lineRoots))
         {
             return Fail("first line or letter");
         }
@@ -240,7 +350,8 @@ public sealed partial class HtmlPage
         }
 
         // Attributes the boxes read when they are made, not only the cascade, build the page again; an img is a box of its own, built again alone.
-        List<int>? images = null;
+        // An img whose address alone changes may keep its box (see TrySwapPicture).
+        List<int>? images = null, pictures = null, repainted = null;
         List<(Node Element, int Styled)>? fields = null;
         foreach (AttributeChange a in changes.Attributes)
         {
@@ -257,6 +368,26 @@ public sealed partial class HtmlPage
                 {
                     st.MarkStyleDirty(owner.Index);
                 }
+            }
+
+            // The options of a drop-down have no box: the select shows the chosen one's label and is as wide as the widest.
+            if (!el.IsNull && st.FindBySource(el.Index).IsNull && SelectShowing(el, a) is { IsNull: false } select && st.FindBySource(select.Index) is { IsNull: false } shown)
+            {
+                st.MarkStyleDirty(shown.Index);
+                (fields ??= []).Add((select, shown.Index));
+            }
+
+            if (!el.IsNull && PictureOfSource(el) is { IsNull: false } picture)
+            {
+                for (Node child = picture.FirstChild; !child.IsNull; child = child.NextSibling)
+                {
+                    if (child.IsElement && child.LocalName == "img" && st.FindBySource(child.Index) is { IsNull: false } img)
+                    {
+                        (images ??= []).Add(img.Index);
+                    }
+                }
+
+                continue;
             }
 
             if (el.IsNull || st.FindBySource(el.Index).IsNull || (apart.Count > 0 && (apart.Contains(el.Index) || InsideInserted(el, apart))))
@@ -286,12 +417,20 @@ public sealed partial class HtmlPage
                 }
                 else if (!detailsOpen && !AttributeIsStyleOnly(d.LocalName) && !CustomElementAttribute(el, d.LocalName) && !BoxesIgnore(el, d.LocalName))
                 {
-                    if (!ImageAttribute(el, d.LocalName))
+                    if (!ImageAttribute(el, d.LocalName) && !MadeAloneFor(el, d.LocalName))
                     {
                         return Fail("attribute " + d.LocalName);
                     }
 
-                    (images ??= []).Add(st.FindBySource(el.Index).Index);
+                    int held = st.FindBySource(el.Index).Index;
+                    if (el.LocalName == "img" && d.LocalName is "src" or "srcset" or "sizes")
+                    {
+                        (pictures ??= []).Add(held);
+                    }
+                    else
+                    {
+                        (images ??= []).Add(held);
+                    }
                 }
             }
         }
@@ -311,7 +450,7 @@ public sealed partial class HtmlPage
         }
 
         // Asked last of the refusals made before anything moves: it may read the pseudo-element styles of every element.
-        if (fullRestyle && !CanTakeFullRestyle())
+        if (newRules && !CanTakeFullRestyle())
         {
             return Fail("full restyle");
         }
@@ -342,7 +481,7 @@ public sealed partial class HtmlPage
         foreach (InsertedNode ins in changes.Inserted)
         {
             Node n = to.ToNode(ins.Node);
-            if (!n.IsNull)
+            if (!n.IsNull && kept?.Contains(ins.Node) != true)
             {
                 insertedRoot.Add(n.Index);
             }
@@ -403,7 +542,29 @@ public sealed partial class HtmlPage
                 movedStyled[i] = -1;
             }
 
+            // A row or cell that comes under a table with other attributes is made again where it arrives.
+            if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !n.Parent.IsNull && _front.TableHintsMove(movedStyled[i], st.FindBySource(n.Parent.Index) is { IsNull: false } to2 ? to2.Index : -1))
+            {
+                if (SubtreeHasSideState(st, movedStyled[i]) || (_front.UsesCounters && _front.MoveShows(movedStyled[i])))
+                {
+                    return Fail("moved between tables");
+                }
+
+                RemoveStyled(st, movedStyled[i]);
+                movedStyled[i] = -1;
+            }
+
             ops.Add((n.Index, movedStyled[i]));
+        }
+
+        // The nodes that keep their styled node where they arrive, by their source index.
+        HashSet<int>? moved = null;
+        foreach ((int newIndex, int existing) in ops)
+        {
+            if (existing >= 0)
+            {
+                (moved ??= []).Add(newIndex);
+            }
         }
 
         ops.Sort(static (a, b) => b.NewIndex.CompareTo(a.NewIndex));
@@ -456,6 +617,7 @@ public sealed partial class HtmlPage
 
                 ForgetDetails(st, sn.Index);
                 int next = st.NextSiblingOf(sn.Index);
+                Scroll.Park(st, sn.Index);
                 st.Remove(sn);
                 int made = _front.BuildSubtree(view, el, parent, cancellationToken);
                 if (_front.UsesCounters && _front.CountedInSubtree)
@@ -546,13 +708,18 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Elements whose custom properties alone changed keep what was made from them. An element with a changed attribute is computed
+        // again all the same, since boxes and hints are read from attributes too.
+        ReadOnlySpan<int> compute = customOnly.Count == 0 || fullRestyle ? restyled : NotKept(st, changes, to, styles, restyled, customOnly);
+        LastKeptStyles = fullRestyle ? 0 : restyled.Length - compute.Length;
+
         // With fullRestyle every computed style may differ, and every node is computed again below. So it is when more elements are named
         // than the change set can list: marked one by one they would overflow it and lay the whole page out, although an inherited
         // custom property names every element and moves hardly any.
-        bool everyNode = fullRestyle || restyled.Length > StyledTree.MaxPendingChanges;
+        bool everyNode = fullRestyle || compute.Length > StyledTree.MaxPendingChanges;
         if (!everyNode)
         {
-            foreach (int index in restyled)
+            foreach (int index in compute)
             {
                 StyledNode sn = st.FindBySource(index);
                 if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
@@ -566,9 +733,15 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Rules for the other pseudo-elements and the parts of controls name no element: their boxes are computed again.
+        if (newRules && !everyNode)
+        {
+            MarkDerivedNodes(st);
+        }
+
         // The boxes of ::before, ::after and ::marker of the elements whose cascade may have moved: restyled, or their element built again.
         List<int>? stalePseudo = null;
-        if (HasGeneratedPseudoRules(oldView) || (fullRestyle && HasGeneratedPseudoRules(view)))
+        if (HasGeneratedPseudoRules(oldView) || (newRules && HasGeneratedPseudoRules(view)))
         {
             HashSet<int>? edited = null;
             foreach (AttributeChange a in changes.Attributes)
@@ -580,10 +753,22 @@ public sealed partial class HtmlPage
                 }
             }
 
+            // A scroll bar rule is not among those the cascade names elements for, so new rules are asked of every element.
+            if (newRules)
+            {
+                for (int i = 0; i < st.Capacity; i++)
+                {
+                    if (!st.IsFreeSlot(i) && st.KindOf(i) == (byte)StyledNodeKind.Element && !IsDead(st, i) && _front.ScrollbarMoved(st, styles, i))
+                    {
+                        st.MarkStyleDirty(i);
+                    }
+                }
+            }
+
             foreach (int index in pseudoMayDiffer ?? [.. restyled])
             {
                 StyledNode sn = st.FindBySource(index);
-                if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front.ScrollbarMoved(st, styles, sn.Index))
+                if (!newRules && !sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element && _front.ScrollbarMoved(st, styles, sn.Index))
                 {
                     st.MarkStyleDirty(sn.Index);
                 }
@@ -595,12 +780,17 @@ public sealed partial class HtmlPage
             }
         }
 
+        if (pseudoMayDiffer is { Count: > 0 } && !fullRestyle)
+        {
+            UpdateParts(st, styles, oldView, oldToNew, pseudoMayDiffer, ref stalePseudo);
+        }
+
         foreach ((Node element, int styled) in fields ?? [])
         {
             // An element built again above already shows it, and its old slot is free.
             if (!st.IsFreeSlot(styled) && st.SourceIndexOf(styled) == element.Index)
             {
-                _front.RefreshFieldText(element, styled);
+                _front.RefreshContent(element, styled);
             }
         }
 
@@ -675,9 +865,15 @@ public sealed partial class HtmlPage
 
         SyncTopLayer(styles);
 
-        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        if (Motion is { } motion)
         {
-            _updater.InvalidateBoxes();
+            motion.KeyframesMayHaveChanged = newRules;
+            if (motion.RecalcPending(st, now, styles))
+            {
+                _updater.InvalidateBoxes();
+            }
+
+            motion.KeyframesMayHaveChanged = false;
         }
 
         // Asked after the transitions started: the build that follows compares against this tree.
@@ -687,7 +883,7 @@ public sealed partial class HtmlPage
             return Fail("too many changed styles");
         }
 
-        if (fullRestyle && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
+        if (newRules && Motion is { } animating && RevisitChangedKeyframes(st, animating, now))
         {
             _updater.InvalidateBoxes();
         }
@@ -703,12 +899,29 @@ public sealed partial class HtmlPage
         // A display that came or went changes which nodes exist (a hidden element has no children in the tree, a list item has a marker, a
         // contents element no box): the element is built again where it stands, as a build of the whole page makes it.
         List<int>? again2 = stalePseudo;
+        foreach (int node in pictures ?? [])
+        {
+            if (images?.Contains(node) == true || IsDead(st, node))
+            {
+                continue;
+            }
+
+            if (TrySwapPicture(st, view.Document.GetNode(st.SourceIndexOf(node)), node))
+            {
+                (repainted ??= []).Add(node);
+            }
+            else
+            {
+                (images ??= []).Add(node);
+            }
+        }
+
         if (images is not null)
         {
             (again2 ??= []).AddRange(images);
         }
 
-        if (fullRestyle)
+        if (newRules)
         {
             AddBuiltOnFullRestyle(st, doc, ref again2);
         }
@@ -724,12 +937,14 @@ public sealed partial class HtmlPage
         for (int k = 0; k < st.PendingCount; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
-            if ((kinds & NodeChanges.Style) == 0 || (kinds & (NodeChanges.Added | NodeChanges.Removed)) != 0)
+            int node = st.PendingNode(k);
+            // What was added has no earlier style to compare with; a node that moved is noted as added and has one, and may show or hide with it.
+            if ((kinds & NodeChanges.Style) == 0
+                || ((kinds & (NodeChanges.Added | NodeChanges.Removed)) != 0 && (IsDead(st, node) || moved?.Contains(st.SourceIndexOf(node)) != true)))
             {
                 continue;
             }
 
-            int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
             // Which quotation mark a quote shows runs through the document, as counters do.
             if (QuotesChanged(st, node))
@@ -752,6 +967,15 @@ public sealed partial class HtmlPage
                 // The wrapper of a details element's content has no source node: the details element is built again.
                 (again2 ??= []).Add(_front.IsDetailsContent(node) ? st.ParentOf(node) : RebuiltFor(st, node));
             }
+            else if (PartsMadeAnew(st, node))
+            {
+                (again2 ??= []).Add(node);
+            }
+        }
+
+        if (st.PendingOverflowed)
+        {
+            AddControlsWithNewParts(st, ref again2);
         }
 
         // Numbers and strings in list markers follow the item's place in its list: when items of a list came, went, moved or took another style, the
@@ -815,27 +1039,20 @@ public sealed partial class HtmlPage
 
         foreach (int owner in lineRoots)
         {
-            if (IsDead(st, owner))
+            if (!IsDead(st, owner))
             {
-                continue;
+                (again2 ??= []).Add(owner);
             }
-
-            if (SubtreeHoldsViewState(st, owner))
-            {
-                return Fail("first line or letter around a control or a scroller");
-            }
-
-            (again2 ??= []).Add(owner);
         }
 
-        if (again2 is not null && !TryRebuildElements(st, view, again2, cancellationToken, everySplitAgain: fullRestyle))
+        if (again2 is not null && !TryRebuildElements(st, view, again2, now, cancellationToken, everySplitAgain: newRules))
         {
             return false;
         }
 
         if (again2 is not null)
         {
-            Motion?.RefollowChanged(st);
+            Motion?.RefollowRebuilt(st);
         }
 
         if (!Recount(view, cancellationToken))
@@ -850,7 +1067,35 @@ public sealed partial class HtmlPage
         }
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
+        if (repainted is not null)
+        {
+            _updater.Repaint(repainted);
+        }
+
         return true;
+    }
+
+    // The nodes whose style comes from a rule for something other than an element of the document: pseudo-element boxes, the parts and
+    // wrappers the engine adds, and controls, whose placeholders, buttons and swatches are styled along with them.
+    private static void MarkDerivedNodes(StyledTree st)
+    {
+        for (int i = 1; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i) || st.ParentOf(i) < 0)
+            {
+                continue;
+            }
+
+            var kind = (StyledNodeKind)st.KindOf(i);
+            // Text takes its parent's style and is computed again when that changes. Only a placeholder, the second text of its control, has
+            // a rule of its own. (A text node has no source index here, like the parts the engine adds.)
+            if (kind == StyledNodeKind.Text
+                ? st.IsPlaceholderNode(st.ParentOf(i), i, st.StyleOf(st.ParentOf(i)))
+                : st.SourceIndexOf(i) < 0 || kind != StyledNodeKind.Element || st.Styles[st.StyleOf(i)].Control != ControlKind.None)
+            {
+                st.MarkStyleDirty(i);
+            }
+        }
     }
 
     // Whether a restyled element's boxes are no longer the ones its new style makes: its display came, went or changes what it holds, or a
@@ -879,6 +1124,47 @@ public sealed partial class HtmlPage
         }
 
         return a.Content != b.Content || !a.ContentImage.Equals(b.ContentImage);
+    }
+
+    // The file selector button, the colour swatch and the date segments of an input are made from its style when it is built and have no
+    // element to compute a new style from: the input is built again when its style moves.
+    private static bool PartsMadeAnew(StyledTree st, int node)
+    {
+        if (st.KindOf(node) != (byte)StyledNodeKind.Element || st.SourceIndexOf(node) < 0 || st.OldStyleOf(node) == st.StyleOf(node)
+            || !st.TagNameOf(node).Equals("input", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        // What the parts take from the input is what a box inside it inherits, and its appearance. A focus ring or a border of the input's
+        // own leaves them as they are, and keeps the state of an open picker.
+        StyleId was = st.OldStyleOf(node), now = st.StyleOf(node);
+        if (st.Styles.GetAnonymous(was, DisplayType.Block) == st.Styles.GetAnonymous(now, DisplayType.Block) && st.Styles[was].Appearance == st.Styles[now].Appearance)
+        {
+            return false;
+        }
+
+        for (int c = st.FirstChildOf(node); c >= 0; c = st.NextSiblingOf(c))
+        {
+            if (st.KindOf(c) == (byte)StyledNodeKind.Element && st.SourceIndexOf(c) < 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Where more changed than the change list holds, every node is asked.
+    private static void AddControlsWithNewParts(StyledTree st, ref List<int>? into)
+    {
+        for (int i = 1; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && st.ParentOf(i) >= 0 && PartsMadeAnew(st, i))
+            {
+                (into ??= []).Add(i);
+            }
+        }
     }
 
     // The element to build again for a node whose boxes are made anew. A marker that shows a number takes it from the item's place, so a
@@ -1012,9 +1298,46 @@ public sealed partial class HtmlPage
         return _front!.TryRecount(view, cancellationToken) || Fail("counters");
     }
 
+    // A video or audio element whose size or controls changed is built again where it stands: nothing outside its box is made from them. The
+    // ones that are not shown have nothing to build. False when the page has to be built again.
+    internal bool TryRebuildMedia(StyleSource styles, List<int> sources, CancellationToken cancellationToken)
+    {
+        if (_updater is null || _front is null || Styled.HasSplitText || Styled.HasLineSplit)
+        {
+            return false;
+        }
+
+        StyledTree st = Styled;
+        var nodes = new List<int>(sources.Count);
+        foreach (int source in sources)
+        {
+            if (st.FindBySource(source) is { IsNull: false } shown)
+            {
+                nodes.Add(shown.Index);
+            }
+        }
+
+        if (nodes.Count == 0)
+        {
+            return true;
+        }
+
+        _front.CurrentStyles = styles;
+        _recount = false;
+        if (!TryRebuildElements(st, styles, nodes, Motion?.Clock ?? 0, cancellationToken) || (_recount && !Recount(styles.ToSnapshot(), cancellationToken)))
+        {
+            return false;
+        }
+
+        _front.CurrentStyles = styles;
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        SettleTopLayer(styles);
+        return true;
+    }
+
     // Builds elements again where they stand, as a build of the whole page makes them. False when the page has to be built again instead.
     // Content split into pictures and text is followed only when every element that holds some is among them.
-    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, CancellationToken cancellationToken, bool everySplitAgain = false)
+    private bool TryRebuildElements(StyledTree st, StyleSource view, List<int> nodes, double now, CancellationToken cancellationToken, bool everySplitAgain = false)
     {
         if (_front!.UsesCounters && !_front.CountsInPlace)
         {
@@ -1041,9 +1364,11 @@ public sealed partial class HtmlPage
         foreach (int node in nodes)
         {
             bool covered = IsDead(st, node);
-            for (int a = st.ParentOf(node); a >= 0 && !covered; a = st.ParentOf(a))
+            for (int a = node; a > 0 && !covered; a = st.ParentOf(a))
             {
-                covered = set.Contains(a);
+                // Also what left the tree inside a removed ancestor: that ancestor's element has its new boxes already.
+                int up = st.ParentOf(a);
+                covered = up < 0 || set.Contains(up);
             }
 
             if (!covered && taken.Add(node))
@@ -1052,7 +1377,6 @@ public sealed partial class HtmlPage
             }
         }
 
-        List<(int Source, double X, double Y)>? held = null;
         foreach (int node in outer)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -1079,12 +1403,16 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (Motion?.MovesUnder(st, node) == true)
+            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.OnlyTransitionsUnder(st, node) != false)
+            {
+                Motion?.CancelUnder(st, node, now);
+            }
+            else if (Motion?.MovesUnder(st, node) == true)
             {
                 return Fail("animated element built again");
             }
 
-            Scroll.Hold(st, node, held ??= []);
+            Scroll.Park(st, node);
             ForgetDetails(st, node);
             int next = st.NextSiblingOf(node);
             st.Remove(st.Make(node));
@@ -1101,11 +1429,7 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (held is not null)
-        {
-            Scroll.Restore(st, held);
-        }
-
+        Scroll.Unpark(st);
         return !_front.NeedsCounters || Fail("counters");
     }
 
@@ -1153,7 +1477,7 @@ public sealed partial class HtmlPage
     // the page has to be built again: an element outside those built here starts to ask for such a rule, or what changed is not placed by
     // walking up the tree.
     private bool LineRulesStayOutside(StyledTree st, StyleSource styles, DocumentChanges changes, WorkingSnapshot to, List<int> removedStyled, int[] movedStyled,
-        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, HashSet<int> roots)
+        List<(int Styled, MutableNode Node)> textStyled, ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, bool everyStyle, bool onlyText, HashSet<int> roots)
     {
         if (st.HasLineSplit)
         {
@@ -1227,7 +1551,8 @@ public sealed partial class HtmlPage
             }
         }
 
-        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0))
+        // Text put in the place of text leaves the shape of the tree as it was.
+        if (everyStyle || (st.HasLineSplit && changes.ChildListChanged.Count > 0 && !onlyText))
         {
             for (int i = 0; i < styles.Document.NodeCount; i++)
             {
@@ -1361,36 +1686,6 @@ public sealed partial class HtmlPage
             {
                 return true;
             }
-        }
-
-        return false;
-    }
-
-    // What a new set of styled nodes would lose: a scroll position, the state of a control.
-    private static bool SubtreeHoldsViewState(StyledTree st, int root)
-    {
-        for (int i = root; i >= 0;)
-        {
-            if (st.KindOf(i) == (byte)StyledNodeKind.Element)
-            {
-                ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
-                if (v.IsScrollContainer || st.TagNameOf(i) is "input" or "textarea" or "select")
-                {
-                    return true;
-                }
-            }
-
-            int next = st.FirstChildOf(i);
-            while (next < 0 && i != root)
-            {
-                next = st.NextSiblingOf(i);
-                if (next < 0)
-                {
-                    i = st.ParentOf(i);
-                }
-            }
-
-            i = next;
         }
 
         return false;
@@ -1620,6 +1915,68 @@ public sealed partial class HtmlPage
         return false;
     }
 
+    // The text nodes of a change that stand where a removed text node stood: same parent, same neighbours, and characters on both sides. None where
+    // something follows the node itself (an editing host, a selection) or where the text is split into more than its own box (a first line or letter).
+    private List<(int Styled, Node Old, MutableNode Now)>? ReplacedText(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to)
+    {
+        StyledTree st = Styled;
+        if (changes.Removed.Count == 0 || changes.Inserted.Count == 0 || KeepTextNodes || _updater is null || _front is null)
+        {
+            return null;
+        }
+
+        Dictionary<(MutableNode Parent, MutableNode? Previous, MutableNode? Next), Node>? gone = null;
+        foreach (RemovedNode r in changes.Removed)
+        {
+            Node old = from.Contains(r.Node) ? from.ToNode(r.Node) : default;
+            if (!old.IsNull && old.Kind == NodeKind.Text && !old.Parent.IsNull && !old.Data.IsEmpty)
+            {
+                (gone ??= [])[Place(from, old)] = old;
+            }
+        }
+
+        if (gone is null)
+        {
+            return null;
+        }
+
+        List<(int, Node, MutableNode)>? found = null;
+        foreach (InsertedNode i in changes.Inserted)
+        {
+            Node n = to.ToNode(i.Node);
+            if (n.IsNull || n.Kind != NodeKind.Text || n.Parent.IsNull || n.Data.IsEmpty || !gone.Remove(Place(to, n), out Node old) || RearrangesChildren(st, n.Parent) || InEditingHost(n.Parent))
+            {
+                continue;
+            }
+
+            int styled = TextStyledOf(st, old.Index);
+            // CSS Pseudo-Elements 4 sections 2.1 and 2.2: a first line or letter is taken from what a block container holds, so only text under an element
+            // with such a style can be part of one, and is split apart from its node.
+            if (styled >= 0 && st.ParentOf(styled) >= 0 && st.SourceIndexOf(st.ParentOf(styled)) == old.Parent.Index && st.OutermostLineOwner(st.ParentOf(styled)) < 0)
+            {
+                (found ??= []).Add((styled, old, i.Node));
+            }
+        }
+
+        return found;
+
+        static (MutableNode, MutableNode?, MutableNode?) Place(WorkingSnapshot snapshot, Node n) =>
+            (snapshot.ToMutable(n.Parent), n.PreviousSibling.IsNull ? null : snapshot.ToMutable(n.PreviousSibling), n.NextSibling.IsNull ? null : snapshot.ToMutable(n.NextSibling));
+
+        static bool InEditingHost(Node element)
+        {
+            for (Node a = element; !a.IsNull; a = a.Parent)
+            {
+                if (a.IsElement && Interaction.FocusRules.IsEditingHost(a))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private static int TextStyledOf(StyledTree st, int sourceIndex)
     {
         StyledNode n = st.FindBySource(sourceIndex);
@@ -1648,11 +2005,34 @@ public sealed partial class HtmlPage
     private void RemoveStyled(StyledTree st, int node)
     {
         ForgetDetails(st, node);
+        Scroll.Park(st, node);
         st.Remove(st.Make(node));
     }
 
     // The fieldset to build again for a change among the children of an element: a fieldset and its legend arrange their children as a
     // whole (HTML rendering, the fieldset and legend elements), so one is not added or removed alone. The outermost, or none.
+    private static Node SelectShowing(Node element, AttributeChange change)
+    {
+        if (element.Namespace != ElementNamespace.Html || element.LocalName is not ("option" or "optgroup"))
+        {
+            return default;
+        }
+
+        bool shown = false;
+        foreach (AttributeDelta d in change.Deltas)
+        {
+            shown |= d.LocalName is "label" or "selected";
+        }
+
+        Node select = shown ? element.Parent : default;
+        if (!select.IsNull && select.IsElement && select.LocalName == "optgroup")
+        {
+            select = select.Parent;
+        }
+
+        return !select.IsNull && select.IsElement && select.Namespace == ElementNamespace.Html && select.LocalName == "select" ? select : default;
+    }
+
     private static Node FieldsetToBuildAgain(Node parent)
     {
         if (parent.IsNull || !parent.IsElement || parent.Namespace != ElementNamespace.Html || parent.LocalName is not ("fieldset" or "legend"))
@@ -1790,6 +2170,15 @@ public sealed partial class HtmlPage
 
         if (idx >= 0)
         {
+            // One batch can turn a node and its ancestor around; until the other has moved, the new parent is still inside this one.
+            for (int up = parentStyled.Index; up >= 0; up = st.ParentOf(up))
+            {
+                if (up == idx)
+                {
+                    return Fail("moved above an ancestor");
+                }
+            }
+
             st.Move(st.Make(idx), parentStyled, st.Make(before));
             return true;
         }

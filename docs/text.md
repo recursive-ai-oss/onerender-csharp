@@ -43,7 +43,8 @@ Providers, catalogs and shapers are single-thread objects. The happy path is `On
   reported as flags on `ResolvedFace` for paint; the text service never alters glyph outlines or advances.
 - `local()` consults only the host's `ISystemFontProvider` (off by default); it never sees the registered faces.
 - Installed faces may sit in a font collection (`.ttc`/`.otc`): `SystemFontFace.FaceIndex` selects the face, and the same index applies when `local()` finds the face. The size and table limits are the ones a single font gets. Collections stay invalid as `url()` web fonts.
-- Fallback for a character no listed family covers asks `ISystemFontProvider.FindFallback(codePoint, language)` with the request's language tag (null when none). The default implementation calls the one-argument method. The "no face" memo is keyed by (code point, language).
+- Fallback for a character no listed family covers asks `ISystemFontProvider.FindFallback(codePoint, language, weight, style)` with the request's language tag (null when none), weight and style. Its default calls the two-argument method, whose default calls the one-argument one. The face gets synthetic bold or italic and variation axis values as a listed face would, unless it is a colour font. The "no face" memo is keyed by (code point, language, weight, style).
+- SVG text is matched by the SVG engine, which sees only the files it is given. For characters outside ASCII that the packaged fonts lack, and for emoji, the backend asks the same provider (`FindColorEmojiFace`, `FindFallback`) and adds up to 6 files; the painter passes the provider on with the display list and the image store. Inline SVG with such characters also gets the opt-in packages.
 - A generic keyword or well-known name maps through `IFontFamilyAliases` to a target family; the target is looked up as an `@font-face` family, then a registered family, then an installed family.
 - Computed-value conversion (`TextFontProvider.GetRequest`): a `font-size` of 0 or less becomes 0.001 px, weight is clamped to
   1–1000. The request cache holds 4096 distinct font property sets and is cleared when full.
@@ -102,6 +103,31 @@ exceptions.
 **A change to the rules.** When a script adds, edits or removes rules, the faces of the rules that did not change are kept, loaded files and all. The text set in a family whose faces changed is laid out and painted again; other layout is kept. A family that stands behind every list (a registered family or a generic default) reaches all text.
 
 **A file that is not there yet.** When the lookup returns null, the host may answer true from `HtmlPageOptions.FontPending` (or `IFontResourceResolver.IsPending`): the face then has the status loading, its remaining sources wait with it, and text is set in the next family of the list. `InteractivePage.FontArrived` asks every waiting face again.
+
+**Block period** (CSS Fonts 4 section 4.9). By default a waiting face's text is painted in the fallback at once. A host that shows pages can
+hold it back: it sets `HtmlPageOptions.FontBlocking` (or implements `IFontResourceResolver.IsBlocking`), which is given the file's address
+and the rule's `font-display` and answers true while the block period lasts. The engine has no clock, so the host does the timing, from when
+it began the download:
+
+| `font-display` | Block period to use |
+|---|---|
+| `block`, `auto` | 3 s |
+| `fallback`, `optional` | 100 ms or less |
+| `swap` | none; the engine does not ask |
+
+When an answer turns false, the host calls `InteractivePage.FontBlockEnded` (one call for any number of fonts) and paints again. It lays
+nothing out. When the file arrives, during the period or after it, the host calls `FontArrived` as before.
+
+While a period lasts:
+
+- the text is laid out in the fallback, so it takes its space, can be selected, hit and measured, and is in copied text and accessibility;
+- its glyphs, their shadows, emphasis marks and ellipsis are not painted; text decorations, backgrounds, borders and highlights are;
+- only characters that the waiting face would draw are held back: those in its `unicode-range` that no earlier face in `font-family` draws.
+  Browsers differ here: some hold back the whole of a text whose font list is waiting;
+- in inline SVG, all the text of a picture that names a waiting family is hidden, decorations included.
+
+Only `InteractivePage` (and the documents nested in it) asks. PDF and image rendering of documents paints all text. Paint with the page's own
+font provider (`Page.Options.Fonts`) in `PaintOptions.Fonts`.
 
 `FontLoader.Load(bytes, limits)` reads TrueType/OpenType, WOFF (zlib) and WOFF2 (Brotli, with the glyf/loca and hmtx
 transforms). `FontLimits` bounds input size (32 MiB), decoded size (64 MiB) and table count (256) before anything is

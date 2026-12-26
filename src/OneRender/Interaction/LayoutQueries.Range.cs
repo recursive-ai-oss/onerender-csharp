@@ -127,31 +127,23 @@ public sealed partial class LayoutQueries
         StyledNode sn = _styled.FindBySource(text.Index);
         if (!sn.IsNull)
         {
-            int tb = BoxIndex(sn);
+            for (int i = _fragments.FirstTextOf(BoxIndex(sn)); i >= 0 && n < rects.Length; i = _fragments.NextTextOf(i))
             {
-                for (int i = 0; i < _fragments.Count && n < rects.Length; i++)
+                Fragment f = new(_fragments, i);
+                int s = f.TextStart, e = s + f.TextLength;
+                if (e <= s || s >= len)
                 {
-                    Fragment f = new(_fragments, i);
-                    if (f.Kind != FragmentKind.Text || f.Box.Index != tb)
-                    {
-                        continue;
-                    }
-
-                    int s = f.TextStart, e = s + f.TextLength;
-                    if (e <= s || s >= len)
-                    {
-                        // A hyphen that ends a line can sit past the end of the node it follows; it belongs to the next text node (below).
-                        continue;
-                    }
-
-                    int lo = Math.Max(a, s), hi = Math.Min(b, e);
-                    if (lo >= hi)
-                    {
-                        continue;
-                    }
-
-                    rects[n++] = f.TextLength == 1 && text.Data[s] == '\u00AD' ? WholeOf(f) : SliceOf(f, lo, hi);
+                    // A hyphen that ends a line can sit past the end of the node it follows; it belongs to the next text node (below).
+                    continue;
                 }
+
+                int lo = Math.Max(a, s), hi = Math.Min(b, e);
+                if (lo >= hi)
+                {
+                    continue;
+                }
+
+                rects[n++] = f.TextLength == 1 && text.Data[s] == '\u00AD' ? WholeOf(f) : SliceOf(f, lo, hi);
             }
         }
 
@@ -164,15 +156,12 @@ public sealed partial class LayoutQueries
             if (!ps.IsNull)
             {
                 int plen = prev.Data.Length;
-                int pb = BoxIndex(ps);
+                for (int i = _fragments.FirstTextOf(BoxIndex(ps)); i >= 0 && n < rects.Length; i = _fragments.NextTextOf(i))
                 {
-                    for (int i = 0; i < _fragments.Count && n < rects.Length; i++)
+                    Fragment f = new(_fragments, i);
+                    if (f.TextStart >= plen && f.TextLength == 1)
                     {
-                        Fragment f = new(_fragments, i);
-                        if (f.Kind == FragmentKind.Text && f.Box.Index == pb && f.TextStart >= plen && f.TextLength == 1)
-                        {
-                            rects[n++] = WholeOf(f);
-                        }
+                        rects[n++] = WholeOf(f);
                     }
                 }
             }
@@ -181,7 +170,6 @@ public sealed partial class LayoutQueries
         return n;
     }
 
-    // Text fragments are not chained to their box, so they are found by scanning the fragment tree for the text box.
     private int BoxIndex(StyledNode s)
     {
         Box b = BoxOf(s);
@@ -201,10 +189,10 @@ public sealed partial class LayoutQueries
 
         int tb = BoxIndex(sn);
         ReadOnlySpan<char> data = text.Data;
-        for (int i = 0; i < _fragments.Count; i++)
+        for (int i = _fragments.FirstTextOf(tb); i >= 0; i = _fragments.NextTextOf(i))
         {
             Fragment f = new(_fragments, i);
-            if (f.Kind != FragmentKind.Text || f.Box.Index != tb || f.TextLength <= 0 || f.TextStart >= data.Length)
+            if (f.TextLength <= 0 || f.TextStart >= data.Length)
             {
                 continue;
             }
@@ -232,10 +220,10 @@ public sealed partial class LayoutQueries
     private bool WrapsAfter(Fragment f, int box, int e)
     {
         Rect here = _hits.AbsoluteBox(f.Index);
-        for (int i = 0; i < _fragments.Count; i++)
+        for (int i = _fragments.FirstTextOf(box); i >= 0; i = _fragments.NextTextOf(i))
         {
             Fragment g = new(_fragments, i);
-            if (g.Kind == FragmentKind.Text && g.Box.Index == box && g.TextStart == e && g.TextLength > 0)
+            if (g.TextStart == e && g.TextLength > 0)
             {
                 return _hits.AbsoluteBox(g.Index).Y > here.Y + 0.5;
             }

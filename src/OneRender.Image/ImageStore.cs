@@ -16,8 +16,13 @@ namespace OneRender.Image;
 /// <see cref="MaxDecodedBytes"/>; the least recently used are dropped first and decoded again when needed. Not thread-safe, except that
 /// several threads may resolve handles at once (<see cref="ResolveAll"/> among them), which decodes different pictures at the same time.
 /// </remarks>
-public sealed partial class ImageStore : IImageSource, IImageResolver, IResourceResolver
+public sealed partial class ImageStore : IImageSource, IImageResolver, IResourceResolver, ISystemFontSink
 {
+    // The installed fonts of the page that paints with this store, for the text of its SVG pictures.
+    internal OneRender.Text.ISystemFontProvider? SystemFonts { get; private set; }
+
+    OneRender.Text.ISystemFontProvider? ISystemFontSink.SystemFonts { set => SystemFonts = value; }
+
     private readonly Func<string, byte[]?> _resources;
     private readonly string? _baseUrl;
     private readonly Dictionary<string, int> _byAddress = new(StringComparer.Ordinal);

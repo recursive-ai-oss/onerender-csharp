@@ -32,6 +32,11 @@ internal sealed class NestedFrames
     private double _now;
     private readonly Dictionary<int, Entry> _entries = [];
 
+    // The interactive pages that show in elements, the engine's own and the host's, by element; what changes in one shows in the page around it.
+    private readonly Dictionary<int, Interaction.InteractivePage> _livePages = [];
+
+    internal Dictionary<int, Interaction.InteractivePage> LivePages => _livePages;
+
     // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
     internal NestedFrames(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document, int depth)
     {
@@ -112,6 +117,152 @@ internal sealed class NestedFrames
         return false;
     }
 
+    // A document belongs to its element, which keeps its index in the document however often the page is built again. An element of a tree
+    // built without a document is named by its styled node (negative, so the two never meet).
+    private static int KeyOf(StyledNode node, out int generation)
+    {
+        int source = node.SourceIndex;
+        generation = source >= 0 ? 0 : node.Generation;
+        return source >= 0 ? source : ~node.Index;
+    }
+
+    // The embedding document's nodes were numbered anew. The documents of elements that are gone, or in <paramref name="left"/> (old
+    // numbers), end: a frame removed from the document loads again when it is put back (HTML, the iframe element's removing steps).
+    internal void Renumber(ReadOnlySpan<int> oldToNew, HashSet<int>? left)
+    {
+        // The engine's own documents that do not come along end here; the host's pages are the host's to end.
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            if (pair.Key >= 0 && (pair.Key >= oldToNew.Length || oldToNew[pair.Key] < 0 || left?.Contains(pair.Key) == true))
+            {
+                pair.Value.Live?.Dispose();
+            }
+        }
+
+        Renumber(_entries, oldToNew, left);
+        Renumber(_livePages, oldToNew, left);
+    }
+
+    // Forgets the engine's own document for an element and lets go of what it holds outside the page, such as media players.
+    private bool Drop(int key)
+    {
+        if (!_entries.Remove(key, out Entry? entry))
+        {
+            return false;
+        }
+
+        entry.Live?.Dispose();
+        return true;
+    }
+
+    // The page that embeds these is disposed: their media players and listeners go too. They keep their last frame, as it does.
+    internal void DisposeDocuments()
+    {
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            pair.Value.Live?.Dispose();
+        }
+    }
+
+    // Lets go of every nested page: the engine's own documents end as when their element leaves, the host's pages are only forgotten. The next
+    // paint asks for them again.
+    internal void Release()
+    {
+        DisposeDocuments();
+        _entries.Clear();
+        _livePages.Clear();
+    }
+
+    // A disposed page keeps the last frame of its own documents, but no hold on the pages that showed in it.
+    internal void ForgetLivePages() => _livePages.Clear();
+
+    // Whether a page is still the one shown in some element. Past the bound on registered pages the answer for a host's page is the caller's to find.
+    internal bool Holds(Interaction.InteractivePage page)
+    {
+        foreach (KeyValuePair<int, Interaction.InteractivePage> pair in _livePages)
+        {
+            if (ReferenceEquals(pair.Value, page))
+            {
+                return true;
+            }
+        }
+
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            if (ReferenceEquals(pair.Value.Live, page))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal bool Full => _livePages.Count >= MaxFramesPerPage;
+
+    // For a page built from a styled tree, whose elements are named by their node: drops the documents of the nodes that left the tree.
+    internal void ReleaseDetached(StyledTree tree)
+    {
+        if (_entries.Count == 0)
+        {
+            return;
+        }
+
+        List<int>? gone = null;
+        foreach (KeyValuePair<int, Entry> pair in _entries)
+        {
+            int index = ~pair.Key;
+            if (pair.Key < 0 && (tree.GenerationOf(index) != pair.Value.Generation || !tree.IsAttached(index)))
+            {
+                (gone ??= []).Add(pair.Key);
+            }
+        }
+
+        if (gone is not null)
+        {
+            foreach (int key in gone)
+            {
+                Drop(key);
+                _livePages.Remove(key);
+            }
+        }
+    }
+
+    // The same without new numbers, for elements taken out and put back where they were. True when a document ended.
+    internal bool Forget(HashSet<int> left)
+    {
+        bool any = false;
+        foreach (int source in left)
+        {
+            any |= Drop(source);
+            any |= _livePages.Remove(source);
+        }
+
+        return any;
+    }
+
+    private static void Renumber<T>(Dictionary<int, T> map, ReadOnlySpan<int> oldToNew, HashSet<int>? left)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        var old = new List<KeyValuePair<int, T>>(map);
+        map.Clear();
+        foreach ((int key, T value) in old)
+        {
+            if (key < 0)
+            {
+                map[key] = value;
+            }
+            else if (key < oldToNew.Length && oldToNew[key] >= 0 && left?.Contains(key) != true)
+            {
+                map[oldToNew[key]] = value;
+            }
+        }
+    }
+
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
     // The srcdoc attribute, as the string kept from the last look when it still says the same, so that asking again allocates nothing.
     private static string? SrcDocOf(RecursiveAI.OneHtml.Node element, string? kept)
@@ -146,22 +297,28 @@ internal sealed class NestedFrames
         string? srcDoc = null;
         bool noScroll = false;
         int source = node.SourceIndex;
+        int key = KeyOf(node, out int generation);
         if (source >= 0 && _document() is { } document && document.GetNode(source) is { IsNull: false } element)
         {
             if (askHost && _depth < MaxHostDepth && element.LocalName is "iframe" or "object" or "embed" && _options().FrameHost is { } host
                 && host.TryGetFrame(element, width, height, out Interaction.InteractivePage hosted) && hosted is not null
                 && !ReferenceEquals(hosted.Page.NestedFrames, this))
             {
-                _entries.Remove(node.Index); // the engine's own document for the element, if it had one, is over
+                Drop(key); // the engine's own document for the element, if it had one, is over
                 page = hosted.Page;
                 page.NestedFrames._depth = _depth + 1;
                 live = hosted;
+                if (_livePages.ContainsKey(key) || _livePages.Count < MaxFramesPerPage)
+                {
+                    _livePages[key] = hosted;
+                }
+
                 return true;
             }
 
             if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
             {
-                srcDoc = SrcDocOf(element, _entries.GetValueOrDefault(node.Index)?.SrcDoc);
+                srcDoc = SrcDocOf(element, _entries.GetValueOrDefault(key)?.SrcDoc);
                 // HTML Standard §15.4.1: scrolling="no" (the legacy attribute) turns the frame's scrolling mechanism off.
                 noScroll = string.Equals(element.GetAttribute("scrolling")?.Trim(), "no", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(element.GetAttribute("scrolling")?.Trim(), "noscroll", StringComparison.OrdinalIgnoreCase);
@@ -189,7 +346,7 @@ internal sealed class NestedFrames
             return false;
         }
 
-        if (_entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation && e.Width == width && e.Height == height
+        if (_entries.TryGetValue(key, out Entry? e) && e.Generation == generation && e.Width == width && e.Height == height
             && e.NoScroll == noScroll && e.Dark == dark && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
         {
             live = e.Live;
@@ -206,21 +363,31 @@ internal sealed class NestedFrames
             }
 
             e = new Entry();
-            _entries[node.Index] = e;
+            _entries[key] = e;
         }
 
-        e.Generation = node.Generation;
+        e.Generation = generation;
         e.Src = src;
         e.SrcDoc = srcDoc;
         e.NoScroll = noScroll;
         e.Dark = dark;
         e.Width = width;
         e.Height = height;
+        e.Live?.Dispose(); // the document shown before is over
         e.Page = Make(src, srcDoc, noScroll, dark, width, height, out e.Live);
         e.Hits = null;
         live = e.Live;
         entry = e;
         page = e.Page;
+        if (live is not null)
+        {
+            _livePages[key] = live;
+        }
+        else
+        {
+            _livePages.Remove(key);
+        }
+
         return page is not null;
     }
 
@@ -249,7 +416,8 @@ internal sealed class NestedFrames
         {
             foreach (int key in drop)
             {
-                _entries.Remove(key);
+                Drop(key);
+                _livePages.Remove(key);
             }
         }
 
@@ -280,7 +448,7 @@ internal sealed class NestedFrames
     /// <summary>The interactive page already made for the element, whatever its size; false when there is none.</summary>
     internal bool TryFindLive(StyledNode node, out Interaction.InteractivePage? live)
     {
-        live = _entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation ? e.Live : null;
+        live = _entries.TryGetValue(KeyOf(node, out int generation), out Entry? e) && e.Generation == generation ? e.Live : null;
         return live is not null;
     }
 
@@ -311,7 +479,8 @@ internal sealed class NestedFrames
         {
             foreach (int key in gone)
             {
-                _entries.Remove(key);
+                Drop(key);
+                _livePages.Remove(key);
             }
 
             any = true;
@@ -342,6 +511,21 @@ internal sealed class NestedFrames
             if (kv.Value.Live is { } live)
             {
                 changed |= live.FontArrived(cancellationToken) != Interaction.InputOutcome.None;
+            }
+        }
+
+        return changed;
+    }
+
+    // Tells the nested documents that a block period ended; true when one of them has more text to paint.
+    internal bool FontBlockEnded(CancellationToken cancellationToken)
+    {
+        bool changed = false;
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            if (kv.Value.Live is { } live)
+            {
+                changed |= live.FontBlockEnded(cancellationToken) != Interaction.InputOutcome.None;
             }
         }
 
@@ -446,6 +630,7 @@ internal sealed class NestedFrames
             BaseUrl = baseUrl,
             StylesheetBytes = parent.StylesheetBytes,
             FontPending = parent.FontPending,
+            FontBlocking = parent.FontBlocking,
             StylesheetEncodingLabel = parent.StylesheetEncodingLabel,
             Replaced = parent.Replaced is null ? null : resources,
             Images = parent.Images is null ? null : resources,

@@ -106,6 +106,9 @@ internal static class SvgSerializer
 
                 // SVG 2 §10.4: x, y, width, height, rx, ry, cx, cy and r are CSS properties on the shapes that have them, and CSS Transforms 1
                 // §2 makes transform one for every SVG element; a declaration from the cascade or a style attribute beats the attribute of that name.
+                // The outermost svg of an inline drawing is a CSS box: the painter applies its transform and effects, so the renderer must not
+                // apply them again.
+                bool boxed = n.Index == rootIndex && !referenced && n.LocalName == "svg" && n.Parent.Namespace != ElementNamespace.Svg;
                 string? cssTransform = null;
                 bool cssTransformDeclared = false;
                 bool originApplied = false;
@@ -119,7 +122,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != rootIndex && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -137,7 +140,8 @@ internal static class SvgSerializer
                         continue;
                     }
 
-                    if (cssTransformDeclared && a.QualifiedName == "transform")
+                    // The attribute is the box's transform too (CSS Transforms 1 section 7), so the painter has it already.
+                    if ((cssTransformDeclared || (boxed && cascaded is not null)) && a.QualifiedName == "transform")
                     {
                         continue;
                     }
@@ -151,10 +155,10 @@ internal static class SvgSerializer
                     if (!styled && cssTransformDeclared && n.Index != rootIndex && a.QualifiedName == "style")
                     {
                         // The attribute written below carries the transform; the renderer would apply the raw declaration on top of it.
-                        string rest = WithoutDeclaration(a.Value.ToString(), "transform");
+                        string rest = WithoutDeclarations(a.Value.ToString(), ["transform"]);
                         if (originApplied)
                         {
-                            rest = WithoutDeclaration(rest, "transform-origin");
+                            rest = WithoutDeclarations(rest, ["transform-origin"]);
                         }
 
                         if (rest.Length > 0)
@@ -170,6 +174,11 @@ internal static class SvgSerializer
                     if (offsetTransform is not null && a.QualifiedName == "transform")
                     {
                         offsetTransform += " " + a.Value.ToString();
+                        continue;
+                    }
+
+                    if (boxed && cascaded is not null && Array.IndexOf(BoxEffects, a.QualifiedName) >= 0)
+                    {
                         continue;
                     }
 
@@ -233,6 +242,12 @@ internal static class SvgSerializer
                 if (n.Index == rootIndex && !n.HasAttribute("xmlns:xlink"))
                 {
                     sb.Append(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
+                }
+
+                // Whoever draws the markup sees it at its zoomed size; a non-scaling stroke is zoomed all the same, so the factor goes along.
+                if (n.Index == rootIndex && lengths is { Zoom: not 1 })
+                {
+                    sb.Append(" data-or-zoom=\"").Append(lengths.Zoom.ToString("R", CultureInfo.InvariantCulture)).Append('"');
                 }
 
                 Node first = n.FirstChild;
@@ -341,8 +356,43 @@ internal static class SvgSerializer
         sb.Append('>');
     }
 
-    // The declarations of a style attribute without the named one (parentheses and quotes hide a ';'); the attribute written in its place carries it.
-    private static string WithoutDeclaration(string style, string property)
+    // SVG 2 §13.2: a paint may give a colour after its url(), for when the reference does not work; it goes out as a plain colour too.
+    private static string WithReadableFallback(string paint, bool dark)
+    {
+        if (!paint.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+        {
+            return paint;
+        }
+
+        int end = 4;
+        for (char quote = '\0'; end < paint.Length && (quote != '\0' || paint[end] != ')'); end++)
+        {
+            char c = paint[end];
+            if (c == '\\')
+            {
+                end++;
+            }
+            else if (quote != '\0')
+            {
+                quote = c == quote ? '\0' : quote;
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+        }
+
+        if (end >= paint.Length - 1 || !CssColor.TryParse(CssTree.ParseComponentValueList(paint[(end + 1)..].Trim()).Values, out CssColor color, dark ? DarkOptions : ColorParseOptions.Default)
+            || color.IsCurrentColor)
+        {
+            return paint;
+        }
+
+        return paint[..(end + 1)] + " " + Rgb(ToColorValue(in color, dark));
+    }
+
+    // The declarations of a style attribute without the named ones (parentheses and quotes hide a ';'); what is written in their place carries them.
+    private static string WithoutDeclarations(string style, List<string> properties)
     {
         var sb = new StringBuilder(style.Length);
         int start = 0, depth = 0;
@@ -361,7 +411,7 @@ internal static class SvgSerializer
             {
                 ReadOnlySpan<char> d = style.AsSpan(start, i - start);
                 int colon = d.IndexOf(':');
-                if (d.Trim().Length > 0 && !(colon > 0 && d[..colon].Trim().Equals(property, StringComparison.OrdinalIgnoreCase)))
+                if (d.Trim().Length > 0 && !(colon > 0 && Names(properties, d[..colon].Trim())))
                 {
                     sb.Append(sb.Length > 0 ? ";" : string.Empty).Append(d);
                 }
@@ -371,6 +421,19 @@ internal static class SvgSerializer
         }
 
         return sb.ToString();
+    }
+
+    private static bool Names(List<string> properties, ReadOnlySpan<char> name)
+    {
+        foreach (string property in properties)
+        {
+            if (name.Equals(property, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsOverridden(List<(string Name, string Value)> geometry, string name)
@@ -552,6 +615,9 @@ internal static class SvgSerializer
         "vector-effect", "visibility", "word-spacing", "writing-mode",
     ];
 
+    // What the painter does to the box of an outermost svg as a whole. None of them is inherited.
+    private static readonly string[] BoxEffects = ["clip-path", "filter", "mask", "opacity"];
+
     // The cascaded properties above that are not inherited.
     private static readonly string[] NotInherited =
     [
@@ -564,13 +630,21 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false)
     {
-        List<string>? lowered = null;
+        // The properties the cascade has decided. The element's own style text follows what is written here and would overrule it,
+        // with a colour syntax or a var() the renderer cannot read, or with a declaration the cascade had dropped.
+        List<string>? decided = null;
         bool open = false;
         bool colorWritten = false;
         foreach (string name in CascadedProperties)
         {
+            if (boxed && Array.IndexOf(BoxEffects, name) >= 0)
+            {
+                (decided ??= []).Add(name); // and out of the element's own style text
+                continue;
+            }
+
             if (inheritedOnly && Array.IndexOf(NotInherited, name) >= 0)
             {
                 continue;
@@ -581,6 +655,7 @@ internal static class SvgSerializer
                 sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
                 open = true;
                 Escape(sb, visitedText, true);
+                (decided ??= []).Add(name);
                 continue;
             }
 
@@ -594,6 +669,8 @@ internal static class SvgSerializer
             {
                 continue;
             }
+
+            (decided ??= []).Add(name);
 
             // CSS Color 4 §4 and §14: a colour goes out as its computed value, because the renderer reads only plain colour syntax
             // (not oklch(), color-mix(), light-dark() and the rest). currentcolor stays a keyword and follows the written `color`.
@@ -624,7 +701,7 @@ internal static class SvgSerializer
             }
             else
             {
-                text = v.Text;
+                text = name is "fill" or "stroke" ? WithReadableFallback(v.Text, dark) : v.Text;
                 if (lengths is not null && IsLengthProperty(name))
                 {
                     // The renderer reads plain lengths only: a calculation or a font-relative unit goes out as user units (CSS Values 4 section 6).
@@ -632,7 +709,6 @@ internal static class SvgSerializer
                     if (plain is not null)
                     {
                         text = plain;
-                        (lowered ??= []).Add(name);
                     }
                 }
             }
@@ -678,17 +754,13 @@ internal static class SvgSerializer
         if (!inheritedOnly && element.GetAttribute("style") is { Length: > 0 } own)
         {
             sb.Append(open ? ";" : string.Empty);
-            string ownText = dropOwnTransform ? WithoutDeclaration(own, "transform") : own;
-            if (lowered is not null)
+            string ownText = dropOwnTransform ? WithoutDeclarations(own, ["transform"]) : own;
+            if (decided is not null)
             {
-                // The cascade already carried these, resolved; the element's own text would overwrite them with the unreadable form.
-                foreach (string name in lowered)
-                {
-                    ownText = WithoutDeclaration(ownText, name);
-                }
+                ownText = WithoutDeclarations(ownText, decided);
             }
 
-            Escape(sb, dropOwnOrigin ? WithoutDeclaration(ownText, "transform-origin") : ownText, true);
+            Escape(sb, dropOwnOrigin ? WithoutDeclarations(ownText, ["transform-origin"]) : ownText, true);
             open = true;
             if (clipOverride is not null)
             {

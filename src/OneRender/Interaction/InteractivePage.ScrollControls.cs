@@ -200,7 +200,7 @@ public sealed partial class InteractivePage
             // differ and the page is built again).
             if (sameContent && !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(after, [.. changedParts, .. linkNodes], _motionNow, cancellationToken))
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
                 SettleContainers(cancellationToken);
                 _generation++;
             }
@@ -519,7 +519,7 @@ public sealed partial class InteractivePage
 
         if (nodes.Count > 0 && _page.CanRestyleInPlace && _page.TryRestyleScrollParts(new StyleSource(EnsureLive()), [.. nodes], _motionNow, CancellationToken.None))
         {
-            _hits.Rebuild();
+            _hits.Invalidate();
         }
     }
 
@@ -556,7 +556,7 @@ public sealed partial class InteractivePage
         }
         else
         {
-            _hits.Rebuild();
+            _hits.Invalidate();
             _generation++;
         }
 

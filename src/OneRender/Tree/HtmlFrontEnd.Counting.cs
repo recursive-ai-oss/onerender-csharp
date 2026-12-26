@@ -27,8 +27,164 @@ public sealed partial class HtmlFrontEnd
 
     internal bool UsesQuotes => (_use & SheetUse.Quotes) != 0;
 
-    /// <summary>Whether other sheets use the features that run through the whole document differently from those the tree was built from.</summary>
-    internal bool SheetUseChanged(DocumentStyles styles) => GeneratedContent.UseOf(styles, textOnly: false) != _use || GeneratedContent.MentionsRunning(styles) != _running;
+    /// <summary>
+    /// Takes what other sheets use of the features that run through the whole document. Counting that starts or stops is followed by the recount
+    /// (<paramref name="recount"/>); strings, targets, quotation marks and running elements that come or go need a build. False when the page
+    /// has to be built again.
+    /// </summary>
+    internal bool TryTakeSheetUse(DocumentStyles styles, out bool recount)
+    {
+        recount = false;
+        SheetUse now = GeneratedContent.UseOf(styles, textOnly: false);
+        if (GeneratedContent.MentionsRunning(styles) != _running)
+        {
+            return false;
+        }
+
+        if (now == _use)
+        {
+            return true;
+        }
+
+        if (References is not null || ((now ^ _use) & (SheetUse.Strings | SheetUse.Targets | SheetUse.Quotes)) != 0 || !CountsInPlace)
+        {
+            return false;
+        }
+
+        // Lists are numbered without counters until something needs them; an item that plain numbering cannot number is one (see AddElement).
+        if (!_counting && (now & SheetUse.ListItemText) != 0 && (_use & SheetUse.ListItemText) == 0 && HasUnlistedNumber())
+        {
+            return false;
+        }
+
+        // Counting once started goes on: it gives what a page without it gives where nothing counts.
+        now |= _use & SheetUse.Counters;
+        bool starts = !_counting && (now & SheetUse.Counters) != 0;
+        _use = now;
+        _current = _styles = new StyleSource(styles);
+        if (starts)
+        {
+            _counting = _numbers = true;
+            recount = true;
+        }
+
+        if (starts || (now & SheetUse.CounterStyle) != 0)
+        {
+            _gc ??= new GeneratedContent();
+            _gcConfigured = false;
+            Generated();
+            _tree.AuthorCounterStyles = _gc.User;
+        }
+
+        return true;
+    }
+
+    private static bool NamesAny(string content, HashSet<string> names)
+    {
+        foreach (string name in names)
+        {
+            if (content.Contains(name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasUnlistedNumber()
+    {
+        Document? document = _tree.SourceDocument;
+        for (int i = 0; document is not null && i < _tree.Capacity; i++)
+        {
+            if (_tree.IsFreeSlot(i) || (i != 0 && _tree.ParentOf(i) < 0))
+            {
+                continue;
+            }
+
+            // Text carries its parent's style: only an element or a generated box is a list item.
+            var kind = (StyledNodeKind)_tree.KindOf(i);
+            ref readonly ComputedValues v = ref _tree.Styles[_tree.StyleOf(i)];
+            if (kind is not (StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After) || !v.Display.IsListItem || !ShowsNumber(in v))
+            {
+                continue;
+            }
+
+            int source = _tree.SourceIndexOf(i);
+            if (kind != StyledNodeKind.Element || source < 0 || !IsInList(document.GetNode(source), _tree.ParentOf(i)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Takes changed <c>@counter-style</c> rules. A box that starts to use one of the names gets a new style and is made with the new rules; false
+    /// when a box that stands may already be written with one of them, and the page has to be built again.
+    /// </summary>
+    internal bool TryTakeCounterStyles(DocumentStyles styles, HashSet<string> changed)
+    {
+        var names = new HashSet<string>(changed, StringComparer.OrdinalIgnoreCase);
+        CounterStyles.UserSet? user = CounterStyles.UserSet.From(styles);
+        foreach (string name in changed)
+        {
+            // Predefined styles fall back to one another, which the names on the page do not show.
+            if (CounterStyles.IsPredefined(name))
+            {
+                return false;
+            }
+        }
+
+        // A rule that extends or falls back to a changed one changes with it (CSS Counter Styles 3 sections 3.1.7 and 3.8).
+        CounterStyles.UserSet?[] sets = [_gcConfigured ? _gc!.User : null, user];
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach (CounterStyles.UserSet? set in sets)
+            {
+                foreach ((string name, CounterStyles.Style rule) in set?.Map ?? [])
+                {
+                    if ((rule.Base is { } b && names.Contains(b)) || (rule.Fallback is { } f && names.Contains(f)))
+                    {
+                        grew |= names.Add(name);
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < _tree.Capacity; i++)
+        {
+            if (_tree.IsFreeSlot(i) || (i != 0 && _tree.ParentOf(i) < 0))
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref _tree.Styles[_tree.StyleOf(i)];
+            if (v.Display.IsListItem && names.Contains(v.ListStyleType))
+            {
+                return false;
+            }
+
+            // counter() and counters() name a style as their last argument.
+            if (v.Content == ContentKind.Other && NamesAny(v.ContentText, names))
+            {
+                return false;
+            }
+        }
+
+        // A list item made by generated content has its marker's style on its own node, seen above.
+        _current = _styles = new StyleSource(styles);
+        if (_gc is not null)
+        {
+            _gcConfigured = false;
+            Generated();
+            _tree.AuthorCounterStyles = _gc.User;
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// Set by <see cref="BuildSubtree"/> when what it built shows a counter or a quotation mark, or changes one that is shown, which only a
@@ -333,19 +489,28 @@ public sealed partial class HtmlFrontEnd
     // one, so that showing and hiding other elements stays in place.
     private readonly record struct Counting(string? Reset, string? Increment, string? Set, bool ListItem, string Type, string Contain, string? Display, string? Content, string? Quotes)
     {
+        private static readonly CascadeProperty CounterReset = new("counter-reset");
+        private static readonly CascadeProperty CounterIncrement = new("counter-increment");
+        private static readonly CascadeProperty CounterSet = new("counter-set");
+        private static readonly CascadeProperty DisplayProperty = new("display");
+        private static readonly CascadeProperty ListStyleType = new("list-style-type");
+        private static readonly CascadeProperty ContainProperty = new("contain");
+        private static readonly CascadeProperty ContentProperty = new("content");
+        private static readonly CascadeProperty QuotesProperty = new("quotes");
+
         public static Counting Of(ComputedStyle cs, bool generated)
         {
-            string? reset = Value(cs, "counter-reset"), increment = Value(cs, "counter-increment"), set = Value(cs, "counter-set");
-            string display = cs.GetPropertyValue("display");
+            string? reset = Value(cs, CounterReset), increment = Value(cs, CounterIncrement), set = Value(cs, CounterSet);
+            string display = DisplayProperty.TextIn(cs);
             bool listItem = display.Contains("list-item", StringComparison.Ordinal);
             bool counts = generated || listItem || reset is not null || increment is not null || set is not null;
-            return new Counting(reset, increment, set, listItem, cs.GetPropertyValue("list-style-type"), cs.GetPropertyValue("contain"),
-                counts ? display : null, generated ? cs.GetPropertyValue("content") : null, generated ? cs.GetPropertyValue("quotes") : null);
+            return new Counting(reset, increment, set, listItem, ListStyleType.TextIn(cs), ContainProperty.TextIn(cs),
+                counts ? display : null, generated ? ContentProperty.TextIn(cs) : null, generated ? QuotesProperty.TextIn(cs) : null);
         }
 
-        private static string? Value(ComputedStyle cs, string property)
+        private static string? Value(ComputedStyle cs, CascadeProperty property)
         {
-            StyleValue? v = cs.GetValue(property);
+            StyleValue? v = property.ValueIn(cs);
             return v is null || v.IsInitial ? null : v.Text;
         }
     }

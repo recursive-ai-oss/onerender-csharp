@@ -95,6 +95,7 @@ public sealed partial class FontCatalog
 
         if (families.Count > 0)
         {
+            ForgetBlocked();
             Changed();
         }
 

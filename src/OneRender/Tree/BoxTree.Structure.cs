@@ -166,6 +166,21 @@ public sealed partial class BoxTree
         _pieceOrigin.Remove(b);
         _splitOrigin.Remove(b);
         _node[b] = -1;
+
+        // The boxes that carry this box's first-line styles are in no child list and go with it: left behind, the next box to take this
+        // number would be laid out with them, in a paragraph they are no part of.
+        if (_twin.Count > 0 && _twin.Remove(b, out int twin))
+        {
+            _twinOrigin.Remove(twin);
+            ReleaseOne(twin);
+        }
+
+        if (_firstLineBackground.Count > 0 && _firstLineBackground.Remove(b, out int background))
+        {
+            _twinOrigin.Remove(background);
+            ReleaseOne(background);
+        }
+
         if (_freeBoxCount == _freeBox.Length)
         {
             Array.Resize(ref _freeBox, _freeBoxCount * 2);
@@ -612,7 +627,7 @@ public sealed partial class BoxTree
                 break;
             }
 
-            _hazard[b] = h;
+            NoteHazard(b, h);
         }
     }
 }

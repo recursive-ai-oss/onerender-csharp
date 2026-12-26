@@ -476,7 +476,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             _out.SetBorderBox(frag, new Rect(localX + relDx, localY + relDy, it.W, h));
-            Rect ov = v.ContainsOverflow ? new Rect(0, 0, it.W, h) : _out.OverflowOf(frag.Index);
+            // CSS Overflow 3 §2.2: what an item clips or scrolls stays in it; only its border box counts for the grid.
+            Rect ov = _out.OverflowOf(frag.Index);
+            if (b.Index != _vpSource)
+            {
+                ov = ClippedOverflow(in v, ov, it.W, h);
+            }
+
             double gL = Math.Min(0, ov.X), gT = Math.Min(0, ov.Y), gR = Math.Max(it.W, ov.X + ov.Width), gB = Math.Max(h, ov.Y + ov.Height);
             TransformOverflow(in v, it.W, h, ref gL, ref gT, ref gR, ref gB);
             cx.OvL = Math.Min(cx.OvL, localX + relDx + gL);

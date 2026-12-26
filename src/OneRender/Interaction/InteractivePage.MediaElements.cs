@@ -4,6 +4,7 @@ using OneRender.Painting;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Interaction;
 
@@ -61,6 +62,9 @@ public sealed partial class InteractivePage
     private IMediaHost? _mediaHost;
     private bool _mediaPaint;
     private bool _mediaRelayout;
+
+    // The media elements whose size or controls changed since the last relayout.
+    private readonly HashSet<HtmlMediaElement> _mediaChanged = [];
     private HtmlMediaElement? _mediaHover;
     private HtmlMediaElement? _mediaDrag;
     private int _mediaDragPart = -1;
@@ -132,6 +136,9 @@ public sealed partial class InteractivePage
         return m;
     }
 
+    private bool _mediaBehind;
+    private Stack<Node>? _mediaShadows;
+
     private void EnsureMediaSynced()
     {
         if (!_mediaSynced)
@@ -142,26 +149,90 @@ public sealed partial class InteractivePage
     }
 
     // Finds the video and audio elements of the document and brings each one's resource up to date: a new element selects its source, one whose
-    // src or source children changed loads again. Costs one pass over the nodes.
+    // src or source children changed loads again. Costs one pass over the nodes, so it runs once for a page and after that only where the
+    // changes of a flush are not known.
     private void SyncMedia()
     {
         Document doc = _page.Document;
-        for (int i = 0; i < doc.NodeCount; i++)
+        FindMedia(doc.DocumentElement);
+        SyncTrackedMedia();
+    }
+
+    // The same after a flush, at the cost of what arrived and of the media elements there are: a new one can only be inside an inserted subtree.
+    private void SyncMedia(DocumentChanges changes, WorkingSnapshot to)
+    {
+        foreach (InsertedNode inserted in changes.Inserted)
         {
-            Node n = doc.GetNode(i);
-            if (!IsMediaTag(n))
+            FindMedia(to.ToNode(inserted.Node));
+        }
+
+        SyncTrackedMedia();
+    }
+
+    // Starts to follow the video and audio elements at and under a node, shadow trees included, without recursion. The content of a template
+    // is not under it: it is inert (HTML §4.12.3).
+    private void FindMedia(Node top)
+    {
+        if (top.IsNull)
+        {
+            return;
+        }
+
+        Node n = top;
+        while (true)
+        {
+            if (IsMediaTag(n) && !_page.Form.TryGetMedia(n, out _))
             {
-                continue;
+                TrackMedia(n);
             }
 
-            if (!_page.Form.TryGetMedia(i, out HtmlMediaElement? m))
+            if (n.IsElement && n.ShadowRoot is { IsNull: false } shadow)
             {
-                m = TrackMedia(n);
+                (_mediaShadows ??= new()).Push(shadow);
             }
 
-            m.Sync(MediaSignature(m));
-            MediaStateTouched(m);
-            CloseStaleMediaMenu(m);
+            Node next = n.FirstChild;
+            while (next.IsNull && !n.Equals(top))
+            {
+                next = n.NextSibling;
+                if (next.IsNull)
+                {
+                    n = n.Parent;
+                }
+            }
+
+            if (next.IsNull)
+            {
+                if (_mediaShadows is not { Count: > 0 })
+                {
+                    return;
+                }
+
+                next = top = _mediaShadows.Pop();
+            }
+
+            n = next;
+        }
+    }
+
+    // In the order of their nodes, which is the order their events are queued in.
+    private void SyncTrackedMedia()
+    {
+        if (_page.Form.MediaCount > 0)
+        {
+            var tracked = new List<HtmlMediaElement>(_page.Form.MediaElements);
+            tracked.Sort(static (a, b) => a.Index.CompareTo(b.Index));
+            foreach (HtmlMediaElement m in tracked)
+            {
+                if (MediaNode(m).IsNull)
+                {
+                    continue;
+                }
+
+                m.Sync(MediaSignature(m));
+                MediaStateTouched(m);
+                CloseStaleMediaMenu(m);
+            }
         }
 
         FlushMediaRelayout();
@@ -175,12 +246,38 @@ public sealed partial class InteractivePage
         }
 
         _mediaRelayout = false;
-        _carriedOutcome |= ApplyFormChangeStyled(0, default, rebuild: true);
+        var sources = new List<int>(_mediaChanged.Count);
+        foreach (HtmlMediaElement m in _mediaChanged)
+        {
+            Node node = MediaNode(m);
+            if (!node.IsNull)
+            {
+                sources.Add(node.Index);
+            }
+        }
+
+        _mediaChanged.Clear();
+        sources.Sort();
+        _motionNow = Math.Max(_motionNow, _lastTime);
+        StyleSource styles = _live is not null ? new(_live) : new(CurrentView());
+        if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRebuildMedia(styles, sources, default))
+        {
+            _hits.Rebuild();
+            SettleContainers(default);
+            _generation++;
+            _carriedOutcome |= InputOutcome.Relaid;
+        }
+        else
+        {
+            _carriedOutcome |= Rebuild(default, "media element");
+            SettleContainers(default);
+        }
         _viewStale = true;
     }
 
     private void MarkMediaPaint()
     {
+        _visualEvents++;
         if (!_mediaPaint)
         {
             _mediaPaint = true;
@@ -299,7 +396,7 @@ public sealed partial class InteractivePage
 
     internal void MediaRelayout(HtmlMediaElement m)
     {
-        _ = m;
+        _mediaChanged.Add(m);
         _mediaRelayout = true;
         MarkMediaPaint();
     }
@@ -380,11 +477,22 @@ public sealed partial class InteractivePage
 
     // Called with every pointer input before the element hooks run: tracks the pointer over the controls, presses, drags the sliders and
     // activates a button on release. The click event itself still goes through the ordinary path.
-    // Set when the pointer is over an open menu that lies outside its element: the input is the menu's alone.
-    private bool _mediaMenuTookInput;
+    // HTML §4.8.11.13: while the user agent's own controls are being used, the page gets no user interaction events. Set for an input
+    // that is the controls' alone: a press on one and everything until its release, and input to a menu of theirs.
+    private bool _mediaTookInput;
+    private bool _mediaPress;
 
     private InputOutcome MediaPointer(in PointerInput input, bool found, in HitResult hit)
     {
+        if (_mediaPress)
+        {
+            // A release the host never sent ends with the next press, or the next input with no button down.
+            bool released = input.Action is PointerAction.Cancel || (input.Action is PointerAction.Up && input.Button == 0);
+            bool lost = input.Action is PointerAction.Down || (input.Action is PointerAction.Move && input.Buttons == MouseButtons.None);
+            _mediaPress = !released && !lost;
+            _mediaTookInput = !lost;
+        }
+
         if (_page.Form.MediaCount == 0 && _mediaDrag is null)
         {
             return InputOutcome.None;
@@ -428,14 +536,13 @@ public sealed partial class InteractivePage
                     _mediaOriginY = otop;
                     outsideW = ol.W;
                     outsideH = ol.H;
-                    _mediaMenuTookInput = true;
+                    _mediaTookInput = true;
                     break;
                 }
             }
         }
 
-        // A press anywhere else dismisses a menu that is open on another element, and is not a click on what is under it.
-        bool dismissed = false;
+        // A press anywhere else closes a menu that is open on another element, and still reaches what is under it.
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             foreach (HtmlMediaElement other in _page.Form.MediaElements)
@@ -443,7 +550,6 @@ public sealed partial class InteractivePage
                 if (other.Menu != MediaMenuKind.None && !ReferenceEquals(other, under))
                 {
                     CloseMediaMenu(other);
-                    dismissed = true;
                 }
             }
         }
@@ -487,8 +593,11 @@ public sealed partial class InteractivePage
         bool barVisible = !under.IsVideo || under.Paused || under.Ended || !under.BarHidden || under.Menu != MediaMenuKind.None;
         MediaLayout layout = LayoutOf(under, cw, ch, VolumeOpen(under));
         int part = barVisible ? (int)layout.HitTest(lx, ly) : -1;
+        bool press = input.Action == PointerAction.Down && input.Button == 0;
         if (under.Menu != MediaMenuKind.None && MediaMenuPointer(under, in input, lx, ly, cw, ch, part == (int)MediaPart.Overflow))
         {
+            _mediaTookInput = true;
+            _mediaPress |= press;
             return InputOutcome.None;
         }
 
@@ -508,7 +617,13 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
-            under.PressWasPart = part >= 0 || dismissed;
+            under.PressWasPart = part >= 0;
+            // The whole of an audio element, and a video's bar with the gaps between its parts, is the controls' own.
+            if (part >= 0 || (barVisible && layout.Covers(lx, ly)))
+            {
+                _mediaTookInput = _mediaPress = true;
+            }
+
             if (part >= 0 && under.ControlsEnabled && !(part == (int)MediaPart.Fullscreen && under.FullscreenRefused) || part == (int)MediaPart.Overflow)
             {
                 under.PartPress = part;

@@ -195,7 +195,7 @@ public sealed partial class FragmentTree
         AddGlyphRun(face, fontSize, textStart, textLength, rightToLeft, glyphIds, x, y, clusters, false, 0f);
 
     // The same, with what the painter fakes because the family lacks the face asked for: bold, and a slant in degrees (0 for none).
-    internal GlyphRunId AddGlyphRun(FontFace face, double fontSize, int textStart, int textLength, bool rightToLeft, ReadOnlySpan<int> glyphIds, ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<int> clusters, bool syntheticBold, float syntheticSlant, bool upright = false)
+    internal GlyphRunId AddGlyphRun(FontFace face, double fontSize, int textStart, int textLength, bool rightToLeft, ReadOnlySpan<int> glyphIds, ReadOnlySpan<double> x, ReadOnlySpan<double> y, ReadOnlySpan<int> clusters, bool syntheticBold, float syntheticSlant, bool upright = false, Text.FontWait? wait = null)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (x.Length != glyphIds.Length || y.Length != glyphIds.Length || clusters.Length != glyphIds.Length)
@@ -221,7 +221,7 @@ public sealed partial class FragmentTree
         x.CopyTo(_glyphX.AsSpan(_glyphCount));
         y.CopyTo(_glyphY.AsSpan(_glyphCount));
         clusters.CopyTo(_glyphCluster.AsSpan(_glyphCount));
-        _runs[_runCount] = new GlyphRun(face, fontSize, _glyphCount, glyphIds.Length, textStart, textLength, rightToLeft) { SyntheticBold = syntheticBold, SyntheticSlant = syntheticSlant, Upright = upright };
+        _runs[_runCount] = new GlyphRun(face, fontSize, _glyphCount, glyphIds.Length, textStart, textLength, rightToLeft) { SyntheticBold = syntheticBold, SyntheticSlant = syntheticSlant, Upright = upright, Wait = wait };
         _glyphCount += glyphIds.Length;
         return new GlyphRunId(_runCount++);
     }
@@ -1049,9 +1049,20 @@ public sealed partial class FragmentTree
         }
     }
 
-    private void Grow()
+    // Called before a whole layout writes into the tree. Every box of a shown page makes a fragment, and the lines of its text make
+    // some more, so the columns of a big page are allocated once instead of doubled up to that size.
+    internal void Reserve(int boxes)
     {
-        int n = _kind.Length * 2;
+        if (boxes >= ColumnCapacity.Large && _kind.Length < boxes)
+        {
+            Grow(boxes + (boxes / 8 * 3));
+        }
+    }
+
+    private void Grow() => Grow(_kind.Length * 2);
+
+    private void Grow(int n)
+    {
         Array.Resize(ref _kind, n);
         Array.Resize(ref _srcOf, n);
         Array.Resize(ref _traits, n);

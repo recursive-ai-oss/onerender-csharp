@@ -79,6 +79,7 @@ public sealed partial class DisplayList
         }
 
         ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
+        _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
         Grow(ref _items, _count + 1);
         Grow(ref _num, _numCount + numReserve);
         Insert(id.Value, _count);
@@ -642,6 +643,7 @@ public sealed partial class DisplayList
     private void BeginStaged(ItemKind kind, ItemId id, in RectF local, int flags, int numReserve)
     {
         ReadsAroundRegion |= kind is ItemKind.PushTransform3D or ItemKind.BackdropFilter;
+        _spreads |= kind is ItemKind.PushFilter or ItemKind.BackdropFilter;
         Grow(ref _items, _count + 1);
         Grow(ref _num, _numCount + numReserve);
         int slot = -1;
@@ -997,6 +999,7 @@ public sealed partial class DisplayList
         Grow(ref previous._seen, previous._count);
         Array.Clear(previous._seen, 0, previous._count);
         int maxOld = -1;
+        DamageRegion into = next._spreads ? SpreadScratch : damage;
         for (int i = 0; i < next._count; i++)
         {
             ref ItemRecord n = ref next._items[i];
@@ -1008,7 +1011,7 @@ public sealed partial class DisplayList
             int j = previous.Find(n.Id);
             if (j < 0)
             {
-                damage.Add(n.Device);
+                into.Add(n.Device);
                 continue;
             }
 
@@ -1023,8 +1026,8 @@ public sealed partial class DisplayList
 
             if (!same || !inOrder)
             {
-                damage.Add(p.Device);
-                damage.Add(n.Device);
+                into.Add(p.Device);
+                into.Add(n.Device);
             }
         }
 
@@ -1032,8 +1035,14 @@ public sealed partial class DisplayList
         {
             if (previous._seen[j] == 0 && previous._items[j].Id != 0)
             {
-                damage.Add(previous._items[j].Device);
+                into.Add(previous._items[j].Device);
             }
+        }
+
+        if (into != damage)
+        {
+            next.SpreadDamage(into);
+            damage.Add(into);
         }
     }
 }
@@ -1051,6 +1060,9 @@ public sealed class RetainedDisplayList
 
     /// <summary>The committed list. Empty before the first <see cref="Commit"/>.</summary>
     public DisplayList Current => _front;
+
+    // How many lists were committed: tells whether someone else painted into this one.
+    internal int Commits { get; private set; }
 
     /// <summary>
     /// Everything that changed since <see cref="ClearDamage"/> was last called: the diffs of commits and the effect of patches.
@@ -1087,7 +1099,11 @@ public sealed class RetainedDisplayList
         DisplayList.ComputeDamage(_front, _back, Damage);
         (_front, _back) = (_back, _front);
         _building = false;
+        Commits++;
     }
+
+    // After a patch wrote its damage item by item.
+    internal void SpreadDamage() => _front.Spread(Damage);
 
     /// <summary>Forgets the accumulated damage once the viewer has redrawn it.</summary>
     public void ClearDamage() => Damage.Clear();
@@ -1108,12 +1124,20 @@ public sealed class RetainedDisplayList
     /// <summary>Patches a transform of the current list in place and records the damage; see <see cref="DisplayList.PatchTransform"/>.</summary>
     /// <param name="id">The id of the transform item.</param>
     /// <param name="matrix">The new matrix.</param>
-    public void PatchTransform(ItemId id, in Matrix3x2 matrix) => _front.PatchTransform(id, matrix, Damage);
+    public void PatchTransform(ItemId id, in Matrix3x2 matrix)
+    {
+        _front.PatchTransform(id, matrix, Damage);
+        SpreadDamage();
+    }
 
     /// <summary>Patches a group opacity of the current list in place and records the damage; see <see cref="DisplayList.PatchOpacity"/>.</summary>
     /// <param name="id">The id of the group item.</param>
     /// <param name="opacity">The new opacity, 0 to 1.</param>
-    public void PatchOpacity(ItemId id, float opacity) => _front.PatchOpacity(id, opacity, Damage);
+    public void PatchOpacity(ItemId id, float opacity)
+    {
+        _front.PatchOpacity(id, opacity, Damage);
+        SpreadDamage();
+    }
 
     /// <summary>
     /// Tells the list that the host replaced the pixels behind an image handle and kept their size. Every item of the current list that

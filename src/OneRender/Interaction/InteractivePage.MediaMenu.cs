@@ -223,10 +223,10 @@ public sealed partial class InteractivePage
                     return false;
                 }
 
-                // A press outside closes the menu and does nothing else (the click that follows is not a click on the picture).
-                m.PressWasPart = true;
+                // As in Chrome, a press outside closes the menu and is otherwise an ordinary press: a control takes it, or the page hears it and
+                // the click plays or pauses the picture and follows a link around it.
                 CloseMediaMenu(m);
-                return true;
+                return false;
             case PointerAction.Up when input.Button == 0 && inside:
                 if (row >= 0)
                 {

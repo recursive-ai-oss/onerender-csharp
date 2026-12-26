@@ -97,6 +97,23 @@ public sealed partial class InteractivePage
         return _page.NestedFrames.TryGetLive(node, f.BorderBox.Width - b.Horizontal - p.Horizontal, f.BorderBox.Height - b.Vertical - p.Vertical, out frame);
     }
 
+    // A page that no element shows any more is not held for the pointer or the keyboard until the next input asks.
+    private void ReleaseGoneFrames()
+    {
+        if (_pointerFrame is not null && IsGone(_pointerFrame, _pointerHolder))
+        {
+            _pointerFrame = null;
+        }
+
+        if (_focusFrame is not null && IsGone(_focusFrame, _focusHolder))
+        {
+            _focusFrame = null;
+        }
+    }
+
+    private bool IsGone(InteractivePage frame, Node holder) =>
+        _page.Styled.Frames is not { } frames || (!frames.Holds(frame) && !(frames.Full && StillShows(frame, holder)));
+
     private bool StillShows(InteractivePage frame, Node holder)
     {
         Node now = Renode(holder);
@@ -181,9 +198,34 @@ public sealed partial class InteractivePage
         }
 
         _pointerFrame = null;
+        ReleaseGoneFrames();
         _repaintList = null;
         _generation++;
         return InputOutcome.Relaid;
+    }
+
+    /// <summary>
+    /// Lets go of the pages shown in this page's <c>iframe</c>, <c>object</c> and <c>embed</c> elements, at every depth, and of the pointer
+    /// and focus frame among them. For a page a host keeps after it stopped being shown (a removed frame a script still holds), which would
+    /// otherwise keep every page painted inside it in memory.
+    /// </summary>
+    /// <remarks>
+    /// The page stays usable and answers layout queries as before. Documents the engine made for frames are disposed, and their scroll, focus
+    /// and form state is lost; pages of <see cref="HtmlPageOptions.FrameHost"/> are only forgotten and stay the host's. When the page is
+    /// painted again its frames are loaded, or asked of the host, again. <see cref="Dispose"/> lets go of them too.
+    /// </remarks>
+    public void ReleaseNestedPages()
+    {
+        _pointerFrame = null;
+        _focusFrame = null;
+        if (_page.Styled.Frames is not { } frames)
+        {
+            return;
+        }
+
+        frames.Release();
+        _repaintList = null;
+        _generation++;
     }
 
     // The frame under a viewport point: its page, the point in the frame's viewport, and the element of this page that holds it.
@@ -193,11 +235,13 @@ public sealed partial class InteractivePage
         originX = originY = 0;
         holder = default;
         fragment = -1;
-        if (_page.Styled.Frames is not { } frames || !_hits.HitTest(x, y, out HitResult hit))
+        // A frame inserted since the page was built has nothing that shows it yet: a paint would, and input does not wait for one.
+        if (!_page.Styled.HasEmbedded || !_hits.HitTest(x, y, out HitResult hit))
         {
             return false;
         }
 
+        NestedFrames frames = _page.NestedFrames;
         StyledNode el = hit.Element;
         Fragment f = hit.Fragment;
         if (el.IsNull || el.Replaced != ReplacedKind.Embedded || f.IsNull || f.Kind != FragmentKind.Box)
@@ -321,6 +365,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= FromFrame(frame!.HandlePointer(in inner, ct));
+        ReleaseDefaultPrevented = frame.ReleaseDefaultPrevented;
         return true;
     }
 
@@ -457,6 +502,23 @@ public sealed partial class InteractivePage
 
         _generation++;
         return InputOutcome.Animated | InputOutcome.Relaid;
+    }
+
+    // Called after the frames advanced.
+    private bool FramesMovedBoxes()
+    {
+        if (_page.Styled.Frames is { } frames)
+        {
+            foreach (KeyValuePair<int, InteractivePage> live in frames.LivePages)
+            {
+                if (live.Value.LastAdvanceMovedBoxes)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private bool FramesAnimating => _page.Styled.Frames is { } frames && frames.IsAnimating;

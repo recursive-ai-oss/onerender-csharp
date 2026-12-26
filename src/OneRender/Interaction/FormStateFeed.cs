@@ -38,6 +38,10 @@ internal sealed class FormStateFeed
         internal readonly List<MutableNode> Left = [];
         internal volatile bool AnyLeft;
 
+        // The elements removals took out of their place since the page last looked, noted once the page has something that a removal ends: a scroll position or a frame.
+        internal readonly List<MutableNode> Removed = [];
+        internal Func<bool>? NotesRemovals;
+
         /// <summary>Whether the page has form state changes waiting, without taking them.</summary>
         internal bool HasPending(MutableDocument doc, WorkingSnapshot snapshot) => feed.HasPending(this, doc, snapshot);
 
@@ -52,6 +56,9 @@ internal sealed class FormStateFeed
                 feed.TakeLeft(this, into);
             }
         }
+
+        /// <summary>Moves the elements removed since the last call into <paramref name="into"/>.</summary>
+        internal void TakeRemoved(List<MutableNode> into) => feed.TakeRemoved(this, into);
 
         /// <summary>Stops delivering to the page.</summary>
         internal void Leave() => feed.Leave(this);
@@ -69,6 +76,9 @@ internal sealed class FormStateFeed
     // back in the same batch, or elsewhere, comes back as neither, while a state-preserving move runs no removing steps.
     private sealed class TopLayerRemoval(MutableDocument doc, FormStateFeed feed) : MutationHooks
     {
+        // Named, so that the document prepares none of the other steps for every edit.
+        public override MutationSteps Steps => MutationSteps.Removing;
+
         public override void RemovingSteps(MutableNode removed, MutableNode oldParent)
         {
             if (removed.Kind != NodeKind.Element)
@@ -76,6 +86,7 @@ internal sealed class FormStateFeed
                 return;
             }
 
+            feed.NoteRemoved(removed);
             bool raised = feed.Forget(removed);
             bool modal = doc.GetFormState(removed, FormStateKind.Modal) is not null;
             bool popover = doc.GetFormState(removed, FormStateKind.PopoverOpen) is not null;
@@ -94,6 +105,29 @@ internal sealed class FormStateFeed
             {
                 feed.NoteLeft(removed);
             }
+        }
+    }
+
+    private void NoteRemoved(MutableNode element)
+    {
+        lock (_gate)
+        {
+            foreach (WeakReference<Subscription> w in _pages)
+            {
+                if (w.TryGetTarget(out Subscription? s) && s.NotesRemovals?.Invoke() == true)
+                {
+                    s.Removed.Add(element);
+                }
+            }
+        }
+    }
+
+    private void TakeRemoved(Subscription page, List<MutableNode> into)
+    {
+        lock (_gate)
+        {
+            into.AddRange(page.Removed);
+            page.Removed.Clear();
         }
     }
 

@@ -12,8 +12,9 @@ public sealed partial class BlockLayoutEngine
     // fragments again: its children depend on nothing but the root's own frame (widths, heights, flags) and on the box subtree.
     // When the root is opened, the engine compares its frame with what it recorded when it last laid the box out. On a match it
     // copies the earlier children fragments, restores the few frame values the children would have left behind, and goes on to
-    // close the box as usual. Subtrees that reach outside themselves (floats, out-of-flow positioning, columns, tables) are never
-    // reused; see BoxTree hazards.
+    // close the box as usual. A table cell is such a root too, and a whole table is copied with the box around it. Subtrees that reach
+    // outside themselves (floats, out-of-flow positioning, columns) are never reused, nor are table rows and row groups on their own;
+    // see BoxTree hazards.
     //
     // One record per box describes the box's fragments in the published tree. A layout that lays the box out again replaces the
     // record; a layout that copies it (or an ancestor) leaves it, because the copy is the same. Records written during a layout
@@ -48,6 +49,9 @@ public sealed partial class BlockLayoutEngine
         public double RatioH;
         public double FirstBaseline;
         public double InflowEnd;
+        public double InflowEndX;
+        public double InflowStartX;
+        public double InflowStartY;
         public double OvL;
         public double OvT;
         public double OvR;
@@ -55,6 +59,15 @@ public sealed partial class BlockLayoutEngine
         public double Pos;
         public double Neg;
         public ushort FlagsAdded;
+        public bool PercentChild;
+
+        // For a box that starts a formatting context: how far its floats reach, which closing it takes into its height and overflow.
+        public double FloatBottom;
+        public double FloatL;
+        public double FloatT;
+        public double FloatR;
+        public double FloatB;
+        public int Alone; // the layout from a change (BlockLayoutEngine.Relayout.cs) that wrote the record, 0 when a layout of the page did
     }
 
     private const FrameFlags MemoFlagMask = ~(FrameFlags.TopPending | FrameFlags.Cleared | FrameFlags.ClearsFloats | FrameFlags.HasContent | FrameFlags.AnyChild);
@@ -70,6 +83,7 @@ public sealed partial class BlockLayoutEngine
     private int _mcOpen;
     private bool _recording;
     private bool _memoValid;
+    private double _memoIcbWidth, _memoIcbHeight;
     private BoxTree? _memoBoxes;
     private FragmentTree? _memoOut;
     private IFontProvider? _memoFonts;
@@ -98,18 +112,30 @@ public sealed partial class BlockLayoutEngine
     private void BeginReuse(BoxTree boxes, in LayoutInput input, FragmentTree output)
     {
         bool same = _memoValid && ReferenceEquals(_memoBoxes, boxes) && _memoEpoch == boxes.Epoch && ReferenceEquals(_memoFonts, input.Fonts)
-            && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version && _m.Length >= boxes.Count;
+            && ReferenceEquals(_memoOut, output) && _memoFontVersion == input.Fonts.Catalog.Version;
         _memoValid = false;
+        // Boxes in a vertical writing mode take their line length from the initial containing block where nothing nearer gives one (CSS Writing
+        // Modes 4 section 7.3.1), which neither a record nor a kept content size says: a scroll bar of the viewport that came or went changes it.
+        LayoutInput icb = ViewportAdjusted(boxes, in input);
+        if (boxes.Styled.Styles.HasVertical && (icb.AvailableWidth != _memoIcbWidth || icb.AvailableHeight != _memoIcbHeight))
+        {
+            same = false;
+        }
+
+        _memoIcbWidth = icb.AvailableWidth;
+        _memoIcbHeight = icb.AvailableHeight;
         if (_scratch is null || !ReferenceEquals(_scratch.Boxes, boxes))
         {
             _scratch = new FragmentTree(boxes);
             same = false;
         }
 
+        // Box indices hold within an epoch, so the records of the boxes there were stay as more are added. Not where a box inside the page
+        // has a scroll bar: what was measured around one is not all dropped when it goes, and starting over is what clears it.
         if (_m.Length < boxes.Count)
         {
-            _m = new MemoEntry[boxes.Count + (boxes.Count / 8) + 16];
-            same = false;
+            Array.Resize(ref _m, boxes.Count + (boxes.Count / 8) + 16);
+            same &= !boxes.HasBoxBars;
         }
 
         if (++_gen == int.MaxValue)
@@ -121,18 +147,24 @@ public sealed partial class BlockLayoutEngine
 
         _logCount = 0;
         _copiedOverflowCount = 0;
+        BeginAsked(boxes, same);
         if (same)
         {
             // What the boxes that changed laid out to is no longer described by their records.
             for (int i = 0; i < boxes.DirtyCount; i++)
             {
-                _m[boxes.DirtyAt(i)].Valid = false;
+                ref MemoEntry dirty = ref _m[boxes.DirtyAt(i)];
+                if (_passGen == 0 || dirty.Gen != _passGen)
+                {
+                    dirty.Valid = false;
+                }
             }
         }
         else
         {
             // Nothing from before is usable.
             _base = _gen;
+            _positionedRecords.Clear();
         }
 
         _reuse = same;
@@ -160,9 +192,12 @@ public sealed partial class BlockLayoutEngine
         // kilobyte of glyph arrays per label there, on top of the copies the fragments and the display list hold.
         ((_memoFonts ?? _fonts) as Text.TextFontProvider)?.Shaper.ClearCache();
         _m = [];
+        _positionedRecords.Clear();
+        _positionedRecords.TrimExcess();
         _log = new int[64];
         _logCount = 0;
         _scratch = null;
+        ReleaseRelayoutState();
         _prevTree = null;
         _memoValid = false;
         _memoBoxes = null;
@@ -207,31 +242,65 @@ public sealed partial class BlockLayoutEngine
     // The intrinsic sizes of a box depend on its subtree only, so those of clean boxes stay valid between layouts.
     private void PrepareIntrinsicCacheForReuse(int boxCount)
     {
-        if (!_reuse || _minContent.Length < boxCount)
+        if (!_reuse)
         {
             PrepareIntrinsicCache(boxCount);
             return;
         }
 
-        for (int i = 0; i < _boxes.DirtyCount; i++)
-        {
-            int b = _boxes.DirtyAt(i);
-            _minContent[b] = double.NaN;
-            _maxContent[b] = double.NaN;
-            _textMin[b] = double.NaN;
-            if (b < _gridRowLength.Length)
-            {
-                _gridRowLength[b] = double.NaN;
-            }
+        GrowIntrinsicCache(boxCount);
 
-            if (b < _minInner.Length)
-            {
-                _minInner[b] = double.NaN;
-                _maxInner[b] = double.NaN;
-            }
+        // A later scrollbar pass takes a box from the pass before with what changed in it (IsStale), so the changed boxes in it are not measured again:
+        // what that pass measured of them is of the boxes as they are and stays, as it does for the boxes that did not change. Dropping it here left
+        // sizes that boxes were sized by looking like sizes nothing had asked for (SizesLost).
+        for (int i = 0; _passGen == 0 && i < _boxes.DirtyCount; i++)
+        {
+            ForgetIntrinsic(_boxes.DirtyAt(i));
         }
 
         _isp = 0;
+    }
+
+    // Off only for the test that compares the two.
+    internal static bool ReuseAcrossPasses { get; set; } = true;
+
+    // In a later scrollbar pass, the generation of the pass before it: its records describe the boxes as they are now. 0 otherwise.
+    private int _passGen;
+
+    // A box that changed is laid out again, unless the pass before this one has just done that.
+    private bool IsStale(int box) => _boxes.IsDirty(box) && (_passGen == 0 || _m[box].Gen != _passGen);
+
+    // The records and content sizes that hold a box whose scroll bars changed in the pass just made: its own and those of the boxes
+    // around it.
+    private void DropRecordsAroundChangedBars(BoxTree boxes)
+    {
+        _passGen = _gen;
+        for (int i = 0; i < _sbTouchedCount; i++)
+        {
+            for (int b = _sbTouched[i]; b >= 0; b = boxes.ParentOf(b))
+            {
+                _m[b].Valid = false;
+                if (b < _lost.Length)
+                {
+                    // Measured, and dropped here: what was sized by it is not known any more unless this pass measures it again.
+                    _lost[b] |= !double.IsNaN(_minContent[b]);
+                }
+
+                _minContent[b] = double.NaN;
+                _maxContent[b] = double.NaN;
+                if (b < _minInner.Length)
+                {
+                    _minInner[b] = double.NaN;
+                    _maxInner[b] = double.NaN;
+                }
+
+                if (b < _alt.Length)
+                {
+                    // The sizes a grid item keeps for its other row length were measured with the bars as they were, and would come back with that length.
+                    _alt[b].Held = false;
+                }
+            }
+        }
     }
 
     private bool MemoEligible(Box c, in Frame nf)
@@ -242,21 +311,33 @@ public sealed partial class BlockLayoutEngine
             && c.Kind == BoxKind.Container
             && !IsLineClamp(c, in c.Values)
             && c.Values.Ext.TextBoxTrim == 0
-            && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
+            && !IsTurned(c)
+            && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c))
+                || (c.Context == FormattingContext.TableCell && (c.Flags & BoxTraits.RubyPart) == 0))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
             && CopiesWhole(c)
             && _gridIntrinsicMode == 0
             && _sp < 50_000;
     }
 
-    // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks. A box whose scroll bars depend on what
-    // overflows it is laid out again, since positioned boxes add to that after it has closed.
+    // What a box in a vertical writing mode holds is laid out in its flow's own frame and turned into the page's axes when the flow root
+    // closes (CSS Writing Modes 4 section 7.1). An earlier tree holds it turned already, so a copy would be turned a second time.
+    private static bool IsTurned(Box c) => c.Values.OwnFrame != FlowFrame.HorizontalTb;
+
+    // Positioned boxes inside the subtree are copied with it when the subtree holds their containing blocks; one whose containing block lies further out
+    // is queued again (see BlockLayoutEngine.Requeue.cs). A box whose scroll bars depend on what overflows it is laid out again, since positioned boxes
+    // add to that after it has closed.
     private bool CopiesWhole(Box c)
     {
-        byte hazard = _boxes.HazardOf(c.Index);
+        byte hazard = ReuseHazard(c);
         return hazard == 0
-            || (BoxTree.SelfContained(hazard) && c.Values.OverflowX != OverflowKind.Auto && c.Values.OverflowY != OverflowKind.Auto);
+            || ((hazard & ~(BoxTree.HazardOutOfFlow | BoxTree.HazardLooseAbsolute)) == 0 && c.Values.OverflowX != OverflowKind.Auto && c.Values.OverflowY != OverflowKind.Auto);
     }
+
+    // Where a positioned box stands among the boxes around it does not reach into its own layout, so only what lies in it counts.
+    // A table is laid out from its containing block's width and height and its own content like any block, so the box around it takes it along;
+    // only a table's own parts cannot be copied by themselves, and those are not eligible above.
+    private byte ReuseHazard(Box c) => (byte)((c.Values.Position is PositionKind.Absolute or PositionKind.Fixed ? _boxes.HazardBelow(c.Index) : _boxes.HazardOf(c.Index)) & ~(BoxTree.HazardTable | BoxTree.HazardFloatWithin));
 
     // A subtree copied with positioned boxes in it: their overflow was added after its root closed, and the root's record holds what it had then.
     private (int Fragment, Rect Overflow)[] _copiedOverflow = new (int, Rect)[16];
@@ -320,15 +401,15 @@ public sealed partial class BlockLayoutEngine
         if (!MemoEligible(c, in f))
         {
             // Laid out in a way the record does not describe: it must not be used for a later copy.
-            _m[c.Index].Valid = false;
+            DropRecord(c.Index);
             return false;
         }
 
         MemoKey key = KeyOf(in f);
         f.MemoKey = key;
         // A trial layout is undone, so there is nothing to record.
-        f.MemoRec = _trialNesting == 0;
-        if (_prevTree is null || _boxes.IsDirty(c.Index))
+        f.MemoRec = _trialNesting == 0 && !_asking;
+        if (_prevTree is null || IsStale(c.Index))
         {
             return false;
         }
@@ -352,18 +433,34 @@ public sealed partial class BlockLayoutEngine
 
         if (!LeafEligible(c, in f, ni))
         {
-            _m[c.Index].Valid = false;
+            DropRecord(c.Index);
             return false;
         }
 
         f.MemoKey = KeyOf(in f);
-        f.MemoRec = _trialNesting == 0;
-        if (_prevTree is null || _boxes.IsDirty(c.Index))
+        f.MemoRec = _trialNesting == 0 && !_asking;
+        if (_prevTree is null || IsStale(c.Index))
         {
             return false;
         }
 
         return MemoTake(ni, c);
+    }
+
+    // A small layout that is refused, or only asks, leaves the records of the page as they are.
+    private void DropRecord(int box)
+    {
+        if (_asking || !_m[box].Valid)
+        {
+            return;
+        }
+
+        if (_aloneRun)
+        {
+            KeepRecord(box);
+        }
+
+        _m[box].Valid = false;
     }
 
     private bool LeafEligible(Box c, in Frame f, int ni)
@@ -403,7 +500,8 @@ public sealed partial class BlockLayoutEngine
 
         HardLineMemo? m = null;
         _hardLines?.TryGetValue(c.Index, out m);
-        bool usable = _recording && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine;
+        // A box laid out alone (BlockLayoutEngine.Relayout.cs) writes into a spare tree that may be given up: no record of lines is made of it or read for it.
+        bool usable = _recording && !_aloneRun && _trialNesting == 0 && _mcOpen == 0 && _probeBox < 0 && clampFrame < 0 && _bsp > 0 && _inline is InlineLayoutEngine && !IsTurned(c);
         if (usable)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
@@ -449,8 +547,21 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        _out.CopyDescendants(prev, pf, f.Frag);
-        if (_boxes.HazardOf(c.Index) != 0)
+        byte hazard = ReuseHazard(c);
+        if ((hazard & BoxTree.HazardLooseAbsolute) == 0)
+        {
+            _out.CopyDescendants(prev, pf, f.Frag);
+        }
+        else if (!CopyAndQueueAgain(ni, c, prev, pf))
+        {
+            return false;
+        }
+
+        _out.CopyOwnRecords(prev, pf, f.Frag);
+
+        // Positioned boxes copied along added their overflow to the boxes around the one copied, which has to be done again. A queued one does it
+        // itself, from its containing block.
+        if (hazard != 0 && ((hazard & BoxTree.HazardLooseAbsolute) == 0 || _queueHeld))
         {
             if (_copiedOverflowCount == _copiedOverflow.Length)
             {
@@ -460,7 +571,23 @@ public sealed partial class BlockLayoutEngine
             _copiedOverflow[_copiedOverflowCount++] = (f.Frag, prev.OverflowOf(pf));
         }
 
+        if ((_boxes.HazardOf(c.Index) & BoxTree.HazardTable) != 0)
+        {
+            CarryTableRecords(prev, pf);
+        }
+
+        if ((f.Flags & FrameFlags.Bfc) != 0)
+        {
+            ref BfcState s = ref _bfcs[_bsp - 1];
+            s.MaxBottom = e.FloatBottom;
+            s.OvL = e.FloatL;
+            s.OvT = e.FloatT;
+            s.OvR = e.FloatR;
+            s.OvB = e.FloatB;
+        }
+
         f.MemoHit = true;
+        f.PercentChild = e.PercentChild;
         f.Cursor = e.Cursor;
         // A flex container turns its height into a definite one while it closes.
         f.SpecH = e.SpecH;
@@ -469,6 +596,9 @@ public sealed partial class BlockLayoutEngine
         f.RatioH = e.RatioH;
         f.FirstBaseline = e.FirstBaseline;
         f.InflowEnd = e.InflowEnd;
+        f.InflowEndX = e.InflowEndX;
+        f.InflowStartX = e.InflowStartX;
+        f.InflowStartY = e.InflowStartY;
         f.OvL = e.OvL;
         f.OvT = e.OvT;
         f.OvR = e.OvR;
@@ -486,9 +616,24 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // What the box's children were laid out to is no longer what lies under it, so the next layout lays them out.
+    private void ForgetRecord(int box)
+    {
+        if (box < _m.Length)
+        {
+            _m[box].Valid = false;
+        }
+    }
+
     private void MemoPut(int box, in MemoEntry entry)
     {
+        if (_aloneRun)
+        {
+            KeepRecord(box);
+        }
+
         _m[box] = entry;
+        _m[box].Alone = _aloneRun ? _askStamp : 0;
         _m[box].Valid = true;
         _m[box].Gen = _gen;
         if (_logCount == _log.Length)
@@ -513,14 +658,28 @@ public sealed partial class BlockLayoutEngine
             RatioH = t.RatioH,
             FirstBaseline = t.FirstBaseline,
             InflowEnd = t.InflowEnd,
+            InflowEndX = t.InflowEndX,
+            InflowStartX = t.InflowStartX,
+            InflowStartY = t.InflowStartY,
             OvL = t.OvL,
             OvT = t.OvT,
             OvR = t.OvR,
             OvB = t.OvB,
             Pos = _pos,
             Neg = _neg,
-            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild)),
+            FlagsAdded = (ushort)(t.Flags & (FrameFlags.HasContent | FrameFlags.AnyChild | FrameFlags.EndPaddingInOverflow)),
+            PercentChild = t.PercentChild,
         };
+        if ((t.Flags & FrameFlags.Bfc) != 0)
+        {
+            ref BfcState s = ref _bfcs[_bsp - 1];
+            e.FloatBottom = s.MaxBottom;
+            e.FloatL = s.OvL;
+            e.FloatT = s.OvT;
+            e.FloatR = s.OvR;
+            e.FloatB = s.OvB;
+        }
+
         MemoPut(t.Box, in e);
         _stores++;
     }

@@ -11,20 +11,34 @@ public sealed partial class BlockLayoutEngine
     // A classic scrollbar is a gutter between the border and the content: it takes room from the content box, not from the border box,
     // so a box with a specified size keeps its size. Whether a box has bars depends on its overflow property and, for `auto`, on whether
     // its content extends beyond its scrollport, which is only known once the content is laid out under the bars it has. The bars of
-    // each scroll container live in the box tree; a box that closes wanting different bars writes them there, and the layout is run
-    // again from scratch until a pass changes none (bounded). Content that fits without a bar but not with one keeps the bar it has
+    // each scroll container live in the box tree and stay as they are for a whole pass: a box that wants others says so when it closes and
+    // again once its positioned boxes are placed, what it said last counts when the pass ends (NextBars), and the layout is run again
+    // from scratch until a pass changes none (bounded). Content that fits without a bar but not with one keeps the bar it has
     // (as browsers do), so the result can depend on the bars a box started with; that is the only case.
     // ---------------------------------------------------------------------------------------------------------------------
 
-    private const int MaxScrollbarPasses = 4;
+    // Once the size of its scrollport stands, a scroll container settles in at most four passes: the bars of the layout before go, one bar is
+    // found, then the other, and the last pass finds nothing missing. A container inside another starts over when the bars around it narrow it,
+    // so nested ones can need more. Pages whose bars never agree end with the last pass.
+    private const int MaxScrollbarPasses = 8;
 
     private bool _sbOn;
     private int _sbPass;
     private int[] _sbStamp = [];
-    private byte[] _sbStart = [];
+    private byte[] _sbWant = [];
     private int[] _sbTouched = new int[16];
     private int _sbTouchedCount;
     private byte _sbViewportAtStart;
+
+    // Per box and layout: the size its scrollport had when it was laid out without automatic bars, and the bars that were found missing since then.
+    private int[] _sbClimbRun = [];
+    private (double W, double H)[] _sbClimbPort = [];
+    private byte[] _sbFound = [];
+    private int _sbRun;
+
+    // Per box and pass, beside what it wants: the size of its scrollport without automatic bars, and the bars it has whatever its content is.
+    private (double W, double H)[] _sbPort = [];
+    private byte[] _sbBase = [];
 
     private void ScrollbarsBegin(BoxTree boxes, in LayoutInput input)
     {
@@ -32,6 +46,13 @@ public sealed partial class BlockLayoutEngine
         if (!_sbOn)
         {
             boxes.ViewportBars = 0;
+            return;
+        }
+
+        if (++_sbRun == int.MaxValue)
+        {
+            Array.Clear(_sbClimbRun);
+            _sbRun = 1;
         }
     }
 
@@ -48,7 +69,12 @@ public sealed partial class BlockLayoutEngine
         {
             int n = boxes.Count + (boxes.Count / 2) + 1;
             _sbStamp = new int[n];
-            _sbStart = new byte[n];
+            _sbWant = new byte[n];
+            _sbPort = new (double W, double H)[n];
+            _sbBase = new byte[n];
+            Array.Resize(ref _sbClimbRun, n);
+            Array.Resize(ref _sbClimbPort, n);
+            Array.Resize(ref _sbFound, n);
             _sbPass = 0;
         }
 
@@ -130,7 +156,7 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private bool GuessHeld(BoxTree boxes, in LayoutInput input, FragmentTree output)
+    private static bool GuessHeld(BoxTree boxes, in LayoutInput input, FragmentTree output)
     {
         if (output.Count > 0 && output.OverflowOf(0).Bottom + output.BorderBoxOf(0).Y > input.AvailableHeight * 1.25)
         {
@@ -138,27 +164,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         boxes.ViewportBars = 0;
-        for (int i = 0; i < _sbTouchedCount; i++)
-        {
-            boxes.SetBars(_sbTouched[i], _sbStart[_sbTouched[i]]);
-        }
-
         return false;
     }
 
-    // Writes the bars a scroll container wants once its content is laid out; remembers what the box had when the pass began.
-    private void SetBars(int box, byte want)
+    // Notes the bars a scroll container wants once its content is laid out. They are not written before the pass ends (ScrollbarsEndPass): what is
+    // still to be placed in the box, its positioned boxes above all, has to find the bars its content was laid out with. Bars taken away here because
+    // the content in flow fits, and wanted again once a positioned box is seen to reach out, would have that box placed as if there were none.
+    private void SetBars(int box, byte want, byte always, (double W, double H) port)
     {
-        byte have = _boxes.BarsOf(box);
-        if (have == want)
-        {
-            return;
-        }
-
         if (_sbStamp[box] != _sbPass)
         {
+            if (_boxes.BarsOf(box) == want)
+            {
+                return;
+            }
+
             _sbStamp[box] = _sbPass;
-            _sbStart[box] = have;
             if (_sbTouchedCount == _sbTouched.Length)
             {
                 Array.Resize(ref _sbTouched, _sbTouchedCount * 2);
@@ -167,10 +188,52 @@ public sealed partial class BlockLayoutEngine
             _sbTouched[_sbTouchedCount++] = box;
         }
 
-        _boxes.SetBars(box, want);
+        _sbWant[box] = want;
+        _sbBase[box] = always;
+        _sbPort[box] = port;
     }
 
-    // After a pass: the viewport's bars follow the root's overflow; true when any box's bars (or the viewport's) differ from what the pass started with.
+    // The bars a box gets for the next pass, from those it had in this one and those its content calls for in the room they leave. A bar changes that room, and
+    // what is as wide as the box, or stands at its edge, follows: content can overflow without bars, ask for a second one beside the first, and fit once both are
+    // there. So a layout goes one way only. From a pass without automatic bars on, each bar found missing is added and none is taken away while the scrollport
+    // keeps its size. The bars a layout starts with, left by the one before, stand when the content calls for just those; else they all go and are found again
+    // the same way, so that an edited page ends with the bars of a fresh one.
+    private byte NextBars(int box, byte had, byte want)
+    {
+        if (had == want)
+        {
+            return had;
+        }
+
+        bool since = _sbClimbRun[box] == _sbRun;
+        if (!since && had != _sbBase[box])
+        {
+            return _sbBase[box];
+        }
+
+        if (!since || !SameRoom(box, had))
+        {
+            // The first pass without automatic bars, or another size of the scrollport (bars around the box came or went): what was found before is of another room.
+            (_sbClimbRun[box], _sbClimbPort[box], _sbFound[box]) = (_sbRun, _sbPort[box], 0);
+        }
+
+        _sbFound[box] |= want;
+        return _sbFound[box];
+    }
+
+    // Whether the scrollport of the box is the one it had without automatic bars. A box sized by its content is larger by the bars it has got since.
+    private bool SameRoom(int box, byte had)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        int own = had & ~_sbBase[box];
+        (double w, double h) = _sbPort[box];
+        (double cw, double ch) = _sbClimbPort[box];
+        return (w == cw || ((own & ScrollbarBits.Vertical) != 0 && Math.Abs(w - ScrollbarBits.Width(in v) - cw) < 0.001))
+            && (h == ch || ((own & ScrollbarBits.Horizontal) != 0 && Math.Abs(h - ScrollbarBits.Height(in v) - ch) < 0.001));
+    }
+
+    // After a pass: the viewport's bars follow the root's overflow, and each box gets the bars it wants; true when any of them differ from what the pass was
+    // laid out with. The boxes whose bars changed are left in _sbTouched.
     private bool ScrollbarsEndPass(BoxTree boxes, in LayoutInput input, FragmentTree output)
     {
         if (!_sbOn)
@@ -203,13 +266,20 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool changed = boxes.ViewportBars != _sbViewportAtStart;
-        for (int i = 0; i < _sbTouchedCount && !changed; i++)
+        int kept = 0;
+        for (int i = 0; i < _sbTouchedCount; i++)
         {
             int b = _sbTouched[i];
-            changed = boxes.BarsOf(b) != _sbStart[b];
+            byte had = boxes.BarsOf(b), next = NextBars(b, had, _sbWant[b]);
+            if (next != had)
+            {
+                boxes.SetBars(b, next);
+                _sbTouched[kept++] = b;
+            }
         }
 
-        return changed;
+        _sbTouchedCount = kept;
+        return changed || kept > 0;
     }
 
     // The initial containing block without the viewport's scrollbars.
@@ -267,7 +337,8 @@ public sealed partial class BlockLayoutEngine
         bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
         bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : t.GutB));
         bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? t.GutR : t.GutL), portW - t.GutL - t.GutR);
-        SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
+        (double barW, double barH) = (ScrollbarBits.Width(in v), ScrollbarBits.Height(in v));
+        SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, barW, barH, exceedsY, exceedsX), ScrollbarBits.Desired(v.OverflowX, v.OverflowY, barW, barH, false, false), (portW, portH));
     }
 
     // Overflow 3 §2.2: an absolutely positioned descendant is placed after its containing block has closed, so the bars the box wants are
@@ -304,6 +375,7 @@ public sealed partial class BlockLayoutEngine
         bool fitsWithoutBars = !ScrollRange.Overflows(reachY, portH) && !ScrollRange.Overflows(reachX - (rtl ? stableR : stableL), portW - stableL - stableR);
         bool exceedsY = !fitsWithoutBars && ScrollRange.Overflows(reachY, portH - (up ? 0 : gb));
         bool exceedsX = !fitsWithoutBars && ScrollRange.Overflows(reachX - (rtl ? gr : gl), portW - gl - gr);
-        SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), exceedsY, exceedsX));
+        (double barW, double barH) = (ScrollbarBits.Width(in v), ScrollbarBits.Height(in v));
+        SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, barW, barH, exceedsY, exceedsX), ScrollbarBits.Desired(v.OverflowX, v.OverflowY, barW, barH, false, false), (portW, portH));
     }
 }

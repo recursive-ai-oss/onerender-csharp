@@ -600,6 +600,22 @@ public sealed partial class InteractivePage
         {
             _seenVersion = to.Version;
             _styleStep = null;
+            // An element taken out and put back where it was is the same document, but its scrolling starts again.
+            HashSet<int>? gone = TakeRemovedElements(_snap!);
+            bool reload = gone is not null && _page.Styled.Frames?.Forget(gone) == true;
+            if (reload)
+            {
+                ReleaseGoneFrames();
+                _repaintList = null;
+            }
+
+            if (_page.Scroll.Forget(_page.Styled, gone) | reload)
+            {
+                _controlsVersion = -1;
+                _generation++;
+                outcome |= InputOutcome.Scrolled;
+            }
+
             // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
             return outcome;
         }
@@ -615,8 +631,13 @@ public sealed partial class InteractivePage
         _styleStep = step;
         step = PendingStep() ?? NextStep(null, to, changes, ct);
         _styleStep = null;
-        return outcome | ApplyStep(step, ct);
+        outcome |= ApplyStep(step, ct);
+        ReleaseGoneFrames();
+        return outcome;
     }
+
+    // How many restyled elements the last mutation flush did not compute again, their custom properties alone having changed.
+    internal int LastKeptStyles => _page.LastKeptStyles;
 
     // Brings the page from the version it shows to the one the step's cascade is of.
     private InputOutcome ApplyStep(StyleStep step, CancellationToken ct)
@@ -626,6 +647,8 @@ public sealed partial class InteractivePage
         WorkingSnapshot to = step.To;
         DocumentChanges changes = step.Changes;
         InputOutcome outcome = InputOutcome.None;
+        bool missedMedia = _mediaBehind;
+        _mediaBehind = true;
         CaptureAnchors();
         DocumentStyles oldView = CurrentView();
         // A commit of value edits (text, attributes, classes) keeps every node's index: the map is one array shared by such commits, and
@@ -673,10 +696,7 @@ public sealed partial class InteractivePage
         }
 
         StyleSource source = live is null ? new(view) : new(live);
-        // After a full recompute the cascade names no elements: every one of them may have changed.
         bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
-        bool everyStyle = step.Full || (sheets && !SheetsOnlyInNewShadowTrees(changes, to));
-        IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
         if (changes.IsApproximate)
@@ -695,10 +715,20 @@ public sealed partial class InteractivePage
             reason ??= fromSheets;
         }
 
+        // The cascade names the elements whose style or ::before, ::after or ::marker may differ, also when sheets changed; what the page reads
+        // from the sheets itself is brought up to date beside them (see HtmlPage.ApplyMutation). After a full recompute it names none, and faces
+        // that came or went can move font-relative lengths of any element (CSS Values 4 section 6.1.1): every one of them may have changed.
+        bool newRules = sheets && !SheetsOnlyInNewShadowTrees(changes, to);
+        bool everyStyle = step.Full || (newRules && _page.SheetsChangedFonts);
+        IReadOnlyList<int> restyled = everyStyle ? Elements(to.Document) : step.Restyled;
+
         bool applied = false;
+        int laidOut = _page.Fragments.Version;
+        var touched = _page.Boxes.ChangeStamp;
         if (reason is null)
         {
-            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle);
+            _page.KeepTextNodes = _designMode || (!_selAnchor.IsNull && (!_selAnchor.Equals(_selFocus) || _selAnchorOffset != _selFocusOffset));
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled as int[] ?? [.. restyled], everyStyle ? null : step.PseudoMayDiffer, _motionNow, ct, everyStyle, newRules, everyStyle ? null : step.CustomOnly);
             applied = r.Applied;
             reason = r.Reason;
         }
@@ -711,28 +741,44 @@ public sealed partial class InteractivePage
         // shown again after this flush. A page built again below shows it already.
         _topLayerLeft = applied && (_topLayerLeft || (_page.Form.TopLayerCount > 0 && changes.Moved.Count > 0));
 
+        // New rules can restyle what only painting reads (::selection, spelling marks), which no box that was touched shows.
+        _imagePaint |= newRules;
         if (applied)
         {
-            if (!everyStyle && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version))
+            if (!everyStyle && !newRules && _page.Fragments.Version == laidOut)
+            {
+                // Nothing was laid out, so the index still holds unless a restyle moved a box in the stacking order or gave it a scope.
+                if (_page.Boxes.ChangeStamp != touched || _page.Boxes.TouchedExotic)
+                {
+                    _hits.StylesMoved();
+                }
+            }
+            else if (!everyStyle && !newRules && (changes.Impact == StyleImpact.Text || _page.Fragments.ShiftVersion == _page.Fragments.Version
+                || _page.Fragments.SpliceVersion == _page.Fragments.Version))
             {
                 // Typed text, or a box that changed size and kept its place in the flow: a layout of one box alone (and the siblings it moved) leaves the
                 // index of everything else as it was.
                 _hits.RebuildAfterSplice();
+                if (_page.Boxes.ChangeStamp != touched || _page.Boxes.TouchedExotic)
+                {
+                    // A restyle may have reached a box outside what was laid out.
+                    _hits.StylesMoved();
+                }
             }
             else
             {
-                _hits.Rebuild();
+                _hits.Invalidate();
             }
 
             LastMutationRebuildReason = null;
         }
         else
         {
+            reason ??= "not applied in place";
             MutationRebuildCount++;
             LastMutationRebuildReason = reason;
             HtmlPage old = _page;
-            _page = Rebuilt(old, source.ToSnapshot(), ct);
-            _page.Scroll.Remap(old.Styled, _page.Styled);
+            _page = Rebuilt(old, source.ToSnapshot(), reason, ct);
             _hits = NewHitTester(_page);
             _queries = new LayoutQueries(_page, _hits, this);
         }
@@ -758,10 +804,17 @@ public sealed partial class InteractivePage
 
         FlushSelectionSignal();
         RefreshHostViewAfterFlush();
-        if (changes.Inserted.Count + changes.Attributes.Count + changes.ChildListChanged.Count > 0)
+        // A flush that did not get this far (cancelled, or a listener threw) leaves arrivals that no later change list names.
+        if (changes.IsApproximate || missedMedia)
         {
             SyncMedia();
         }
+        else if (changes.Inserted.Count + changes.Attributes.Count + changes.ChildListChanged.Count > 0)
+        {
+            SyncMedia(changes, to);
+        }
+
+        _mediaBehind = false;
 
         outcome |= SettleFullscreen();
         outcome |= ResetChangedSelects(changes, ct);
@@ -968,6 +1021,26 @@ public sealed partial class InteractivePage
         return outcome;
     }
 
+    private readonly List<MutableNode> _removed = [];
+
+    // The elements of `snapshot` that have been removed since the last call, also those put back elsewhere or where they were: they start
+    // their scrolling again at 0, as in browsers. A state-preserving move removes nothing.
+    private HashSet<int>? TakeRemovedElements(WorkingSnapshot snapshot)
+    {
+        _removed.Clear();
+        _feed?.TakeRemoved(_removed);
+        HashSet<int>? found = null;
+        foreach (MutableNode m in _removed)
+        {
+            if (snapshot.Contains(m))
+            {
+                (found ??= []).Add(snapshot.ToNode(m).Index);
+            }
+        }
+
+        return found;
+    }
+
     // Everything the page keys by a node's index or holds a node handle for moves to the new snapshot's numbering; state of nodes that left is
     // parked under their identity and comes back when the same node is inserted again.
     private void RemapState(WorkingSnapshot from, WorkingSnapshot to, int[] oldToNew, DocumentChanges changes)
@@ -975,6 +1048,12 @@ public sealed partial class InteractivePage
         Document doc = to.Document;
         Func<int, ulong> keyOf = i => from.ToMutable(from.Document.GetNode(i)).Key;
         _page.Form.Remap(oldToNew, keyOf, _parkedForm);
+        // Before the styled tree takes the new numbering.
+        HashSet<int>? left = TakeRemovedElements(from);
+        _page.Scroll.Forget(_page.Styled, left);
+        _page.Scroll.Renumber(oldToNew, left);
+        _page.Styled.Frames?.Renumber(oldToNew, left);
+        RemapScrollTargets(oldToNew);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
         // Pointer Events 3 §4.2.2 / UI Events: when the element the pointer was last over leaves the document or is moved, the pointer is over the
         // nearest ancestor that stayed; its own ancestors keep the "entered" state they had, so the next boundary run sends no second enter to them.

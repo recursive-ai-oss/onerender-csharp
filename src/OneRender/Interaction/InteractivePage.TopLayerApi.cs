@@ -806,7 +806,6 @@ public sealed partial class InteractivePage
             // Always built again, also with no noscript yet: one inserted later must follow the new value.
             HtmlPage old = _page;
             Rebuild(default);
-            _page.Scroll.Remap(old.Styled, _page.Styled);
             SettleContainers(default);
             ClampScrollPositions();
             RefreshHover();
@@ -823,6 +822,34 @@ public sealed partial class InteractivePage
     // HTML "popover target attribute activation behavior": a click that no listener canceled on a button with popovertarget shows, hides or
     // toggles the popover it names, as popovertargetaction says.
     private InputOutcome RunPopoverInvoker(Node clicked, CancellationToken ct)
+    {
+        // A click listener may just have changed the button or what it names, and activation reads them as they are now: the changes are
+        // taken in first. Only a click inside something that can be an invoker needs that.
+        InputOutcome flushed = InputOutcome.None;
+        if (!HostRunsInvokers && HasPendingChanges && IsInButtonOrInput(clicked))
+        {
+            MutableNode live = _bridge.ToMutable(clicked);
+            flushed = FlushMutation(ct);
+            clicked = _bridge.Snap.Contains(live) ? _bridge.ToNode(live) : default;
+        }
+
+        return flushed | RunInvoker(clicked, ct);
+    }
+
+    private static bool IsInButtonOrInput(Node n)
+    {
+        for (; n.IsElement; n = n.Parent)
+        {
+            if (FocusRules.IsHtml(n, "button") || FocusRules.IsHtml(n, "input"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private InputOutcome RunInvoker(Node clicked, CancellationToken ct)
     {
         Node button = default;
         for (Node a = clicked; a.IsElement; a = a.Parent)
@@ -992,9 +1019,12 @@ public sealed partial class InteractivePage
         return CloseDialogCore(m, returnValue, ct);
     }
 
-    // The button's form owner decides whether the click was a submission or reset, which comes first.
-    private static bool SubmitsOrResets(Node button) =>
-        (IsSubmitter(button) || IsResetter(button)) && button.Parent.IsElement && HasAncestor(button, "form");
+    // HTML §4.10.6: in a form, a button that submits or resets does that and nothing else, and one without a type keyword that does
+    // neither (it has a command or commandfor) does nothing at all. Only type=button runs its command or popover there.
+    private bool SubmitsOrResets(Node button) =>
+        !FormOwner(button).IsNull && (FocusRules.IsHtml(button, "button")
+            ? !(FocusRules.TryGetAttribute(button, "type", out ReadOnlySpan<char> t) && t.Equals("button", StringComparison.OrdinalIgnoreCase))
+            : IsSubmitter(button) || IsResetter(button));
 
     // Light dismissal (HTML §6.12.4): a press and release that both land outside the open auto and hint popovers close them all; ones
     // that land in (or on the invoker of) a popover close only what was shown above it. The newest dialog with closedby=any gets a close

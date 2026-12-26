@@ -424,7 +424,7 @@ internal sealed partial class PageEmitter
                 _b.Clip();
             }
 
-            _b.DrawImage(img, fx, fy + fh, fw, -fh);
+            DrawPicture(img, fx, fy + fh, fw, -fh);
             if (partial)
             {
                 _b.Restore();
@@ -453,7 +453,7 @@ internal sealed partial class PageEmitter
             // Tiles under a pixel read as one flat colour: the image stretched once over the area stands for them.
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles under a pixel; the image is stretched over the area");
             double wx = area.Width / sw, wy = area.Height / sh;
-            _b.DrawImage(img, area.X - (sx * wx), area.Y - (sy * wy) + (img.Height * wy), img.Width * wx, -(img.Height * wy));
+            DrawPicture(img, area.X - (sx * wx), area.Y - (sy * wy) + (img.Height * wy), img.Width * wx, -(img.Height * wy));
             _b.Restore();
             EndAlpha(saved);
             return;
@@ -468,7 +468,8 @@ internal sealed partial class PageEmitter
 
         // A box over many pages repeats on each of them, so the whole document shares one budget.
         int draws = (i1 - i0 + 1) * (j1 - j0 + 1);
-        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages) - draws)
+        if (_s.ImageTileDraws > MaxImageTileDraws + (MaxImageTileDrawsPerPage * (long)_s.Pages)
+            + (MaxImageTileDrawsPerContentPage * (long)_s.ContentPages) - draws)
         {
             _s.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many image tiles in the document; the later ones are not drawn");
             _b.Restore();
@@ -489,7 +490,7 @@ internal sealed partial class PageEmitter
                     _b.Clip();
                 }
 
-                _b.DrawImage(img, fx + ox, fy + oy + fh, fw, -fh);
+                DrawPicture(img, fx + ox, fy + oy + fh, fw, -fh);
                 if (partial)
                 {
                     _b.Restore();
@@ -656,7 +657,7 @@ internal sealed partial class PageEmitter
             double left = run.OriginX + xs[i] + (g.BearingX * k);
             double top = run.OriginY + ys[i] - (g.BearingY * k);
             double w = g.Width * k, h = g.Height * k;
-            _b.DrawImage(img, left, top + h, w, -h);
+            DrawPicture(img, left, top + h, w, -h);
         }
     }
 
@@ -698,6 +699,6 @@ internal sealed partial class PageEmitter
         double size = run.FontSize;
         double left = run.OriginX + x + (bmp.LeftEm * size), top = run.OriginY + y - (bmp.TopEm * size);
         double w = bmp.WidthEm * size, h = bmp.HeightEm * size;
-        _b.DrawImage(img, left, top + h, w, -h);
+        DrawPicture(img, left, top + h, w, -h);
     }
 }

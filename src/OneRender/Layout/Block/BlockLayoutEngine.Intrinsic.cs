@@ -192,6 +192,46 @@ public sealed partial class BlockLayoutEngine
     // Grid items whose rows are fixed lengths: the length their percentage heights resolve against (Grid 2 §6.2), NaN elsewhere.
     private double[] _gridRowLength = [];
 
+    // Makes room for added boxes and keeps what was measured: a new box has nothing yet.
+    private void GrowIntrinsicCache(int boxCount)
+    {
+        int size = Math.Max(boxCount + (boxCount / 8) + 16, _minContent.Length * 2);
+        if (_minContent.Length < boxCount)
+        {
+            Grow(ref _minContent, size);
+            Grow(ref _maxContent, size);
+            Grow(ref _textMin, size);
+            Grow(ref _textMax, size);
+            if (_minInner.Length > 0)
+            {
+                Grow(ref _minInner, size);
+                Grow(ref _maxInner, size);
+            }
+        }
+
+        if (_gridRowLength.Length < boxCount)
+        {
+            Grow(ref _gridRowLength, _minContent.Length);
+        }
+
+        // A grid item's sizes at the other row length and the marks of sizes that were dropped go by box as well; a new box has neither.
+        if (_alt.Length < _minContent.Length)
+        {
+            Array.Resize(ref _alt, _minContent.Length);
+            Array.Resize(ref _lost, _minContent.Length);
+        }
+
+        static void Grow(ref double[] values, int length)
+        {
+            if (values.Length < length)
+            {
+                int had = values.Length;
+                Array.Resize(ref values, length);
+                Array.Fill(values, double.NaN, had, length - had);
+            }
+        }
+    }
+
     private void PrepareIntrinsicCache(int boxCount)
     {
         if (_minContent.Length < boxCount)
@@ -210,6 +250,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         Array.Fill(_gridRowLength, double.NaN);
+        Array.Clear(_alt);
+        Array.Clear(_lost);
+        if (_keepMeasures)
+        {
+            // The measurements that stay may have come from sizes that are dropped here, and this pass does not ask for those again.
+            if (_lost.Length < _minContent.Length)
+            {
+                Array.Resize(ref _alt, _minContent.Length);
+                Array.Resize(ref _lost, _minContent.Length);
+            }
+
+            for (int i = 0; i < boxCount; i++)
+            {
+                _lost[i] = !double.IsNaN(_minContent[i]);
+            }
+        }
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
@@ -416,6 +472,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnterItem(root.Index);
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {
@@ -1144,6 +1201,8 @@ public sealed partial class BlockLayoutEngine
         double a = _minContent[c.Index], b = _maxContent[c.Index];
         double ph = FixedPadding(c.Index, in v);
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        // What a given width holds besides the content: padding and border in the border box, and the scrollbar either way.
+        double gutters = borderBox ? 0 : GutterWidth(c.Index, in v);
         Length w = v.Width;
         if (v.ControlInnerPadding > 0 && w.IsPercentage)
         {
@@ -1154,7 +1213,7 @@ public sealed partial class BlockLayoutEngine
         switch (w.Kind)
         {
             case LengthKind.Px:
-                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value);
+                a = b = Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters);
                 break;
             case LengthKind.MinContent:
                 b = a;
@@ -1168,7 +1227,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.FitContentPx:
                 // CSS Sizing 3 §5.1: fit-content(L) is min(max-content, max(min-content, L)) for both contributions; a percentage argument
                 // is cyclic here, so the width counts as auto (the default branch).
-                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value)));
+                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value - gutters)));
                 break;
         }
 
@@ -1179,7 +1238,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MaxWidth.IsPx)
         {
-            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
+            double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value - gutters);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
         }
@@ -1191,7 +1250,7 @@ public sealed partial class BlockLayoutEngine
 
         if (v.MinWidth.IsPx)
         {
-            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
+            double mn = Math.Max(0, borderBox ? v.MinWidth.Value - ph : v.MinWidth.Value - gutters);
             a = Math.Max(a, mn);
             b = Math.Max(b, mn);
         }

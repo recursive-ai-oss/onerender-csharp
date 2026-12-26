@@ -92,11 +92,12 @@ public class StructuralEditEqualityTests
         return sb.ToString();
     }
 
-    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null)
+    internal static void AssertSameAsFresh(InteractivePage p, MutableDocument md, string where, HtmlPageOptions? options = null, Action<InteractivePage>? settle = null, InteractivePage? fresh = null)
     {
         p.Flush();
         Assert.Null(p.Page.Boxes.CheckLinks());
-        InteractivePage fresh = InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options ?? Options());
+        options ??= Options();
+        fresh ??= InteractivePage.Create(MutableDocument.Create(md.Snapshot().Document), options);
         settle?.Invoke(p);
         settle?.Invoke(fresh);
         string a = Describe(p), b = Describe(fresh);
@@ -112,6 +113,7 @@ public class StructuralEditEqualityTests
             Assert.Fail($"{where}: first difference at line {n}\n incremental: {(n < x.Length ? x[n] : "(end)")}\n fresh:       {(n < y.Length ? y[n] : "(end)")}");
         }
 
+        ScrollRangeEquality.AssertSame(p.Page, fresh.Page, options.ViewportWidth, options.ViewportHeight, where);
         var la = new DisplayList();
         var lb = new DisplayList();
         p.Page.Paint(la);
@@ -322,6 +324,11 @@ public class StructuralEditEqualityTests
     [InlineData(7)]
     [InlineData(8)]
     public void SeededRandomStructuralEditsEqualAFreshPage(int seed) => RunRandom(seed, 50);
+
+    // As many more seeds as ONERENDER_EDIT_SEEDS asks for.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreSeededRandomStructuralEditsEqualAFreshPage(int seed) => RunRandom(seed, 50);
 
     /// <summary>Random structural edits (list, flex, grid, nested, ordered list, stacking, details, display toggles) on a page that follows a mutable document, each step compared with a fresh page.</summary>
     internal static void RunRandom(int seed, int steps)

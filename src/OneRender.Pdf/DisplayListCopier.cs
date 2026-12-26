@@ -8,10 +8,12 @@ internal static class DisplayListCopier
 {
     /// <summary>
     /// Copies items <paramref name="from"/> to <paramref name="to"/> (inclusive) of <paramref name="source"/> into <paramref name="target"/>.
-    /// The run must be balanced: every push has its pop inside it. Tag scopes are not copied (they carry no pixels).
+    /// The run must be balanced: every push has its pop inside it. Tag scopes are not copied (they carry no pixels). The caller moves the
+    /// copy by pushing a translation; <paramref name="moved"/> is the same one, for the filter regions, which no transform moves.
     /// </summary>
-    public static void Copy(DisplayList source, int from, int to, DisplayList target)
+    public static void Copy(DisplayList source, int from, int to, DisplayList target, Vector2 moved = default)
     {
+        target.SystemFonts ??= source.SystemFonts;
         for (int i = from; i <= to; i++)
         {
             DisplayItem it = source[i];
@@ -84,7 +86,7 @@ internal static class DisplayListCopier
                     target.PopGroup();
                     break;
                 case ItemKind.PushFilter:
-                    target.PushFilter(it.Id, Ops(in it));
+                    PushFilter(target, in it, moved);
                     break;
                 case ItemKind.PopFilter:
                     target.PopFilter();
@@ -103,6 +105,25 @@ internal static class DisplayListCopier
                     break;
             }
         }
+    }
+
+    // A url step holds a handle to its markup in the source list, and names it by an index into the references in the call that writes it.
+    private static void PushFilter(DisplayList target, in DisplayItem it, Vector2 moved)
+    {
+        FilterOp[] ops = Ops(in it);
+        List<FilterReference>? references = null;
+        for (int i = 0; i < ops.Length; i++)
+        {
+            if (ops[i].Kind == FilterOpKind.Url
+                && it.GetFilterReference(i, out RectF region, out float x, out float y, out float width, out float height) is { } markup)
+            {
+                var there = new RectF(region.X + moved.X, region.Y + moved.Y, region.Width, region.Height);
+                (references ??= []).Add(new FilterReference(markup, there, x, y, width, height));
+                ops[i] = ops[i] with { A = references.Count - 1 };
+            }
+        }
+
+        target.PushFilter(it.Id, ops, references?.ToArray());
     }
 
     private static FilterOp[] Ops(in DisplayItem it)

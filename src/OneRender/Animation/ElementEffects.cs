@@ -215,7 +215,28 @@ internal sealed class ElementEffects
 {
     public int Key;
     public int Stamp;
+
+    // Whether what the effects do could show when they were last looked at, and the page's visual version then. The answer holds while the
+    // number does: nothing else has changed.
+    public long LookedAt = -1;
+
+    public bool Unseen;
     public ComputedValues Base;
+
+    /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>
+    public ComputedValues Cascaded;
+
+    /// <summary>What the element takes from an animated ancestor, and which of it an animation there drives.</summary>
+    public readonly List<PropertyId> Fed = [], FedAnimated = [];
+
+    /// <summary>A child takes a property that does not inherit, by saying <c>inherit</c>.</summary>
+    public bool PassesUninherited;
+
+    /// <summary>Which followers are also resolved again from their declarations when an animated custom property changes.</summary>
+    public bool[] FollowerResolved = [];
+
+    /// <summary>Nodes above the element, for following outermost first.</summary>
+    public int Depth;
     public StyleId Row;
     public bool HasRow;
     public int NodeIndex;
@@ -240,9 +261,6 @@ internal sealed class ElementEffects
 
     /// <summary>Inherited properties among <see cref="Touched"/>, and the descendants whose private rows receive them.</summary>
     public PropertyId[] Inherited = [];
-
-    /// <summary>The styled node whose descendants were walked for <see cref="Inherited"/>.</summary>
-    public int FollowedNode;
 
     /// <summary>The last <c>RefollowChanged</c> that walked this element's descendants.</summary>
     public int FollowStamp;

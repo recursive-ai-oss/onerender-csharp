@@ -85,6 +85,8 @@ public class PositionedEditEqualityTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
+    [InlineData(1032)] // positioned boxes beside scrollbars that only they call for
+    [InlineData(1064)]
     public void RandomEditsEqualAFreshPage(int seed)
     {
         // Odd seeds keep to the boxes that hold their positioned boxes, so that more edits are laid out in part.
@@ -125,6 +127,15 @@ public class PositionedEditEqualityTests
             AssertSameAsFresh(p, md, "seed " + seed + " step " + step + " " + id + " " + what);
         }
     }
+
+    // As many more seeds as ONERENDER_EDIT_SEEDS asks for.
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsEqualAFreshPage(int seed) => RandomEditsEqualAFreshPage(seed);
+
+    [Theory]
+    [MemberData(nameof(EditSeeds.More), MemberType = typeof(EditSeeds))]
+    public void MoreRandomEditsInsidePositionedBoxesEqualAFreshPage(int seed) => RandomEditsInsidePositionedBoxesEqualAFreshPage(seed);
 
     private const string Styles = "<style>.box{position:absolute;left:8px;width:200px;height:60px}.fit{position:absolute}.tall{position:absolute;width:180px}"
         + ".ins{position:absolute;top:2px;bottom:2px;left:2px;right:2px}.fx{display:flex;gap:4px}.gr{display:grid;grid-template-columns:auto 1fr}"
@@ -168,6 +179,9 @@ public class PositionedEditEqualityTests
     [InlineData(6)]
     [InlineData(7)]
     [InlineData(8)]
+    [InlineData(1001)] // a positioned box beside a scrollbar that only it calls for
+    [InlineData(1005)] // an item measured by a layout that notes no questions, then changed
+    [InlineData(1027)]
     public void RandomEditsInsidePositionedBoxesEqualAFreshPage(int seed)
     {
         (InteractivePage p, MutableDocument md) = Load(Absolutes);

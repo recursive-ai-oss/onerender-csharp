@@ -130,7 +130,7 @@ public sealed partial class InteractivePage
         e.Repeat = input.Repeat;
         e.IsComposing = input.IsComposing;
         e.Location = LocationOf(input.Code);
-        e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
+        e.KeyCode = LegacyKeys.KeyCode(in input);
         e.CharCode = 0;
         e.Modifiers = input.Modifiers;
         bool notCanceled = _events.Dispatch(e, TargetOf(target));
@@ -219,7 +219,7 @@ public sealed partial class InteractivePage
             return outcome | hostOutcome | FlushStates(cancellationToken);
         }
 
-        if (input.Down && TrySelectKey(key, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
+        if (input.Down && TrySelectKey(key, input.ShortcutKey, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
         {
             return outcome | selectOutcome | FlushStates(cancellationToken);
         }
@@ -234,13 +234,14 @@ public sealed partial class InteractivePage
             return outcome | partOutcome | FlushStates(cancellationToken);
         }
 
-        if (plain && ActivationKey(key, input.Down, _focused))
+        // Enter and Space click whatever modifiers are held, and the click carries them, so that the host can open a new tab.
+        if (ActivationKey(key, input.Down, input.Repeat, _focused))
         {
-            outcome |= Activate(_focused, input.Time);
+            outcome |= Activate(_focused, input.Time, input.Modifiers);
         }
-        else if (input.Down && plain && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
+        else if (input.Down && key == "Enter" && PressesDefaultButtonOnEnter(_focused))
         {
-            outcome |= PressDefaultButton(_focused, input.Time);
+            outcome |= PressDefaultButton(_focused, input.Time, input.Modifiers);
         }
         else if (input.Down && plain && !(!_focused.IsNull && FocusRules.IsTextEntry(_focused)))
         {
@@ -333,8 +334,9 @@ public sealed partial class InteractivePage
         return root;
     }
 
-    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1).
-    private bool ActivationKey(string key, bool down, Node focused)
+    // Enter on links, buttons and summaries activates on key down; Space on buttons and summaries on key up (HTML §4.10.5, §4.11.1). Which keys
+    // activate is the browser's choice: as in Chrome, a held Enter clicks a button again with every repeat, but follows a link only once.
+    private bool ActivationKey(string key, bool down, bool repeat, Node focused)
     {
         if (focused.IsNull)
         {
@@ -345,7 +347,7 @@ public sealed partial class InteractivePage
         bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused) || IsFileInput(focused) || IsColorInput(focused);
         if (key == "Enter" && down)
         {
-            return link || button;
+            return (link && !repeat) || button;
         }
 
         // Space on a radio button that is already checked does nothing, not even a click, as in Chrome.
@@ -368,9 +370,9 @@ public sealed partial class InteractivePage
         && (t.Equals("checkbox", StringComparison.OrdinalIgnoreCase) || t.Equals("radio", StringComparison.OrdinalIgnoreCase));
 
     // A keyboard-synthesized click has no pointer position (detail 0), as HTML's "fire a synthetic pointer event" says.
-    private InputOutcome Activate(Node target, double time)
+    private InputOutcome Activate(Node target, double time, KeyModifiers modifiers = KeyModifiers.None)
     {
-        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Time = time };
+        var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Modifiers = modifiers, Time = time };
         PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);

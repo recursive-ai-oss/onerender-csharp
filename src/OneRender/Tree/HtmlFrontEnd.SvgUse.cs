@@ -17,8 +17,9 @@ public sealed partial class HtmlFrontEnd
     private const int MaxSvgCopies = 64;
     private const int MaxSvgCopyChars = 1 << 18;
     private const int MaxSvgCopiedCharsPerDocument = 1 << 24;
-    private const int MaxSpriteFiles = 16;
+    private const int MaxSpriteFiles = 64;
     private const int MaxSpriteFileChars = 1 << 21;
+    private const int MaxSpriteCharsPerDocument = 1 << 23;
 
     // The ids some svg takes from outside itself with the copy each was last given (null: nothing drawable had the id), and the styled nodes of
     // those svgs: when a copy would now differ they are drawn again.
@@ -29,6 +30,11 @@ public sealed partial class HtmlFrontEnd
     // Copies of the current cascade, by source node index; cleared whenever the cascade or the document changes.
     private readonly Dictionary<(int Node, bool Dark), string?> _svgCopies = new();
     private readonly Dictionary<string, Document?> _spriteFiles = new(StringComparer.Ordinal);
+    private int _spriteChars;
+
+    // The files asked for that the host did not have, and the styled nodes of the svgs waiting for them.
+    private readonly HashSet<string> _spriteMissing = new(StringComparer.Ordinal);
+    private readonly HashSet<int> _spriteWaiters = [];
 
     /// <summary>True when <paramref name="element"/> or an ancestor of it is something an svg copies from outside itself.</summary>
     internal bool IsCopiedIntoSvg(Node element)
@@ -124,7 +130,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         var copies = new StringBuilder();
-        markup = CopySpriteFileTargets(svg, markup, dark, copies);
+        markup = CopySpriteFileTargets(svg, idx, markup, dark, copies);
         close = markup.LastIndexOf("</svg>", StringComparison.Ordinal);
 
         var ids = new List<string>();
@@ -231,7 +237,7 @@ public sealed partial class HtmlFrontEnd
 
     // A use of "file.svg#name": the element is copied under a name of its own and the use is pointed at the copy. Only a file of the
     // document's origin is asked for, and only the host supplies it.
-    private string CopySpriteFileTargets(Node svg, string markup, bool dark, StringBuilder copies)
+    private string CopySpriteFileTargets(Node svg, int idx, string markup, bool dark, StringBuilder copies)
     {
         if (_tree.Resolver is not { } resolver)
         {
@@ -243,11 +249,11 @@ public sealed partial class HtmlFrontEnd
         int guard = 0, files = 0;
         while (!n.IsNull && guard++ < SvgSerializer.MaxNodes)
         {
-            if (n.Kind == NodeKind.Element && n.LocalName == "use" && (n.GetAttribute("href") ?? n.GetAttribute("xlink:href")) is { } href
+            if (n.Kind == NodeKind.Element && n.LocalName == "use" && (n.GetAttribute("href") ?? XLinkHref(n)) is { } href
                 && href.IndexOf('#', StringComparison.Ordinal) is int hash && hash > 0 && hash < href.Length - 1 && (done ??= new(StringComparer.Ordinal)).Add(href)
                 && done.Count <= MaxSvgCopies
                 && SpriteAddress(href[..hash].Trim()) is { } address
-                && SpriteFile(resolver, address) is { } file)
+                && SpriteFile(resolver, address, idx) is { } file)
             {
                 Node target = file.GetElementById(href[(hash + 1)..]);
                 if (!target.IsNull && target.Namespace == ElementNamespace.Svg
@@ -328,24 +334,81 @@ public sealed partial class HtmlFrontEnd
             : null;
     }
 
-    private Document? SpriteFile(IResourceResolver resolver, string address)
+    // HTML's parser puts xlink:href in the XLink namespace, where a plain attribute lookup does not find it.
+    private static string? XLinkHref(Node element)
+    {
+        foreach (Attr a in element.Attributes)
+        {
+            if (a.QualifiedName == "xlink:href")
+            {
+                return a.Value.ToString();
+            }
+        }
+
+        return null;
+    }
+
+    private Document? SpriteFile(IResourceResolver resolver, string address, int waiter)
     {
         if (_spriteFiles.TryGetValue(address, out Document? known))
         {
             return known;
         }
 
-        if (_spriteFiles.Count >= MaxSpriteFiles || !resolver.TryGetSvg(address, out string? source) || source is null)
+        // Files that are missing count too, so that a page cannot have the host asked without end.
+        if (!_spriteMissing.Contains(address) && _spriteFiles.Count + _spriteMissing.Count >= MaxSpriteFiles)
         {
+            _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: the document names too many SVG files; the rest are not read");
             return null;
         }
 
-        if (source.Length > MaxSpriteFileChars)
+        if (!resolver.TryGetSvg(address, out string? source) || source is null)
+        {
+            _spriteMissing.Add(address);
+            _spriteWaiters.Add(waiter);
+            return null;
+        }
+
+        _spriteMissing.Remove(address);
+        if (source.Length > MaxSpriteFileChars || source.Length > MaxSpriteCharsPerDocument - _spriteChars)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: a referenced SVG file is over the size limit and is not read");
             return _spriteFiles[address] = null;
         }
 
+        _spriteChars += source.Length;
         return _spriteFiles[address] = Document.Parse("<!DOCTYPE html><body>" + source);
+    }
+
+    /// <summary>
+    /// Asks again for the SVG files that were not there when a <c>use</c> named them, and marks the svgs that waited when one is there now.
+    /// </summary>
+    internal bool SpriteFilesArrived(IResourceResolver resolver)
+    {
+        if (_spriteMissing.Count == 0)
+        {
+            return false;
+        }
+
+        bool arrived = false;
+        foreach (string address in _spriteMissing)
+        {
+            arrived |= resolver.TryGetSvg(address, out string? source) && source is not null;
+        }
+
+        if (arrived)
+        {
+            foreach (int i in _spriteWaiters)
+            {
+                if (i < _tree.Capacity && !_tree.IsFreeSlot(i) && _tree.ReplacedOf(i) == ReplacedKind.Svg)
+                {
+                    _tree.MarkStyleDirty(i);
+                }
+            }
+
+            _spriteWaiters.Clear();
+        }
+
+        return arrived;
     }
 }

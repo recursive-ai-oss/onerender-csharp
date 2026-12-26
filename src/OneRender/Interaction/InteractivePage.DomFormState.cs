@@ -59,9 +59,6 @@ public sealed partial class InteractivePage
     // The elements in full screen, the one that entered first first; the root element is not among them.
     private readonly List<MutableNode> _fullscreen = [];
 
-    // The elements that entered full screen since the last drain.
-    private readonly List<MutableNode> _entered = [];
-
     // The viewport's scroll position when the first element entered full screen, to go back to when the last one leaves.
     private (double X, double Y) _scrollBeforeFullscreen;
     private bool _restoreScroll;
@@ -152,73 +149,83 @@ public sealed partial class InteractivePage
         _page.Form.ModalCount = _modals.Count + _fullscreen.Count;
     }
 
-    // Records a modal change. Returns whether the set of modal dialogs changed.
-    private bool NoteModal(Node element, bool modal)
+    // Records one report of a top layer state. The document reports states in the order they were set, one that was cleared and set again
+    // as off and then as on in its new place, so removing on off and appending on on what is not listed keeps the lists in that order.
+    // Returns whether anything changed.
+    private bool NoteTopLayer(Node element, FormStateKind kind, bool on)
     {
         MutableNode m = _bridge.Snap.ToMutable(element);
-        int at = m.IsNull ? -1 : _modals.IndexOf(m);
-        if (m.IsNull || modal == (at >= 0))
+        if (m.IsNull)
         {
             return false;
         }
 
-        if (modal)
-        {
-            _modals.Add(m);
-        }
-        else
-        {
-            _modals.RemoveAt(at);
-        }
-
-        return true;
-    }
-
-    private bool InTopLayer(Node element)
-    {
-        MutableNode m = _bridge.Snap.ToMutable(element);
-        return !m.IsNull && (_bridge.Doc.GetFormState(m, FormStateKind.PopoverOpen) == true || _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true
-            || IsFullscreenInLayer(m));
-    }
-
-    // The root element fills the viewport as it is: it is not lifted above anything and blocks nothing.
-    private bool IsFullscreenInLayer(MutableNode m) =>
-        _bridge.Doc.GetFormState(m, FormStateKind.Fullscreen) == true && m.Parent.Kind != NodeKind.Document;
-
-    // Records a full screen change. An element that enters goes to the top of the top layer, also when it was in it already (Fullscreen
-    // Standard, "add to the top layer"). Returns whether anything moved.
-    private bool NoteFullscreen(Node element)
-    {
-        MutableNode m = _bridge.Snap.ToMutable(element);
-        bool on = !m.IsNull && IsFullscreenInLayer(m);
-        if (m.IsNull || on == _fullscreen.Contains(m))
-        {
-            return false;
-        }
-
+        // A change taken before the element was removed is out of date. The root element fills the viewport as it is: in full screen it is
+        // not lifted above anything and blocks nothing.
+        on = on && _bridge.Doc.GetFormState(m, kind) == true && (kind != FormStateKind.Fullscreen || m.Parent.Kind != NodeKind.Document);
         if (on)
         {
-            if (_fullscreen.Count == 0)
+            if (kind == FormStateKind.Fullscreen)
+            {
+                return EnterFullscreen(m);
+            }
+
+            bool added = false;
+            if (kind == FormStateKind.Modal && !_modals.Contains(m))
+            {
+                _modals.Add(m);
+                added = true;
+            }
+
+            if (!_topLayer.Contains(m))
+            {
+                _topLayer.Add(m);
+                added = true;
+            }
+
+            return added;
+        }
+
+        bool removed = kind switch
+        {
+            FormStateKind.Modal => _modals.Remove(m),
+            FormStateKind.Fullscreen => LeaveFullscreen(m),
+            _ => false,
+        };
+
+        // An element stays in the top layer while another of its states holds it there.
+        return (!HeldInTopLayer(m, kind) && _topLayer.Remove(m)) || removed;
+    }
+
+    private bool HeldInTopLayer(MutableNode m, FormStateKind otherThan) =>
+        (otherThan != FormStateKind.PopoverOpen && _bridge.Doc.GetFormState(m, FormStateKind.PopoverOpen) == true)
+        || (otherThan != FormStateKind.Modal && _bridge.Doc.GetFormState(m, FormStateKind.Modal) == true)
+        || (otherThan != FormStateKind.Fullscreen && _fullscreen.Contains(m));
+
+    // An element that enters full screen goes to the top of the top layer, also when it was in it already (Fullscreen Standard, "add to
+    // the top layer").
+    private bool EnterFullscreen(MutableNode m)
+    {
+        if (_fullscreen.Contains(m))
+        {
+            return false;
+        }
+
+        if (_fullscreen.Count == 0)
+        {
+            // Left and entered again before the page was shown: the position from before the first entry still stands.
+            if (!_restoreScroll)
             {
                 ViewportOffset(out double x, out double y);
                 _scrollBeforeFullscreen = (x, y);
-                _restoreScroll = false;
             }
 
-            _fullscreen.Add(m);
-            _topLayer.Remove(m);
-            _topLayer.Add(m);
-            _entered.Add(m);
-        }
-        else
-        {
-            LeaveFullscreen(m);
-            if (!InTopLayer(element))
-            {
-                _topLayer.Remove(m);
-            }
+            _restoreScroll = false;
         }
 
+        _fullscreen.Add(m);
+        _topLayer.Remove(m);
+        _topLayer.Add(m);
         _fullscreenMoved = true;
         return true;
     }
@@ -233,26 +240,6 @@ public sealed partial class InteractivePage
         _restoreScroll = _fullscreen.Count == 0;
         _fullscreenMoved = true;
         return true;
-    }
-
-    // The document does not say in which order states set before one flush were set, so elements that entered full screen together are
-    // stacked in tree order: an ancestor below its descendant.
-    private void OrderEntered()
-    {
-        if (_entered.Count > 1)
-        {
-            WorkingSnapshot snap = _bridge.Snap;
-            _entered.Sort((a, b) => snap.ToNode(a).Index.CompareTo(snap.ToNode(b).Index));
-            foreach (MutableNode m in _entered)
-            {
-                _fullscreen.Remove(m);
-                _fullscreen.Add(m);
-                _topLayer.Remove(m);
-                _topLayer.Add(m);
-            }
-        }
-
-        _entered.Clear();
     }
 
     // After the page shows a change of what is in full screen: focus that is now outside is dropped, and when the last element has left,
@@ -281,33 +268,6 @@ public sealed partial class InteractivePage
         }
 
         return outcome;
-    }
-
-    // Records a modal or popover change. Returns whether the top layer's membership changed.
-    private bool NoteTopLayer(Node element, bool inLayer)
-    {
-        MutableNode m = _bridge.Snap.ToMutable(element);
-        if (m.IsNull)
-        {
-            return false;
-        }
-
-        int at = _topLayer.IndexOf(m);
-        if (inLayer == (at >= 0))
-        {
-            return false;
-        }
-
-        if (inLayer)
-        {
-            _topLayer.Add(m);
-        }
-        else
-        {
-            _topLayer.RemoveAt(at);
-        }
-
-        return true;
     }
 
     /// <summary>
@@ -401,6 +361,7 @@ public sealed partial class InteractivePage
             if (_feed is null)
             {
                 _feed = FormStateFeed.For(_bridge.Doc).Join(_bridge.Doc, _bridge.Snap);
+                _feed.NotesRemovals = () => _page.Scroll.Used || _page.Styled.Frames is not null;
             }
 
             return _feed;
@@ -489,20 +450,9 @@ public sealed partial class InteractivePage
 
                     // The document reports every kind of an element that changed; only one with a value can set something new.
                     onlyRemovals &= c.Value is null;
-                    if (c.Kind == FormStateKind.Fullscreen)
+                    if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal or FormStateKind.Fullscreen)
                     {
-                        topLayerChanged |= NoteFullscreen(c.Element);
-                    }
-                    else if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
-                    {
-                        // An element is in the top layer while it is a showing popover or a modal; a report about one of the two says nothing of the other.
-                        topLayerChanged |= NoteTopLayer(c.Element, InTopLayer(c.Element));
-                        if (c.Kind == FormStateKind.Modal)
-                        {
-                            // What the document says now: a change taken before the element was removed is out of date.
-                            topLayerChanged |= NoteModal(c.Element, _bridge.Snap.ToMutable(c.Element) is { IsNull: false } held
-                                && _bridge.Doc.GetFormState(held, FormStateKind.Modal) == true);
-                        }
+                        topLayerChanged |= NoteTopLayer(c.Element, c.Kind, c.Value == true);
                     }
 
                     break;
@@ -525,7 +475,6 @@ public sealed partial class InteractivePage
             }
         }
 
-        OrderEntered();
         if (scratch == 0 && apply == 0 && !rebuild && !topLayerChanged)
         {
             return InputOutcome.None;

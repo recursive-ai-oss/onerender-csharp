@@ -12,6 +12,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [text.md](text.md) | The text service: font resolution and fallback, shaping, `@font-face`, limits on hostile font data. |
 | [color-glyphs.md](color-glyphs.md) | Colour glyphs (COLR, sbix, SVG, CBDT), emoji sequences, variation selectors, installed-font limits. |
 | [display-list.md](display-list.md) | The versioned display list format: items, ids, scopes, damage, in-place patching. What a backend or a GPU adapter consumes. |
+| [memory.md](memory.md) | What is kept between drawings for the whole process, how to let it go or keep less of it. |
 | [script-runtime.md](script-runtime.md) | The page APIs a script runtime needs: resize and intersection observer inputs, scroll APIs with smooth scrolling and snapping, viewport and DPR notification, resolved values, the document selection, and where each sits in the frame order. |
 | [vertical-writing-modes.md](vertical-writing-modes.md) | `writing-mode` other than `horizontal-tb`: flow frames, orthogonal flow roots, positioned boxes, scroll bars and text in vertical flows, and what is not done yet. |
 | [lists-and-markers.md](lists-and-markers.md) | List item numbering (`start`, `reversed`, `value`, counter properties), markers as text boxes, `::first-line`/`::first-letter` splitting, `quotes`, and kerning across inline boxes. |
@@ -24,6 +25,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [find.md](find.md) | Find in page: what is searched, the calls, the highlights. |
 | [dialogs.md](dialogs.md) | Dialog `beforetoggle`, `toggle`, `cancel` and `close` events and their order. |
 | [scroll-controls.md](scroll-controls.md) | Scroll buttons and markers: boxes, `:disabled` and `:target-current`, activation, focus. |
+| [layout-changes.md](layout-changes.md) | Which boxes moved or came into sight since the last look. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
 | [fullscreen.md](fullscreen.md) | How a host does full screen, and what the page does with the elements. |

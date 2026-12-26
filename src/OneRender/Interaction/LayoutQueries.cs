@@ -85,8 +85,6 @@ public sealed partial class LayoutQueries
         {
             live.Flush();
         }
-
-        _hits.EnsureBuilt();
     }
 
     private double ViewportWidth => _html?.Options.ViewportWidth ?? _live!.ViewportWidth;
@@ -531,40 +529,62 @@ public sealed partial class LayoutQueries
         }
 
         bool isStatic = s.Values.Position == PositionKind.Static;
+        bool isFixed = s.Values.Position == PositionKind.Fixed;
         // CSSOM View §7.1 offsetParent: a fixed element with no ancestor that is a containing block for fixed descendants has none.
-        if (s.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(element))
+        if (isFixed && FixedContainingBlockAbove(element).IsNull)
         {
             return default;
         }
 
         // The ancestors are found through the flat tree, so a box inside a shadow root sees its host and slots. An ancestor that is not a
         // shadow-including ancestor of the element (the shadow tree an assigned element is slotted into) is hidden from it: it is never the
-        // answer, and does not make the element sit in a fixed containing block.
+        // answer, and does not make the element sit in a fixed containing block. The shadow-including ancestors lie on the flat chain in their
+        // own order (the host of a slotted node is above its slot), so `seen`, the next of them, is followed up along with the walk.
         bool inFixedCb = false;
-        for (Node a = element.FlatParent; s.Values.Position == PositionKind.Fixed && a.IsElement; a = a.FlatParent)
+        Node seen = ShadowIncludingParentElement(element);
+        for (Node a = element.FlatParent; isFixed && a.IsElement; a = a.FlatParent)
         {
+            if (!a.Equals(seen))
+            {
+                continue;
+            }
+
+            seen = ShadowIncludingParentElement(a);
             StyledNode sa = StyledOf(a);
-            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock) && IsShadowIncludingAncestor(a, element))
+            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
             {
                 inFixedCb = true;
                 break;
             }
         }
 
+        seen = ShadowIncludingParentElement(element);
+        // The containing block for fixed boxes last found above a hidden fixed ancestor: it is above the ones further up too, until the walk
+        // passes it, so they need no walk of their own.
+        Node found = default;
         for (Node a = element.FlatParent; a.IsElement; a = a.FlatParent)
         {
-            StyledNode sa = StyledOf(a);
-            bool hidden = !IsShadowIncludingAncestor(a, element);
-            if (hidden)
+            if (a.Equals(found))
             {
-                if (!sa.IsNull && sa.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(a))
+                found = default;
+            }
+
+            StyledNode sa = StyledOf(a);
+            if (!a.Equals(seen))
+            {
+                if (!sa.IsNull && sa.Values.Position == PositionKind.Fixed && found.IsNull)
                 {
-                    return default;
+                    found = FixedContainingBlockAbove(a);
+                    if (found.IsNull)
+                    {
+                        return default;
+                    }
                 }
 
                 continue;
             }
 
+            seen = ShadowIncludingParentElement(a);
             bool root = !sa.IsNull && IsRoot(sa);
             if (inFixedCb)
             {
@@ -584,34 +604,33 @@ public sealed partial class LayoutQueries
         return default;
     }
 
-    // Whether some ancestor of the node in the flat tree is a containing block for fixed-positioned descendants (a transform, perspective or
-    // filter; the root element is excepted).
-    private bool AnyFixedContainingBlockAbove(Node n)
+    // The nearest ancestor of the node in the flat tree that is a containing block for fixed-positioned descendants (a transform, perspective
+    // or filter; the root element is excepted), or the null node.
+    private Node FixedContainingBlockAbove(Node n)
     {
         for (Node a = n.FlatParent; a.IsElement; a = a.FlatParent)
         {
             StyledNode sa = StyledOf(a);
             if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
             {
-                return true;
+                return a;
             }
         }
 
-        return false;
+        return default;
     }
 
-    // DOM §4.8 shadow-including inclusive ancestor: the node's parents, with a shadow root's parent being its host.
-    private static bool IsShadowIncludingAncestor(Node ancestor, Node node)
+    // DOM §4.8 shadow-including ancestors: the node's parents, with a shadow root's parent being its host. The nearest of them that is an
+    // element, or the null node.
+    private static Node ShadowIncludingParentElement(Node node)
     {
-        for (Node n = node; !n.IsNull; n = n.Parent.IsNull && n.IsShadowRoot ? n.Host : n.Parent)
+        Node p = node.Parent;
+        while (!p.IsNull && !p.IsElement)
         {
-            if (n.Equals(ancestor))
-            {
-                return true;
-            }
+            p = p.Parent.IsNull && p.IsShadowRoot ? p.Host : p.Parent;
         }
 
-        return false;
+        return p;
     }
 
     /// <summary><c>offsetLeft</c>: the distance from the padding edge of <see cref="OffsetParent(Node)"/> (or from the page origin when it is null) to the left border edge of the element's first box, rounded; 0 for the body and elements without a box.</summary>
@@ -983,7 +1002,6 @@ public sealed partial class LayoutQueries
             return default;
         }
 
-        _hits.EnsureBuilt();
         if (!_hits.IsScrollContainer(f.Index))
         {
             return default;

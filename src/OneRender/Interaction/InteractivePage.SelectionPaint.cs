@@ -94,6 +94,19 @@ public sealed partial class InteractivePage
                 source = c.NextSibling.Index;
                 break;
             }
+
+            if (c.IsShadowRoot)
+            {
+                // Nothing follows in a shadow tree, and the range must not run on into the document: it ends after the node's last descendant.
+                Node last = node;
+                while (!last.LastChild.IsNull)
+                {
+                    last = last.LastChild;
+                }
+
+                source = last.Index + 1;
+                break;
+            }
         }
     }
 

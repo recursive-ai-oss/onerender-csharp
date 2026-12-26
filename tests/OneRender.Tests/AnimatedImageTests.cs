@@ -201,6 +201,34 @@ public class AnimatedImageTests
 
     private static int Snap(int v) => v < 8 ? 0 : v > 247 ? 255 : v;
 
+    // Frames are written over the old ones in the list: nothing else is painted again, on a page with boxes painted from their parts too.
+    [Theory]
+    [InlineData("")]
+    [InlineData("<iframe style='display:block;width:20px;height:8px;border:0' srcdoc='<img src=a style=display:block>'></iframe>")]
+    public void ANewFrameIsPatchedIntoTheListAndEqualsAFullPaint(string frame)
+    {
+        var h = new Harness(Gif(4, 0, (0, 10), (1, 10), (2, 10)), "<img id=i src=a style='display:block'><div style='width:30px;height:8px;background:url(a)'></div>"
+            + "<div style='width:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis'>a long line cut short</div>" + frame);
+        h.At(0);
+        int before = h.Painter.PatchedPaints;
+        for (int step = 1; step <= 6; step++)
+        {
+            h.List.ClearDamage();
+            h.At((step * 100) + 5);
+            Assert.False(h.List.Damage.IsEmpty);
+            var full = new RetainedDisplayList();
+            PaintOptions framed = h.Paint with { Frames = h.Page.Page.NestedFrames };
+            new Painter().Paint(h.Page.Page.Fragments, full, in framed);
+            Assert.Equal(full.Current.Count, h.List.Current.Count);
+            for (int k = 0; k < full.Current.Count; k++)
+            {
+                Assert.Equal((full.Current[k].Id, full.Current[k].ContentHash, full.Current[k].RootBounds), (h.List.Current[k].Id, h.List.Current[k].ContentHash, h.List.Current[k].RootBounds));
+            }
+        }
+
+        Assert.Equal(before + 6, h.Painter.PatchedPaints);
+    }
+
     [Fact]
     public void AnAdvanceThatChangesNoFrameDrawsNothingAndTheNextFrameTimeIsKnown()
     {

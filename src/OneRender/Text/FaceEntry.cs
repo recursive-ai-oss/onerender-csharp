@@ -29,6 +29,18 @@ public interface IFontResourceResolver
     /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
     /// <returns>Whether to ask again later.</returns>
     bool IsPending(string url, string? baseUrl) => false;
+
+    /// <summary>
+    /// Asked about a file <see cref="IsPending"/> said is not there yet: true while the block period of its font download timer lasts
+    /// (CSS Fonts 4 section 4.9), when text waiting for it takes its space and is not painted. Only an <see cref="Interaction.InteractivePage"/>
+    /// asks, and never for <c>font-display: swap</c>. Call <see cref="Interaction.InteractivePage.FontBlockEnded"/> when an answer turns false.
+    /// The default is false: the fallback is painted at once.
+    /// </summary>
+    /// <param name="url">The URL as written in the <c>src</c> descriptor.</param>
+    /// <param name="baseUrl">The location of the stylesheet that holds the rule, or null.</param>
+    /// <param name="display">The <c>font-display</c> of the rule, which says how long the block period is.</param>
+    /// <returns>Whether the text is still to be left unpainted.</returns>
+    bool IsBlocking(string url, string? baseUrl, FontDisplay display) => false;
 }
 
 /// <summary>Maps generic keywords and well-known family names to a registered family. The fonts package supplies one for its fonts.</summary>
@@ -119,7 +131,9 @@ public sealed class SystemFontFace
 /// </summary>
 /// <remarks>
 /// Layout of very deeply nested content may continue on a further thread while the calling thread waits, so this may be called on
-/// another thread than the one that called the engine (see docs/untrusted-input.md).
+/// another thread than the one that called the engine (see docs/untrusted-input.md). A drawing backend asks it too, for the characters of
+/// SVG text that the packaged fonts lack, from the thread that draws, which may be several at once
+/// (<c>ImageStore.ResolveAll</c>).
 /// </remarks>
 public interface ISystemFontProvider
 {
@@ -145,6 +159,19 @@ public interface ISystemFontProvider
     SystemFontFace? FindFallback(int codePoint, string? language) => FindFallback(codePoint);
 
     /// <summary>
+    /// Finds an installed face for a character, preferring the one closest to the weight and style of the text (a bold Chinese face for bold
+    /// text). The engine calls this overload. A face lighter than a bold request is emboldened, and an upright one slanted for italic or
+    /// oblique, as <c>font-synthesis</c> allows; a variable face has its weight and slant axes set. None of that applies to a colour font.
+    /// </summary>
+    /// <param name="codePoint">The Unicode scalar value.</param>
+    /// <param name="language">The BCP 47 language tag of the text, or null when none is known.</param>
+    /// <param name="weight">The computed <c>font-weight</c> of the text, 1 to 1000.</param>
+    /// <param name="style">The computed <c>font-style</c> of the text.</param>
+    /// <returns>A face, or null. Return the same instance for the same installed face. The default implementation ignores the weight and
+    /// style and calls <see cref="FindFallback(int, string?)"/>.</returns>
+    SystemFontFace? FindFallback(int codePoint, string? language, float weight, FontStyleKind style) => FindFallback(codePoint, language);
+
+    /// <summary>
     /// Names the installed colour emoji font (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), or null when the host has none.
     /// The engine asks for it the first time a cluster in emoji presentation (UTS #51 section 4: <c>Emoji_Presentation</c>, a following U+FE0F,
     /// or an emoji sequence) is shaped and then uses it before any registered text or symbol face that also covers the character; a registered
@@ -164,6 +191,28 @@ internal enum FaceOrigin : byte
     Registered,
     WebFont,
     System,
+}
+
+// The pending faces some text waits for: it is not painted while one of them is in its block period (CSS Fonts 4 section 4.9).
+internal sealed class FontWait(FaceEntry[] faces)
+{
+    public readonly FaceEntry[] Faces = faces;
+
+    public bool Blocked
+    {
+        get
+        {
+            foreach (FaceEntry e in Faces)
+            {
+                if (e.Blocked)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 }
 
 internal sealed class FaceEntry
@@ -225,23 +274,12 @@ internal sealed class FaceEntry
 
     public FontFace? Face { get; private set; }
 
-    private MorxTable? _morx;
-    private bool _morxRead;
-
-    /// <summary>The face's AAT <c>morx</c> table when it forms sequences that way: a font with one and no GSUB. Read once; null otherwise.</summary>
-    public MorxTable? GetMorx()
-    {
-        if (!_morxRead && Face is { } f)
-        {
-            _morxRead = true;
-            if (f.HasTable("morx") && !f.HasTable("GSUB"))
-            {
-                _morx = MorxTable.Parse(f.GetTable("morx"));
-            }
-        }
-
-        return _morx;
-    }
+    // Text that would come from this pending face is kept apart from other text (Held), and is not painted while its block period
+    // lasts (Blocked). Held stays until the face is asked for again, so that a period ending changes paint only, never shaping.
+    public bool Held;
+    public bool Blocked;
+    public string? WaitUrl;
+    public string? WaitBase;
 
     /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
     public byte[]? Source;
@@ -394,6 +432,7 @@ internal sealed class FaceEntry
         }
 
         _state = LoadState.Unloaded;
+        Held = Blocked = false;
         return true;
     }
 
@@ -442,8 +481,9 @@ internal sealed class FaceEntry
 
         try
         {
-            // A face with a space sets U+202F as half of it (see TextShaper), so it covers the character too.
-            return Face!.HasGlyph(codePoint) || (codePoint == 0x202F && Face.HasGlyph(0x20));
+            // A face with a space sets the no-break spaces with it, and one with a hyphen the non-breaking hyphen (OneFont shows them
+            // with those glyphs), so it covers those characters too and the text keeps its own font.
+            return Face!.HasGlyph(codePoint) || (codePoint is 0x00A0 or 0x2007 or 0x202F && Face.HasGlyph(0x20)) || (codePoint == 0x2011 && Face.HasGlyph(0x2010));
         }
         catch (FontFormatException)
         {

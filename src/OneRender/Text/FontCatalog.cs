@@ -29,8 +29,8 @@ public sealed partial class FontCatalog
     private readonly List<string> _registeredOrder = [];
     private readonly Dictionary<GenericFamily, string> _generic = [];
     private readonly Dictionary<FontRequest, ResolvedFontList> _resolved = new(StyleComparer.Instance);
-    private readonly Dictionary<SystemFontFace, ResolvedFace> _systemFallback = [];
-    private readonly HashSet<(int, string?)> _noSystemFallback = [];
+    private readonly Dictionary<SystemFontFace, FaceEntry> _systemFallback = [];
+    private readonly HashSet<(int, string?, float, FontStyleKind)> _noSystemFallback = [];
     private int _nextId;
     private int _released;
     private int _nextListId;
@@ -52,7 +52,23 @@ public sealed partial class FontCatalog
     public TextDiagnostics Diagnostics { get; private init; } = new();
 
     /// <summary>The host's font file source for <c>@font-face</c>. May be set at any time; changing it does not retry fonts that already failed.</summary>
-    public IFontResourceResolver? Resolver { get; set; }
+    public IFontResourceResolver? Resolver
+    {
+        get => _resolver;
+        set
+        {
+            _resolver = value;
+            HostChanged = true;
+        }
+    }
+
+    private IFontResourceResolver? _resolver;
+
+    // Set by the public members that change how text comes out, so that a shared catalog knows it is no longer as it was made.
+    internal volatile bool HostChanged;
+
+    // A page's own resolver for the length of one of its passes, put back afterwards.
+    internal void ScopeResolver(IFontResourceResolver? resolver) => _resolver = resolver;
 
     private bool _roundLineMetricsUp;
 
@@ -72,6 +88,7 @@ public sealed partial class FontCatalog
             }
 
             _roundLineMetricsUp = value;
+            HostChanged = true;
             foreach (Dictionary<string, List<FaceEntry>> group in (ReadOnlySpan<Dictionary<string, List<FaceEntry>>>)[_registered, _web, _installed])
             {
                 foreach (List<FaceEntry> list in group.Values)
@@ -94,10 +111,30 @@ public sealed partial class FontCatalog
     }
 
     /// <summary>Alias and generic family names.</summary>
-    public IFontFamilyAliases? Aliases { get; set; }
+    public IFontFamilyAliases? Aliases
+    {
+        get => _aliases;
+        set
+        {
+            _aliases = value;
+            HostChanged = true;
+        }
+    }
+
+    private IFontFamilyAliases? _aliases;
 
     /// <summary>The opt-in installed-font provider; null by default.</summary>
-    public ISystemFontProvider? SystemFonts { get; set; }
+    public ISystemFontProvider? SystemFonts
+    {
+        get => _systemFonts;
+        set
+        {
+            _systemFonts = value;
+            HostChanged = true;
+        }
+    }
+
+    private ISystemFontProvider? _systemFonts;
 
     /// <summary>The bounds applied to every font file.</summary>
     public FontLimits Limits { get; }
@@ -152,6 +189,7 @@ public sealed partial class FontCatalog
         }
 
         list.Add(e);
+        HostChanged = true;
         Changed();
         return true;
     }
@@ -175,7 +213,7 @@ public sealed partial class FontCatalog
         // host maps that keyword to (regular and bold, upright and italic), as the real UI family has real bold and italic faces.
         if (rule.Sources.Count == 1 && rule.Sources[0].Kind == FontSourceKind.Local && SystemFonts?.FindByName(rule.Sources[0].Value) is null
             && FontFamilyName.GenericFromKeyword(rule.Sources[0].Value) is >= GenericFamily.SystemUi and <= GenericFamily.UiRounded and var ui
-            && FindFamily(ResolveGeneric(ui), true, out _) is { Count: > 0 } uiFaces)
+            && FindFamily(ResolveGeneric(ui), true, !_generic.ContainsKey(ui), out _) is { Count: > 0 } uiFaces)
         {
             if (!_web.TryGetValue(rule.Family, out List<FaceEntry>? uiList))
             {
@@ -228,6 +266,7 @@ public sealed partial class FontCatalog
     {
         ArgumentNullException.ThrowIfNull(family);
         _generic[generic] = family;
+        HostChanged = true;
         Changed();
     }
 
@@ -318,6 +357,9 @@ public sealed partial class FontCatalog
     /// </summary>
     public void ClearFontFaces()
     {
+        HasHeld = false;
+        _waits.Clear();
+        _hiddenSvg.Clear();
         FeatureValues = null;
         PaletteRules = null;
         int removed = 0;
@@ -384,21 +426,24 @@ public sealed partial class FontCatalog
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.SansSerif), request);
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Serif), request);
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Monospace), request);
+        // The default faces are the registered ones themselves: a rule of the same name answers only to CSS that names it.
         foreach (string family in _registeredOrder)
         {
-            AddSlot(slots, seen, new FontFamilyName(family), request);
+            AddSlot(slots, seen, new FontFamilyName(family), request, standIn: true);
         }
 
         return slots.ToArray();
     }
 
-    private void AddSlot(List<FontSlot> slots, HashSet<string> seen, FontFamilyName name, FontRequest request)
+    private void AddSlot(List<FontSlot> slots, HashSet<string> seen, FontFamilyName name, FontRequest request, bool standIn = false)
     {
         bool generic = name.Generic != GenericFamily.None;
         string lookup = name.Name;
         if (generic)
         {
             lookup = ResolveGeneric(name.Generic);
+            // Unless the host chose the family itself, the CSS never named it: the face standing in is a registered or installed one.
+            standIn = !_generic.ContainsKey(name.Generic);
             // The keyword ui-serif is drawn in the default serif by Chrome 156 on Linux (checked against exactly these fonts), so a Tailwind
             // font-serif stack sets its bold and italic text at Liberation Serif's widths. The quoted family name "ui-serif" and a
             // local() source naming it keep answering with the alias table's own face (CSS Fonts 4 section 2.1.1 leaves the platform face to the UA).
@@ -408,7 +453,7 @@ public sealed partial class FontCatalog
             }
         }
 
-        List<FaceEntry>? faces = FindFamily(lookup, generic, out string canonical);
+        List<FaceEntry>? faces = FindFamily(lookup, generic, standIn, out string canonical);
         if (faces is null || faces.Count == 0 || !seen.Add(canonical))
         {
             return;
@@ -424,13 +469,19 @@ public sealed partial class FontCatalog
         for (int i = 0; i < group.Length; i++)
         {
             FaceEntry e = group[i];
-            bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
-            // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
-            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
-            resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
+            resolved[i] = Matched(e, request);
         }
 
         slots.Add(new FontSlot(group, resolved, generic));
+    }
+
+    // A face as a request uses it, with what has to be synthesised (CSS Fonts 4, font-synthesis).
+    internal static ResolvedFace Matched(FaceEntry e, FontRequest request)
+    {
+        bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
+        // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
+        bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
+        return new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
     }
 
     private string ResolveGeneric(GenericFamily generic)
@@ -450,10 +501,17 @@ public sealed partial class FontCatalog
     }
 
     // @font-face first, then registered fonts, then aliases, then installed fonts (CSS Fonts 4 §5.2). When a family is defined
-    // by @font-face rules, a font of the same name is never matched instead.
-    private List<FaceEntry>? FindFamily(string name, bool generic, out string canonical)
+    // by @font-face rules, a font of the same name is never matched instead. A name standing in for what the CSS asked for (standIn,
+    // or an alias target) is not a name the CSS asked for, so no rule answers to it (CSS Fonts 4 §4.1: a rule defines a family for
+    // the font-family values that name it).
+    private List<FaceEntry>? FindFamily(string name, bool generic, bool standIn, out string canonical)
     {
         canonical = name;
+        if (standIn)
+        {
+            return name.Length == 0 ? null : FindStandIn(name, out canonical);
+        }
+
         // An empty family name is a name like any other when an @font-face rule defines it (CSS Fonts 4 §4.1 takes a string), and
         // matches nothing else.
         if (_web.TryGetValue(name, out List<FaceEntry>? web))
@@ -474,25 +532,24 @@ public sealed partial class FontCatalog
         // A quoted family named like a generic keyword is an ordinary name (CSS Fonts 4 §2.1), so the generic aliases do not answer for it.
         if (!generic && Aliases is not null && FontFamilyName.GenericFromKeyword(name) is GenericFamily.None or (>= GenericFamily.SystemUi and <= GenericFamily.UiRounded) && Aliases.TryResolve(name.AsSpan(), out string? target))
         {
+            if (FindStandIn(target, out string found) is { Count: > 0 } standing)
+            {
+                canonical = found;
+                return standing;
+            }
+
             canonical = target;
-            if (_web.TryGetValue(target, out List<FaceEntry>? aliasWeb))
-            {
-                return aliasWeb;
-            }
-
-            if (_registered.TryGetValue(target, out List<FaceEntry>? aliasReg))
-            {
-                return aliasReg;
-            }
-
-            // An alias target that is an installed family (system-ui, ui-monospace, emoji, ... on a real system).
-            if (FindInstalled(target) is { Count: > 0 } aliasSys)
-            {
-                return aliasSys;
-            }
         }
 
         return FindInstalled(name);
+    }
+
+    // The registered or installed family of a name; an alias target may be either (system-ui, ui-monospace, emoji on a real system).
+    private List<FaceEntry>? FindStandIn(string name, out string canonical)
+    {
+        // Beside a rule of the same name these are other faces, and a font list may hold both.
+        canonical = _web.ContainsKey(name) ? "\0" + name : name;
+        return _registered.TryGetValue(name, out List<FaceEntry>? reg) ? reg : FindInstalled(name);
     }
 
     // Installed faces of one family name, cached per name (also for names that match nothing).
@@ -521,12 +578,12 @@ public sealed partial class FontCatalog
     }
 
     // CSS Fonts 4 §5.2: narrow by width, then style, then weight. Faces whose font failed to load are treated as not present.
-    private static FaceEntry[] Narrow(List<FaceEntry> family, FontRequest request)
+    private static FaceEntry[] Narrow(List<FaceEntry> family, FontRequest request, bool includeFailed = false)
     {
         var set = new List<FaceEntry>(family.Count);
         foreach (FaceEntry e in family)
         {
-            if (!e.IsFailed)
+            if (includeFailed || !e.IsFailed)
             {
                 set.Add(e);
             }
@@ -848,37 +905,38 @@ public sealed partial class FontCatalog
         return null;
     }
 
-    internal ResolvedFace? FindSystemFallback(int codePoint, string? language)
+    internal ResolvedFace? FindSystemFallback(int codePoint, ResolvedFontList list)
     {
+        FontRequest request = list.Request;
+        string? language = request.Language;
         ISystemFontProvider? provider = SystemFonts;
         if (string.IsNullOrEmpty(language))
         {
             language = null;
         }
 
-        if (provider is null || _noSystemFallback.Contains((codePoint, language)))
+        if (provider is null || _noSystemFallback.Contains((codePoint, language, request.Weight, request.Style)))
         {
             return null;
         }
 
-        SystemFontFace? sf = provider.FindFallback(codePoint, language);
+        SystemFontFace? sf = provider.FindFallback(codePoint, language, request.Weight, request.Style);
         if (sf is not null)
         {
-            if (!_systemFallback.TryGetValue(sf, out ResolvedFace? rf))
+            if (!_systemFallback.TryGetValue(sf, out FaceEntry? entry))
             {
                 if ((_nextId - _released) >= MaxFaces)
                 {
                     return null;
                 }
 
-                var entry = FaceEntry.FromSystem(_nextId++, sf);
-                rf = new ResolvedFace(entry, false, false, 0);
-                _systemFallback[sf] = rf;
+                entry = FaceEntry.FromSystem(_nextId++, sf);
+                _systemFallback[sf] = entry;
             }
 
-            if (rf.Entry.EnsureLoaded(this) && rf.Entry.HasGlyph(codePoint, this))
+            if (entry.EnsureLoaded(this) && entry.HasGlyph(codePoint, this))
             {
-                return rf;
+                return list.Installed(entry);
             }
         }
 
@@ -887,7 +945,7 @@ public sealed partial class FontCatalog
             _noSystemFallback.Clear();
         }
 
-        _noSystemFallback.Add((codePoint, language));
+        _noSystemFallback.Add((codePoint, language, request.Weight, request.Style));
         return null;
     }
 
@@ -903,7 +961,7 @@ public sealed partial class FontCatalog
             return null;
         }
 
-        if (FindFamily(ResolveGeneric(g), true, out _) is { Count: > 0 } faces && !ReferenceEquals(faces[0], self) && faces[0].EnsureLoaded(this))
+        if (FindFamily(ResolveGeneric(g), true, !_generic.ContainsKey(g), out _) is { Count: > 0 } faces && !ReferenceEquals(faces[0], self) && faces[0].EnsureLoaded(this))
         {
             return faces[0].Face;
         }
@@ -1015,6 +1073,7 @@ public sealed partial class FontCatalog
             {
                 // The sources are tried in order, so the ones after this one wait with it.
                 entry.Waiting = true;
+                Hold(entry, src.Value, rule.BaseUrl);
                 return null;
             }
 

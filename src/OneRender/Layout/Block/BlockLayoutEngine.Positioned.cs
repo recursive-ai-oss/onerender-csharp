@@ -80,6 +80,7 @@ public sealed partial class BlockLayoutEngine
     private void BeginPositioning(BoxTree boxes, in LayoutInput input)
     {
         _absCount = 0;
+        _movedByColumns.Clear();
         _absPre = -1;
         _absForce = false;
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
@@ -404,8 +405,9 @@ public sealed partial class BlockLayoutEngine
                 int f = _walk[k];
                 Rect r = _out.BorderBoxOf(f);
                 int p = _out.ParentOf(f);
-                _ox[f] = (p < 0 ? 0 : _ox[p]) + r.X;
-                _oy[f] = (p < 0 ? 0 : _oy[p]) + r.Y;
+                // A box laid out alone starts at the place it has in the page (zero in a layout of the page), so every sum below is the page's.
+                _ox[f] = (p < 0 ? _seedX : _ox[p]) + r.X;
+                _oy[f] = (p < 0 ? _seedY : _oy[p]) + r.Y;
                 _stamp[f] = _stampNo;
             }
         }
@@ -628,6 +630,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        if (a.Cb < 0 && !a.Fixed && _outerCb >= 0)
+        {
+            // The containing block lies above the box that is laid out alone (BlockLayoutEngine.Relayout.cs): its padding box in the page as it stands.
+            (cbx, cby, cbw, cbh, cbRtl) = (_outerCbX, _outerCbY, _outerCbW, _outerCbH, _outerCbRtl);
+        }
+
         double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
         bool gridPb = false;
         if (a.Cb >= 0)
@@ -1090,7 +1098,7 @@ public sealed partial class BlockLayoutEngine
         _ox[a.Frag] = ox + x;
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
-        _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        _cbOf[a.Frag] = a.Fixed || (a.Cb < 0 && _aloneRun) ? -2 : (a.Cb >= 0 ? a.Cb : 0);
         MoveToEffectInline(a, frag);
     }
 
@@ -1366,6 +1374,73 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
+    // Positioned boxes whose containing block is outside a multi-column container they lie in, with what they reach: the columns have
+    // still to move them.
+    private readonly List<(int Box, Rect Overflow)> _movedByColumns = [];
+
+    // Whether a multi-column container lies between a positioned box and its containing block.
+    private bool InColumnsBelow(int box, int cbBox)
+    {
+        for (int x = _boxes.ParentOf(box), n = 0; x >= 0 && x != cbBox && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            if (_boxes.Make(x).Values.IsMulticol)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Overflow 3 section 2.2 with Break 3 section 5: a box counts where its fragment is, so once the columns are applied its
+    // ancestors reach it there and not where it stood in the uncut strip.
+    private void ApplyMovedOverflow()
+    {
+        foreach ((int index, Rect ov) in _movedByColumns)
+        {
+            Fragment f = _out.FragmentOf(_boxes.Make(index));
+            if (f.IsNull)
+            {
+                continue;
+            }
+
+            Rect bb = _out.BorderBoxOf(f.Index);
+            double l = bb.X + ov.X, t = bb.Y + ov.Y, r = bb.X + ov.Right, b = bb.Y + ov.Bottom;
+            bool contained = false;
+            PositionKind position = _boxes.Make(index).Values.Position;
+            int a = _out.ParentOf(f.Index);
+            for (int steps = 0; a >= 0 && steps < 100_000; steps++, a = _out.ParentOf(a))
+            {
+                Rect ar = _out.BorderBoxOf(a);
+                if ((FragmentKind)_out.KindOf(a) == FragmentKind.Box)
+                {
+                    Box box = _boxes.Make(_out.BoxOf(a));
+                    ref readonly ComputedValues v = ref box.Values;
+                    contained |= v.CreatesTransformContext || v.CreatesFilterContainingBlock || (position == PositionKind.Absolute && v.Position != PositionKind.Static);
+                    // A clip below the containing block does not cut a positioned box.
+                    if (contained && box.Index != _vpSource && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+                    {
+                        break;
+                    }
+                }
+
+                Rect o = _out.OverflowOf(a);
+                double nl = Math.Min(o.X, l), nt = Math.Min(o.Y, t), nr = Math.Max(o.Right, r), nb = Math.Max(o.Bottom, b);
+                if (nl != o.X || nt != o.Y || nr != o.Right || nb != o.Bottom)
+                {
+                    _out.SetScrollableOverflow(new Fragment(_out, a), new Rect(nl, nt, nr - nl, nb - nt));
+                }
+
+                l += ar.X;
+                t += ar.Y;
+                r += ar.X;
+                b += ar.Y;
+            }
+        }
+
+        _movedByColumns.Clear();
+    }
+
     private void PropagateAbsoluteOverflow()
     {
         // Descendants before ancestors. Fragment indices do not guarantee that (see FillOrigins), so walk the tree in post-order.
@@ -1425,6 +1500,12 @@ public sealed partial class BlockLayoutEngine
                 ov = new Rect(tl, tt, tr - tl, tb - tt);
             }
 
+            if (abs && target >= 0 && InColumnsBelow(box.Index, _out.BoxOf(target)))
+            {
+                _movedByColumns.Add((box.Index, ov));
+                continue;
+            }
+
             double dx, dy;
             if (abs)
             {
@@ -1460,7 +1541,7 @@ public sealed partial class BlockLayoutEngine
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
             Box scroller = _boxes.Make(_out.BoxOf(target));
-            if ((target == 0 || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
+            if (((target == 0 && !_aloneRun) || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
                 && scroller.Values.Frame == FlowFrame.HorizontalTb)
             {
                 // CSS Overflow 3 §2.2: overflow past the inline-start edge cannot be scrolled to, so in a right-to-left scroller it never

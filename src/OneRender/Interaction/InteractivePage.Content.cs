@@ -788,23 +788,24 @@ public sealed partial class InteractivePage
     public InputOutcome ImageAvailable(CancellationToken cancellationToken = default)
     {
         InputOutcome outcome = FlushStates(cancellationToken);
+        _imageArrivals++;
         HtmlPage before = _page;
         if (!DisableInPlaceRestyle && before.TryImagesAvailable(new StyleSource(CurrentView()), cancellationToken, out bool relaid))
         {
             _generation++;
             _imagesArrived = true;
+            _visualEvents++;
             if (!relaid)
             {
                 return outcome | InputOutcome.Relaid;
             }
 
-            _hits.Rebuild();
+            _hits.Invalidate();
             SettleContainers(cancellationToken);
             return outcome | InputOutcome.Relaid | ClampScrollPositions();
         }
 
         outcome |= Rebuild(cancellationToken);
-        _page.Scroll.Remap(before.Styled, _page.Styled);
         return outcome;
     }
 }

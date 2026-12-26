@@ -159,6 +159,7 @@ public sealed partial class BlockLayoutEngine
                 _out.Truncate(mark);
                 MemoTruncate(mark.Count);
                 _frag.DropPlansFrom(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
                 _absCount = absMark;
             }
 
@@ -446,6 +447,8 @@ public sealed partial class BlockLayoutEngine
                 redone = true;
                 // The positioned boxes the discarded cells queued point at fragments that no longer exist; the redo queues them again.
                 _out.Truncate(rowsMark);
+                MemoTruncate(_out.Count);
+                _frag.DropPlansFrom(_out.Count);
                 _absCount = Math.Min(_absCount, rowsAbs);
                 goto RedoRows;
             }
@@ -719,7 +722,7 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §9.4.3: a relatively positioned caption is moved after it is placed; the space it took stays where it was.
         RelativeOffset(in cap.Values, tableBorderW, double.NaN, (_frames[ni].Flags & FrameFlags.Rtl) != 0, out double cdx, out double cdy);
         _out.SetBorderBox(cf, new Rect(m.Left + cdx, originY + y + cdy, r.Width, r.Height));
-        Rect ov = _out.OverflowOf(cf.Index);
+        Rect ov = ClippedOverflow(in cap.Values, _out.OverflowOf(cf.Index), r.Width, r.Height);
         ref Frame f = ref _frames[ni];
         f.OvL = Math.Min(f.OvL, m.Left + Math.Min(0, ov.X));
         f.OvR = Math.Max(f.OvR, m.Left + Math.Max(r.Width, ov.X + ov.Width));
@@ -820,6 +823,9 @@ public sealed partial class BlockLayoutEngine
         if (inCollapsed)
         {
             _out.Truncate(collapsedMark);
+            MemoTruncate(_out.Count);
+            _frag.DropPlansFrom(_out.Count);
+            ForgetRecord(cb.Index);
             _absCount = Math.Min(_absCount, savedAbs);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;
         }
@@ -976,6 +982,9 @@ public sealed partial class BlockLayoutEngine
 
         if ((dy > 0 || (unsafeShift && dy < 0)) && !double.IsNaN(dy))
         {
+            // The content is moved where it lies, so a copy of it would be moved a second time.
+            ForgetRecord(cell.Box);
+
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
                 Rect cb = _out.BorderBoxOf(c);
@@ -1021,10 +1030,15 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
-        if (_boxes.Make(_out.BoxOf(cell.Frag)).Values.ContainsOverflow)
+        // The cell keeps its own overflow; what it clips the table does not take.
+        ref readonly ComputedValues cellValues = ref _boxes.Make(_out.BoxOf(cell.Frag)).Values;
+        if (cellValues.ContainsOverflow || cellValues.OverflowX != OverflowKind.Visible)
         {
-            // The cell keeps its own overflow; the table takes the cell's box.
-            ov = new Rect(0, 0, cell.Width, h);
+            ov = new Rect(0, ov.Y, cell.Width, ov.Height);
+        }
+
+        if (cellValues.ContainsOverflow || cellValues.OverflowY != OverflowKind.Visible)
+        {
             top = 0;
             bottom = h;
         }

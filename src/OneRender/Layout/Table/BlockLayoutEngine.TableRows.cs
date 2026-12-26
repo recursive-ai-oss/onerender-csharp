@@ -42,6 +42,87 @@ public sealed partial class BlockLayoutEngine
     private bool _inMiniRun;
     private readonly Dictionary<int, TableMemo> _tableMemos = [];
 
+    private double[] _trSpareMin = [], _trSpareMax = [];
+    private int[] _trSpareBox = [];
+
+    // A table copied from the layout before is as it was then, so what was remembered of it for row edits still holds. What is kept by cell is
+    // kept by the cell's fragment, which the copy moved.
+    private void CarryTableRecords(FragmentTree prev, int copied)
+    {
+        if (_tableMemos.Count == 0 || _trialNesting > 0)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<int, TableMemo> entry in _tableMemos)
+        {
+            TableMemo m = entry.Value;
+            if (m.Serial != _layoutSerial - 1 || m.Table >= _boxes.Count)
+            {
+                continue;
+            }
+
+            int old = prev.FirstFragmentOfBox(m.Table), p = old;
+            while (p >= 0 && p != copied)
+            {
+                p = prev.ParentOf(p);
+            }
+
+            int now = p < 0 ? -1 : _out.FirstFragmentOfBox(m.Table);
+            if (now < 0)
+            {
+                continue;
+            }
+
+            m.Serial = _layoutSerial;
+            if (!m.Fixed)
+            {
+                CarryCellRecords(prev, m, now);
+            }
+        }
+    }
+
+    private void CarryCellRecords(FragmentTree prev, TableMemo m, int table)
+    {
+        if (_trSpareBox.Length < _out.Count + 16)
+        {
+            int n = _out.Count + (_out.Count / 2) + 16;
+            _trSpareMin = new double[n];
+            _trSpareMax = new double[n];
+            _trSpareBox = new int[n];
+        }
+
+        Array.Fill(_trSpareBox, -1);
+        for (int a = _out.FirstChildOf(table); a >= 0; a = _out.NextSiblingOf(a))
+        {
+            for (int b = _out.FirstChildOf(a); b >= 0; b = _out.NextSiblingOf(b))
+            {
+                // A row lies in the table itself or in a row group.
+                CarryCell(prev, m, b);
+                for (int c = _out.FirstChildOf(b); c >= 0; c = _out.NextSiblingOf(c))
+                {
+                    CarryCell(prev, m, c);
+                }
+            }
+        }
+
+        (m.CellMin, _trSpareMin) = (_trSpareMin, m.CellMin);
+        (m.CellMax, _trSpareMax) = (_trSpareMax, m.CellMax);
+        (m.CellBox, _trSpareBox) = (_trSpareBox, m.CellBox);
+    }
+
+    private void CarryCell(FragmentTree prev, TableMemo m, int cell)
+    {
+        int box = _out.BoxOf(cell);
+        int old = box < 0 ? -1 : prev.FirstFragmentOfBox(box);
+        if (old >= 0 && old < m.CellBox.Length && m.CellBox[old] == box)
+        {
+            _trSpareBox[cell] = box;
+            _trSpareMin[cell] = m.CellMin[old];
+            _trSpareMax[cell] = m.CellMax[old];
+        }
+    }
+
     private sealed class TableMemo
     {
         public long Serial;
@@ -260,7 +341,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!done && _stMiniRan)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
         }
 
         return done;
@@ -791,7 +872,7 @@ public sealed partial class BlockLayoutEngine
             if (!ShiftedFigures(boxes, output, p, chainChild, in lcOldRect, in lcNewRect, in lcOldOv, in lcNewOv, lcOldBase, lcNewBase, dyl, pw, pOldH, pNewH, in pv, boxes.BarsOf(output.BoxOf(p)),
                 out Rect pNewOv, out double pNewBase, out string? why))
             {
-                RevertBars(boxes);
+                ForgetWantedBars();
                 return TableRefuse(why!);
             }
 

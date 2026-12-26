@@ -28,10 +28,21 @@ public sealed partial class BoxTree
 
     // The two below say that what is out of flow reaches outside the subtree; HazardOutOfFlow alone says only that something in it is out of flow.
     // An absolutely positioned box whose containing block lies above the subtree: cleared at a box that is that containing block.
-    private const byte HazardLooseAbsolute = 8;
+    internal const byte HazardLooseAbsolute = 8;
 
-    // A float, a fixed, anchored or top-layer box: never cleared.
-    private const byte HazardLoose = 16;
+    // A fixed, anchored or top-layer box: never cleared.
+    internal const byte HazardLoose = 16;
+
+    // A float that lines beside the subtree can meet: cleared at a box that starts a block formatting context, which holds its floats.
+    internal const byte HazardFloat = 32;
+
+    // A float anywhere in the subtree, contained or not. Laying a box out on its own and moving what lies around it stays off where there is one;
+    // copying a subtree from an earlier layout does not mind it.
+    internal const byte HazardFloatWithin = 64;
+
+    // An svg with foreignObject content: that content is placed again after every layout, so a copy of it from an earlier one would stay
+    // beside the new one. Never cleared.
+    internal const byte HazardForeign = 128;
 
     /// <summary>True when layout of the subtree of a box with these hazards depends on nothing outside it and changes nothing outside it.</summary>
     internal static bool SelfContained(byte hazard) => (hazard & ~HazardOutOfFlow) == 0;
@@ -97,8 +108,12 @@ public sealed partial class BoxTree
         _regenRoots[_regenCount++] = box;
     }
 
+    // Moves with every box whose style or text is patched, and with every build; ClearTouched leaves it.
+    internal int ChangeStamp { get; private set; }
+
     private void Touch(int box, bool byText = false)
     {
+        ChangeStamp++;
         if (_touchedCount == MaxTouched)
         {
             _touchedOverflow = true;
@@ -139,11 +154,16 @@ public sealed partial class BoxTree
         for (int i = 0; i < _dirtyCount; i++)
         {
             _dirty[_dirtyList[i]] = 0;
+            if (_dirtyList[i] < _changed.Length)
+            {
+                _changed[_dirtyList[i]] = 0;
+            }
         }
 
         _dirtyCount = 0;
         _ownCount = 0;
         _ownOverflow = false;
+        ReachLost = false;
         ForgetStructural();
         BlockMarginReleased = false;
     }
@@ -199,8 +219,24 @@ public sealed partial class BoxTree
 
     private static bool HasBottomEdge(in ComputedValues v) => v.BorderBottomWidth != 0 || v.PaddingBottom.Kind != LengthKind.Px || v.PaddingBottom.Value != 0;
 
+    // Where each change is, for every dirty box and without a limit: 0 dirty only because something below it is, 1 it has other children, 2 it changed itself.
+    private byte[] _changed = new byte[64];
+
+    internal byte ChangeOf(int box) => box < _changed.Length ? _changed[box] : (byte)0;
+
+    private void NoteChange(int box, byte what)
+    {
+        if (box >= _changed.Length)
+        {
+            Array.Resize(ref _changed, Math.Max(box + 1, _dirty.Length));
+        }
+
+        _changed[box] = Math.Max(_changed[box], what);
+    }
+
     private void MarkOwnOnly(int box, bool childrenOnly = false, bool keepsFlow = true)
     {
+        NoteChange(box, childrenOnly ? (byte)1 : (byte)2);
         if (_ownCount == MaxOwnDirty)
         {
             _ownOverflow = true;
@@ -216,6 +252,11 @@ public sealed partial class BoxTree
     /// <summary>Marks a box and its ancestors as having a changed subtree.</summary>
     internal void MarkDirty(int box)
     {
+        if (ChangeOf(box) == 0)
+        {
+            NoteChange(box, 2);
+        }
+
         for (int b = box; b >= 0 && _dirty[b] == 0; b = _parent[b])
         {
             _dirty[b] = 1;
@@ -231,6 +272,7 @@ public sealed partial class BoxTree
     private void PrepareIncremental()
     {
         _epoch++;
+        ChangeStamp++;
         _touchedOverflow = true;
         _otherOverflow = true;
         _touchedCount = 0;
@@ -243,7 +285,10 @@ public sealed partial class BoxTree
             _hazard = new byte[size];
         }
 
-        Array.Clear(_dirty, 0, _count);
+        // The whole array: a build of fewer boxes must not leave a mark behind at an index a later patch hands out again, where it would
+        // stop the walk that marks that box's ancestors.
+        Array.Clear(_dirty);
+        Array.Clear(_changed);
         _dirtyCount = 0;
         ComputeHazards();
     }
@@ -300,19 +345,34 @@ public sealed partial class BoxTree
             below |= _hazard[c];
         }
 
+        return (byte)(Held(b, below) | OwnHazard(b));
+    }
+
+    // What reaches no further out than the box: the absolutely positioned boxes it is the containing block of, and the floats of a formatting context
+    // it starts.
+    private byte Held(int b, byte below)
+    {
         if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(b))
         {
             below = (byte)(below & ~HazardLooseAbsolute);
         }
 
-        return (byte)(below | OwnHazard(b));
+        if ((below & HazardFloat) != 0 && HoldsFloats(b))
+        {
+            below = (byte)(below & ~HazardFloat);
+        }
+
+        return below;
     }
 
     /// <summary>
     /// True when nothing below the box reaches outside it, whatever the box itself does: what a positioned box's own layout depends on, its place
     /// among the boxes around it left aside.
     /// </summary>
-    internal bool HoldsItsContent(int box)
+    internal bool HoldsItsContent(int box) => SelfContained(HazardBelow(box));
+
+    /// <summary>The hazards that what lies in the box leaves it with, the box's own place among the boxes around it left aside.</summary>
+    internal byte HazardBelow(int box)
     {
         byte below = 0;
         for (int c = _first[box]; c >= 0; c = _next[c])
@@ -320,12 +380,32 @@ public sealed partial class BoxTree
             below |= _hazard[c];
         }
 
-        if ((below & HazardLooseAbsolute) != 0 && HoldsAbsolutes(box))
+        return Held(box, below);
+    }
+
+    // Whether the box is sure to start a block formatting context (CSS2 §9.4.1), going by less than layout does: missing one only means that less is
+    // copied. The root and the body are left out of the scroll containers, since their overflow goes to the viewport.
+    private bool HoldsFloats(int b)
+    {
+        if (b == 0)
         {
-            below = (byte)(below & ~HazardLooseAbsolute);
+            return true;
         }
 
-        return SelfContained(below);
+        if ((BoxKind)_kind[b] != BoxKind.Container)
+        {
+            return false;
+        }
+
+        if ((FormattingContext)_ctx[b] is FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableCell or FormattingContext.TableCaption
+            || IsFlexOrGridItem(b))
+        {
+            return true;
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
+        return v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed
+            || (v.IsScrollContainer && _parent[b] >= 0 && _parent[_parent[b]] >= 0);
     }
 
     // Whether the box is the containing block of the absolutely positioned boxes below it (CSS Position 3 section 2.1, Transforms 1 section 2), as layout
@@ -352,14 +432,25 @@ public sealed partial class BoxTree
 
         ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[b])];
         byte h = 0;
-        if (v.Floating != FloatKind.None || v.Position == PositionKind.Fixed)
+        // float does not apply to a flex or grid item (CSS Flexbox 1 section 3, CSS Grid 2 section 6): it floats beside nothing outside the box.
+        if (v.Position == PositionKind.Fixed)
         {
             h |= HazardOutOfFlow | HazardLoose;
+        }
+        else if (v.Floating != FloatKind.None && !IsFlexOrGridItem(b))
+        {
+            h |= HazardFloat | HazardFloatWithin;
         }
         else if (v.Position == PositionKind.Absolute)
         {
             // An anchored box is placed by boxes elsewhere, and a box in the top layer by the viewport.
             h |= (byte)(HazardOutOfFlow | (v.AnchorData is null && v.TopLayerOrder == 0 ? HazardLooseAbsolute : HazardLoose));
+        }
+
+        // The only replaced boxes with boxes of their own inside.
+        if (kind == BoxKind.Replaced && FirstChildOf(b) >= 0)
+        {
+            h |= HazardForeign;
         }
 
         if (v.IsMulticol)
@@ -375,7 +466,17 @@ public sealed partial class BoxTree
         return h;
     }
 
+    private bool IsFlexOrGridItem(int b)
+    {
+        int p = _parent[b];
+        return p >= 0 && (BoxKind)_kind[p] == BoxKind.Container && (FormattingContext)_ctx[p] is FormattingContext.Flex or FormattingContext.Grid;
+    }
+
     // The part of a style that decides which boxes exist and how they are wrapped and flagged (BoxTree.Build reads exactly these).
+    private static bool ReachesOtherBoxes(in ComputedValues a, in ComputedValues b) =>
+        a.MixBlendMode != b.MixBlendMode || a.Isolate != b.Isolate || a.TransformStyle != b.TransformStyle || !a.Perspective.Equals(b.Perspective)
+        || !a.BackdropFilter.IsNone || !b.BackdropFilter.IsNone;
+
     internal static bool SameStructure(in ComputedValues a, in ComputedValues b) =>
         a.Display == b.Display
         && a.IsOutOfFlow == b.IsOutOfFlow
@@ -422,7 +523,7 @@ public sealed partial class BoxTree
         for (int k = 0; k < n; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
-            if ((kinds & (NodeChanges.TextStructure | NodeChanges.Children | NodeChanges.Added | NodeChanges.Removed)) != 0)
+            if ((kinds & (NodeChanges.TextStructure | NodeChanges.Added | NodeChanges.Removed)) != 0 && !structural && !MakesNoBox(st.PendingNode(k)))
             {
                 structural = true;
             }
@@ -438,7 +539,7 @@ public sealed partial class BoxTree
                         return BoxUpdate.Rebuilt;
                     }
 
-                    structural = true;
+                    structural |= !MakesNoBox(node);
                 }
             }
         }
@@ -458,14 +559,15 @@ public sealed partial class BoxTree
             {
                 StyleId sid = st.StyleOf(node);
                 bool layout = !ComputedValues.DiffersOnlyInPaint(in st.Styles[st.OldStyleOf(node)], in st.Styles[sid]);
-                // A style on either side that makes a transform or an effect (blend, filter, opacity below one, clip, mask) changes which scopes the box paints inside,
-                // which only a full paint writes: the painter patches in place only paint changes of plain boxes.
-                ref readonly ComputedValues was = ref st.Styles[st.OldStyleOf(node)];
-                ref readonly ComputedValues now = ref st.Styles[sid];
-                if (was.HasTransform || now.HasTransform || was.CreatesEffectContext || now.CreatesEffectContext)
+                // The painter writes a box's own transform and effect scopes again with its items, and declines when they do not come out as they stand. Blending,
+                // isolation, backdrop filters and 3D decide how other boxes are painted, so a change to one of those is left to a full paint.
+                if (ReachesOtherBoxes(in st.Styles[st.OldStyleOf(node)], in st.Styles[sid]))
                 {
                     _touchedExotic = true;
                 }
+
+                // A box can hold another row than the node had before this change, one an animation gave it: what it was laid out with counts too.
+                layout |= _style[principal] != st.OldStyleOf(node).Index && !ComputedValues.DiffersOnlyInPaint(in st.Styles[new StyleId(_style[principal])], in st.Styles[sid]);
 
                 for (int b = principal; b >= 0; b = _nextPiece[b])
                 {
@@ -500,6 +602,72 @@ public sealed partial class BoxTree
         }
 
         return layoutAny ? BoxUpdate.Patched : paintAny ? BoxUpdate.PatchedPaintOnly : BoxUpdate.None;
+    }
+
+    // Whether what happened to a node can neither add a box nor take one away: it has none, nothing below it has one, and it is not rendered
+    // now (CSS Display 3 §2.5: a display: none element and its descendants generate no boxes), as with a script or a style sheet that is
+    // inserted. A list of children that changed needs no look of its own: each child that came or went is in the change set itself.
+    // Run-ins are left out: whether one joins the block after it depends on what stands between them.
+    private bool MakesNoBox(int node)
+    {
+        StyledTree st = Styled;
+        if (_runInSeen || node == 0)
+        {
+            return false;
+        }
+
+        bool removed = IsDead(st, node), covered = false;
+        if (removed)
+        {
+            // Text taken out that had no box (collapsed white space, or inside what is hidden) leaves the others as they are.
+            if (st.KindOf(node) == (byte)StyledNodeKind.Element && !st.Styles[st.StyleOf(node)].Display.IsNone)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            bool hidden = false;
+            for (int a = node; a >= 0; a = st.ParentOf(a))
+            {
+                hidden |= st.KindOf(a) == (byte)StyledNodeKind.Element && st.Styles[st.StyleOf(a)].Display.IsNone;
+                covered |= a != node && (st.KindsOf(a) & NodeChanges.Added) != 0;
+            }
+
+            if (!hidden)
+            {
+                return false;
+            }
+        }
+
+        if (node < _nodeBox.Length && _nodeBox[node] >= 0)
+        {
+            return false;
+        }
+
+        // Under a node that is new to where it stands, the walk from that node looks at all of it once.
+        if (covered)
+        {
+            return true;
+        }
+
+        EnsureStack(st.Capacity);
+        int sp = 0;
+        _stack[sp++] = node;
+        while (sp > 0)
+        {
+            for (int c = st.FirstChildOf(_stack[--sp]); c >= 0; c = st.NextSiblingOf(c))
+            {
+                if (c < _nodeBox.Length && _nodeBox[c] >= 0)
+                {
+                    return false;
+                }
+
+                _stack[sp++] = c;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -578,6 +746,18 @@ public sealed partial class BoxTree
         RefreshAnonymousBelow(box, layout);
     }
 
+    /// <summary>
+    /// True when, since the last layout, something that reached outside a box stopped doing so. What the boxes around it could scroll to
+    /// still counts where it was, so none of them may be laid out alone.
+    /// </summary>
+    internal bool ReachLost { get; private set; }
+
+    private void NoteHazard(int box, byte hazard)
+    {
+        ReachLost |= (_hazard[box] & ~hazard & (HazardLooseAbsolute | HazardLoose | HazardFloat)) != 0;
+        _hazard[box] = hazard;
+    }
+
     private void UpdateHazard(int box)
     {
         for (int b = box; b >= 0; b = _parent[b])
@@ -588,7 +768,7 @@ public sealed partial class BoxTree
                 return;
             }
 
-            _hazard[b] = h;
+            NoteHazard(b, h);
         }
     }
 

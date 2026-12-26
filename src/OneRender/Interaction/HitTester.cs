@@ -184,6 +184,7 @@ public sealed class HitTester
     private int _infUsed;
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
+    private readonly ClipEscapes _escapes = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int _vpSource = -1;
@@ -211,6 +212,7 @@ public sealed class HitTester
         get
         {
             EnsureBuilt();
+            EnsureIndex();
             int n = 0;
             for (int i = 0; i < _built; i++)
             {
@@ -258,7 +260,7 @@ public sealed class HitTester
 
     /// <summary>
     /// Brings the index up to date after a change that was laid out on one box alone (an edit, an animation tick): when the last layout rewrote one subtree in place and the index was
-    /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the whole tree is indexed.
+    /// current before it, only that subtree's positions and scroll ranges are read again; otherwise the next query reads what it needs.
     /// </summary>
     /// <summary>How many times <see cref="RebuildAfterSplice"/> brought the index up to date by refreshing one subtree (a diagnostic for tests).</summary>
     internal int RefreshedInPlace { get; private set; }
@@ -287,7 +289,7 @@ public sealed class HitTester
             }
         }
 
-        Rebuild();
+        Invalidate();
     }
 
     /// <summary>Tests and timings turn the in-place refresh after a shift off to measure the full rebuild.</summary>
@@ -837,6 +839,97 @@ public sealed class HitTester
     private int[]? _refreshStack;
     private List<int>? _refreshOrder;
 
+    // Since the last change nothing has asked about the whole page: a query then reads only its fragment and the ancestors, which is all that
+    // its position, clips, scrolls and transforms follow from. _seen marks the fragments read for _lazyVersion of the tree.
+    private int[] _seen = new int[64];
+    private int[] _path = new int[64];
+    private int _generation, _lazyVersion = -1, _lazyCount;
+    private bool _lazyVisit;
+
+    // Diagnostics for tests: walks of the whole tree, and fragments read one chain at a time.
+    internal int FullWalks, ChainVisits;
+
+    // The page changed: the next query reads what it needs again.
+    internal void Invalidate()
+    {
+        _built = -1;
+        _builtVersion = -1;
+        _lazyVersion = -1;
+        _indexPending = false;
+    }
+
+    // Brings up to date what a query about one fragment reads: it and its ancestors, or everything when that is current already or when a
+    // box follows the scrolling of an anchor, which is elsewhere in the tree.
+    private void EnsureAt(int fragment)
+    {
+        int n = _tree.Count;
+        if ((n == _built && _tree.Version == _builtVersion) || (uint)fragment >= (uint)n || _tree.AnyScrollShift)
+        {
+            EnsureBuilt();
+            return;
+        }
+
+        if (_lazyVersion != _tree.Version || _lazyCount != n || _stylesMoved)
+        {
+            Invalidate();
+            _stylesMoved = false;
+            EnsureCapacity(n);
+            if (_seen.Length < n)
+            {
+                _seen = new int[_flags.Length];
+            }
+
+            if (++_generation == int.MaxValue)
+            {
+                Array.Clear(_seen);
+                _generation = 1;
+            }
+
+            _sortCount = 0;
+            _pairCount = 0;
+            ResolveViewport();
+            _lazyVersion = _tree.Version;
+            _lazyCount = n;
+        }
+
+        // A slot a reshaped layout left unused is nobody's box.
+        if (_tree.IsDead(fragment))
+        {
+            _flags[fragment] = 0;
+            _containing[fragment] = -1;
+            _effectParent[fragment] = -1;
+            return;
+        }
+
+        int depth = 0;
+        for (int f = fragment; f >= 0 && _seen[f] != _generation; f = _tree.ParentOf(f))
+        {
+            if (depth == _path.Length)
+            {
+                Array.Resize(ref _path, depth * 2);
+            }
+
+            _path[depth++] = f;
+        }
+
+        _lazyVisit = true;
+        while (depth > 0)
+        {
+            int f = _path[--depth];
+            Visit(f);
+            _seen[f] = _generation;
+            ChainVisits++;
+        }
+
+        _lazyVisit = false;
+    }
+
+    private void ResolveViewport()
+    {
+        ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
+        _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
+    }
+
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()
     {
@@ -851,6 +944,8 @@ public sealed class HitTester
         int n = _tree.Count;
         _built = n;
         _builtVersion = _tree.Version;
+        _lazyVersion = -1;
+        FullWalks++;
         if (n == 0)
         {
             return;
@@ -858,10 +953,10 @@ public sealed class HitTester
 
         EnsureCapacity(n);
         _sortCount = 0;
+        _escapes.Clear();
         _pairCount = 0;
         _orderCount = 0;
-        ViewportOverflow.Resolve(_boxes, out _, out _, out _vpSource);
-        _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
+        ResolveViewport();
 
         int i = 0;
         while (i >= 0)
@@ -897,6 +992,7 @@ public sealed class HitTester
         }
 
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.
+        _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 0; k < _sortCount; k++)
         {
@@ -908,7 +1004,7 @@ public sealed class HitTester
             {
                 context = 0;
             }
-            else if (ClipEscape(f) is var escape and >= 0)
+            else if (_escapes.TargetOf(f) is var escape and >= 0)
             {
                 context = _context[_tree.ParentOf(escape)];
             }
@@ -941,6 +1037,8 @@ public sealed class HitTester
         _built = -1;
         _builtVersion = -1;
         _indexPending = false;
+        _lazyVersion = -1;
+        _seen = new int[64];
         _sortCount = 0;
         _tb = Array.Empty<double>();
         _treeUsed = 0;
@@ -1283,19 +1381,17 @@ public sealed class HitTester
         return target;
     }
 
-    private int StackZOf(int context)
-    {
-        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(context)).Values;
-        int parentBox = _tree.BoxOf(_tree.ParentOf(context));
-        bool applies = v.Position != PositionKind.Static || (parentBox >= 0 && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid);
-        return applies && !v.ZIndexAuto ? v.ZIndex : 0;
-    }
-
     private bool IsEffect(int f) =>
         (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath | FlagAnchorShift)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
+        // Paint order is for hit tests, which index the whole tree.
+        if (_lazyVisit)
+        {
+            return;
+        }
+
         if (_sortCount == _sortKeys.Length)
         {
             Array.Resize(ref _sortKeys, _sortKeys.Length * 2);
@@ -1306,7 +1402,7 @@ public sealed class HitTester
         int rank = TopLayerRankOf(fragment);
         if (rank == 0 && ClipEscape(fragment) is var escape and >= 0)
         {
-            z = StackZOf(escape);
+            _escapes.Add(fragment, escape);
         }
 
         if (rank > 0)
@@ -1323,6 +1419,11 @@ public sealed class HitTester
 
     private void AddEntry(int owner, int phase, int fragment)
     {
+        if (_lazyVisit)
+        {
+            return;
+        }
+
         _listOwner[fragment] = owner;
         _pairSlot[_pairCount] = (owner * PhaseCount) + phase;
         _pairFrag[_pairCount] = fragment;
@@ -2479,7 +2580,7 @@ public sealed class HitTester
     /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
     internal void StickyShiftOf(int fragment, out double dx, out double dy)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         dx = dy = 0;
         int count = GatherChain(fragment, out _);
         if (count < 0)
@@ -3118,7 +3219,7 @@ public sealed class HitTester
             // Block children that hold text. Children laid out side by side (flex and grid items, floats) share a vertical band, so a point
             // inside one child's box takes that child; otherwise the first child whose bottom is below the point (the point is in it or in the gap
             // before it), and among those sharing that band the one nearest the point horizontally.
-            int pick = -1, last = -1;
+            int pick = -1, last = -1, aside = -1;
             bool inside = false;
             double bestGap = double.PositiveInfinity;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
@@ -3129,16 +3230,25 @@ public sealed class HitTester
                     continue;
                 }
 
-                last = c;
                 Rect b = _tree.BorderBoxOf(c);
                 double top = _absY[c];
+                double left = _absX[c];
+                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
+
+                // A float or positioned box beside the point is no part of the run of blocks the point stands in: a tall one, early in
+                // the document, would otherwise take every gap between the paragraphs next to it.
+                if (gap > 0 && IsOutOfFlow(c))
+                {
+                    aside = c;
+                    continue;
+                }
+
+                last = c;
                 if (ay >= top + b.Height)
                 {
                     continue;
                 }
 
-                double left = _absX[c];
-                double gap = ax < left ? left - ax : ax >= left + b.Width ? ax - (left + b.Width) : 0;
                 if (pick < 0)
                 {
                     pick = c;
@@ -3170,6 +3280,7 @@ public sealed class HitTester
 
             if (pick < 0)
             {
+                last = last >= 0 ? last : aside;
                 return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
             }
 
@@ -3182,6 +3293,18 @@ public sealed class HitTester
         }
 
         return false;
+    }
+
+    private bool IsOutOfFlow(int fragment)
+    {
+        int box = _tree.BoxOf(fragment);
+        if (box < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        return v.Floating != FloatKind.None || v.Position is PositionKind.Absolute or PositionKind.Fixed;
     }
 
     // Among the block children of a fragment, the one whose text covers the point vertically (the nearest horizontally when several do), or -1.
@@ -3240,7 +3363,7 @@ public sealed class HitTester
             }
 
             double gap = ax < left ? left - ax : ax >= right ? ax - right : 0;
-            if (gap < bestGap)
+            if (gap < bestGap && !(gap > 0 && IsOutOfFlow(c)))
             {
                 pick = c;
                 bestGap = gap;
@@ -3643,14 +3766,17 @@ public sealed class HitTester
     /// <param name="rect">A rectangle in absolute layout space, usually the fragment's border box.</param>
     /// <returns>The bounding box in viewport space.</returns>
     /// <exception cref="ArgumentException">The fragment is not in this tester's tree.</exception>
-    public Rect ToViewport(Fragment fragment, Rect rect)
+    public Rect ToViewport(Fragment fragment, Rect rect) => ToViewport(fragment, rect, ownTransform: true);
+
+    // Without its own transform: a rectangle already given in the space the fragment is placed in.
+    internal Rect ToViewport(Fragment fragment, Rect rect, bool ownTransform)
     {
         if (fragment.IsNull || !ReferenceEquals(fragment.Tree, _tree))
         {
             throw new ArgumentException("The fragment is not in this tree.", nameof(fragment));
         }
 
-        EnsureBuilt();
+        EnsureAt(fragment.Index);
 
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
@@ -3671,7 +3797,7 @@ public sealed class HitTester
                     y -= sy;
                 }
 
-                if ((_flags[a] & FlagTransform) != 0)
+                if ((_flags[a] & FlagTransform) != 0 && (ownTransform || !self))
                 {
                     ForwardTransform(a, ref x, ref y);
                 }
@@ -3701,7 +3827,7 @@ public sealed class HitTester
     /// </summary>
     internal Rect BoundsWithinScroller(int fragment, int scroller)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         Rect box = AbsoluteBox(fragment);
         int count = GatherChain(fragment, out _);
         if (count < 0)
@@ -3750,12 +3876,25 @@ public sealed class HitTester
         }
     }
 
+    // Whether a scroll container's content is shown away from where layout put it.
+    internal bool IsScrolledAway(int fragment)
+    {
+        EnsureAt(fragment);
+        if ((_flags[fragment] & FlagScrollable) == 0)
+        {
+            return false;
+        }
+
+        ScrollOffset(fragment, out double x, out double y);
+        return x != 0 || y != 0;
+    }
+
     // ------------------------------------------------------------------ scrolling support
 
     /// <summary>The fragment whose clip and scroll offset apply to <paramref name="fragment"/>: its containing block (the parent, or the positioned ancestor for absolutely positioned boxes); -1 for the viewport.</summary>
     internal int ContainingOf(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         return _containing[fragment];
     }
 
@@ -3776,7 +3915,7 @@ public sealed class HitTester
     /// <summary>Whether the fragment is, or sits in, a fixed box whose containing block is the viewport, so that scrolling the viewport does not move it.</summary>
     internal bool IsFixedToViewport(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         for (int f = fragment; f >= 0; f = _containing[f])
         {
             if ((_flags[f] & FlagFixed) != 0 && _containing[f] < 0)
@@ -3798,26 +3937,26 @@ public sealed class HitTester
     /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
     internal bool IsSnapContainer(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         return (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
     }
 
     internal bool IsScrollContainer(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         return (_flags[fragment] & FlagScroller) != 0;
     }
 
     /// <summary>Whether the fragment's box clips its content (an <c>overflow</c> other than visible, not propagated to the viewport).</summary>
     internal bool ClipsContent(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         return (_flags[fragment] & FlagClips) != 0;
     }
 
     internal ScrollRange RangeOf(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         return _range[fragment];
     }
 
@@ -3825,14 +3964,14 @@ public sealed class HitTester
     {
         get
         {
-            EnsureBuilt();
+            EnsureAt(0);
             return _vpRange;
         }
     }
 
     internal Rect AbsoluteBox(int fragment)
     {
-        EnsureBuilt();
+        EnsureAt(fragment);
         Rect bb = _tree.BorderBoxOf(fragment);
         return new Rect(_absX[fragment], _absY[fragment], bb.Width, bb.Height);
     }
@@ -3841,7 +3980,8 @@ public sealed class HitTester
     {
         if (_tree.Count != _built || _tree.Version != _builtVersion || (_stylesMoved && IndexedStylesDiffer()))
         {
-            Rebuild();
+            // The index by place is made by the hit test that wants it.
+            RebuildForQueries();
         }
 
         _stylesMoved = false;
