@@ -81,6 +81,34 @@ public class BoxlessEditTests
         }
     }
 
+    [Fact]
+    public void ALayoutAndAChangeWithoutOneArePaintedTogether()
+    {
+        (InteractivePage p, MutableDocument md) = Load(Page);
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(p.Page.Options.ViewportWidth, p.Page.Options.ViewportHeight);
+        p.Repaint(painter, retained, in options);
+        Find(md, "t1").SetAttribute("style", "height:40px");
+        p.Flush();
+        Find(md, "t1").AppendChild(md.CreateElement("script"));
+        p.Flush();
+        Assert.False(p.Page.LastRestyleRelaid);
+        p.Repaint(painter, retained, in options);
+        var full = new RetainedDisplayList();
+        new Painter().Paint(p.Page.Fragments, full, options with { Form = p.Page.Form });
+        AssertSameItems(retained.Current, full.Current, "two flushes");
+    }
+
+    private static void AssertSameItems(DisplayList a, DisplayList b, string where)
+    {
+        Assert.True(a.Count == b.Count, where + ": repainted list length " + a.Count + " vs " + b.Count);
+        for (int k = 0; k < a.Count; k++)
+        {
+            Assert.True(a[k].Kind == b[k].Kind && a[k].ContentHash == b[k].ContentHash && a[k].ContextHash == b[k].ContextHash && a[k].RootBounds == b[k].RootBounds, where + ": item " + k + " " + a[k].Kind);
+        }
+    }
+
     [Theory]
     [InlineData("div:last-child{margin-top:20px}")]
     [InlineData("script+div,script~div{margin-top:20px}")]
@@ -100,9 +128,6 @@ public class BoxlessEditTests
         AssertSameAsFresh(p, md, "removed");
     }
 
-    // Seed 8 is left out: an open fault of layouts that start from the layout before, there with or without the changes tested here. At
-    // its step 20 one flush appends a meta and then a text node to the body and moves an element into #t3; the html box is then 248px
-    // high where a build of the document makes it 234px (500px wide), with the same boxes.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -111,7 +136,7 @@ public class BoxlessEditTests
     [InlineData(5)]
     [InlineData(6)]
     [InlineData(7)]
-    [InlineData(13)]
+    [InlineData(8)]
     [InlineData(9)]
     [InlineData(10)]
     [InlineData(11)]
@@ -193,12 +218,7 @@ public class BoxlessEditTests
             retained.ClearDamage();
             var full = new RetainedDisplayList();
             new Painter().Paint(p.Page.Fragments, full, options with { Form = p.Page.Form });
-            DisplayList a = retained.Current, b = full.Current;
-            Assert.True(a.Count == b.Count, where + ": repainted list length " + a.Count + " vs " + b.Count);
-            for (int k = 0; k < a.Count; k++)
-            {
-                Assert.True(a[k].Kind == b[k].Kind && a[k].ContentHash == b[k].ContentHash && a[k].ContextHash == b[k].ContextHash && a[k].RootBounds == b[k].RootBounds, where + ": item " + k + " " + a[k].Kind);
-            }
+            AssertSameItems(retained.Current, full.Current, where);
 
             AssertSameAsFresh(p, md, where);
         }

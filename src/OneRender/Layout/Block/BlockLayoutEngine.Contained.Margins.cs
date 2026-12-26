@@ -43,6 +43,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             // The first (or last) box in the flow; boxes with no height let the margins beyond them through.
+            // The margins of the boxes on the way here adjoin the edge as well: what is left behind further down is only what this level added.
+            double outerPos = pos, outerNeg = neg;
             int next = -1;
             for (int c = tree.FirstChildOf(f); c >= 0; c = tree.NextSiblingOf(c))
             {
@@ -106,8 +108,8 @@ public sealed partial class BlockLayoutEngine
                 if (!top && !empty)
                 {
                     // Whatever empty boxes came before this one no longer adjoin the bottom edge.
-                    pos = Math.Max(0, m.Value);
-                    neg = Math.Min(0, m.Value);
+                    pos = Math.Max(outerPos, m.Value);
+                    neg = Math.Min(outerNeg, m.Value);
                 }
             }
 

@@ -113,6 +113,7 @@ public class FragmentMapTests
             }
 
             var old = new Snapshot(page.Page.Fragments);
+            int version = page.Page.Fragments.Version;
             switch (kind)
             {
                 case 0:
@@ -141,6 +142,13 @@ public class FragmentMapTests
 
             page.Flush();
             FragmentTree now = page.Page.Fragments;
+            // A step that moves no box (a hidden row taken out or moved) lays nothing out, and the delta still describes the layout before it.
+            // The painter tells the two apart by the version of the tree.
+            if (now.Version == version)
+            {
+                continue;
+            }
+
             LayoutDelta d = page.Page.Updater!.LayoutDelta;
             if (!d.Mapped)
             {
