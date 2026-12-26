@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Style;
 
 namespace OneRender.Tree;
@@ -793,6 +794,8 @@ public sealed partial class BoxTree
             UpdateHazard(box);
         }
 
+        // Also for a row that was rewritten in place, as an animation does.
+        DropBarsNotAllowed(box);
         UpdateBlockSizeUse(box);
         if (layout)
         {
@@ -800,6 +803,23 @@ public sealed partial class BoxTree
         }
 
         RefreshAnonymousBelow(box, layout);
+    }
+
+    // Layout writes the bars of the scroll containers it looks at. A box whose new style cannot have a bar, or a bar on one of the two sides, is not
+    // looked at for it, so the bar of the old style goes here; a fresh page never had it (CSS Overflow 3 §3).
+    private void DropBarsNotAllowed(int box)
+    {
+        byte bars = _bars[box];
+        if (bars == 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref Styled.Styles[new StyleId(_style[box])];
+        byte may = ScrollbarBits.Applies(in v)
+            ? ScrollbarBits.Physical(ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Width(in v), ScrollbarBits.Height(in v), true, true), in v)
+            : (byte)0;
+        _bars[box] = (byte)(bars & may);
     }
 
     /// <summary>
@@ -863,6 +883,7 @@ public sealed partial class BoxTree
                     Touch(c);
                     _style[c] = ns.Index;
                     UpdateBlockSizeUse(c);
+                    DropBarsNotAllowed(c);
                     if (layout)
                     {
                         MarkOwn(c);

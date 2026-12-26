@@ -84,6 +84,12 @@ public sealed partial class BlockLayoutEngine
         _absPre = -1;
         _absForce = false;
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
+        // The box whose overflow went to the viewport has no bars of its own, whatever it had while the overflow was still its own.
+        if (_vpSource > 0)
+        {
+            boxes.SetBars(_vpSource, 0);
+        }
+
         _icbW = input.AvailableWidth;
         _icbH = input.AvailableHeight;
         _quirks = boxes.Styled.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;

@@ -783,6 +783,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             page = next;
         }
 
+        // A first build is no change: nothing later compares with what its elements were before it.
+        if (previous is null)
+        {
+            motion?.ForgetBeforeContainers();
+        }
+
         return page;
     }
 
