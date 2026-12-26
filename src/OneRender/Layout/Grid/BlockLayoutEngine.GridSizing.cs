@@ -157,8 +157,9 @@ public sealed partial class BlockLayoutEngine
         double total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
         if (double.IsNaN(cx.CH))
         {
-            double h = total;
-            double foundHeight = double.NaN;
+            // Flexible rows cut to the minimum or maximum height give the container that height, though they may not fill it (Grid 2 §12.7).
+            double foundHeight = cx.LaneAxis >= 0 ? double.NaN : _sizer.ClampedSize;
+            double h = double.IsNaN(foundHeight) ? total : foundHeight;
             bool percentGap = k == 0 && cx.Eff1 >= 0 && v.RowGap.Kind is LengthKind.Percent or LengthKind.Calc && v.RowGap.IsPercentage;
             if (percentGap)
             {
