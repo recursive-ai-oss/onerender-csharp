@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Layout;
@@ -53,8 +54,19 @@ public class SvgAnimationTests
         { "shape transform", Box, "#t{animation:a 1s linear infinite}@keyframes a{to{transform:translate(80px,40px) scale(2)}}", "#t{transform:translate(20px,10px) scale(1.25)}" },
     };
 
+    private const string Used = "<svg width='100' height='100'><defs><rect id='t' x='10' y='10' width='20' height='20'/></defs><use href='#t'/><use href='#t' y='40'/></svg>";
+    private const string Symbol = "<svg width='100' height='100'><symbol id='s' viewBox='0 0 10 10'><circle id='t' cx='5' cy='5' r='4'/></symbol><use href='#s' width='50' height='50'/></svg>";
+
+    public static TheoryData<string, string, string, string> Referenced => new()
+    {
+        { "use of defs", Used, "#t{animation:a 1s linear infinite}@keyframes a{to{fill:#ff0000}}", "#t{fill:rgb(64,0,0)}" },
+        { "use of a symbol", Symbol, "#t{animation:a 1s linear infinite}@keyframes a{to{fill:#ff0000}}", "#t{fill:rgb(64,0,0)}" },
+        { "keyframes in the svg's own sheet", "<svg width='100' height='100'><style>.k{animation:q 1s linear infinite}@keyframes q{to{opacity:0}}</style><rect class='k' width='40' height='40'/></svg>", "", "rect{opacity:.75}" },
+    };
+
     [Theory]
     [MemberData(nameof(Spinners))]
+    [MemberData(nameof(Referenced))]
     public void AFrameShowsTheValuesOfItsTimeAndIsPatchedInPlace(string name, string body, string moving, string still)
     {
         InteractivePage page = Open(MutableDocument.Parse(Head + moving + "</style>" + body));
@@ -173,6 +185,43 @@ public class SvgAnimationTests
         Assert.False(page.IsAnimating);
     }
 
+    // A new element before the drawing renumbers the document's nodes; a new viewport and a new style sheet style the page again.
+    [Fact]
+    public void ARunningAnimationGoesOnThroughEditsAroundIt()
+    {
+        const string css = "#t{animation:a 1s linear infinite;transition:opacity 1s linear}@keyframes a{to{x:100px}}";
+        var doc = MutableDocument.Parse(Head + css + "</style><div id=d></div><svg id=s width='200' height='20' style='display:block'><rect id='t' width='20' height='20'/></svg>");
+        InteractivePage page = Open(doc);
+        MutableNode t = Find(doc.Root, "t");
+        page.Advance(0);
+        page.Advance(250);
+        Assert.Equal(25, page.GetBoundingClientRect(t).X, 2);
+        Find(doc.Root, "d").AppendChild(doc.CreateElement("span"));
+        page.Advance(500);
+        Assert.Equal(50, page.GetBoundingClientRect(t).X, 2);
+        t.SetAttribute("style", "opacity:0");
+        page.Advance(500);
+        page.Advance(750);
+        Assert.Equal(75, page.GetBoundingClientRect(t).X, 2);
+        Assert.Equal("0.75", page.GetAnimatedValue(t, "opacity"));
+        page.Resize(300, 300);
+        page.Advance(1250);
+        Assert.Equal(25, page.GetBoundingClientRect(t).X, 2);
+        Assert.Equal("0.25", page.GetAnimatedValue(t, "opacity"));
+        MutableNode sheet = doc.CreateElement("style");
+        sheet.AppendChild(doc.CreateTextNode("#d{height:5px}"));
+        Find(doc.Root, "d").AppendChild(sheet);
+        page.Advance(1500);
+        Assert.Equal(50, page.GetBoundingClientRect(t).X, 2);
+        Find(doc.Root, "s").SetAttribute("style", "display:none");
+        page.Advance(1500);
+        Assert.False(page.IsAnimating);
+        Find(doc.Root, "s").SetAttribute("style", "display:block");
+        page.Advance(1500);
+        page.Advance(1750);
+        Assert.Equal(25, page.GetBoundingClientRect(t).X, 2);
+    }
+
     [Fact]
     public void ADrawingThatCannotBeSeenAsksForNoFrame()
     {
@@ -197,6 +246,48 @@ public class SvgAnimationTests
         Assert.False(page.Page.Styled.HasSvgMotion);
         Assert.False(page.IsAnimating);
     }
+
+    // Animations paused part of the way through; the rectangles and computed values are what Chrome 156 reports for the same markup.
+    public static TheoryData<string, string, string, string, string, string?, string?> FromChrome => new()
+    {
+        { "dash-lcm", "#t{animation:a 1s -500ms linear paused}@keyframes a{from{stroke-dasharray:10}to{stroke-dasharray:20 40}}", "<circle id=t cx=50 cy=50 r=40 />", "t", "10 10 80 80", "stroke-dasharray", "15px, 25px" },
+        { "dash-odd", "#t{animation:a 1s -500ms linear paused}@keyframes a{from{stroke-dasharray:1 2 3}to{stroke-dasharray:3 4}}", "<circle id=t cx=50 cy=50 r=40 />", "t", "10 10 80 80", "stroke-dasharray", "2px, 3px, 3px, 2.5px, 2.5px, 3.5px" },
+        { "dash-none", "#t{animation:a 1s -250ms linear paused}@keyframes a{to{stroke-dasharray:10 20}}", "<circle id=t cx=50 cy=50 r=40 />", "t", "10 10 80 80", "stroke-dasharray", "none" },
+        { "offset-attr", "#t{animation:a 1s -250ms linear paused}@keyframes a{to{stroke-dashoffset:0}}", "<circle id=t cx=50 cy=50 r=40 stroke-dashoffset=40 />", "t", "10 10 80 80", "stroke-dashoffset", "30px" },
+        { "fill-none", "#t{animation:a 1s -250ms linear paused}@keyframes a{to{fill:red}}", "<rect id=t width=40 height=30 fill=none />", "t", "0 0 40 30", "fill", "none" },
+        { "fill-alpha", "#t{animation:a 1s -500ms linear paused}@keyframes a{from{fill:rgba(0,0,0,0)}to{fill:rgba(255,0,0,1)}}", "<rect id=t width=40 height=30 />", "t", "0 0 40 30", "fill", "rgba(255, 0, 0, 0.5)" },
+        { "stroke-none", "#t{animation:a 1s -750ms linear paused}@keyframes a{to{stroke:red}}", "<rect id=t width=40 height=30 />", "t", "0 0 40 30", "stroke", "rgb(255, 0, 0)" },
+        { "width-em", "#t{font-size:10px;animation:a 1s -500ms linear paused}@keyframes a{from{stroke-width:1em}to{stroke-width:30px}}", "<rect id=t width=40 height=30 />", "t", "0 0 40 30", "stroke-width", "20px" },
+        { "current", "#t{color:lime;animation:a 1s -500ms linear paused}@keyframes a{from{fill:currentColor}to{fill:blue}}", "<rect id=t width=40 height=30 />", "t", "0 0 40 30", "fill", "rgb(0, 128, 128)" },
+        { "geom-x", "#t{animation:a 1s -500ms linear paused}@keyframes a{to{x:40px;width:80px}}", "<rect id=t x=10 width=40 height=30 />", "t", "25 0 60 30", "x", "25px" },
+        { "geom-r-pct", "#t{animation:a 1s -500ms linear paused}@keyframes a{from{r:10%}to{r:30%}}", "<circle id=t cx=50 cy=50 r=5 />", "t", "10 10 80 80", "r", "20%" },
+        { "rot-default-origin", "#t{animation:a 1s -250ms linear paused}@keyframes a{to{transform:rotate(90deg)}}", "<rect id=t x=10 y=10 width=40 height=20 />", "t", "-2.24 13.07 44.61 33.78", null, null },
+        { "scale-center", "#t{transform-origin:center;animation:a 1s -500ms linear paused}@keyframes a{to{scale:2}}", "<rect id=t x=10 y=10 width=40 height=20 />", "t", "-35 -35 60 30", null, null },
+        { "important", "#t{fill:blue !important;animation:a 1s -500ms linear paused}@keyframes a{to{fill:red}}", "<rect id=t width=40 height=30 />", "t", "0 0 40 30", null, null },
+        { "defs-use", "#t{animation:a 1s -500ms linear paused}@keyframes a{to{x:40px}}", "<defs><rect id=t width=10 height=10 /></defs><use id=u href='#t'/>", "u", "20 0 10 10", null, null },
+        { "hidden-g", "#t{animation:a 1s -500ms linear paused}@keyframes a{to{visibility:hidden}}", "<g style='display:none'><rect id=t width=10 height=10 /></g>", "t", "0 0 0 0", null, null },
+        { "contents-inherit", "#t{animation:a 1s -500ms linear paused}@keyframes a{to{fill:red}}", "<g id=t><rect id=u width=10 height=10 /></g>", "t", "0 0 10 10", null, null },
+    };
+
+    [Theory]
+    [MemberData(nameof(FromChrome))]
+    public void PausedPartWayThroughMatchesChrome(string name, string css, string element, string target, string rect, string? property, string? value)
+    {
+        var doc = MutableDocument.Parse(Head + css + "</style><svg width='200' height='200' style='display:block'>" + element + "</svg>");
+        InteractivePage page = Open(doc);
+        page.Advance(0);
+        MutableNode node = Find(doc.Root, target);
+        Rect r = page.GetBoundingClientRect(node);
+        string ours = string.Join(' ', ((double[])[r.X, r.Y, r.Width, r.Height]).Select(v => Math.Round(v, 2).ToString(CultureInfo.InvariantCulture)));
+        Assert.True(Near(rect, ours), name + ": " + ours + ", Chrome " + rect);
+        if (property is not null)
+        {
+            Assert.Equal(value, page.GetAnimatedValue(Find(doc.Root, "t"), property));
+        }
+    }
+
+    private static bool Near(string a, string b) =>
+        a.Split(' ').Zip(b.Split(' ')).All(p => Math.Abs(double.Parse(p.First, CultureInfo.InvariantCulture) - double.Parse(p.Second, CultureInfo.InvariantCulture)) <= 0.05);
 
     private static MutableNode Find(MutableNode n, string id)
     {

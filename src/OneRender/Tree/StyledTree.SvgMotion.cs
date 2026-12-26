@@ -46,6 +46,8 @@ public sealed partial class StyledTree
     /// <summary>The outermost svg elements whose animated values differ from what their markup was last made with.</summary>
     internal List<int> SvgDirty { get; } = [];
 
+    private readonly HashSet<int> _svgDirtySet = [];
+
     internal SvgMotionState? SvgStateOf(int node) => _svgStates is { } s && s.TryGetValue(node, out SvgMotionState? state) ? state : null;
 
     /// <summary>The motion node of an element inside an svg, or -1.</summary>
@@ -90,6 +92,47 @@ public sealed partial class StyledTree
         }
 
         return state;
+    }
+
+    // A drawing built again in the same tree takes over the nodes of its elements, and so their effects and before-change styles.
+    internal void MoveSvgMotionNode(SvgMotionState state, int owner, int parent)
+    {
+        _svgByOwner.GetValueOrDefault(state.Owner)?.Remove(state.Node);
+        state.Owner = owner;
+        _parent[state.Node] = parent;
+        _depth[state.Node] = _depth[parent] + 1;
+        if (!_svgByOwner.TryGetValue(owner, out List<int>? nodes))
+        {
+            _svgByOwner[owner] = nodes = [];
+        }
+
+        nodes.Add(state.Node);
+    }
+
+    /// <summary>Removes the inner nodes of a drawing whose source element is not among those kept.</summary>
+    internal void KeepSvgNodes(int owner, HashSet<int> sources)
+    {
+        if (!_svgByOwner.TryGetValue(owner, out List<int>? nodes))
+        {
+            return;
+        }
+
+        // The list is taken out while its nodes go, so that each removal does not search it.
+        _svgByOwner.Remove(owner);
+        var kept = new List<int>(nodes.Count);
+        foreach (int node in nodes)
+        {
+            if (sources.Contains(_source[node]))
+            {
+                kept.Add(node);
+            }
+            else
+            {
+                RemoveSvgMotionNode(node);
+            }
+        }
+
+        _svgByOwner[owner] = kept;
     }
 
     internal void RemoveSvgMotionNode(int node)
@@ -139,7 +182,14 @@ public sealed partial class StyledTree
         _svgByOwner.Clear();
         SvgRestyled.Clear();
         SvgDropped.Clear();
+        SvgSettled();
+    }
+
+    /// <summary>The dirty drawings have been made again.</summary>
+    internal void SvgSettled()
+    {
         SvgDirty.Clear();
+        _svgDirtySet.Clear();
     }
 
     // After the document's nodes were renumbered (the slots' own source indices have moved already).
@@ -183,7 +233,7 @@ public sealed partial class StyledTree
         state.Animated = values;
         state.AnimatedStyle = style;
         state.Transforms = transforms;
-        if (!SvgDirty.Contains(state.Owner))
+        if (_svgDirtySet.Add(state.Owner))
         {
             SvgDirty.Add(state.Owner);
         }

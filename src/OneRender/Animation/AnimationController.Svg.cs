@@ -37,7 +37,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                if (_effects.TryGetValue(KeyOf(tree, node), out ElementEffects? e) && e.Stamp == _stamp)
+                if (state.Owner == node && _effects.TryGetValue(KeyOf(tree, node), out ElementEffects? e) && e.Stamp == _stamp)
                 {
                     continue; // the outermost svg, already looked at with its new style
                 }

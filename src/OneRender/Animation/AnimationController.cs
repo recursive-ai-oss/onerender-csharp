@@ -637,6 +637,7 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             _preserveRows = true;
             StartAdded(tree, root, Clock, true);
+            RecalcSvg(tree, Clock, true);
             _followStamp++;
             Refollow(tree, MarkOutermost(tree, root));
             _preserveRows = false;

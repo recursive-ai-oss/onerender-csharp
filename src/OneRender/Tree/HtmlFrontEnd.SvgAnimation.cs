@@ -64,16 +64,7 @@ public sealed partial class HtmlFrontEnd
 
         // Document order puts a parent before its children.
         ordered.Sort(static (a, b) => a.Index.CompareTo(b.Index));
-        if (tree.SvgNodesOf(owner) is { Count: > 0 } held)
-        {
-            foreach (int node in held.ToArray())
-            {
-                if (!needed.Contains(tree.SourceIndexOf(node)))
-                {
-                    tree.RemoveSvgMotionNode(node);
-                }
-            }
-        }
+        tree.KeepSvgNodes(owner, needed);
 
         if (!rootMoves && ordered.Count == 0)
         {
@@ -105,10 +96,21 @@ public sealed partial class HtmlFrontEnd
                 style = DisplayNoneStyle(style);
             }
 
+            // What defs and symbol hold is not rendered where it stands, but runs for the use elements that draw it (SVG 2 section 5.5).
+            if (n.LocalName is "defs" or "symbol" && tree.Styles[style].Display.IsNone && !tree.Styles[parent.Style].Display.IsNone)
+            {
+                style = parent.Style;
+            }
+
             StyledTree.SvgMotionState? state = tree.SvgStateOf(node);
+            int above = n.Parent.Index == root.Index ? owner : tree.SvgMotionNodeOf(n.Parent.Index);
+            if (state is not null && state.Owner != owner && above >= 0)
+            {
+                tree.MoveSvgMotionNode(state, owner, above);
+            }
+
             if (state is null)
             {
-                int above = n.Parent.Index == root.Index ? owner : tree.SvgMotionNodeOf(n.Parent.Index);
                 state = above < 0 ? null : tree.AddSvgMotionNode(owner, above, style, n.Index);
                 if (state is null)
                 {
@@ -237,7 +239,7 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
-        tree.SvgDirty.Clear();
+        tree.SvgSettled();
         return true;
     }
 }
