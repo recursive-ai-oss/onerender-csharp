@@ -217,6 +217,8 @@ public sealed partial class HtmlPage
         Motion?.RemapKeys(oldToNew);
     }
 
+    private const int MaxMadeAgainOfManyChanges = 256;
+
     private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
         ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, bool fullRestyle, bool newRules, IReadOnlyList<int> customOnly, CancellationToken cancellationToken)
     {
@@ -225,6 +227,10 @@ public sealed partial class HtmlPage
         MutationFallbackReason = null;
         _recount = _countAfterSheets;
         _countAfterSheets = false;
+
+        // A change can restyle more nodes than the list holds by default (a new sheet on a large page, a value inherited from the root),
+        // and what follows has to see each display that changed: a list that is cut off cannot be followed.
+        st.ListEveryChange();
 
         // A text node taken out with another put in its place keeps its styled node and box, and only its characters may differ.
         List<(int Styled, Node Old, MutableNode Now)>? replacedText = ReplacedText(changes, from, to);
@@ -1059,6 +1065,13 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Past the usual length of the list, elements made again one by one, and lists and first lines followed one by one, can cost more
+        // than a build.
+        if (st.PendingCount > StyledTree.MaxPendingChanges && (st.HasMarkerText || st.HasLineSplit || again2?.Count > MaxMadeAgainOfManyChanges))
+        {
+            return Fail("too many changed styles");
+        }
+
         if (again2 is not null && !TryRebuildElements(st, view, again2, now, cancellationToken, everySplitAgain: newRules))
         {
             return false;
@@ -1418,7 +1431,7 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.OnlyTransitionsUnder(st, node) != false)
+            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.HidingOnlyCancels(st, node) != false)
             {
                 Motion?.CancelUnder(st, node, now);
             }

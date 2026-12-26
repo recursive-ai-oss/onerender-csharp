@@ -300,8 +300,8 @@ internal sealed partial class AnimationController : IStyleHolder
 
     // Whether showing or hiding this element takes more than building it again where it stands: a transition of display (CSS Transitions 2
     // section 3) holds or starts its box, or a CSS animation on it or under it is to start where it is shown. Only a restyle of the whole
-    // page against the tree it showed before brings those up to date. Transitions under an element that is hidden are only cancelled; an
-    // animation, or a transition of a custom property, may be what decides whether the element is shown, so those still take the whole page.
+    // page against the tree it showed before brings those up to date. What runs under an element that is hidden is only cancelled (see
+    // HidingOnlyCancels).
     internal bool NeedsRebuildToToggle(StyledTree tree, int node)
     {
         if (TransitionsDisplay(in tree.Styles[tree.OldStyleOf(node)]) || TransitionsDisplay(in tree.Styles[tree.StyleOf(node)]))
@@ -309,26 +309,32 @@ internal sealed partial class AnimationController : IStyleHolder
             return true;
         }
 
-        return tree.Styles[tree.StyleOf(node)].Display.IsNone ? !OnlyTransitionsUnder(tree, node) : MovesUnder(tree, node);
+        return tree.Styles[tree.StyleOf(node)].Display.IsNone ? !HidingOnlyCancels(tree, node) : MovesUnder(tree, node);
     }
 
-    // Whether nothing at or under an element has a CSS animation, or a transition of a custom property.
-    internal bool OnlyTransitionsUnder(StyledTree tree, int node)
+    // Whether hiding an element only has to cancel what runs at and under it. An animation, or a transition of a custom property, on the
+    // element itself may be what decides whether it is shown (CSS Animations 1 section 3, display in keyframes). One under it cannot:
+    // it only reaches its own element and what that holds, which is no longer rendered. An animation made by script stays with its
+    // element, to show again, so it takes the whole page; so does a custom property's transition anywhere.
+    internal bool HidingOnlyCancels(StyledTree tree, int node)
     {
         for (int i = node; i >= 0;)
         {
             if (IsAnimatable(tree.KindOf(i)))
             {
-                if (tree.Styles[tree.StyleOf(i)].HasAnimations)
+                if (i == node && tree.Styles[tree.StyleOf(i)].HasAnimations)
                 {
                     return false;
                 }
 
                 if (_effects.TryGetValue(KeyOf(tree, i), out ElementEffects? e))
                 {
-                    if (e.Animations.Count > 0)
+                    foreach (AnimationInstance a in e.Animations)
                     {
-                        return false;
+                        if (i == node || a.IsScript)
+                        {
+                            return false;
+                        }
                     }
 
                     foreach (TransitionInstance t in e.Transitions)
@@ -354,8 +360,8 @@ internal sealed partial class AnimationController : IStyleHolder
         return true;
     }
 
-    // Cancels the transitions on an element that stops being rendered and on everything under it (CSS Transitions 1 section 3), before its
-    // nodes are removed. Boxes still name the rows, so they are retired, not freed.
+    // Cancels what runs on an element that stops being rendered and on everything under it (CSS Animations 1 section 3, CSS Transitions 1
+    // section 3), before its nodes are removed. Boxes still name the rows, so they are retired, not freed.
     internal void CancelUnder(StyledTree tree, int node, double now)
     {
         EffectsMayChange();

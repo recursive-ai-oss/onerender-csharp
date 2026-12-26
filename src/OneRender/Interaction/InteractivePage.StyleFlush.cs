@@ -245,7 +245,7 @@ public sealed partial class InteractivePage
 
         InputOutcome outcome = FlushStates(cancellationToken);
         before = CurrentView();
-        return outcome | Restyled(before.WithContext(before.Context.WithRegisteredProperties(properties), cancellationToken), cancellationToken);
+        return outcome | Restyled(before.WithContext(before.Context.WithRegisteredProperties(properties), cancellationToken), "registered properties", cancellationToken);
     }
 
     // Names are unique in a list, so two lists of the same size that agree name by name register the same.

@@ -547,7 +547,8 @@ public sealed partial class BoxTree
     {
         StyledTree st = Styled;
         ForgetStructural();
-        if (_count == 0 || st.PendingOverflowed)
+        // Past the usual length of the list, patching box by box costs more than generating them all.
+        if (_count == 0 || st.PendingOverflowed || st.PendingCount > StyledTree.MaxPendingChanges)
         {
             Build(cancellationToken);
             return BoxUpdate.Rebuilt;
