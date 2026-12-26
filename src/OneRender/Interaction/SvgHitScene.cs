@@ -19,7 +19,7 @@ namespace OneRender.Interaction;
 /// scene has no font access. Not modeled: dashes in stroke hit regions, markers, and clipping by <c>clip-path</c> and masks. A <c>foreignObject</c> is not a shape here: the scene only records where it goes (<see cref="TryForeign"/>), and its HTML is hit by the page's own boxes.
 /// The build is iterative and bounded by <see cref="MaxItems"/> and <see cref="MaxFrames"/>.
 /// </remarks>
-internal sealed class SvgHitScene
+internal sealed partial class SvgHitScene
 {
     public const int MaxItems = 20_000;
     public const int MaxFrames = 100_000;
