@@ -604,24 +604,25 @@ internal sealed partial class SvgHitScene
     private static void ReadOrigin(string text, double w, double h, ref double ox, ref double oy)
     {
         string[] t = text.ToLowerInvariantAscii().Split([' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries);
-        if (t.Length is 0 or > 3)
+        // An invalid value leaves the initial one (CSS Transforms 1 §8): each side keyword has its own axis, and the third value is a length.
+        if (t.Length is 0 or > 3 || (t.Length == 3 && (t[2].EndsWith('%') || !TryLength(t[2], 0, 16, out _))))
         {
             return;
         }
 
         string first = t[0], second = t.Length > 1 ? t[1] : "center";
-        if (first is "top" or "bottom" || second is "left" or "right")
+        if ((first is "top" or "bottom" && second is "left" or "right" or "center") || (first == "center" && second is "left" or "right"))
         {
             (first, second) = (second, first);
         }
 
-        static bool Value(string s, double size, out double v)
+        static bool Value(string s, string low, string high, double size, out double v)
         {
-            v = s switch { "left" or "top" => 0, "center" => size / 2, "right" or "bottom" => size, _ => double.NaN };
+            v = s == low ? 0 : s == "center" ? size / 2 : s == high ? size : double.NaN;
             return !double.IsNaN(v) || TryLength(s, size, 16, out v);
         }
 
-        if (Value(first, w, out double a) && Value(second, h, out double b))
+        if (Value(first, "left", "right", w, out double a) && Value(second, "top", "bottom", h, out double b))
         {
             (ox, oy) = (a, b);
         }
