@@ -318,13 +318,33 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A property that is not inherited starts at its initial value (InheritedFrom), and the cascade answers "initial" for most of them on
+    // every element, so writing that value again is time spent on nothing. Two pairs write the same computed fields, where writing the second
+    // one's initial value would take back what the first declared: Step never does (baseline-shift and fit-tolerance).
+    // StyleComputerInitialsTests compares with writing everything, so that a new property that shares a field is noticed.
+    private static readonly bool[] s_unwritten = UnwrittenInitials();
+
+    /// <summary>By property number, the properties whose initial value is left unwritten; a test replaces it to compare with writing all of them.</summary>
+    internal bool[] Unwritten { get; set; } = s_unwritten;
+
+    private static bool[] UnwrittenInitials()
+    {
+        var unwritten = new bool[Properties.Count];
+        for (int i = 0; i < unwritten.Length; i++)
+        {
+            unwritten[i] = !Properties.IsInherited((PropertyId)i);
+        }
+
+        return unwritten;
+    }
+
     /// <summary>Applies one property's declared value (or its absence) to the result under construction.</summary>
     private void Step(PropertyId id, bool hasParent)
     {
         ValueOrigin origin = _source.Get(id, out ComponentValueList value);
-        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), so a baseline-shift that is not declared must
-        // not reset what vertical-align just set.
-        if (id == PropertyId.BaselineShift && origin is ValueOrigin.Unset or ValueOrigin.Initial)
+        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), and fit-tolerance those of flow-tolerance, so
+        // one that is not declared must not reset what the other just set.
+        if (id is PropertyId.BaselineShift or PropertyId.FitTolerance && origin is ValueOrigin.Unset or ValueOrigin.Initial)
         {
             return;
         }
@@ -339,6 +359,11 @@ internal sealed partial class StyleComputer
 
                 break;
             case ValueOrigin.Initial:
+                if (_zoom == 1 && Unwritten[(int)id])
+                {
+                    break;
+                }
+
                 SetFromInitial(id);
                 if (id == PropertyId.FontSize)
                 {

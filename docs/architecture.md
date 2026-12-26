@@ -54,10 +54,11 @@ C# builder (StyleDeclaration) ────────────────�
   through whole, it expands them with `ShorthandFallbacks` and checks every longhand. The check parses the value text
   again (OneHtml's token range cannot be turned back into a value list), which costs one small allocation per
   declaration per stylesheet and nothing per restyle. It holds one lock around a shared scratch computer.
-- What still reaches the style computer as invalid behaves as `unset` and raises `InvalidValue` (CSS Variables 1
-  section 3.2 for `var()`): values with `var()`, which are only known at computed-value time; properties OneHtml
+- What still reaches the style computer as invalid behaves as `unset` and raises `InvalidValue`: properties OneHtml
   types itself (`display`, `position`, the offsets, `overflow-x/y`, `visibility`, `font-size`, `font-weight`,
-  `font-style`, `font-family`), where OneHtml's own grammar decides; and builder trees, which have no cascade.
+  `font-style`, `font-family`), where OneHtml's own grammar decides; and builder trees, which have no cascade. A
+  `var()` value that turns out invalid once substituted is given its unset value by the cascade itself (CSS
+  Variables 1 section 3.2), and raises no diagnostic.
 - What is deliberately lossy is listed, with the reason, in `tests/OneRender.Tests/testdata/wpt-style/expected-failures.tsv`
   (colors are stored as sRGB, `content` with counters is kept as raw text, and so on).
 

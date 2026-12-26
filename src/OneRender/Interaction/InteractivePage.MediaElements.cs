@@ -4,6 +4,7 @@ using OneRender.Painting;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 
 namespace OneRender.Interaction;
 
@@ -135,6 +136,9 @@ public sealed partial class InteractivePage
         return m;
     }
 
+    private bool _mediaBehind;
+    private Stack<Node>? _mediaShadows;
+
     private void EnsureMediaSynced()
     {
         if (!_mediaSynced)
@@ -145,26 +149,90 @@ public sealed partial class InteractivePage
     }
 
     // Finds the video and audio elements of the document and brings each one's resource up to date: a new element selects its source, one whose
-    // src or source children changed loads again. Costs one pass over the nodes.
+    // src or source children changed loads again. Costs one pass over the nodes, so it runs once for a page and after that only where the
+    // changes of a flush are not known.
     private void SyncMedia()
     {
         Document doc = _page.Document;
-        for (int i = 0; i < doc.NodeCount; i++)
+        FindMedia(doc.DocumentElement);
+        SyncTrackedMedia();
+    }
+
+    // The same after a flush, at the cost of what arrived and of the media elements there are: a new one can only be inside an inserted subtree.
+    private void SyncMedia(DocumentChanges changes, WorkingSnapshot to)
+    {
+        foreach (InsertedNode inserted in changes.Inserted)
         {
-            Node n = doc.GetNode(i);
-            if (!IsMediaTag(n))
+            FindMedia(to.ToNode(inserted.Node));
+        }
+
+        SyncTrackedMedia();
+    }
+
+    // Starts to follow the video and audio elements at and under a node, shadow trees included, without recursion. The content of a template
+    // is not under it: it is inert (HTML §4.12.3).
+    private void FindMedia(Node top)
+    {
+        if (top.IsNull)
+        {
+            return;
+        }
+
+        Node n = top;
+        while (true)
+        {
+            if (IsMediaTag(n) && !_page.Form.TryGetMedia(n, out _))
             {
-                continue;
+                TrackMedia(n);
             }
 
-            if (!_page.Form.TryGetMedia(i, out HtmlMediaElement? m))
+            if (n.IsElement && n.ShadowRoot is { IsNull: false } shadow)
             {
-                m = TrackMedia(n);
+                (_mediaShadows ??= new()).Push(shadow);
             }
 
-            m.Sync(MediaSignature(m));
-            MediaStateTouched(m);
-            CloseStaleMediaMenu(m);
+            Node next = n.FirstChild;
+            while (next.IsNull && !n.Equals(top))
+            {
+                next = n.NextSibling;
+                if (next.IsNull)
+                {
+                    n = n.Parent;
+                }
+            }
+
+            if (next.IsNull)
+            {
+                if (_mediaShadows is not { Count: > 0 })
+                {
+                    return;
+                }
+
+                next = top = _mediaShadows.Pop();
+            }
+
+            n = next;
+        }
+    }
+
+    // In the order of their nodes, which is the order their events are queued in.
+    private void SyncTrackedMedia()
+    {
+        if (_page.Form.MediaCount > 0)
+        {
+            var tracked = new List<HtmlMediaElement>(_page.Form.MediaElements);
+            tracked.Sort(static (a, b) => a.Index.CompareTo(b.Index));
+            foreach (HtmlMediaElement m in tracked)
+            {
+                if (MediaNode(m).IsNull)
+                {
+                    continue;
+                }
+
+                m.Sync(MediaSignature(m));
+                MediaStateTouched(m);
+                CloseStaleMediaMenu(m);
+            }
         }
 
         FlushMediaRelayout();
@@ -474,8 +542,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        // A press anywhere else dismisses a menu that is open on another element, and is not a click on what is under it.
-        bool dismissed = false;
+        // A press anywhere else closes a menu that is open on another element, and still reaches what is under it.
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
             foreach (HtmlMediaElement other in _page.Form.MediaElements)
@@ -483,7 +550,6 @@ public sealed partial class InteractivePage
                 if (other.Menu != MediaMenuKind.None && !ReferenceEquals(other, under))
                 {
                     CloseMediaMenu(other);
-                    dismissed = true;
                 }
             }
         }
@@ -551,7 +617,7 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         if (input.Action == PointerAction.Down && input.Button == 0)
         {
-            under.PressWasPart = part >= 0 || dismissed;
+            under.PressWasPart = part >= 0;
             // The whole of an audio element, and a video's bar with the gaps between its parts, is the controls' own.
             if (part >= 0 || (barVisible && layout.Covers(lx, ly)))
             {

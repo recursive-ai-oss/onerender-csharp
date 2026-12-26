@@ -58,6 +58,7 @@ public sealed partial class BlockLayoutEngine
         LastStops = LastRuns = 0;
         _why = Why.None;
         _askOff = true;
+        _lastAsk = -1;
         _aloneRun = false;
         bool done = TryLayoutContainedCore(boxes, in input, output, cancellationToken);
         if (done && LastStops == 0)

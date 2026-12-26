@@ -2,6 +2,7 @@ using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
+using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 using static OneRender.Tests.StructuralEditEqualityTests;
@@ -17,11 +18,11 @@ public class ReplacedTextTests
 {
     private const string Page = "<!DOCTYPE html><html><head><style>body{margin:0;font:12px Liberation Sans}p,div{margin:0}.d{display:inline-block;width:30px}"
         + ".e{width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.f{display:flex}.s{position:sticky;top:0;background:#ddd}"
-        + "button{width:80px}</style></head><body><div class=s id=h>head</div><p><span class=d id=a>00</span><span class=d id=b>00</span> <span id=c>words</span></p>"
+        + "button{width:80px}.price::first-letter{color:red;font-size:20px}.lead::first-line{color:green}</style></head><body><div class=s id=h>head</div><p><span class=d id=a>00</span><span class=d id=b>00</span> <span id=c>words</span></p>"
         + "<div class=e id=e>a long line that is cut off</div><div class=f><span id=f>one</span><span id=g>two</span></div><button id=k>go</button>"
-        + "<div id=m>first<br>second</div><pre id=r>pre  text</pre><table><tr><td id=t>cell</table><p id=tail>tail</p><div contenteditable id=x>typed</div></body></html>";
+        + "<div id=m>first<br>second</div><pre id=r>pre  text</pre><table><tr><td id=t>cell</table><p id=tail>tail</p><div contenteditable id=x>typed</div><div class=price id=q>price</div><div class=lead><div><span id=l>lead words</span></div></div></body></html>";
 
-    private static readonly string[] Ids = ["a", "b", "c", "e", "f", "g", "h", "k", "m", "r", "t", "tail", "x"];
+    private static readonly string[] Ids = ["a", "b", "c", "e", "f", "g", "h", "k", "m", "r", "t", "tail", "x", "q", "l"];
 
     private static readonly string[] Words = ["00", "01", "19", "words", "  ", "", "a longer run of words that wraps onto more than one line of the page, surely", "two\nlines"];
 
@@ -102,6 +103,47 @@ public class ReplacedTextTests
         Assert.False(retained.Damage.IsEmpty);
         PatchAroundWholeBoxesTests.Equal(p, before.Current, retained, in options, id);
         AssertSameAsFresh(p, md, id);
+    }
+
+    // Text that is, or can be part of, a first letter or line is split from its node, and is removed and placed as before.
+    [Theory]
+    [InlineData("q", "price")]
+    [InlineData("q", "cost")]
+    [InlineData("l", "lead words")]
+    [InlineData("l", "other words")]
+    public void TextOfAFirstLetterOrLineIsAsAFreshPage(string id, string text)
+    {
+        (InteractivePage p, MutableDocument md, Painter painter, RetainedDisplayList retained) = Load();
+        PaintOptions options = Painting(p);
+        var before = new RetainedDisplayList();
+        PatchAroundWholeBoxesTests.Full(p, before, in options);
+        retained.ClearDamage();
+        Put(md, Find(md, id), text);
+        p.Repaint(painter, retained, in options);
+        PatchAroundWholeBoxesTests.Equal(p, before.Current, retained, in options, id);
+        AssertSameAsFresh(p, md, id);
+        Assert.Equal(0, p.MutationRebuildCount);
+    }
+
+    [Fact]
+    public void AShadowTreeElsewhereDoesNotStopIt()
+    {
+        var md = MutableDocument.Parse("<!DOCTYPE html><body><div id=host></div><p id=a>00</p>");
+        MutableNode host = Find(md, "host");
+        host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).AppendChild(md.CreateElement("slot"));
+        Put(md, host, "slotted");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        p.Repaint(painter, retained, Painting(p));
+        int version = p.Page.Fragments.Version;
+        Put(md, Find(md, "a"), "00");
+        p.Repaint(painter, retained, Painting(p));
+        Assert.Equal(version, p.Page.Fragments.Version);
+
+        // Text that a slot shows is placed as before.
+        Put(md, host, "other");
+        AssertSameAsFresh(p, md, "slotted");
     }
 
     [Theory]

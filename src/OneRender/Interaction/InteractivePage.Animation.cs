@@ -408,12 +408,14 @@ public sealed partial class InteractivePage
         // An animated image that moved on is written into the list first; what else changed is patched as usual.
         bool framesStand = !_imagePaint || (same && painter.TrySwapImageFrames(list, framed.Images));
         bool swapped = _imagePaint && framesStand;
+        // A picture that arrived or moved on may be one a frame shows, which the caret's shortcut would not look at.
+        bool frameImages = (_imagesArrived || _imagePaint) && painter.ShowsFrames;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
         if (same && updater is not null && !MediaNeedsFullPaint && framesStand && !imagesMoved)
         {
             // A caret blink alone: one item changes color. The rest of the list stands as painted.
-            if (_patchCount == 0 && painter.TryPatchCaret(fragments, list, in framed))
+            if (_patchCount == 0 && !frameImages && painter.TryPatchCaret(fragments, list, in framed))
             {
                 // Only a caret and highlight rectangle were rewritten, and perhaps frames: the host hears of frames, as which of them it draws decides what plays.
                 MediaAfterPaint(list);

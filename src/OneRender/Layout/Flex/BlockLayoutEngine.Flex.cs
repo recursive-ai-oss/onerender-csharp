@@ -171,6 +171,9 @@ public sealed partial class BlockLayoutEngine
         // Further inputs of a measurement made for a grid item (0 and NaN for a flex item's, which never has them).
         public double X, Y;
         public double ResH, ResBase;
+
+        // The question this is the answer to (AskRec.Id), 0 when it was measured without one being noted.
+        public long Ask;
     }
 
     private FlexFrame[] _fx = new FlexFrame[8];
@@ -185,6 +188,10 @@ public sealed partial class BlockLayoutEngine
 
     /// <summary>The number of item measurements the last layout ran (memoized repeats are not counted); lets tests show the cost of nesting.</summary>
     internal long FlexMeasurements => _flexWork;
+
+    /// <summary>How many measurements kept from earlier layouts were made again because their question was not on record (QuestionNoted), in all layouts; a diagnostic for tests.</summary>
+    internal int MeasuredAgain { get; private set; }
+
     private long _flexBudget;
     private bool _budgetReported;
     private FlexMemo[] _memo = new FlexMemo[256];
@@ -954,15 +961,16 @@ public sealed partial class BlockLayoutEngine
 
             if (m.Box == box && Bits(m.W) == Bits(w) && Bits(m.H) == Bits(h) && Bits(m.CW) == Bits(cw) && Bits(m.CH) == Bits(ch) && Bits(m.X) == Bits(x) && Bits(m.Y) == Bits(y) && FlexMemoLive(in m))
             {
-                if (m.Gen != _memoGen && !QuestionNoted(in m))
+                if (m.Gen == _memoGen || QuestionNoted(in m))
                 {
-                    // Measured again, so that the question is noted with its answer.
-                    return false;
+                    resH = m.ResH;
+                    resBase = m.ResBase;
+                    return true;
                 }
 
-                resH = m.ResH;
-                resBase = m.ResBase;
-                return true;
+                // Measured again, so that the question is noted with its answer. This entry is dead from here on: it would be found before the one that takes its place.
+                m.Gen = -1;
+                MeasuredAgain++;
             }
 
             i = (i + 1) & mask;
@@ -977,10 +985,12 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        long ask = 0;
         if (_lastAsk >= 0 && _lastAskBox == box && _asks[_lastAsk].Height == resH)
         {
             ref AskRec q = ref _asks[_lastAsk];
-            (q.Noted, q.Kept) = (true, Bits(q.Baseline) == Bits(resBase));
+            ask = q.Id;
+            q.Kept = Bits(q.Baseline) == Bits(resBase);
             (q.KeepW, q.KeepH, q.KeepCW, q.KeepCH, q.KeepX, q.KeepY) = (w, h, cw, ch, x, y);
         }
 
@@ -1003,7 +1013,7 @@ public sealed partial class BlockLayoutEngine
             _memoUsed++;
         }
 
-        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, X = x, Y = y, ResH = resH, ResBase = resBase };
+        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, X = x, Y = y, ResH = resH, ResBase = resBase, Ask = ask };
     }
 
     // Rebuilds the table from its live entries, larger when they fill more than a quarter of it.

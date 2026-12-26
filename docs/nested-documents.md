@@ -31,6 +31,7 @@ A host that loads and runs frame documents itself sets `HtmlPageOptions.FrameHos
 - The host calls `InteractivePage.InvalidateFrame(element)` on the embedder after the frame's content changed or another page took its place. The next `Repaint` paints the whole list; nothing is laid out.
 - The frame is painted into the embedder's display list, so both pages must use image handles and fonts that one renderer resolves.
 - Layout does not ask the host, so `responsive-embedded-sizing` does not apply to these frames.
+- A page that stops being shown, such as that of a removed frame a script still holds, keeps the pages painted inside it. `InteractivePage.ReleaseNestedPages` lets go of them (and `Dispose` does): documents the engine made end, host pages are only forgotten, and the next paint asks again.
 - Host pages nest 10 deep, with no limit on their number. Documents the engine makes itself keep the limits below and do not ask the host.
 
 ## Fonts

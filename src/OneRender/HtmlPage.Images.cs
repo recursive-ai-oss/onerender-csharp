@@ -227,6 +227,26 @@ public sealed partial class HtmlPage
         return ratio > 0 ? ratio : width > 0 && height > 0 && double.IsFinite(width) && double.IsFinite(height) ? width / height : 0;
     }
 
+    // Gives an img whose address changed its new picture where its box stands, to be painted again and no more: the file has the size of the
+    // old one, or the box's size does not come from the file (CSS 2 section 10.3.2: given widths and heights come first). False when the box
+    // has to be made again, as for a missing image, whose box another rule of the style sheet shapes (HTML section 15.4.2).
+    private bool TrySwapPicture(StyledTree st, Node element, int node)
+    {
+        if (st.ReplacedOf(node) != ReplacedKind.Image || st.Resolver is not { } resolver || Motion?.MovesUnder(st, node) == true)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref st.Styles[st.StyleOf(node)];
+        if (v.Display.IsNone || v.ContentImage.Kind != ImageSourceKind.None || v.BrokenImage != 0 || v.Ext.ShapeImage is not null)
+        {
+            return false;
+        }
+
+        double ratio = UsedNaturalRatio(st, node);
+        return !_front!.ImageChanged(element, node, resolver) || (_front.TryTakeImage(element, node, resolver) && SizeIgnoresFile(st, node, ratio));
+    }
+
     // Whether the box of a replaced element comes out the same, and counts the same towards the boxes around it, whatever the file's size
     // and ratio. False when unsure: layout then finds out.
     private bool SizeIgnoresFile(StyledTree st, int node, double ratioBefore)
