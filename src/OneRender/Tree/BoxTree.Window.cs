@@ -839,6 +839,8 @@ public sealed partial class BoxTree
             }
         }
 
+        // New rows can be the first under the container to use a block size, which no hazard says.
+        UpdateBlockSizeUse(c);
         for (int i = createdStart; i < _createdCount; i++)
         {
             int b = _created[i];

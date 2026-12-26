@@ -67,4 +67,38 @@ public class GridRowLengthReachEditTests
             AssertSameAsFresh(page, md, "side after wrap " + height);
         }
     }
+
+    // Nothing in the item uses a block size at first, so nothing in it is dropped with the row's length; a box that starts to, by its style or by
+    // being put in, is measured at the row's length from then on.
+    [Fact]
+    public void AUseOfTheBlockSizeThatAnEditBringsIsFound()
+    {
+        var md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>body{margin:0;font:14px/18px Liberation Sans}.r{aspect-ratio:1;height:10px}"
+            + ".grid{display:grid;grid-template-columns:max-content 100px;width:600px}</style></head><body><div class=grid><div id=item><div id=box><div id=r class=r></div></div>"
+            + "<div id=host></div></div><div id=side style='height:60px'></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(md, Options());
+        AssertSameAsFresh(page, md, "load");
+        Find(md, "box").SetAttribute("style", "height:100%");
+        Find(md, "r").SetAttribute("style", "height:100%");
+        AssertSameAsFresh(page, md, "by style");
+        foreach (int height in new[] { 90, 40 })
+        {
+            Find(md, "side").SetAttribute("style", "height:" + height + "px");
+            AssertSameAsFresh(page, md, "row " + height);
+        }
+
+        Find(md, "box").RemoveAttribute("style");
+        Find(md, "r").RemoveAttribute("style");
+        AssertSameAsFresh(page, md, "gone");
+        MutableNode added = md.CreateElement("div");
+        added.SetAttribute("style", "height:100%;aspect-ratio:1");
+        Find(md, "host").SetAttribute("style", "height:100%");
+        Find(md, "host").AppendChild(added);
+        AssertSameAsFresh(page, md, "by insertion");
+        foreach (int height in new[] { 30, 80 })
+        {
+            Find(md, "side").SetAttribute("style", "height:" + height + "px");
+            AssertSameAsFresh(page, md, "row after insertion " + height);
+        }
+    }
 }

@@ -620,12 +620,13 @@ public sealed partial class BlockLayoutEngine
         int depth = 0;
         while (true)
         {
-            if (PassesBlockSizeOn(n, root))
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (within && PassesBlockSizeOn(n, root))
             {
                 return true;
             }
 
-            if (!n.FirstChild.IsNull)
+            if (within && !n.FirstChild.IsNull)
             {
                 n = n.FirstChild;
                 depth++;
@@ -653,14 +654,12 @@ public sealed partial class BlockLayoutEngine
     {
         ref readonly ComputedValues v = ref n.Values;
         bool itself = n.Index == item.Index;
-        if (v.IsMulticol || v.Frame != FlowFrame.HorizontalTb || v.OwnFrame != FlowFrame.HorizontalTb
-            || (n.Context == FormattingContext.Flex && v.FlexWrap != FlexWrapKind.NoWrap && v.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse))
+        if (BoxTree.TurnsOnBlockSize(in v, n.Context))
         {
             return true;
         }
 
-        return (BlockLengthNeedsBasis(v.Height) || BlockLengthNeedsBasis(v.MinHeight) || BlockLengthNeedsBasis(v.MaxHeight) || v.AspectRatio > 0
-                || (n.Kind == BoxKind.Replaced && (itself || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid)))
+        return (BoxTree.SizesByBlockSize(in v) || (n.Kind == BoxKind.Replaced && (itself || n.Parent.Context is FormattingContext.Flex or FormattingContext.Grid)))
             && (itself || BlockSizeCanComeFrom(item, n));
     }
 
@@ -836,7 +835,8 @@ public sealed partial class BlockLayoutEngine
         Box n = item;
         while (!n.IsNull)
         {
-            if (depth > 0 && PassesBlockSizeOn(n, item))
+            bool within = depth == 0 || _boxes.UsesBlockSizeWithin(n.Index);
+            if (depth > 0 && within && PassesBlockSizeOn(n, item))
             {
                 for (Box d = n; d.Index != item.Index && _reached[d.Index] != _reachedWalk; d = d.Parent)
                 {
@@ -847,7 +847,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (!n.FirstChild.IsNull)
+            if (within && !n.FirstChild.IsNull)
             {
                 n = n.FirstChild;
                 depth++;
