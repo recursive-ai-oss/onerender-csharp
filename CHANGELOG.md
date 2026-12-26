@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
-- The packaged fonts are held in memory once for both page text and SVG text, not once for each: with SVG text in use a process holds about 16 MB less with the default fonts, and about 63 MB less with the CJK and emoji packages.
+- The packaged fonts are held in memory once for both page text and SVG text, not once for each: a process that has drawn SVG text, inline and in an SVG image, holds about 15 MB less with the default fonts, and about 110 MB less with the CJK and emoji packages.
 - A strip of a text page drawn again allocates about a third of what it did.
 - Loading a page allocates fewer large arrays, so it sets off fewer full collections: computed styles, layout records, inline boxes, display list items and the shaped-run cache are kept in blocks sized to what the page uses, and the painter's working arrays are no longer three times as long on a page with frames or collapsed table borders.
 - A small page or frame allocates about half as much as it did: the working stacks of layout and hit testing start small and grow with the page.
