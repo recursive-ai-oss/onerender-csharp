@@ -85,7 +85,9 @@ public class HitTestBoundsTests
     [InlineData(3)]
     public void RandomPagesAnswerAsTheWalkWithoutBounds(int group)
     {
-        for (int seed = group * 30; seed < (group + 1) * 30; seed++)
+        // A few pages a group in every run; all 30 when ONERENDER_EDIT_SEEDS is set.
+        int pages = string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ONERENDER_EDIT_SEEDS")) ? 5 : 30;
+        for (int seed = group * 30; seed < (group * 30) + pages; seed++)
         {
             var rng = new Random(seed);
             int id = 0;
