@@ -71,8 +71,13 @@ public sealed partial class InteractivePage
             e.Unseen = level != MotionLevel.Layout && ((IEffectSight)this).CannotShow(e);
             e.LookedAt = -1;
             all &= was && e.Unseen;
-            if (was && e.Unseen)
+            if (!was || !e.Unseen)
             {
+                e.ShownAtPaint = _paintCount;
+            }
+            else if (e.ShownAtPaint != _paintCount)
+            {
+                // Not if it showed a change since the last paint: the list still has it where it was seen.
                 NoteQuiet(e);
             }
         }

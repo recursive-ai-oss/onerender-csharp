@@ -17,6 +17,11 @@ public sealed partial class InteractivePage
     private int _patchRound;
     private bool _unpainted;
 
+    // _patchBoxes names what the painted list may still be behind by, however many frames, flushes or inputs lie between two paints.
+    // Only a paint or a patch of the list takes it; the next change after that starts the list again.
+    private bool _patchTaken;
+    private int _paintCount = 1;
+
     // Boxes the last tick changed where it cannot show, and the visual version they were found so at.
     private int[] _quietBoxes = new int[16];
     private int _quietCount;
@@ -108,12 +113,7 @@ public sealed partial class InteractivePage
         _lastTime = Math.Max(_lastTime, _motionNow);
         InputOutcome imageFrames = AdvanceImages(_motionNow);
         AnimationController? motion = _page.Motion;
-        // Boxes changed where nobody could see are still owed to the list, so they stay until a repaint or a patch takes them.
-        if (!_carryPatch && !_unpainted)
-        {
-            _patchCount = 0;
-        }
-
+        ForgetTakenPatches();
         _carryPatch = false;
         _lastMotion = MotionLevel.None;
         // The frame: scroll events that a notched wheel left waiting run now, unless the host runs the update itself.
@@ -219,8 +219,25 @@ public sealed partial class InteractivePage
         CollectPatchBoxes(motion.ChangedNodes);
     }
 
+    private void ForgetTakenPatches()
+    {
+        if (_patchTaken)
+        {
+            _patchCount = 0;
+            _patchTaken = false;
+        }
+    }
+
+    // A paint or a patch brought the list up to date.
+    private void TakePatches()
+    {
+        _patchTaken = true;
+        _paintCount++;
+    }
+
     private void CollectPatchBoxes(ReadOnlySpan<int> nodes)
     {
+        ForgetTakenPatches();
         if (_patchBoxes.Length < _patchCount + nodes.Length)
         {
             Array.Resize(ref _patchBoxes, Math.Max(_patchCount + nodes.Length, _patchBoxes.Length * 2));
@@ -267,6 +284,11 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(list);
         int patched = _patchCount == 0 ? 0 : painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount), QuietBoxes());
         _unpainted &= patched < 0;
+        if (patched >= 0)
+        {
+            TakePatches();
+        }
+
         return patched;
     }
 
@@ -439,6 +461,7 @@ public sealed partial class InteractivePage
                 _page.Boxes.ClearTouched();
                 _unpainted = false;
                 _imagePaint = false;
+                TakePatches();
                 MediaAfterPaint(list);
                 if (list.Current.ImagesRewritten || _patchCount != 0)
                 {
@@ -462,6 +485,7 @@ public sealed partial class InteractivePage
 
         _page.Boxes.ClearTouched();
         _unpainted = false;
+        TakePatches();
         _repaintPainter = painter;
         _repaintList = list;
         MediaAfterPaint(list);
