@@ -221,6 +221,9 @@ internal sealed class ElementEffects
     public long LookedAt = -1;
 
     public bool Unseen;
+
+    /// <summary>The count of paints at the last tick whose change could show.</summary>
+    public int ShownAtPaint;
     public ComputedValues Base;
 
     /// <summary>The element's style without any animation, its ancestors' included; <see cref="Base"/> is this with what it inherits from them.</summary>
