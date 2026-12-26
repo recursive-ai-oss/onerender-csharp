@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
+
 ### Changed
 
 - A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.

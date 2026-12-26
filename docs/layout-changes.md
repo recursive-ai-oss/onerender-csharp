@@ -31,6 +31,15 @@ counts for their element. A box in front going away is not told.
 Both lists may name more than changed, never less, in document order (nodes that lost their box come last in `moved`). Documents in frames
 are pages of their own. An inline `svg` is one element.
 
+## With the boxes
+
+`Read` also takes two lists of `InteractivePage.LayoutChange`. They name the same nodes in the same order, each with its border box at the
+previous read and now (`Before`, `After`, in the same coordinates), whether it had a box at either time, whether it is visible now and whether only an
+`opacity: 0` hides it (`HiddenByOpacity`).
+`MayShowElsewhere` marks boxes whose place on the screen those rectangles do not tell (fixed, sticky, or inside a transformed or scrolling
+box): ask `GetBoundingClientRect` for these. A host that reports layout shifts then needs no query for the other boxes. Both forms of `Read`
+share one starting point.
+
 ## Cost
 
 A page that was never asked keeps nothing and does nothing. A read after no change costs next to nothing. A read after a change is one pass
