@@ -343,7 +343,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        bool link = FocusRules.IsHtml(focused, "a") && FocusRules.HasAttribute(focused, "href");
+        bool link = (FocusRules.IsHtml(focused, "a") && FocusRules.HasAttribute(focused, "href")) || FocusRules.IsSvgLink(focused);
         bool button = FocusRules.IsHtml(focused, "button") || FocusRules.IsHtml(focused, "summary") || IsButtonInput(focused) || IsFileInput(focused) || IsColorInput(focused);
         if (key == "Enter" && down)
         {
@@ -406,7 +406,7 @@ public sealed partial class InteractivePage
 
         // Start from the focused element, else from the last place the user pressed, else from the viewport.
         Node from = !_focused.IsNull ? _focused : _navigationStart;
-        int start = from.IsNull ? -1 : FragmentIndexOf(from);
+        int start = from.IsNull ? -1 : ScrollFragmentOf(from);
         return ScrollChain(start, dx, dy, page, SnapKind.Directional) ? InputOutcome.Scrolled | RefreshHover() : InputOutcome.None;
     }
 }

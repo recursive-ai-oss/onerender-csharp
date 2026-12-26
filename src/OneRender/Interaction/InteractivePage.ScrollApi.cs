@@ -256,7 +256,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        int f = FragmentIndexOf(element);
+        int f = ScrollFragmentOf(element);
         if (f < 0)
         {
             return false;
@@ -264,10 +264,10 @@ public sealed partial class InteractivePage
 
         ScrollLogicalPosition block = options.Block ?? ScrollLogicalPosition.Start;
         ScrollLogicalPosition inline = options.Inline ?? ScrollLogicalPosition.Nearest;
-        Rect target = _queries.ViewportRectOf(element);
+        Rect target = ScrollRectOf(element);
         double mL, mT, mR, mB;
         {
-            ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+            ref readonly ComputedValues ev = ref ScrollMarginsOf(element, f);
             mL = ev.ScrollMarginLeft;
             mT = ev.ScrollMarginTop;
             mR = ev.ScrollMarginRight;
