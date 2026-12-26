@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Fixed
-
-- The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
-
 ### Changed
 
 - A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
@@ -112,6 +108,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
 - Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
 - A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.
 - A transition declared under `@container` now runs when the change that makes the rule apply also changes the value (it was not shown), and an element inserted under a container starts none from the styles of the old container size.
