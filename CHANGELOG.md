@@ -93,6 +93,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Content added after a block whose margin reached through the end of the box around it keeps that margin inside, as a fresh page does: the page could stay taller or shorter by that margin.
 - A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
 - `flow-tolerance` takes effect; only its other name, `fit-tolerance`, did before.
 - A positioned, transformed or translucent box in a scroll container no longer paints over the container's scroll bars.
