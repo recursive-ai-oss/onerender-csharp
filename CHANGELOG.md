@@ -113,6 +113,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A cancelled press (`pointerdown` or `mousedown`) no longer moves the focus between a page and the documents in its frames. The window of a frame now gets `focus` and `blur` as the focus enters and leaves it, and a frame passed through on the way to a nested one gets neither.
 - A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.
 - Grid and flex sizes that differed from Chrome: a box with a preferred aspect ratio stretched to a definite height takes its width from it; a scroll container in a grid or flex layout is no wider than its area or its own width when that is narrower than its scrollbar (two `flex: 1` items, one of which scrolls, are now equally wide); an item spanning flexible grid tracks, one of them with a `min-content` or length minimum, sizes them as Chrome does; and `calc-size(auto, ...)` as a minimum width no longer adds to the automatic minimum of a grid item or of an item in a flex column.
 - The elements of an inline `svg` turn and scale about the point `transform-box` and `transform-origin` give (`fill-box`, `stroke-box`, keywords, percentages, nested viewports), and `translate`, `rotate` and `scale` apply to them. Before, only the view box was used as the reference box, and often the origin stayed at its corner.
@@ -222,6 +223,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.BeforeSelectionStart` is asked, with the node and offset, before input starts a selection (`selectstart`); returning false cancels it.
+- `InteractivePage.DropFrameFocus` takes the keyboard focus from the document in a frame, for a host whose script moved the focus to another document.
 - Elements of an inline SVG take focus: with a `tabindex`, and an SVG `a` with `href` or `xlink:href` without one. A press and Tab reach them, Enter on the link clicks it, `:focus`, `:focus-visible` and the focus events follow, and focusing one scrolls it into view.
 
 - `PageFontFace.BaseUrl`: the address of the style sheet that holds an `@font-face` rule. With `GetFontFaces`, a host can tell which files a page's fonts name without computing the page's styles a second time.

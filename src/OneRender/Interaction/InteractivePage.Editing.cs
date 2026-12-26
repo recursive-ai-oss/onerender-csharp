@@ -890,6 +890,16 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        if (BeforeSelectionStart is not null && !s.Composing && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+            && (input.Modifiers & KeyModifiers.Alt) == 0 && input.ShortcutKey is "a" or "A")
+        {
+            // Ctrl+A is the one way input in a text field asks before selecting; a press or a drag there does not.
+            if (!MaySelectionStart(_editElement, 0) || (s = Active()) is null)
+            {
+                return true;
+            }
+        }
+
         _editToken = ct;
         _editOutcome = InputOutcome.None;
         ReadControlAttributes(_editElement, s);

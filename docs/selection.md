@@ -21,6 +21,23 @@ By default the page does not select text under the pointer: the host does, throu
 
 OneApp's page screen selects host-side, so the switch stays off there.
 
+## Before a selection starts
+
+`InteractivePage.BeforeSelectionStart` (Selection API, `selectstart`) is asked with a node and offset just before input starts a selection; returning false cancels the start. It is null by default, and then nothing changes. A host that runs script fires `selectstart` at the node here; the node may be in a shadow tree (the event does not cross the boundary), and the handler may change the document. Set it on frames' pages too.
+
+Asked, as Chrome 156 fires the event:
+
+- a press of the primary button, after `mousedown` and after the focus moved: single, double and triple press and Shift+press; a tap. In editing hosts, and with `PointerSelectsText` in other text;
+- a press on empty page area (the node is the element pressed when there is no text to name);
+- Shift with a movement key, when it would start a selection from a caret in an editing host;
+- Ctrl+A in an editing host (the host, offset 0) and in a text field (the field, offset 0).
+
+Not asked: a press or drag in a text field; a press on a form control or on text `user-select: none` excludes; a press inside the selection that may become a drag (`InteractionOptions.DragAndDrop`); extending a selection by drag or key; `SelectAll()` and the other methods.
+
+A cancelled press leaves the selection as it was, and nothing is selected until the next press. Focus moves as usual: a pressed editing host is focused, and gets a caret at its start only when there was no selection anywhere.
+
+Where this differs from Chrome: Chrome asks again at each pointer move of a cancelled drag (and in an editing host moves the caret with the pointer); here a press is asked about once. The engine does not select the whole page on Ctrl+A outside editing hosts and text fields; a host that does so asks its page's script itself.
+
 ## What is drawn
 
 For each text fragment the selection covers:
