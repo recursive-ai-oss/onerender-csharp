@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
 - A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.
 - Inserting, moving or removing an element that makes no box (a script, a style sheet, anything with `display: none`) no longer lays the page out.
 - Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page.
