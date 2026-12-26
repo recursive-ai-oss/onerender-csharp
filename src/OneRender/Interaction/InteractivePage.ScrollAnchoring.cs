@@ -108,7 +108,7 @@ public sealed partial class InteractivePage
             AddSnapRecord(true, -1, _page.Boxes.Root.Node, vx, vy);
         }
 
-        for (int f = 0; f < tree.Count; f++)
+        for (int f = 0, n = MayHaveSnapContainers ? tree.Count : 0; f < n; f++)
         {
             if (tree.IsDead(f))
             {
@@ -563,7 +563,7 @@ public sealed partial class InteractivePage
             ResnapNearest(true, -1);
         }
 
-        for (int f = 0; f < tree.Count; f++)
+        for (int f = 0, n = MayHaveSnapContainers ? tree.Count : 0; f < n; f++)
         {
             // The style is asked first: the hit tester would read the chain of every fragment.
             Fragment candidate = tree.Make(f);
@@ -573,6 +573,9 @@ public sealed partial class InteractivePage
             }
         }
     }
+
+    // Looking for snap containers passes over every fragment: a page whose styles never named one is spared that.
+    private bool MayHaveSnapContainers => _page.Styled.Styles.HasScrollSnap;
 
     private bool HasSnapRecord(int count, bool viewport, StyledNode scroller)
     {

@@ -259,6 +259,43 @@ public class MediaElementTests
         Assert.True(host.Players[0].Disposed);
     }
 
+    [Fact]
+    public void VideosArrivingDeepInAnInsertedSubtreeOrAShadowTreeAreFollowed()
+    {
+        MutableDocument md = MutableDocument.Parse("<body style='margin:0'><div id=d></div></body>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200, Images = new ImageStore(_ => null) });
+        var host = new Host();
+        p.MediaHost = host;
+        MutableNode d = md.Root.QuerySelector("#d")!;
+
+        // Deep in what arrives, in a shadow tree that arrives with its host, and in a template, which is inert.
+        d.SetInnerHtml("<section><div><video src=a.webm></video></div><p></p></section><template><video src=t.webm></video></template>");
+        MutableNode shadowHost = md.CreateElement("div");
+        shadowHost.AttachShadow(new ShadowRootInit(ShadowRootMode.Open)).SetInnerHtml("<span><audio src=b.webm></audio></span>");
+        _ = d.AppendChild(shadowHost);
+        _ = p.Flush();
+        Assert.Equal(["a.webm", "b.webm"], host.Players.Select(x => x.Url.Split('/')[^1]).Order());
+
+        // Into a shadow tree that was there before, and then a new address on one that is followed.
+        MutableNode video = md.CreateElement("video");
+        video.SetAttribute("src", "c.webm");
+        _ = shadowHost.ShadowRoot.AppendChild(video);
+        _ = p.Flush();
+        Assert.Equal(3, host.Players.Count);
+        video.SetAttribute("src", "e.webm");
+        _ = p.Flush();
+        Assert.Equal(4, host.Players.Count);
+
+        // Moving keeps the player; taking the host out ends those inside it.
+        _ = md.Root.QuerySelector("body")!.AppendChild(video);
+        _ = p.Flush();
+        Assert.Equal(4, host.Players.Count);
+        Assert.False(host.Players[^1].Disposed);
+        shadowHost.Remove();
+        _ = p.Flush();
+        Assert.True(host.Players.Single(x => x.Url.EndsWith("b.webm", StringComparison.Ordinal)).Disposed);
+    }
+
     // Nested documents in a live page built from a MutableDocument, the way an app host builds it.
     [Theory]
     [InlineData("<iframe id=f srcdoc=\"&lt;body style='margin:0;background:#f00'&gt;x\" width=100 height=60 style='border:0'></iframe>")]
