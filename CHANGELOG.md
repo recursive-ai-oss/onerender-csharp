@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Computing an element's style takes less work (about a third fewer instructions on a large search results page).
+
 - A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
 - A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
 - A hit test (`ElementsFromPoint`) after a change that laid nothing out, such as equal text put back by `textContent`, no longer reads the whole page again.

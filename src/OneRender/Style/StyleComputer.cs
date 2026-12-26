@@ -40,6 +40,14 @@ internal abstract class DeclarationSource
     /// A source that cannot tell answers <see cref="SpecifiedKind.None"/>, and the computed value alone decides.
     /// </summary>
     public virtual SpecifiedValue GetSpecified(PropertyId id) => default;
+
+    /// <summary>
+    /// Sets, in <paramref name="candidates"/> (one bit per <see cref="PropertyId"/> number, all clear on entry), every property whose answer
+    /// from <see cref="Get"/> can change the computed values of an unzoomed element: anything but <see cref="ValueOrigin.Unset"/>, or
+    /// <see cref="ValueOrigin.Initial"/> for a property that does not inherit (the result starts there). Returns false when the source cannot
+    /// tell, and then every property is asked for.
+    /// </summary>
+    public virtual bool TryMarkCandidates(Span<ulong> candidates) => false;
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
@@ -255,16 +263,7 @@ internal sealed partial class StyleComputer
         Step(PropertyId.LineHeight, hasParent);
         double ownLineHeight = UsedLineHeight(in _r) / _zoom;
         _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
-        for (int i = 0; i < Properties.Count; i++)
-        {
-            var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth)
-            {
-                continue;
-            }
-
-            Step(id, hasParent);
-        }
+        ApplyTheRest(hasParent);
 
         Finalize(isRoot);
         if (env.ForcedColors)
@@ -273,6 +272,39 @@ internal sealed partial class StyleComputer
         }
 
         return _r;
+    }
+
+    // Every property the steps above have not applied, in the order of their numbers. Of the several hundred an element declares or inherits a
+    // dozen or two, so a source that knows which those are is asked for no others. A zoomed element scales its initial values too, and a test
+    // that has every initial value written asks for every property.
+    private void ApplyTheRest(bool hasParent)
+    {
+        Span<ulong> candidates = stackalloc ulong[(Properties.Count + 63) / 64];
+        if (_zoom != 1 || !ReferenceEquals(Unwritten, s_unwritten) || !_source.TryMarkCandidates(candidates))
+        {
+            for (int i = 0; i < Properties.Count; i++)
+            {
+                StepUnlessAppliedFirst((PropertyId)i, hasParent);
+            }
+
+            return;
+        }
+
+        for (int word = 0; word < candidates.Length; word++)
+        {
+            for (ulong bits = candidates[word]; bits != 0; bits &= bits - 1)
+            {
+                StepUnlessAppliedFirst((PropertyId)((word * 64) + System.Numerics.BitOperations.TrailingZeroCount(bits)), hasParent);
+            }
+        }
+    }
+
+    private void StepUnlessAppliedFirst(PropertyId id, bool hasParent)
+    {
+        if (id is not (PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth))
+        {
+            Step(id, hasParent);
+        }
     }
 
     /// <summary>
