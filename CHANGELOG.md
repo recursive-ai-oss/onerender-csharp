@@ -108,6 +108,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.
 - Grid and flex sizes that differed from Chrome: a box with a preferred aspect ratio stretched to a definite height takes its width from it; a scroll container in a grid or flex layout is no wider than its area or its own width when that is narrower than its scrollbar (two `flex: 1` items, one of which scrolls, are now equally wide); an item spanning flexible grid tracks, one of them with a `min-content` or length minimum, sizes them as Chrome does; and `calc-size(auto, ...)` as a minimum width no longer adds to the automatic minimum of a grid item or of an item in a flex column.
 - Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
 - A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.
