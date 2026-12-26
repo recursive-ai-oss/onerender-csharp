@@ -7,6 +7,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 
 - Loading a page allocates fewer large arrays, so it sets off fewer full collections: computed styles, layout records, inline boxes, display list items and the shaped-run cache are kept in blocks sized to what the page uses, and the painter's working arrays are no longer three times as long on a page with frames or collapsed table borders.
+- A small page or frame allocates about half as much as it did: the working stacks of layout and hit testing start small and grow with the page.
 - A transition or animation of `color` now fades the parts of an inline `svg` that paint with `currentColor` (the icon in a link), where they showed the end colour at once; `GetAnimatedValue` answers for the elements inside the drawing too.
 - Grid: a row of `0fr` around a scroll container, the usual closed accordion, is 0 high, as are columns of `0fr` in a grid as wide as its content. An item in tracks of `0fr` alone no longer makes the other flexible tracks larger, and flexible rows cut to a `max-height` leave the grid that high.
 - CSS animations and transitions now run on the elements inside an inline `svg` (spinners, animated icons): transforms, opacity, fill, stroke and dash properties and the geometry properties of shapes. A frame remakes that drawing alone.

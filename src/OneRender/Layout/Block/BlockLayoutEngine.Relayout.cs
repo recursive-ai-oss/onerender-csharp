@@ -107,7 +107,7 @@ public sealed partial class BlockLayoutEngine
 
     // The records are kept for the boxes that were ever opened as an independent box, a part of a page's boxes: per box only the place of its record.
     private int[] _askedAt = [];
-    private AskedRec[] _askedRecs = new AskedRec[64];
+    private AskedRec[] _askedRecs = new AskedRec[8];
     private int _askedCount;
 
     private bool HasAsked(int box) => box < _askedAt.Length && _askedAt[box] != 0;
@@ -132,13 +132,13 @@ public sealed partial class BlockLayoutEngine
         return ref _askedRecs[_askedAt[box] - 1];
     }
 
-    private AskRec[] _asks = new AskRec[256];
+    private AskRec[] _asks = new AskRec[16];
     private int _askTop;
     private long _askId;
     private int _askStamp = 1;
     private int _measureNesting;
     private bool _askOff;
-    private (int Box, AskedRec Was)[] _askUndo = new (int, AskedRec)[64];
+    private (int Box, AskedRec Was)[] _askUndo = new (int, AskedRec)[8];
     private int _askUndoCount;
 
     private void BeginAsked(BoxTree boxes, bool same)
@@ -605,16 +605,16 @@ public sealed partial class BlockLayoutEngine
         Array.Clear(_stops);
         _stopCount = 0;
         _askedAt = [];
-        _askedRecs = new AskedRec[64];
+        _askedRecs = new AskedRec[8];
         _askedCount = 0;
-        _asks = new AskRec[256];
+        _asks = new AskRec[16];
         _asksSpare = null;
         _askTop = 0;
         _askLive = 0;
         _lastAsk = -1;
-        _askUndo = new (int, AskedRec)[64];
+        _askUndo = new (int, AskedRec)[8];
         _askUndoCount = 0;
-        _memoUndo = new (int, MemoEntry)[64];
+        _memoUndo = new (int, MemoEntry)[8];
         _memoUndoCount = 0;
         _keptSizes = new KeptSizes[32];
         _keptSizesCount = 0;
@@ -1471,7 +1471,7 @@ public sealed partial class BlockLayoutEngine
 
     // ---- the records a layout of the page copies by (Reuse.cs): a small layout writes them too, and puts them back when it is refused ----
 
-    private (int Box, MemoEntry Was)[] _memoUndo = new (int, MemoEntry)[64];
+    private (int Box, MemoEntry Was)[] _memoUndo = new (int, MemoEntry)[8];
     private int _memoUndoCount;
 
     private void KeepRecord(int box)

@@ -209,14 +209,14 @@ public sealed class HitTester
     private double[] _unitQy = new double[32];
     private bool[] _unitQv = new bool[32];
 
-    private readonly int[] _chain = new int[MaxEffectChain + 2];
-    private readonly double[] _chainDx = new double[MaxEffectChain + 2];
-    private readonly double[] _chainDy = new double[MaxEffectChain + 2];
+    private int[] _chain = new int[8]; // these five are grown together by GrowChain
+    private double[] _chainDx = new double[8];
+    private double[] _chainDy = new double[8];
     private readonly HitResult[] _one = new HitResult[1];
 
     // The transforms of the chain being mapped through, so that each is worked out once for a rectangle's four corners.
-    private readonly bool[] _chainMoves = new bool[MaxEffectChain + 2];
-    private readonly System.Numerics.Matrix4x4[] _chainMatrix = new System.Numerics.Matrix4x4[MaxEffectChain + 2];
+    private bool[] _chainMoves = new bool[8];
+    private System.Numerics.Matrix4x4[] _chainMatrix = new System.Numerics.Matrix4x4[8];
 
     // Transforms already worked out, while a caller that changes nothing asks about many boxes.
     private readonly Dictionary<int, (bool Has, System.Numerics.Matrix4x4 Matrix)> _transforms = [];
@@ -2543,7 +2543,7 @@ public sealed class HitTester
                 return false;
             }
 
-            _chain[count++] = a;
+            AddToChain(count++, a);
         }
 
         return MapChain(count, false, ref qx, ref qy);
@@ -2597,6 +2597,21 @@ public sealed class HitTester
         return true;
     }
 
+    private void AddToChain(int at, int fragment)
+    {
+        if (at == _chain.Length)
+        {
+            int size = Math.Min(at * 2, MaxEffectChain + 2);
+            Array.Resize(ref _chain, size);
+            _chainDx = new double[size];
+            _chainDy = new double[size];
+            _chainMoves = new bool[size];
+            _chainMatrix = new System.Numerics.Matrix4x4[size];
+        }
+
+        _chain[at] = fragment;
+    }
+
     // Collects the effectful fragments that apply to f: itself first when it is one, then the chain of effectful containing blocks.
     private int GatherChain(int f, out bool selfFirst)
     {
@@ -2604,7 +2619,7 @@ public sealed class HitTester
         selfFirst = false;
         if (IsEffect(f))
         {
-            _chain[count++] = f;
+            AddToChain(count++, f);
             selfFirst = true;
         }
 
@@ -2615,7 +2630,7 @@ public sealed class HitTester
                 return -1;
             }
 
-            _chain[count++] = a;
+            AddToChain(count++, a);
         }
 
         return count;
