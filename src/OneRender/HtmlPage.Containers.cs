@@ -205,17 +205,33 @@ public sealed partial class HtmlPage
 
     /// <summary>
     /// Adds to <see cref="ChangedContainers"/> the containers <paramref name="sizes"/> has no or another size for although they measured as
-    /// before: an element that took another's place in the styled tree at the same size.
+    /// before (an element that took another's place in the styled tree at the same size), and the elements it has a size for that are no
+    /// containers any more: what resolved a unit against one of those has to resolve it again.
     /// </summary>
     internal void AddUnmatchedContainers(ContainerSizes sizes)
     {
         Document? doc = Styled.SourceDocument;
-        for (int k = 0; doc is not null && k < _cqCount; k++)
+        if (doc is null)
+        {
+            return;
+        }
+
+        var measured = new HashSet<int>(_cqCount);
+        for (int k = 0; k < _cqCount; k++)
         {
             int source = Styled.SourceIndexOf(_cqNode[k]);
+            measured.Add(source);
             if (!HasSize(sizes, doc, k) && !_cqChanged.Contains(source))
             {
                 _cqChanged.Add(source);
+            }
+        }
+
+        foreach ((Node node, ContainerSize _) in sizes.Entries)
+        {
+            if (!measured.Contains(node.Index) && !Styled.FindBySource(node.Index).IsNull)
+            {
+                _cqChanged.Add(node.Index);
             }
         }
     }
