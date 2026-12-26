@@ -54,6 +54,18 @@ public sealed partial class InteractivePage
         }
 
         int depth = -1;
+        try
+        {
+            TakeContainerSizes(ref depth, ct);
+        }
+        finally
+        {
+            _page.Motion?.ForgetBeforeContainers();
+        }
+    }
+
+    private void TakeContainerSizes(ref int depth, CancellationToken ct)
+    {
         for (int pass = 0; _page.MayHaveContainers; pass++)
         {
             // What counts is what the cascade was given, not what was measured last: a container new to the styled tree can measure like the one
@@ -72,6 +84,11 @@ public sealed partial class InteractivePage
             _view = styles;
             _live = null;
             _viewStale = false;
+            if (_page.Motion is { } motion)
+            {
+                motion.ContainerPass = true;
+            }
+
             if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct))
             {
                 _hits.Invalidate();

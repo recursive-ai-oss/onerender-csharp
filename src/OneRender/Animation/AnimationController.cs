@@ -713,12 +713,31 @@ internal sealed partial class AnimationController : IStyleHolder
 
         int key = KeyOf(tree, i);
         _effects.TryGetValue(key, out ElementEffects? e);
+        BeforeChange? kept = null;
+        if (ContainerPass)
+        {
+            if (_beforeContainers.TryGetValue(key, out BeforeChange was))
+            {
+                // What the element was before the change that the container sizes answer to, not what it was in between.
+                kept = was;
+                (previous, useOld) = (null, false);
+                if (e is not null)
+                {
+                    DropTransitionsSince(e, was.Order, now);
+                }
+            }
+        }
+        else if (tree.Styles.HasContainers)
+        {
+            KeepBeforeChange(tree, i, key, e, previous, useOld, oldStyle);
+        }
+
         // A node looked at again without a restyle still shows its row; its cascaded style is the one kept.
         bool shownRow = e is { HasRow: true } && _sameTable && tree.StyleOf(i).Equals(e.Row);
         ref readonly ComputedValues after = ref shownRow ? ref e!.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         bool wantsTransitions = HasTransitionsConfigured(in after);
         bool wantsAnimations = after.HasAnimations;
-        if (e is null && !wantsAnimations && (!wantsTransitions || NothingCanTransition(tree, i, previous, useOld, oldStyle, in after)))
+        if (e is null && !wantsAnimations && (!wantsTransitions || (kept is null && NothingCanTransition(tree, i, previous, useOld, oldStyle, in after))))
         {
             return;
         }
@@ -734,13 +753,13 @@ internal sealed partial class AnimationController : IStyleHolder
             _effects[key] = e;
         }
 
-        RecalcEffects(tree, i, e, previous, useOld, oldStyle, shownRow, wantsTransitions, now);
+        RecalcEffects(tree, i, e, previous, useOld, oldStyle, kept, shownRow, wantsTransitions, now);
     }
 
     // Apart from RecalcNode: a method clears its large value locals on entry, and most elements a change names or adds have no effect to
     // bring up to date, so they must not pay for two computed styles.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void RecalcEffects(StyledTree tree, int i, ElementEffects e, StyledTree? previous, bool useOld, StyleId oldStyle, bool shownRow, bool wantsTransitions, double now)
+    private void RecalcEffects(StyledTree tree, int i, ElementEffects e, StyledTree? previous, bool useOld, StyleId oldStyle, BeforeChange? kept, bool shownRow, bool wantsTransitions, double now)
     {
         ref readonly ComputedValues after = ref shownRow ? ref e.Cascaded : ref tree.Styles[tree.StyleOf(i)];
         e.Stamp = _stamp;
@@ -754,7 +773,13 @@ internal sealed partial class AnimationController : IStyleHolder
         ComputedValues before = default;
         bool hasBefore = false;
         IReadOnlyDictionary<string, string>? beforeCustom = null;
-        if (previous is not null)
+        if (kept is { Table: { } keptTable } was)
+        {
+            before = was.Shown is { } shown ? shown.Value : keptTable[was.Style];
+            beforeCustom = was.Custom;
+            hasBefore = true;
+        }
+        else if (previous is not null)
         {
             int prevNode = MapNode(tree, previous, i);
             if (prevNode >= 0)
