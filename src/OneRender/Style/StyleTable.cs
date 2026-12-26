@@ -399,7 +399,7 @@ public sealed class StyleTable
     }
 
     /// <summary>Computes the style of a node and caches it under the key and version.</summary>
-    internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false)
+    internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false, StyleId previous = default)
     {
         ComputeEnvironment env = isRoot
             ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr, Palette: _systemColors, ForcedColors: _forcedColors)
@@ -431,7 +431,7 @@ public sealed class StyleTable
             SetRootGutters(in values);
         }
 
-        if (!TryAdd(in values, out StyleId id))
+        if (!TryKeep(previous, in values, out StyleId id) && !TryAdd(in values, out id))
         {
             Diagnostics.Add(DiagnosticKind.LimitExceeded, "style table full; reusing the parent's style");
             return hasParent ? parent : default;
@@ -822,6 +822,32 @@ public sealed class StyleTable
     }
 
     /// <summary>Adds a row, or returns the existing row with exactly these values, so equal styles share one row however they were reached.</summary>
+    // A restyled element mostly computes what it had. Comparing with that row first spares hashing the new values; the row has to be one of the
+    // shared ones still, which a freed or private row is not.
+    private bool TryKeep(StyleId previous, in ComputedValues values, out StyleId id)
+    {
+        id = default;
+        int row = previous.Index;
+        if (row <= 0 || row >= _count || !_byHash.TryGetValue(_hash[row], out int shared))
+        {
+            return false;
+        }
+
+        while (shared > 0 && shared != row)
+        {
+            shared = _sameHash[shared];
+        }
+
+        if (shared != row || !ComputedValues.ValueEquals(in _rows[row], in values))
+        {
+            return false;
+        }
+
+        _used[row] = _epoch;
+        id = new StyleId(row);
+        return true;
+    }
+
     private bool TryAdd(in ComputedValues values, out StyleId id)
     {
         int hash = ComputedValues.ValueHash(in values);

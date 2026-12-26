@@ -1686,7 +1686,7 @@ public sealed partial class HtmlFrontEnd
         return idx;
     }
 
-    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false)
+    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false, StyleId previous = default)
     {
         StyleTable table = _tree.Styles;
         if (!inheritUndeclared && table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
@@ -1695,7 +1695,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _source.Reset(cs, inheritUndeclared);
-        return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
+        return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot, previous: previous);
     }
 
     // Whether the host forbids what an iframe, object or embed element names (AllowsEmbeddedResource). Nothing is looked up for a refused

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Computing an element's style takes less work (about a third fewer instructions on a large search results page).
 - Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.
 - A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
 - A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.

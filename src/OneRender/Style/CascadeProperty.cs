@@ -21,6 +21,9 @@ internal readonly struct CascadeProperty
 
     public string Name { get; }
 
+    /// <summary>The cascade's number of the property, or -1 for one that is read by name.</summary>
+    public int Id => _id;
+
     public StyleValue? ValueIn(ComputedStyle style) => _id >= 0 ? style.GetValue(_id) : style.GetValue(Name);
 
     public string TextIn(ComputedStyle style) => _id >= 0 ? style.GetPropertyValue(_id) : style.GetPropertyValue(Name);
