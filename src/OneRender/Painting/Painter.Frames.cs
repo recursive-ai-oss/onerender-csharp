@@ -71,25 +71,13 @@ public sealed partial class Painter
     // A frame's pictures are its own painter's business, and only a patch of the whole page or a full paint looks at them again.
     internal bool ShowsFrames => _painted.Count != 0;
 
-    // Whether the last full paint showed a document for the element a fragment belongs to.
-    internal bool ShowsFrameOfNode(int styledNode)
-    {
-        // A layout since the paint hands the fragment numbers to other fragments, so they tell nothing any more.
-        if (_journalTree is null || _journalTree.Version != _journalVersion)
-        {
-            return false;
-        }
+    // The elements (by styled node) that painting this list came to and found no document for. Only these can get a document that no
+    // change to the page brings in: one that was not come to (no box, hidden, no size) has to change before it shows, and painting
+    // that change either paints the whole page or comes here.
+    private readonly HashSet<int> _framesMissed = [];
 
-        foreach (PaintedFrame frame in _painted)
-        {
-            if (frame.Fragment < _journalTree.Count && _journalTree.Boxes.Make(_journalTree.BoxOf(frame.Fragment)).Node.Index == styledNode)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    // Whether a document announced for this element may be missing from the list this painter painted last.
+    internal bool MissedFrameOf(int styledNode) => _framesMissed.Contains(styledNode);
 
     // Paints each frame again over its own items, after the page around it was patched. The patch knows nothing of what is inside a
     // frame, so this is how a change there shows; items that come out as they were damage nothing. False when a full paint is needed.
@@ -240,9 +228,14 @@ public sealed partial class Painter
         // The frame's viewport is the content box before pixel snapping, the size hit testing and input use.
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f), padding = _tree.PaddingOf(f);
-        if (_frames is null || cr.IsEmpty || _scopes + 2 > MaxScopes
-            || !_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child) || child is null)
+        if (cr.IsEmpty || _scopes + 2 > MaxScopes)
         {
+            return false;
+        }
+
+        if (_frames is null || !_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child) || child is null)
+        {
+            _framesMissed.Add(box.Node.Index);
             return false;
         }
 
