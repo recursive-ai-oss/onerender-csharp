@@ -194,6 +194,7 @@ public sealed partial class BlockLayoutEngine
     {
         int lines = 0;
         int sp = 0;
+        GrowProbe(sp);
         int[] stack = _probeStack;
         for (int col = _out.FirstChildOf(root); col >= 0; col = _out.NextSiblingOf(col))
         {
@@ -218,8 +219,9 @@ public sealed partial class BlockLayoutEngine
                 {
                     lines++;
                 }
-                else if (k == FragmentKind.Box && sp < stack.Length)
+                else if (k == FragmentKind.Box && GrowProbe(sp))
                 {
+                    stack = _probeStack;
                     stack[sp++] = _out.FirstChildOf(f);
                 }
             }
@@ -246,6 +248,7 @@ public sealed partial class BlockLayoutEngine
         int lines = 0;
         int best = 0;
         bool over = false;
+        GrowProbe(0);
         int[] stackL = _probeStackL;
         // Explicit stack of (fragment, y of its border-box top relative to the root's border-box top).
         int sp = 0;
@@ -349,8 +352,13 @@ public sealed partial class BlockLayoutEngine
 
             if (sp == stackF.Length)
             {
-                // A tree this deep is not probed; the container is laid out unclamped.
-                return -1;
+                if (!GrowProbe(sp))
+                {
+                    // A tree this deep is not probed; the container is laid out unclamped.
+                    return -1;
+                }
+
+                (stackF, stackY, stackP, stackL) = (_probeStack, _probeStackY, _probeStackP, _probeStackL);
             }
 
             stackF[sp] = _out.FirstChildOf(f);
@@ -443,10 +451,33 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private readonly int[] _probeStackP = new int[4096];
-    private readonly int[] _probeStackL = new int[4096];
-    private readonly int[] _probeStack = new int[4096];
-    private readonly double[] _probeStackY = new double[4096];
+    // The stacks of the probes above, grown to the depth they meet and no further than MaxProbeDepth.
+    private const int MaxProbeDepth = 4096;
+    private int[] _probeStackP = [];
+    private int[] _probeStackL = [];
+    private int[] _probeStack = [];
+    private double[] _probeStackY = [];
+
+    // Makes the stacks longer than sp; false when they are as deep as they get.
+    private bool GrowProbe(int sp)
+    {
+        if (sp < _probeStack.Length)
+        {
+            return true;
+        }
+
+        if (sp >= MaxProbeDepth)
+        {
+            return false;
+        }
+
+        int size = Math.Clamp(sp * 2, 16, MaxProbeDepth);
+        Array.Resize(ref _probeStack, size);
+        Array.Resize(ref _probeStackP, size);
+        Array.Resize(ref _probeStackL, size);
+        Array.Resize(ref _probeStackY, size);
+        return true;
+    }
 
     // The frame of the line-clamp container whose block formatting context the frame at <paramref name="ni"/> is in, or -1.
     private int ClampFrameOf(int ni)

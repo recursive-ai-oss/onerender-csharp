@@ -197,7 +197,7 @@ public sealed partial class BlockLayoutEngine
 
     private long _flexBudget;
     private bool _budgetReported;
-    private FlexMemo[] _memo = new FlexMemo[256];
+    private FlexMemo[] _memo = new FlexMemo[16];
     private int _memoGen;
     private int _memoBase;
     private int[] _memoKill = [];

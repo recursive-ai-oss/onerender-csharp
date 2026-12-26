@@ -296,7 +296,9 @@ public sealed partial class BlockLayoutEngine
 
     private int[] _trRepl = new int[MaxStructAdded];
     private int[] _trDMin = new int[MemoMaxColumns], _trDMax = new int[MemoMaxColumns];
-    private readonly double[] _trNewMin = new double[MaxStructAdded * MemoMaxColumns], _trNewMax = new double[MaxStructAdded * MemoMaxColumns];
+    private double[]? _trMinStore, _trMaxStore; // made when a table first has rows added in place
+    private double[] _trNewMin => _trMinStore ??= new double[MaxStructAdded * MemoMaxColumns];
+    private double[] _trNewMax => _trMaxStore ??= new double[MaxStructAdded * MemoMaxColumns];
     private readonly int[] _trNewCells = new int[MaxStructAdded];
     private readonly int[] _trRoot = new int[MaxStructAdded];
 

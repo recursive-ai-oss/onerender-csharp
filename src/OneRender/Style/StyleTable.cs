@@ -71,9 +71,9 @@ public sealed class StyleTable
     {
         set => _computer.QuirkyLengths = value;
     }
-    private readonly Dictionary<StyleKey, int> _intern = new(256);
+    private readonly Dictionary<StyleKey, int> _intern = new(16);
     private readonly Dictionary<long, int> _anonymous = new(16);
-    private readonly Dictionary<int, int> _byHash = new(256);
+    private readonly Dictionary<int, int> _byHash = new(16);
 
     // Styles computed from builder declarations are remembered on the declaration (weakly), not in _intern: a game that makes a
     // declaration per node it inserts must not keep every declaration it ever made alive. Declarations a host keeps and shares keep
