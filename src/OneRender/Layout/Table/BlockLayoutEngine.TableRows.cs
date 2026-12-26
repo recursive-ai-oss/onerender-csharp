@@ -341,7 +341,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!done && _stMiniRan)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
         }
 
         return done;
@@ -872,7 +872,7 @@ public sealed partial class BlockLayoutEngine
             if (!ShiftedFigures(boxes, output, p, chainChild, in lcOldRect, in lcNewRect, in lcOldOv, in lcNewOv, lcOldBase, lcNewBase, dyl, pw, pOldH, pNewH, in pv, boxes.BarsOf(output.BoxOf(p)),
                 out Rect pNewOv, out double pNewBase, out string? why))
             {
-                RevertBars(boxes);
+                ForgetWantedBars();
                 return TableRefuse(why!);
             }
 

@@ -14,6 +14,20 @@ namespace OneRender.Tests;
 [Collection("ContainedLayoutSwitch")]
 public class MarginEdgeEditTests
 {
+    // The margin of a block reaches through the last child of the one around it: text put after it keeps that margin inside.
+    [Theory]
+    [InlineData("<div>one</div><div style='margin:16px 0'><div>x</div></div>")]
+    [InlineData("<div>one</div><ul><li>x</li></ul>")]
+    [InlineData("<div>one</div><div style='margin:-6px 0'><div>x</div></div>")]
+    public void TextAfterABlockWhoseMarginReachedThroughTheBody(string body)
+    {
+        var md = MutableDocument.Parse("<!DOCTYPE html><body>" + body);
+        InteractivePage p = InteractivePage.Create(md, Options());
+        AssertSameAsFresh(p, md, "load");
+        md.Root.LastChild.LastChild.AppendChild(md.CreateTextNode("word "));
+        AssertSameAsFresh(p, md, "appended");
+    }
+
     [Fact]
     public void EveryWayAMarginStartsOrStopsReachingThrough()
     {

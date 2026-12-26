@@ -384,7 +384,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!ok)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             string earlier = ContainedRefusal ?? "the layout of the block alone did not come out as it was";
             return TryLayoutShifted(boxes, in input, output) || Refuse(ContainedRefusal is { } r && r.StartsWith("outer size", StringComparison.Ordinal) ? r : earlier);
         }
@@ -502,14 +502,9 @@ public sealed partial class BlockLayoutEngine
 
     private static bool SameBits(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
 
-    private void RevertBars(BoxTree boxes)
+    // Nothing came of a layout of one box: the bars its boxes wanted are forgotten (they are written by a layout of the page only).
+    private void ForgetWantedBars()
     {
-        for (int i = 0; i < _sbTouchedCount; i++)
-        {
-            int b = _sbTouched[i];
-            boxes.SetBars(b, _sbStart[b]);
-        }
-
         _sbTouchedCount = 0;
         _reuse = false;
     }

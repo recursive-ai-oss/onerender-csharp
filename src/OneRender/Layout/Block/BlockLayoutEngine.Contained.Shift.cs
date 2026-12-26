@@ -612,7 +612,7 @@ public sealed partial class BlockLayoutEngine
 
         if (!ok)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: the block did not lay out alone");
         }
 
@@ -620,27 +620,27 @@ public sealed partial class BlockLayoutEngine
         Rect newOv = mini.OverflowOf(0);
         if (newOv.X != 0 || newOv.Y != 0 || newOv.Width != newBox.Width || newOv.Height != newBox.Height)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: the block's own overflow reaches beyond its box");
         }
         double newBase = mini.BaselineOf(0);
         double oldMl = oldBox.X - pBorder.Left - pPad.Left;
         if (Math.Abs(margins.Left - oldMl) > 1e-9 || !mini.SameEdgesAs(0, output, dst) || (FragmentKind)mini.KindOf(0) != FragmentKind.Box)
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: the block would sit elsewhere or have other edges");
         }
 
         if (CollapseChangesTransformedContribution(boxes, output, mini, dst))
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: a transformed block gains or loses all its content");
         }
 
         double dh = newBox.Height - oldBox.Height;
         if (dh != 0 && !(oldBox.Height > 0 && newBox.Height > 0))
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: the block's margins may collapse through it");
         }
 
@@ -648,14 +648,14 @@ public sealed partial class BlockLayoutEngine
         // contains its floats. The figures above are worked out from the block's size, so when that reach changes they cannot say what it amounts to.
         if (oldOv.Bottom != newOv.Bottom && (oldOv.Bottom > oldBox.Height || newOv.Bottom > newBox.Height))
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: what reaches below the block changed");
         }
 
         bool reshaped = !output.CanSplice(mini, dst);
         if (ChildMarginsMayEscape(boxes, output, dst, b) || EdgeMarginsChanged(boxes, output, dst, mini, b) || reshaped && !(ReshapedSpliceEnabled && output.CanSpliceReshaped(mini, dst)))
         {
-            RevertBars(boxes);
+            ForgetWantedBars();
             return ShiftRefuse("outer size: the fragments cannot be written over the old ones");
         }
 
@@ -689,7 +689,7 @@ public sealed partial class BlockLayoutEngine
             if (!ShiftedFigures(boxes, output, p, chainChild, in cOldRect, in cNewRect, in cOldOv, in cNewOv, cOldBase, cNewBase, dy, pw, pOldH, pNewH, in pv, boxes.BarsOf(output.BoxOf(p)),
                 out Rect pNewOv, out double pNewBase, out why))
             {
-                RevertBars(boxes);
+                ForgetWantedBars();
                 return ShiftRefuse(why!);
             }
 
