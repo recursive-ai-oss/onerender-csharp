@@ -37,6 +37,38 @@ public class StyleFlushForElementTests
         Assert.NotEqual("rgb(255, 0, 0)", ColorOf(page.FlushStyles(), md, inside));
     }
 
+    [Fact]
+    public void AskingAgainLooksAtNoElementTwice()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>.ct{container-type:inline-size}.none{container-type:normal}.w{width:200px}"
+            + "</style></head><body><div id=wrap><div class=none><div><div><span id=a>a</span><span id=b>b</span></div></div></div></div>"
+            + "<div class=ct><p>c</p></div><div id=host><template shadowrootmode=open><style>:host{display:block}.in{container-type:size}</style>"
+            + "<div class=in><slot></slot></div></template><em id=slotted>e</em></div></body></html>");
+        InteractivePage page = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        page.Flush();
+        MutableNode a = md.GetElementById("a"), b = md.GetElementById("b"), slotted = md.GetElementById("slotted");
+        md.GetElementById("wrap").SetAttribute("class", "w");
+
+        DocumentStyles styles = page.FlushStylesFor(a);
+        int first = page.ContainerLooks;
+        Assert.True(page.HasPendingChanges);
+        Assert.Same(styles, page.FlushStylesFor(a));
+        Assert.Equal(first, page.ContainerLooks);
+        // A sibling adds only itself.
+        Assert.Same(styles, page.FlushStylesFor(b));
+        Assert.Equal(first + 1, page.ContainerLooks);
+        Assert.True(page.HasPendingChanges);
+
+        // An element slotted into a container of a shadow tree is inside it.
+        page.FlushStylesFor(slotted);
+        Assert.False(page.HasPendingChanges);
+
+        // The answers are dropped with the styles they were found in.
+        md.GetElementById("wrap").SetAttribute("class", "ct");
+        page.FlushStylesFor(a);
+        Assert.False(page.HasPendingChanges);
+    }
+
     private static string? ColorOf(DocumentStyles styles, MutableDocument md, MutableNode element) =>
         styles.GetStyle(md.Snapshot().ToNode(element))?.GetComputedValue("color");
 
