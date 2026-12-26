@@ -609,6 +609,9 @@ internal sealed partial class Rasterizer : IDisposable
         return true;
     }
 
+    // A matrix to canvas pixels made into one to surface pixels.
+    private Matrix3x2 ToSurface(in Matrix3x2 m) => new(m.M11, m.M12, m.M21, m.M22, m.M31 + _off.X, m.M32 + _off.Y);
+
     private Brush MakeBrush(in DisplayItem it)
     {
         Paint p = it.Paint;
@@ -617,7 +620,7 @@ internal sealed partial class Rasterizer : IDisposable
             return Brush.Solid(ToRgba(p.Color));
         }
 
-        return new GradientBrush(it.Gradient, _ctm);
+        return new GradientBrush(it.Gradient, ToSurface(_ctm), _off);
     }
 
     private void DrawPath(Brush brush, Path local, IntersectionRule rule, float opacity = 1f, OBlend blend = OBlend.Normal, AlphaComposition comp = AlphaComposition.SrcOver)
@@ -789,14 +792,14 @@ internal sealed partial class Rasterizer : IDisposable
                 RectF area = it.ImageTileArea;
                 if (!area.IsEmpty)
                 {
-                    DrawPath(new ImageSamplerBrush(tile, default, dst, it.ImageTileGapX, it.ImageTileGapY, _ctm, true), Shapes.Rect(area), IntersectionRule.NonZero);
+                    DrawPath(new ImageSamplerBrush(tile, default, dst, it.ImageTileGapX, it.ImageTileGapY, ToSurface(_ctm), true, _off), Shapes.Rect(area), IntersectionRule.NonZero);
                 }
 
                 return;
             }
 
             var toLocal = new Matrix3x2(tkx, 0, 0, tky, dst.X, dst.Y);
-            DrawPath(new ImageSamplerBrush(tile, default, toLocal * _ctm, true), Shapes.Rect(dst), IntersectionRule.NonZero);
+            DrawPath(new ImageSamplerBrush(tile, default, ToSurface(toLocal * _ctm), true, _off), Shapes.Rect(dst), IntersectionRule.NonZero);
             return;
         }
 
@@ -862,7 +865,7 @@ internal sealed partial class Rasterizer : IDisposable
                 return;
             }
 
-            Brush tiled = new ImageSamplerBrush(img, src, dst, it.ImageTileGapX, it.ImageTileGapY, _ctm, it.Sampling == ImageSampling.Smooth);
+            Brush tiled = new ImageSamplerBrush(img, src, dst, it.ImageTileGapX, it.ImageTileGapY, ToSurface(_ctm), it.Sampling == ImageSampling.Smooth, _off);
             DrawPath(tiled, Shapes.Rect(area), IntersectionRule.NonZero);
             return;
         }
@@ -873,7 +876,7 @@ internal sealed partial class Rasterizer : IDisposable
         float sy = src.IsEmpty ? 0f : src.Y;
         float kx = dst.Width / sw, ky = dst.Height / sh;
         Matrix3x2 srcToLocal = new(kx, 0, 0, ky, dst.X - (kx * sx), dst.Y - (ky * sy));
-        Brush brush = new ImageSamplerBrush(img, src, srcToLocal * _ctm, it.Sampling == ImageSampling.Smooth);
+        Brush brush = new ImageSamplerBrush(img, src, ToSurface(srcToLocal * _ctm), it.Sampling == ImageSampling.Smooth, _off);
         DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);
     }
 
