@@ -15,6 +15,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
 - A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.
 - A change to a page is laid out from the box that changed upward, as far as it reaches, and the rest of the page keeps its layout. Before, many such changes laid out the whole page. A page that changes keeps a little more memory for it.
+- Computing the style of an element costs about a third less.
 - Asking for the rectangles of a text node (`Range.getClientRects`, a caret) costs as much as the text itself, not as much as the page, and `offsetParent`, `offsetLeft` and `offsetTop` walk the ancestors once, not once for each of them.
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
 - A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
@@ -87,6 +88,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `flow-tolerance` takes effect; only its other name, `fit-tolerance`, did before.
 - A positioned, transformed or translucent box in a scroll container no longer paints over the container's scroll bars.
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
 - A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
