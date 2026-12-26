@@ -378,6 +378,7 @@ internal sealed partial class AnimationController
     /// </summary>
     internal void Reconcile(TimedAnimation t)
     {
+        EffectsMayChange();
         if (t is AnimationInstance { IsScript: true } a)
         {
             if (IsRelevant(a))
@@ -426,6 +427,7 @@ internal sealed partial class AnimationController
     /// <summary>Tries to put a script animation into its element's effect list; false when the element is not in the styled tree.</summary>
     internal bool AttachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         StyledTree? tree = _tree;
         int node = NodeOfKey(a.Key);
         if (tree is null || node < 0 || a.Attached)
@@ -477,6 +479,7 @@ internal sealed partial class AnimationController
     /// <summary>Builds the tracks of a script animation again after its keyframes changed.</summary>
     internal void RebuildScript(AnimationInstance a)
     {
+        EffectsMayChange();
         int node = NodeOfKey(a.Key);
         if (a.Attached && node >= 0 && _tree is not null && _effects.TryGetValue(a.Key, out ElementEffects? e))
         {
@@ -488,6 +491,7 @@ internal sealed partial class AnimationController
     /// <summary>Takes a script animation out of its element's effect list (it keeps its state and may attach again).</summary>
     internal void DetachScript(AnimationInstance a)
     {
+        EffectsMayChange();
         Unregister(a);
         if (!a.Attached)
         {
@@ -702,6 +706,7 @@ internal sealed partial class AnimationController
     /// <summary>Cancels a CSS animation or transition on behalf of script: the DOM cancel event of CSS fires, then the animation goes idle.</summary>
     internal void ScriptCancel(TimedAnimation a)
     {
+        EffectsMayChange();
         switch (a)
         {
             case TransitionInstance t when _effects.TryGetValue(t.Key, out ElementEffects? te):

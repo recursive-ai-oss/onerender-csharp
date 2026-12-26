@@ -43,7 +43,7 @@ public sealed partial class InteractivePage
     // Which elements cannot show as things stand, asked before a tick moves them: what is on screen now has their present values.
     private void LookBeforeTick(AnimationController motion, long version)
     {
-        _boxesLookedAt = 0;
+        BeginSight(motion);
         List<ElementEffects> live = motion.LiveEffects;
         for (int i = 0; i < live.Count; i++)
         {
@@ -54,6 +54,8 @@ public sealed partial class InteractivePage
                 e.Unseen = ((IEffectSight)this).CannotShow(e);
             }
         }
+
+        EndSight();
     }
 
     // A tick that changed only what could not show before it and cannot after leaves the number as it is.
@@ -62,7 +64,7 @@ public sealed partial class InteractivePage
         // A find or a spelling view is taken again at the next repaint after any change of style, which moves the number then; a page with
         // one moves it now.
         bool all = level is MotionLevel.Compositor or MotionLevel.Paint && !motion.ChangedBesideEffects && _find is null && _spellHost is null;
-        _boxesLookedAt = 0;
+        BeginSight(motion);
         List<ElementEffects> changed = motion.ChangedEffects;
         for (int i = 0; i < changed.Count; i++)
         {
@@ -82,6 +84,7 @@ public sealed partial class InteractivePage
             }
         }
 
+        EndSight();
         if (all && changed.Count > 0)
         {
             // The painted list is behind by these elements; the next repaint brings them up to date.

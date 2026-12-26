@@ -235,6 +235,11 @@ internal sealed class ElementEffects
 
     public bool Unseen;
 
+    /// <summary>The last answer to whether the effects can show, and the state of the page it was given for.</summary>
+    public long SightAt;
+
+    public bool Sight;
+
     /// <summary>The count of paints at the last tick whose change could show.</summary>
     public int ShownAtPaint;
     public ComputedValues Base;

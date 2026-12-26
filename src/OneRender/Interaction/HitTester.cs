@@ -214,6 +214,20 @@ public sealed class HitTester
     private readonly double[] _chainDy = new double[MaxEffectChain + 2];
     private readonly HitResult[] _one = new HitResult[1];
 
+    // The transforms of the chain being mapped through, so that each is worked out once for a rectangle's four corners.
+    private readonly bool[] _chainMoves = new bool[MaxEffectChain + 2];
+    private readonly System.Numerics.Matrix4x4[] _chainMatrix = new System.Numerics.Matrix4x4[MaxEffectChain + 2];
+
+    // Transforms already worked out, while a caller that changes nothing asks about many boxes.
+    private readonly Dictionary<int, (bool Has, System.Numerics.Matrix4x4 Matrix)> _transforms = [];
+    private bool _remembering;
+
+    internal void RememberTransforms(bool on)
+    {
+        _remembering = on;
+        _transforms.Clear();
+    }
+
     // The query's point in the spaces of foreign entries, each mapped once per query: slot 2a is the space inside the effect a, slot 2f+1 the
     // space of the box f behind its own transform or shift. Nothing is kept between queries, so scrolling and animating cost nothing here.
     private int[] _mapStamp = [];
@@ -2807,6 +2821,23 @@ public sealed class HitTester
 
     private bool TransformOf(int a, out System.Numerics.Matrix4x4 m)
     {
+        if (!_remembering)
+        {
+            return ComputeTransform(a, out m);
+        }
+
+        if (!_transforms.TryGetValue(a, out (bool Has, System.Numerics.Matrix4x4 Matrix) known))
+        {
+            known.Has = ComputeTransform(a, out known.Matrix);
+            _transforms.Add(a, known);
+        }
+
+        m = known.Matrix;
+        return known.Has;
+    }
+
+    private bool ComputeTransform(int a, out System.Numerics.Matrix4x4 m)
+    {
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
         Rect bb = _tree.BorderBoxOf(a);
         Insets bd = _tree.BorderOf(a);
@@ -3904,6 +3935,12 @@ public sealed class HitTester
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
         ComputeStickyShifts(count);
+        for (int k = 0; k < count; k++)
+        {
+            int a = _chain[k];
+            _chainMoves[k] = (_flags[a] & FlagTransform) != 0 && (ownTransform || !(selfFirst && k == 0)) && TransformOf(a, out _chainMatrix[k]);
+        }
+
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
         for (int corner = 0; corner < 4; corner++)
         {
@@ -3920,9 +3957,10 @@ public sealed class HitTester
                     y -= sy;
                 }
 
-                if ((_flags[a] & FlagTransform) != 0 && (ownTransform || !self))
+                if (_chainMoves[k] && TransformGeometry.MapPoint(in _chainMatrix[k], (float)x, (float)y, out float tx, out float ty))
                 {
-                    ForwardTransform(a, ref x, ref y);
+                    x = tx;
+                    y = ty;
                 }
 
                 x += _chainDx[k];
