@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null, Func<Node, ComputedStyle, int>? styleOf = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null, Func<Node, ComputedStyle, int>? styleOf = null, Action<Node, ComputedStyle>? visit = null, Func<Node, StyledTree.SvgMotionState?>? animated = null)
     {
         // A copy of a referenced element is written as a child is: nothing it inherits where it stands, so that it inherits from its use.
         int rootIndex = referenced ? -1 : root.Index;
@@ -73,6 +73,13 @@ internal static class SvgSerializer
                     }
                 }
 
+                if (visit is not null && cascaded is not null)
+                {
+                    visit(n, cascaded);
+                }
+
+                StyledTree.SvgMotionState? moving = animated?.Invoke(n);
+                Dictionary<string, string>? overrides = moving?.Animated;
                 if (n.Index != rootIndex && IsContents(n, styles))
                 {
                     AppendHoisted(sb, n, cascaded, rootColor, dark);
@@ -119,6 +126,11 @@ internal static class SvgSerializer
                     geometry = CssGeometry(cascaded, n.LocalName);
                 }
 
+                if (overrides is not null && n.Index != rootIndex)
+                {
+                    geometry = WithAnimatedGeometry(geometry, overrides, n.LocalName);
+                }
+
                 // A transform about the element's own bounds (or with a part the renderer does not read) is worked out from the finished
                 // markup; until then the element carries what that needs.
                 string? marker = null;
@@ -131,10 +143,21 @@ internal static class SvgSerializer
                     originApplied = true;
                 }
 
+                // An animated transform, or origin, is worked out the same way from the animated values.
+                if (moving is { Transforms: true } && cascaded is not null && n.Index != rootIndex && offsetTransform is null)
+                {
+                    bool declared = moving.TransformDeclared || cascaded.IsDeclared("transform");
+                    bool origin = moving.OriginDeclared || cascaded.IsDeclared("transform-origin");
+                    marker = string.Create(CultureInfo.InvariantCulture, $"{moving.AnimatedStyle.Index}|{(declared ? "c" : "")}{(origin ? "o" : "")}|{(declared ? null : n.GetAttribute("transform"))?.Replace('|', ' ')}|{n.GetAttribute("transform-origin")?.Replace('|', ' ')}");
+                    cssTransformDeclared = true;
+                    cssTransform = null;
+                    originApplied = true;
+                }
+
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n));
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides);
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -475,15 +498,7 @@ internal static class SvgSerializer
         List<(string, string)>? found = null;
         foreach (string name in GeometryProperties)
         {
-            bool applies = name switch
-            {
-                "x" or "y" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
-                "width" or "height" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
-                "rx" or "ry" => tag is "rect" or "ellipse",
-                "cx" or "cy" => tag is "circle" or "ellipse",
-                _ => tag == "circle", // r
-            };
-            if (!applies || !style.IsDeclared(name) || style.GetValue(name) is not { IsInitial: false } v)
+            if (!GeometryApplies(name, tag) || !style.IsDeclared(name) || style.GetValue(name) is not { IsInitial: false } v)
             {
                 continue;
             }
@@ -499,6 +514,29 @@ internal static class SvgSerializer
 
         return found;
     }
+
+    private static List<(string Name, string Value)>? WithAnimatedGeometry(List<(string Name, string Value)>? declared, Dictionary<string, string> animated, string tag)
+    {
+        foreach (string name in GeometryProperties)
+        {
+            if (animated.TryGetValue(name, out string? value) && value.Length > 0 && GeometryApplies(name, tag))
+            {
+                declared ??= [];
+                declared.RemoveAll(d => d.Name == name);
+                declared.Add((name, value));
+            }
+        }
+
+        return declared;
+    }
+
+    private static bool GeometryApplies(string name, string tag) => name switch
+    {
+        "x" or "y" or "width" or "height" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+        "rx" or "ry" => tag is "rect" or "ellipse",
+        "cx" or "cy" => tag is "circle" or "ellipse",
+        _ => tag == "circle", // r
+    };
 
     private static readonly string[] GeometryProperties = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"];
 
@@ -681,7 +719,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false, Dictionary<string, string>? animated = null)
     {
         // The properties the cascade has decided. The element's own style text follows what is written here and would overrule it,
         // with a colour syntax or a var() the renderer cannot read, or with a declaration the cascade had dropped.
@@ -698,6 +736,16 @@ internal static class SvgSerializer
 
             if (inheritedOnly && Array.IndexOf(NotInherited, name) >= 0)
             {
+                continue;
+            }
+
+            if (animated is not null && animated.TryGetValue(name, out string? running))
+            {
+                sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
+                open = true;
+                Escape(sb, running, true);
+                (decided ??= []).Add(name);
+                colorWritten |= name == "color";
                 continue;
             }
 
@@ -884,7 +932,7 @@ internal static class SvgSerializer
     }
 
     // rgb()/rgba() with the alpha kept to three places: the plainest syntax the renderer reads. Out-of-gamut channels clamp (CSS Color 4 §13.2).
-    private static string Rgb(ColorValue c)
+    internal static string Rgb(ColorValue c)
     {
         static int Ch(float v) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * 255, MidpointRounding.AwayFromZero);
         string rgb = Ch(c.R).ToString(CultureInfo.InvariantCulture) + ", " + Ch(c.G).ToString(CultureInfo.InvariantCulture) + ", " + Ch(c.B).ToString(CultureInfo.InvariantCulture);

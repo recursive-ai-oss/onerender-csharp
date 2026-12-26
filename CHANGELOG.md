@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- CSS animations and transitions now run on the elements inside an inline `svg` (spinners, animated icons): transforms, opacity, fill, stroke and dash properties and the geometry properties of shapes. A frame remakes that drawing alone.
 - Asking whether an animated element can be seen (`NextAnimationFrameTime`, `VisualVersion`, `Advance`) costs a small fraction of what it did: the answer is kept while nothing it rests on has changed, and elements share the transforms and clips of their ancestors.
 - A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
 - A positioned box outside a box that clips (`opacity` with `overflow: hidden`, say), which the clip does not apply to, is now found by a hit test there.

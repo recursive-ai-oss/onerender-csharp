@@ -174,15 +174,18 @@ public sealed partial class InteractivePage : IEffectSight
             return false;
         }
 
+        // An element of a drawing shows where its svg does. The outermost svg has SVG properties too, which only its drawing reads.
+        StyledTree.SvgMotionState? drawing = e.Svg ? _page.Styled.SvgStateOf(e.NodeIndex) : null;
+
         // A custom property can be read by any declaration of the element or below it.
-        if (e.CustomDriven || e.CustomNames.Length > 0 || e.CustomNow is { Count: > 0 })
+        if (e.CustomDriven || e.CustomNames.Length > 0 || (drawing is null && e.CustomNow is { Count: > 0 }))
         {
             return false;
         }
 
         foreach (TransitionInstance t in e.Transitions)
         {
-            if (t.CustomName is not null)
+            if (t.CustomName is not null && (drawing is null || t.CustomName[0] == '-'))
             {
                 return false;
             }
@@ -190,35 +193,38 @@ public sealed partial class InteractivePage : IEffectSight
 
         foreach (AnimationInstance a in e.Animations)
         {
-            if (a.CustomTracks.Length > 0)
+            if (HasCustomTrack(a, drawing is not null))
             {
                 return false;
             }
         }
 
         // Animations whose keyframes name nothing the page can animate change nothing wherever their element is.
-        if (e.Transitions.Count == 0 && e.Touched.Length == 0 && e.Animations.Count > 0)
+        if (drawing is null && e.Transitions.Count == 0 && e.Touched.Length == 0 && e.Animations.Count > 0)
         {
             return true;
         }
 
-        Reach reach = Reach.None;
+        // What an element inside a drawing changes is the content of the svg's box.
+        bool inner = drawing is not null && drawing.Owner != drawing.Node;
+        Reach reach = drawing is null ? Reach.None : Reach.Other;
         foreach (PropertyId id in e.Touched)
         {
-            reach |= ReachOf(id);
+            reach |= inner ? (id == PropertyId.Visibility ? Reach.Visibility : Reach.None) : ReachOf(id);
         }
 
         StyledTree styled = _page.Styled;
-        if ((uint)e.NodeIndex >= (uint)styled.Count)
+        int node = drawing?.Owner ?? e.NodeIndex;
+        if ((uint)node >= (uint)styled.Count)
         {
             return false;
         }
 
-        Box box = _page.Boxes.PrincipalBox(styled.Make(e.NodeIndex));
+        Box box = _page.Boxes.PrincipalBox(styled.Make(node));
         if (box.IsNull)
         {
             // No box under display: none. Without it (display: contents, a shape inside svg) the effect may show through others.
-            for (int i = e.NodeIndex; i >= 0; i = styled.ParentOf(i))
+            for (int i = node; i >= 0; i = styled.ParentOf(i))
             {
                 if (styled.Styles[styled.StyleOf(i)].Display.IsNone)
                 {
@@ -279,6 +285,19 @@ public sealed partial class InteractivePage : IEffectSight
         return (reach & Reach.Moves) != 0
             ? StaysOutOfView(e, box, growth, (reach & Reach.Visibility) != 0)
             : OutOfView(box, growth, (reach & Reach.Visibility) != 0);
+    }
+
+    private static bool HasCustomTrack(AnimationInstance a, bool drawing)
+    {
+        foreach (CustomTrack track in a.CustomTracks)
+        {
+            if (!drawing || track.Name[0] == '-')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasBackgroundImage(in ComputedValues v)

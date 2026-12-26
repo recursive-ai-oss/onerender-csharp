@@ -274,6 +274,9 @@ internal sealed class ElementEffects
 
     /// <summary>True when a running effect drives a custom property that descendants may inherit, so descendants that read it through <c>var()</c> follow.</summary>
     public bool CustomDriven;
+
+    /// <summary>The element is one of an inline svg, or the outermost svg of a drawing that can move.</summary>
+    public bool Svg;
     public string[] CustomNames = [];
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;

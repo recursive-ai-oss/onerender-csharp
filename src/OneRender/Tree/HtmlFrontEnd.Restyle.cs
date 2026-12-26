@@ -110,8 +110,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         {
             // The shapes inside are not styled nodes; the page's rules reach them through the markup the renderer reads, which is made again
             // when a rule, attribute or state that touches the svg or anything in it changed.
-            string? markup = SvgSerializer.Serialize(element, _svgText, styles, tree.Styles[resolved].Color, tree.Styles[resolved].DarkScheme, lengths: SvgLengthsOf(tree, resolved), visitedStyle: VisitedSvgStyles(element, styles), styleOf: SvgStyleOf(resolved));
-            markup = WithSvgReferences(element, node, markup, styles, tree.Styles[resolved].DarkScheme);
+            string? markup = SvgMarkup(tree, node, element, styles, resolved, null, sync: true);
             if (!string.Equals(markup, tree.ReplacedSourceOf(node), StringComparison.Ordinal))
             {
                 tree.SetReplacedSource(node, markup);

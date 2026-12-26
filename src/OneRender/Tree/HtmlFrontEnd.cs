@@ -622,8 +622,7 @@ public sealed partial class HtmlFrontEnd
             motion = (node, cs) => OffsetTransformOf(node, cs, _tree.StyleOf(idx), vw, vh);
         }
 
-        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion, lengths: SvgLengthsOf(_tree, _tree.StyleOf(idx)), visitedStyle: VisitedSvgStyles(element, styles), styleOf: SvgStyleOf(_tree.StyleOf(idx)));
-        markup = WithSvgReferences(element, idx, markup, styles, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
+        string? markup = SvgMarkup(_tree, idx, element, styles, _tree.StyleOf(idx), motion, sync: true);
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");

@@ -74,6 +74,7 @@ internal sealed partial class AnimationController
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved, KeyframeBlocks = blocks };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after, Cancellation);
                 ResolveCustomKeyframes(inst, resolved);
+                ResolveSvgKeyframes(tree, e, inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
                     // A rule with no animatable declarations still runs (its events fire), just without values.
@@ -92,6 +93,7 @@ internal sealed partial class AnimationController
                 inst.CssKeyframes = substituted;
                 ResolveKeyframes(tree, e, node, inst, substituted, current, in after, Cancellation);
                 ResolveCustomKeyframes(inst, substituted);
+                ResolveSvgKeyframes(tree, e, inst, substituted);
             }
 
             inst.Seen = true;
@@ -690,7 +692,7 @@ internal sealed partial class AnimationController
         if (source >= 0)
         {
             StyledNode n = previous.FindBySource(source);
-            return n.IsNull ? -1 : n.Index;
+            return n.IsNull ? previous.SvgMotionNodeOf(source) : n.Index;
         }
 
         return node < previous.Count && previous.KindOf(node) == tree.KindOf(node) && string.Equals(previous.TagNameOf(node), tree.TagNameOf(node), StringComparison.Ordinal) ? node : -1;
