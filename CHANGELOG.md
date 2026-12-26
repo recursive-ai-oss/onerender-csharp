@@ -104,6 +104,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A box that loses its classic scrollbar (`overflow: scroll` to `visible`, say) no longer leaves the boxes around it wider by the bar's width.
+- A scrollbar that is gone is no longer painted (`overflow: auto` to `visible`, then `clip`).
 - A `br` that the page gives a `display` (`inline`, or through a rule such as `.editor * { display: inline }`) still breaks the line, as in browsers; only `display: none` and `contents` take the break away. The lines around it ran together before.
 - A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
 - `Repaint` and `PatchAnimations` no longer leave a box in an old place when the page was advanced more than once since the last paint (an animation that ended in the first of two frames).
