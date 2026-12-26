@@ -89,6 +89,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
 - A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
 - A click listener that sets `novalidate` or `formnovalidate` turns validation off for the submission that follows.
