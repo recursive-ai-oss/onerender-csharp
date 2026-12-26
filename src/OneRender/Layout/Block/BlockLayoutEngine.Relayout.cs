@@ -2231,13 +2231,17 @@ public sealed partial class BlockLayoutEngine
     {
         now = was;
         double l = was.X, tp = was.Y, r = was.Right, b = was.Bottom;
-        if (cOld.L < l || cOld.T < tp || cOld.R > r || cOld.B > b)
+        // An edge the child adds as before says nothing about p's, and p's need not hold it to the last bit: a rectangle keeps a width, so with a box a million
+        // pixels to the left in it, its right edge is rounded.
+        bool sameL = SameBits(cOld.L, cNew.L), sameT = SameBits(cOld.T, cNew.T), sameR = SameBits(cOld.R, cNew.R), sameB = SameBits(cOld.B, cNew.B);
+        if ((!sameL && cOld.L < l) || (!sameT && cOld.T < tp) || (!sameR && cOld.R > r) || (!sameB && cOld.B > b))
         {
             return Fail(Why.OverflowRule);
         }
 
-        bool backL = cOld.L == l && cNew.L > l, backT = cOld.T == tp && cNew.T > tp, backR = cOld.R == r && cNew.R < r, backB = cOld.B == b && cNew.B < b;
-        double nl = Math.Min(l, cNew.L), nt = Math.Min(tp, cNew.T), nr = Math.Max(r, cNew.R), nb = Math.Max(b, cNew.B);
+        bool backL = !sameL && cOld.L == l && cNew.L > l, backT = !sameT && cOld.T == tp && cNew.T > tp;
+        bool backR = !sameR && cOld.R == r && cNew.R < r, backB = !sameB && cOld.B == b && cNew.B < b;
+        double nl = sameL ? l : Math.Min(l, cNew.L), nt = sameT ? tp : Math.Min(tp, cNew.T), nr = sameR ? r : Math.Max(r, cNew.R), nb = sameB ? b : Math.Max(b, cNew.B);
         if (backL || backT || backR || backB)
         {
             Rect pb = t.BorderBoxOf(p);
@@ -2302,8 +2306,10 @@ public sealed partial class BlockLayoutEngine
             nb = Math.Max(ob, cNew.B);
         }
 
-        now = new Rect(nl, nt, nr - nl, nb - nt);
-        if (now.Right != nr || now.Bottom != nb)
+        // An axis on which neither edge moved keeps what it has.
+        bool keepX = nl == l && nr == r, keepY = nt == tp && nb == b;
+        now = new Rect(nl, nt, keepX ? was.Width : nr - nl, keepY ? was.Height : nb - nt);
+        if ((!keepX && (now.Right != nr || cOld.L < l || cOld.R > r)) || (!keepY && (now.Bottom != nb || cOld.T < tp || cOld.B > b)))
         {
             // The rectangle keeps a width, not an edge: a whole pass would hand up the unrounded edge.
             return Fail(Why.OverflowRounding);
