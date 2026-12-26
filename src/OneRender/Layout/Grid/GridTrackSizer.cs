@@ -133,6 +133,12 @@ internal sealed class GridTrackSizer
     public double FlexFraction;
 
     /// <summary>
+    /// The container's minimum or maximum inner size the last run filled with flexible tracks in place of an automatic size (NaN when
+    /// neither applied). The container then has that size, though tracks with flex factors adding up to less than one fill only part of it.
+    /// </summary>
+    public double ClampedSize;
+
+    /// <summary>
     /// Sizes the tracks. <paramref name="available"/> is the available grid space (NaN when indefinite);
     /// <paramref name="mode"/> is 0 for a definite container, 1 for a min-content and 2 for a max-content constraint. The container's
     /// minimum and maximum inner size (NaN when none) bound the flex fraction and the stretch step.
@@ -142,6 +148,7 @@ internal sealed class GridTrackSizer
         _ = _empty;
         int n = ax.Count;
         HitLimit = false;
+        ClampedSize = double.NaN;
         _work = 0;
         if (_planned.Length < n)
         {
@@ -208,6 +215,19 @@ internal sealed class GridTrackSizer
         for (int t = it.Start; t < it.End; t++)
         {
             if (ax.MaxKind[t] == TrackKind.Flex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool SpansGrowingFlex(GridAxis ax, in SizeItem it)
+    {
+        for (int t = it.Start; t < it.End; t++)
+        {
+            if (ax.MaxKind[t] == TrackKind.Flex && ax.Flex[t] > 0)
             {
                 return true;
             }
@@ -740,11 +760,12 @@ internal sealed class GridTrackSizer
                 return;
             }
 
-            // The minimum contribution is accommodated by the base sizes of the flexible tracks; with a max-content constraint
-            // the limited max-content contribution is, too (§12.5: the flexible-track repetition of the span steps).
-            // A flexible track whose minimum is auto takes the minimum contribution even under a min-content constraint (an item spanning a
-            // flexible track has no automatic minimum size, Grid 2 section 6.6, so it asks for nothing here).
-            double contribution = mode == 2 ? Limited(ax, in it, it.MaxContent, 0) : mode == 1 && !OnlyAutoMinFlex(ax, in it) ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
+            // The minimum contribution is accommodated by the base sizes of the flexible tracks; under a min- or max-content constraint the
+            // limited contribution is, too, into tracks with a min-content or max-content minimum (§12.5: the flexible-track repetition of the
+            // span steps). A flexible track whose minimum is auto takes the minimum contribution under either constraint, as the reference
+            // browser does: a row of 0fr around a scroll container is then 0 high (section 6.6), and the max-content contributions count only
+            // toward the flex fraction (section 11.7).
+            double contribution = mode == 0 || OnlyAutoMinFlex(ax, in it) ? it.MinContribution : Limited(ax, in it, mode == 2 ? it.MaxContent : it.MinContent, 0);
             if (contribution <= 0 || double.IsNaN(contribution))
             {
                 continue;
@@ -959,7 +980,9 @@ internal sealed class GridTrackSizer
             for (int i = 0; i < items.Length; i++)
             {
                 ref SizeItem it = ref items[i];
-                if (it.End <= it.Start || it.Start < 0 || it.End > n || !SpansFlex(ax, in it))
+                // An item crossing only tracks of 0fr asks for no flex fraction, as in the reference browser: a row of 0fr beside a row of 1fr
+                // leaves the latter as high as its own content.
+                if (it.End <= it.Start || it.Start < 0 || it.End > n || !SpansGrowingFlex(ax, in it))
                 {
                     continue;
                 }
@@ -984,10 +1007,12 @@ internal sealed class GridTrackSizer
             if (!double.IsNaN(containerMin) && total < containerMin)
             {
                 fr = FindFr(ax, 0, n, containerMin, whole: true);
+                ClampedSize = containerMin;
             }
             else if (!double.IsNaN(containerMax) && total > containerMax)
             {
                 fr = FindFr(ax, 0, n, containerMax, whole: true);
+                ClampedSize = containerMax;
             }
         }
 
