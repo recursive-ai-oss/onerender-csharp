@@ -105,6 +105,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
+- A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.
 - A `br` that the page gives a `display` (`inline`, or through a rule such as `.editor * { display: inline }`) still breaks the line, as in browsers; only `display: none` and `contents` take the break away. The lines around it ran together before.
 - A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
 - `Repaint` and `PatchAnimations` no longer leave a box in an old place when the page was advanced more than once since the last paint (an animation that ended in the first of two frames).
