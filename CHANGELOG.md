@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
-
-- `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
-
 ### Changed
 
 - A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
@@ -194,6 +190,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `LayoutChangeLog.Read` can give each changed node with its border box before and after whether it is visible or only hidden by opacity (`InteractivePage.LayoutChange`), so that a host measuring layout shifts need not ask for them.
 - `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
 - `InteractivePage.RestartCaretBlink()` shows the caret of the focused text field or editing host and starts its blink again, with no event, layout or change of selection.
 - `ImageMemory.Trim()` lets go of everything the image package keeps for the whole process (effect working arrays, glyph outlines, shared font providers and parsed fonts, hyphenation patterns), from any thread, also while others draw; `ImageMemory.EffectArrayLimit` and `GlyphOutlineLimit` keep less. See `docs/memory.md`.
