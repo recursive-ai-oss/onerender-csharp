@@ -75,6 +75,7 @@ public sealed partial class InteractivePage
             _repaintList = null;
         }
 
+        _repaintPainter?.FrameAnnounced(node.Index);
         _generation++;
         return InputOutcome.Relaid;
     }

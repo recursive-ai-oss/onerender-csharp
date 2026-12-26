@@ -8,7 +8,10 @@ namespace OneRender.Image;
 
 // Brushes that give oneimage the paints a display list needs and its own brushes do not have: CSS gradients (conic included),
 // clamped image sampling, and a coverage mask. A oneimage brush is asked for a row of pixel colors at a time, in the pixel grid
-// of the canvas; these map each pixel center back to the item's own space with the inverse of the current transform.
+// of the canvas; these map each pixel center back to the item's own space with the inverse of the transform to the whole surface.
+// The canvas may be only a part of the surface (a region that is drawn again, a layer), and its place in it is added to the pixel: a
+// transform that carries the offset instead rounds differently when it is inverted, and a pixel center that lies exactly on the edge
+// of a tile or on the seam of a conic gradient then takes the other side than in a drawing of the whole.
 
 /// <summary>CSS Images 3/4 gradients: linear, radial and conic, plain and repeating, interpolated in premultiplied sRGB.</summary>
 internal sealed class GradientBrush : Brush
@@ -21,9 +24,11 @@ internal sealed class GradientBrush : Brush
     private readonly float[] _pr, _pg, _pb, _pa;
     private readonly bool _degenerate;
     private readonly double _lenSq;
+    private readonly int _ox, _oy;
 
-    public GradientBrush(in GradientView g, in Matrix3x2 localToDevice)
+    public GradientBrush(in GradientView g, in Matrix3x2 localToDevice, (int X, int Y) origin)
     {
+        (_ox, _oy) = origin;
         _kind = g.Kind;
         _repeating = g.Repeating;
         _g0 = g.X0;
@@ -76,10 +81,10 @@ internal sealed class GradientBrush : Brush
     public override void FillRow(int x, int y, Span<float> rgba)
     {
         int count = rgba.Length / 4;
-        double py = y + 0.5;
+        double py = y + _oy + 0.5;
         for (int i = 0; i < count; i++)
         {
-            double px = x + i + 0.5;
+            double px = x + _ox + i + 0.5;
             double lx = (px * _ia) + (py * _ic) + _ie;
             double ly = (px * _ib) + (py * _id) + _if;
             double t = Position(lx, ly);
@@ -217,14 +222,16 @@ internal sealed class ImageSamplerBrush : Brush
     private readonly int _sx, _sy, _sw, _sh;
     private readonly double _fx, _fy, _fw, _fh;
     private readonly bool _smooth;
+    private readonly int _ox, _oy;
 
     // Tiling (format 1.1): device -> local space map, the first tile in local space and the repeat period.
     private readonly bool _tiled;
     private readonly double _la, _lb, _lc, _ld, _le, _lf;
     private readonly double _tx, _ty, _tw, _th, _px, _py, _kx, _ky;
 
-    public ImageSamplerBrush(RgbaImage image, in RectF source, in Matrix3x2 sourceToDevice, bool smooth)
+    public ImageSamplerBrush(RgbaImage image, in RectF source, in Matrix3x2 sourceToDevice, bool smooth, (int X, int Y) origin)
     {
+        (_ox, _oy) = origin;
         _image = image;
         _smooth = smooth;
         if (!Matrix3x2.Invert(sourceToDevice, out Matrix3x2 inv))
@@ -265,8 +272,8 @@ internal sealed class ImageSamplerBrush : Brush
     }
 
     /// <summary>A tiled image: <paramref name="tile"/> is one copy in local space, repeated with the given gaps; <paramref name="localToDevice"/> maps local space to the device.</summary>
-    public ImageSamplerBrush(RgbaImage image, in RectF source, in RectF tile, float gapX, float gapY, in Matrix3x2 localToDevice, bool smooth)
-        : this(image, source, Matrix3x2.Identity * localToDevice, smooth)
+    public ImageSamplerBrush(RgbaImage image, in RectF source, in RectF tile, float gapX, float gapY, in Matrix3x2 localToDevice, bool smooth, (int X, int Y) origin)
+        : this(image, source, Matrix3x2.Identity * localToDevice, smooth, origin)
     {
         _tiled = true;
         if (!Matrix3x2.Invert(localToDevice, out Matrix3x2 inv))
@@ -293,10 +300,10 @@ internal sealed class ImageSamplerBrush : Brush
     public override void FillRow(int x, int y, Span<float> rgba)
     {
         int count = rgba.Length / 4;
-        double py = y + 0.5;
+        double py = y + _oy + 0.5;
         for (int i = 0; i < count; i++)
         {
-            double px = x + i + 0.5;
+            double px = x + _ox + i + 0.5;
             double u = (px * _ia) + (py * _ic) + _ie;
             double v = (px * _ib) + (py * _id) + _if;
             Span<float> o = rgba.Slice(i * 4, 4);

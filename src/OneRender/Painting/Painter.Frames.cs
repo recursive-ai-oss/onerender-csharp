@@ -1,4 +1,5 @@
 using System.Numerics;
+using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
@@ -68,6 +69,117 @@ public sealed partial class Painter
     private readonly List<PaintedFrame> _painted = [];
     private bool _running, _repaintingFrames, _frameMet;
 
+    // What the items of each entry of _painted were painted from, at the same index. The objects are kept and used again.
+    private readonly List<FrameStamp> _stamps = [];
+
+    // The entry of _painted whose frame RepaintFrames is at.
+    private int _repaintingAt;
+
+    /// <summary>How many times a patch left a frame's items as they were (a diagnostic for tests).</summary>
+    internal int FramesKept { get; private set; }
+
+    // Everything the items of a frame depend on. The page is held weakly, so that a removed frame is collected although nothing was painted since.
+    private sealed class FrameStamp
+    {
+        public readonly WeakReference<InteractivePage?> Page = new(null);
+        public readonly List<(string Address, bool Stored, ImageInfo Answer)> Images = [];
+        public bool Holds;
+        public int Element;
+        public long Version;
+        public RectF Content;
+        public CornerRadii Radii;
+    }
+
+    // The host announced other content for this element: whatever its page's version says, its frame is painted again.
+    internal void FrameAnnounced(int styledNode)
+    {
+        for (int k = 0; k < _stamps.Count; k++)
+        {
+            if (_stamps[k].Element == styledNode)
+            {
+                _stamps[k].Holds = false;
+            }
+        }
+    }
+
+    // A new paint of the whole page: the addresses kept for the frames of the last one are not held on to.
+    private void ForgetStamps()
+    {
+        foreach (FrameStamp stamp in _stamps)
+        {
+            stamp.Holds = false;
+            stamp.Images.Clear();
+        }
+    }
+
+    // Records what a frame was just painted from. A frame with frames of its own is not recorded: it is painted every time.
+    private void Stamp(int slot, int element, InteractivePage? live, in BoxGeometry g)
+    {
+        while (_stamps.Count <= slot)
+        {
+            _stamps.Add(new FrameStamp());
+        }
+
+        FrameStamp stamp = _stamps[slot];
+        Painter child = _childPainter!;
+        stamp.Element = element;
+        stamp.Images.Clear();
+        stamp.Holds = live is not null && g.Shape == 0 && child._painted.Count == 0 && !child._askedOverflow;
+        stamp.Page.SetTarget(stamp.Holds ? live : null);
+        if (!stamp.Holds)
+        {
+            return;
+        }
+
+        stamp.Version = live!.VisualVersion;
+        stamp.Content = g.Content;
+        stamp.Radii = g.ContentRadii;
+        foreach (KeyValuePair<(string Address, bool Stored), ImageInfo> asked in child._asked)
+        {
+            stamp.Images.Add((asked.Key.Address, asked.Key.Stored, asked.Value));
+        }
+    }
+
+    // Whether painting this frame now would write the items the list holds for it: the same page, unchanged as far as its visual version
+    // tells (InteractivePage.VisualVersion), in the same place at the same size, and the same answers for its pictures.
+    private bool FrameStands(int slot, Box box, in BoxGeometry g)
+    {
+        FrameStamp stamp = _stamps[slot];
+        if (!stamp.Holds || _frames is null || g.Shape != 0 || g.Content != stamp.Content || g.ContentRadii != stamp.Radii
+            || !stamp.Page.TryGetTarget(out InteractivePage? painted))
+        {
+            return false;
+        }
+
+        // Asked as a paint asks: a host may size its page or give another one.
+        int f = _painted[slot].Fragment;
+        Rect bb = _tree.BorderBoxOf(f);
+        Insets border = _tree.BorderOf(f), padding = _tree.PaddingOf(f);
+        if (!_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child, out InteractivePage? live)
+            || !ReferenceEquals(live, painted) || !ReferenceEquals(child, live!.Page) || live.VisualVersion != stamp.Version)
+        {
+            return false;
+        }
+
+        IImageSource? images = child!.Options.Images;
+        foreach ((string address, bool stored, ImageInfo answer) in stamp.Images)
+        {
+            ImageInfo now = default;
+            if (images is null || !images.TryGetImage(address, stored, out now))
+            {
+                now = default;
+            }
+
+            // A handle swapped in the list for a picture of the page around may have been written into this frame's items too.
+            if (!now.Equals(answer) || _frameSwaps.ContainsKey(answer.Handle.Value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     // A frame's pictures are its own painter's business, and only a patch of the whole page or a full paint looks at them again.
     internal bool ShowsFrames => _painted.Count != 0;
 
@@ -113,9 +225,9 @@ public sealed partial class Painter
         _repaintingFrames = true;
         try
         {
-            foreach (PaintedFrame frame in _painted)
+            for (_repaintingAt = 0; _repaintingAt < _painted.Count; _repaintingAt++)
             {
-                if (!RepaintFrame(frame, retained.Damage))
+                if (!RepaintFrame(_painted[_repaintingAt], retained.Damage))
                 {
                     _journalValid = false;
                     _journalRecoverable = false;
@@ -147,6 +259,12 @@ public sealed partial class Painter
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
         BoxGeometry g = GeometryOf(f, in v);
+        if (FrameStands(_repaintingAt, box, in g))
+        {
+            FramesKept++;
+            return true;
+        }
+
         DisplayList.PayloadMark mark = _list.MarkPayload();
         int serial = _list.FrameSerial, tail = _list.Count;
         _list.FrameSerial = frame.Serial;
@@ -233,7 +351,7 @@ public sealed partial class Painter
             return false;
         }
 
-        if (_frames is null || !_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child) || child is null)
+        if (_frames is null || !_frames.TryGet(box.Node, bb.Width - border.Horizontal - padding.Horizontal, bb.Height - border.Vertical - padding.Vertical, out HtmlPage? child, out InteractivePage? live) || child is null)
         {
             _framesMissed.Add(box.Node.Index);
             return false;
@@ -288,9 +406,11 @@ public sealed partial class Painter
             FormTheme = child.Options.FormTheme,
         };
         int mine = _running ? _painted.Count - 1 : -1;
+        int slot = _running ? mine : _repaintingAt;
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);
         _childPainter.PaintNested(child.Fragments, _list, in options, salt, _token);
+        Stamp(slot, box.Node.Index, ReferenceEquals(live?.Page, child) ? live : null, in g);
         _childPainter.LetGoOfDocument();
 
         if (mine >= 0)

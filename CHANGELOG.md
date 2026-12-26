@@ -6,11 +6,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A hit test (`ElementsFromPoint`, `ElementFromPoint`, the pointer) looks only at what can be at the point also for positioned boxes in scrolling boxes and for transformed, sticky and fixed boxes: on pages with many of those it examines a small part of what it did.
+- A positioned box outside a box that clips (`opacity` with `overflow: hidden`, say), which the clip does not apply to, is now found by a hit test there.
 - Grid: an item without an automatic minimum size, such as a scroll container, no longer widens the min-content size of its grid, so a grid nested in another grid around a scrolling row keeps the outer column to its width, as in Chrome. A scrollbar no longer counts toward the minimum of such an item, and `min-width` given as a `calc()`, percentage or keyword is the item's minimum.
 - Laying out a grid again measures less of an item that did not change: a percentage height or a picture somewhere in the item no longer has all of its content measured again at every row height.
 - The engine's own style sheets are parsed once per process, not again for every page.
 - `InteractivePage.Animate` no longer styles or lays out the page: the animation reaches its element at the next update, also an element made or inserted since the last one. An element that is not in the document keeps its animation and takes it when it is inserted; `PageAnimation.TargetElement` and `SetTargetElement` name such a target. A new overload animates `::before` or `::after` of a node of the mutable document. Reading the play state or times of a script animation does not bring the page up to date either.
 - `InteractivePage.InvalidateFrame` for a frame the page does not show (hidden, without a box or without a size) no longer makes the next repaint paint the whole page.
+- A repaint that patches the list paints a frame again only when its page, place, size or pictures changed. On a page with frames that does nothing visible, such a repaint takes about half the time it did.
 - Computing an element's style takes less work (about a third fewer instructions on a large search results page).
 - Showing or hiding a positioned box, such as a menu, lays out that box alone also when something stands far outside the page, and when it is hidden again right after it was shown. The whole page was laid out before.
 - A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
@@ -104,6 +107,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Drawing a part of a list again (`RenderDamage`, `RenderRegion`, `RenderWindow`) gives the pixels that drawing the whole gives there. At device pixel ratios such as 1.25 and 1.5 a redrawn part could show a tiled background or a conic gradient shifted against the rest, and pictures could differ by one level of a channel, for example in a column at the edge of a frame.
+- A vector picture moved by a fraction of a pixel is drawn at the same device pixels in a redrawn part as in a whole drawing.
 - A transition declared under `@container` now runs when the change that makes the rule apply also changes the value (it was not shown), and an element inserted under a container starts none from the styles of the old container size.
 - A running transition whose property changes to another value with no duration declared any more is cancelled; it went on to its old end.
 - `InteractivePage.FlushStylesFor` with a property now lays out when a rule under `@container` can start an animation or a transition, and for elements a shadow tree's rules reach; it could answer with the styles from before the change.
