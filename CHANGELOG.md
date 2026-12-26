@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.ReleaseNestedPages()` lets go of the pages shown in a page's frames, at every depth, so that a page a host keeps after its frame was removed no longer holds them in memory. `Dispose` lets go of them too.
+
 ### Changed
 
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.

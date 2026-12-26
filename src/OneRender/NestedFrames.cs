@@ -164,6 +164,18 @@ internal sealed class NestedFrames
         }
     }
 
+    // Lets go of every nested page: the engine's own documents end as when their element leaves, the host's pages are only forgotten. The next
+    // paint asks for them again.
+    internal void Release()
+    {
+        DisposeDocuments();
+        _entries.Clear();
+        _livePages.Clear();
+    }
+
+    // A disposed page keeps the last frame of its own documents, but no hold on the pages that showed in it.
+    internal void ForgetLivePages() => _livePages.Clear();
+
     // Whether a page is still the one shown in some element. Past the bound on registered pages the answer for a host's page is the caller's to find.
     internal bool Holds(Interaction.InteractivePage page)
     {

@@ -204,6 +204,30 @@ public sealed partial class InteractivePage
         return InputOutcome.Relaid;
     }
 
+    /// <summary>
+    /// Lets go of the pages shown in this page's <c>iframe</c>, <c>object</c> and <c>embed</c> elements, at every depth, and of the pointer
+    /// and focus frame among them. For a page a host keeps after it stopped being shown (a removed frame a script still holds), which would
+    /// otherwise keep every page painted inside it in memory.
+    /// </summary>
+    /// <remarks>
+    /// The page stays usable and answers layout queries as before. Documents the engine made for frames are disposed, and their scroll, focus
+    /// and form state is lost; pages of <see cref="HtmlPageOptions.FrameHost"/> are only forgotten and stay the host's. When the page is
+    /// painted again its frames are loaded, or asked of the host, again. <see cref="Dispose"/> lets go of them too.
+    /// </remarks>
+    public void ReleaseNestedPages()
+    {
+        _pointerFrame = null;
+        _focusFrame = null;
+        if (_page.Styled.Frames is not { } frames)
+        {
+            return;
+        }
+
+        frames.Release();
+        _repaintList = null;
+        _generation++;
+    }
+
     // The frame under a viewport point: its page, the point in the frame's viewport, and the element of this page that holds it.
     private bool TryFrameAt(double x, double y, out InteractivePage? frame, out double originX, out double originY, out Node holder, out int fragment)
     {
