@@ -597,26 +597,26 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             var sheets = new List<Stylesheet>(2);
             if (options.UserAgentStyles)
             {
-                sheets.Add(Stylesheet.Parse(UserAgentSupplement, null, null, cancellationToken));
+                sheets.Add(s_supplement.Value);
                 if (options.FormTheme == Forms.FormTheme.Android)
                 {
-                    sheets.Add(Stylesheet.Parse(Forms.FormDefaults.AndroidCss, null, null, cancellationToken));
+                    sheets.Add(s_android.Value);
                 }
                 else if (options.FormTheme == Forms.FormTheme.Ios)
                 {
-                    sheets.Add(Stylesheet.Parse(Forms.FormDefaults.IosCss, null, null, cancellationToken));
+                    sheets.Add(s_ios.Value);
                 }
             }
             else
             {
                 // HTML Standard §15.3.1 (hidden elements): the elements that are never rendered stay hidden even with no user agent sheet.
-                sheets.Add(Stylesheet.Parse(HiddenElementsSheet, null, null, cancellationToken));
+                sheets.Add(s_hiddenElements.Value);
             }
 
             if (options.UserAgentStyles && document.Mode == QuirksMode.Quirks)
             {
                 // HTML rendering section, quirks mode: text fields are sized by their border boxes.
-                sheets.Add(Stylesheet.Parse(QuirksSupplement, null, null, cancellationToken));
+                sheets.Add(s_quirks.Value);
             }
 
             if (MetaColorScheme(document) is { } scheme)
@@ -642,6 +642,15 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
         return DocumentStyles.Create(document, context, MakeOptions(), cancellationToken);
     }
+
+    // The engine's own sheets never change, so each is parsed once and the same instance is handed to every cascade.
+    private static readonly Lazy<Stylesheet> s_supplement = OwnSheet(UserAgentSupplement);
+    private static readonly Lazy<Stylesheet> s_android = OwnSheet(Forms.FormDefaults.AndroidCss);
+    private static readonly Lazy<Stylesheet> s_ios = OwnSheet(Forms.FormDefaults.IosCss);
+    private static readonly Lazy<Stylesheet> s_hiddenElements = OwnSheet(HiddenElementsSheet);
+    private static readonly Lazy<Stylesheet> s_quirks = OwnSheet(QuirksSupplement);
+
+    private static Lazy<Stylesheet> OwnSheet(string css) => new(() => Stylesheet.Parse(css), LazyThreadSafetyMode.PublicationOnly);
 
     // The value of the first <meta name="color-scheme"> in the head when it is a list of the keywords normal, light, dark and only; null otherwise.
     private static string? MetaColorScheme(Document document)
