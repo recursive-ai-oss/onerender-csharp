@@ -367,7 +367,7 @@ internal sealed partial class Rasterizer : IDisposable
             case ItemKind.PushClipRect:
                 if (!SkipClipped(it))
                 {
-                    PushClip(it, Shapes.Rect(it.Rect), true, it.Rect);
+                    PushClip(it, null, true, it.Rect);
                 }
 
                 break;
@@ -663,7 +663,8 @@ internal sealed partial class Rasterizer : IDisposable
         _clip = f.Clip;
     }
 
-    private void PushClip(in DisplayItem it, Path local, bool isRect, RectF rect, bool evenOdd = false)
+    // A rectangle comes without a path: most are cut as rectangles, and its own path is only wanted under a turned or shaped clip.
+    private void PushClip(in DisplayItem it, Path? local, bool isRect, RectF rect, bool evenOdd = false)
     {
         _ = it;
         Save(ItemKind.PushClipRect);
@@ -690,7 +691,7 @@ internal sealed partial class Rasterizer : IDisposable
             }
         }
 
-        Path devPath = local.Transform(_ctm);
+        Path devPath = (local ?? Shapes.Rect(rect)).Transform(_ctm);
         if (_clip.Path is null)
         {
             _clip = new ClipState(evenOdd ? PathBoolean.Resolve(devPath, IntersectionRule.EvenOdd) : devPath, false, default, false);
