@@ -2087,16 +2087,16 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 Rect bb = output.BorderBoxOf(c);
-                bool vp = output.BoxOf(c) == _vpSource, item = IsGridItem(boxes, output, c, in cv);
-                if (cv.HasTransform && (vp || item || !(cv.ContainsOverflow || (cv.OverflowX != OverflowKind.Visible && cv.OverflowY != OverflowKind.Visible))))
+                bool vp = output.BoxOf(c) == _vpSource;
+                if (cv.HasTransform && (vp || !(cv.ContainsOverflow || (cv.OverflowX != OverflowKind.Visible && cv.OverflowY != OverflowKind.Visible))))
                 {
                     // A pass over the page moves by the box's transform what the box holds when it closes, and adds unmoved what its positioned boxes
                     // bring to it afterwards (PropagateAbsoluteOverflow). Which part of the rectangle is which is not known here.
                     return Fail(Why.OverflowTransform, output.BoxOf(c));
                 }
 
-                Contributed(in cv, vp, item, in bb, in was, out Edges cOld);
-                Contributed(in cv, vp, item, in bb, in now, out Edges cNew);
+                Contributed(in cv, vp, in bb, in was, out Edges cOld);
+                Contributed(in cv, vp, in bb, in now, out Edges cNew);
                 if (SameBits(cOld.L, cNew.L) && SameBits(cOld.T, cNew.T) && SameBits(cOld.R, cNew.R) && SameBits(cOld.B, cNew.B))
                 {
                     break;
@@ -2192,46 +2192,29 @@ public sealed partial class BlockLayoutEngine
         _carried[_carriedCount++] = (f, ov);
     }
 
-    // True for a fragment a grid placed as one of its items (PlaceGridItem), a subgrid's items among them.
-    private static bool IsGridItem(BoxTree boxes, FragmentTree t, int f, in ComputedValues v)
+    // A box's scrollable overflow as the boxes around it see it: on an axis that clips or scrolls, or is contained, its border box alone
+    // (CSS Overflow 3 §2.2, CSS Containment 2 §3.2).
+    private static Rect ClippedOverflow(in ComputedValues v, Rect ov, double width, double height)
     {
-        int p = t.ParentOf(f);
-        if (p < 0 || (FragmentKind)t.KindOf(p) != FragmentKind.Box || t.BoxOf(p) < 0 || v.Position is PositionKind.Absolute or PositionKind.Fixed)
+        if (v.ContainsOverflow || v.OverflowX != OverflowKind.Visible)
         {
-            return false;
+            ov = new Rect(0, ov.Y, width, ov.Height);
         }
 
-        Box pb = boxes.Make(t.BoxOf(p));
-        return pb.Kind == BoxKind.Container && pb.Context == FormattingContext.Grid;
+        if (v.ContainsOverflow || v.OverflowY != OverflowKind.Visible)
+        {
+            ov = new Rect(ov.X, 0, ov.Width, height);
+        }
+
+        return ov;
     }
 
-    // What an in-flow child adds to its parent's scrollable overflow, in the parent's coordinates (CloseTop, Attach and FlexItemDone add it so).
-    // A grid adds all of an item's scrollable overflow, also that of an item that scrolls or clips (PlaceGridItem): only containment keeps it in.
-    private static void Contributed(in ComputedValues v, bool viewportSource, bool gridItem, in Rect bb, in Rect ov, out Edges e)
+    // What an in-flow child adds to its parent's scrollable overflow, in the parent's coordinates (CloseTop, Attach, FlexItemDone and
+    // PlaceGridItem add it so). A replaced box records no overflow of its own: its border box counts.
+    private static void Contributed(in ComputedValues v, bool viewportSource, in Rect bb, in Rect ov, out Edges e)
     {
-        double l = ov.X, t = ov.Y, r = ov.Right, b = ov.Bottom;
-        if (gridItem)
-        {
-            Rect own = v.ContainsOverflow ? new Rect(0, 0, bb.Width, bb.Height) : ov;
-            l = Math.Min(0, own.X);
-            t = Math.Min(0, own.Y);
-            r = Math.Max(bb.Width, own.X + own.Width);
-            b = Math.Max(bb.Height, own.Y + own.Height);
-        }
-        else if (!viewportSource)
-        {
-            if (v.OverflowX != OverflowKind.Visible || v.ContainsOverflow)
-            {
-                l = 0;
-                r = bb.Width;
-            }
-
-            if (v.OverflowY != OverflowKind.Visible || v.ContainsOverflow)
-            {
-                t = 0;
-                b = bb.Height;
-            }
-        }
+        Rect own = viewportSource ? ov : ClippedOverflow(in v, ov, bb.Width, bb.Height);
+        double l = Math.Min(0, own.X), t = Math.Min(0, own.Y), r = Math.Max(bb.Width, own.Right), b = Math.Max(bb.Height, own.Bottom);
 
         TransformOverflow(in v, bb.Width, bb.Height, ref l, ref t, ref r, ref b);
         e = new Edges { L = bb.X + l, T = bb.Y + t, R = bb.X + r, B = bb.Y + b };
@@ -2297,7 +2280,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 Rect sr = t.BorderBoxOf(s), so = OverflowNow(t, s);
-                Contributed(in sv, sb == _vpSource, IsGridItem(boxes, t, s, in sv), in sr, in so, out Edges e);
+                Contributed(in sv, sb == _vpSource, in sr, in so, out Edges e);
                 ol = Math.Min(ol, e.L);
                 ot = Math.Min(ot, e.T);
                 or = Math.Max(or, e.R);

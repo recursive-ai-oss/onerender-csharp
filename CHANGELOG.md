@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A grid no longer scrolls to what one of its items clips or scrolls (a carousel placed straight in a grid made the page wide), nor a table to what its caption or a cell clips.
 - A picture that arrives on a page with frames no longer paints the whole page again: only what shows it is painted.
 - A new `src`, `srcset` or `sizes` on an `img` whose size comes from CSS `width` and `height` only paints it again: its box stays and nothing is laid out.
 - A change of `transition` properties, `pointer-events`, `user-select`, `touch-action`, `scroll-behavior` or `overflow-anchor` no longer lays the page out.

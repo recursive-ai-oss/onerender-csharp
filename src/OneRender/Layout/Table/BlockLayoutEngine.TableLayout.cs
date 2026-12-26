@@ -722,7 +722,7 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §9.4.3: a relatively positioned caption is moved after it is placed; the space it took stays where it was.
         RelativeOffset(in cap.Values, tableBorderW, double.NaN, (_frames[ni].Flags & FrameFlags.Rtl) != 0, out double cdx, out double cdy);
         _out.SetBorderBox(cf, new Rect(m.Left + cdx, originY + y + cdy, r.Width, r.Height));
-        Rect ov = _out.OverflowOf(cf.Index);
+        Rect ov = ClippedOverflow(in cap.Values, _out.OverflowOf(cf.Index), r.Width, r.Height);
         ref Frame f = ref _frames[ni];
         f.OvL = Math.Min(f.OvL, m.Left + Math.Min(0, ov.X));
         f.OvR = Math.Max(f.OvR, m.Left + Math.Max(r.Width, ov.X + ov.Width));
@@ -1030,10 +1030,15 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
-        if (_boxes.Make(_out.BoxOf(cell.Frag)).Values.ContainsOverflow)
+        // The cell keeps its own overflow; what it clips the table does not take.
+        ref readonly ComputedValues cellValues = ref _boxes.Make(_out.BoxOf(cell.Frag)).Values;
+        if (cellValues.ContainsOverflow || cellValues.OverflowX != OverflowKind.Visible)
         {
-            // The cell keeps its own overflow; the table takes the cell's box.
-            ov = new Rect(0, 0, cell.Width, h);
+            ov = new Rect(0, ov.Y, cell.Width, ov.Height);
+        }
+
+        if (cellValues.ContainsOverflow || cellValues.OverflowY != OverflowKind.Visible)
+        {
             top = 0;
             bottom = h;
         }
