@@ -280,6 +280,10 @@ internal sealed class NestedFrames
 
     internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page) => Resolve(node, width, height, true, out page, out _, out _);
 
+    /// <summary>The same, with the interactive page that holds the document when there is one.</summary>
+    internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page, out Interaction.InteractivePage? live) =>
+        Resolve(node, width, height, true, out page, out live, out _);
+
     // The host's page for the element when it has one, else the engine's own document: "live" when input reaches it, "entry" for the engine's own.
     private bool Resolve(StyledNode node, double width, double height, bool askHost, out HtmlPage? page, out Interaction.InteractivePage? live, out Entry? entry)
     {

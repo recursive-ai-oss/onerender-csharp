@@ -261,7 +261,7 @@ internal sealed class GridTrackSizer
                     ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, it.MaxContent));
                     break;
                 case TrackKind.Auto:
-                    ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, mode != 0 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution));
+                    ax.Base[t] = Math.Max(ax.Base[t], Math.Max(0, AutoMinimum(ax, in it, mode)));
                     break;
             }
 
@@ -321,6 +321,12 @@ internal sealed class GridTrackSizer
             }
         }
     }
+
+    // What an item asks of the base sizes of tracks with an intrinsic minimum. Grid 2 section 11.5 names the limited min-content contribution
+    // under a min-content constraint as well, but Chrome takes the minimum contribution there, and so do we: an item without an automatic
+    // minimum, a scroll container among them (section 6.6), then adds nothing to the min-content size of the grid. Under a max-content
+    // constraint this is the first of the two steps, and the max-content contributions follow.
+    private static double AutoMinimum(GridAxis ax, in SizeItem it, int mode) => mode == 2 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
 
     /// <summary>
     /// The limited min- or max-content contribution of §12.5: limited by the sum of the fixed max track sizing functions when the
@@ -416,7 +422,7 @@ internal sealed class GridTrackSizer
             switch (phase)
             {
                 case Phase.IntrinsicMinimums:
-                    contribution = mode != 0 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
+                    contribution = AutoMinimum(ax, in it, mode);
                     break;
                 case Phase.ContentMinimums:
                     contribution = it.MinContent;

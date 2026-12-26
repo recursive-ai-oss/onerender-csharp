@@ -464,6 +464,8 @@ public sealed partial class Painter
         _hasWhole = false;
         _hasSticky = false;
         _painted.Clear();
+        ForgetStamps();
+        _framesMissed.Clear();
         _frameMet = false;
         _journalPending = false;
         _elAny = false;
