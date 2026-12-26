@@ -132,6 +132,33 @@ public class SheetEditEqualityTests
         Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
     }
 
+    // `<link rel=stylesheet media=print onload="this.media='all'">`, another common way to load a sheet late.
+    [Fact]
+    public void AMediaThatChangesOnALinkOrAStyleIsAppliedInPlace()
+    {
+        HtmlPageOptions Late() => new(FontProviders.CreateDefault())
+        {
+            ViewportWidth = 500,
+            ViewportHeight = 700,
+            BaseUrl = "https://example.test/",
+            StylesheetBytes = url => Encoding.UTF8.GetBytes("#a{width:80px;color:#070}"),
+        };
+        MutableDocument md = MutableDocument.Parse(Head.Replace("</head>", "<link rel=stylesheet media=print href=late.css><style media=print>#b{padding:9px}</style></head>", StringComparison.Ordinal) + Body);
+        InteractivePage p = InteractivePage.Create(md, Late());
+        MutableNode style = md.DocumentElement.FirstChild.LastChild, link = style.PreviousSibling;
+        foreach (string media in (string[])["all", "print", "screen", "(min-width: 900px)", ""])
+        {
+            link.SetAttribute("media", media);
+            StructuralEditEqualityTests.AssertSameAsFresh(p, md, "link media " + media, Late());
+            style.SetAttribute("media", media);
+            StructuralEditEqualityTests.AssertSameAsFresh(p, md, "style media " + media, Late());
+        }
+
+        link.RemoveAttribute("media");
+        StructuralEditEqualityTests.AssertSameAsFresh(p, md, "link without media", Late());
+        Assert.True(p.MutationRebuildCount == 0, p.LastMutationRebuildReason);
+    }
+
     [Fact]
     public void PositionOptionRulesKeepThePageUnlessABoxNamesTheChangedOne()
     {

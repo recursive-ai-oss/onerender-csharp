@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.
 - A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
 - A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
