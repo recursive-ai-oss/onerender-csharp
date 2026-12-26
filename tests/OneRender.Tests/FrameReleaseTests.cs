@@ -426,4 +426,86 @@ public class FrameReleaseTests
         s.Page.Flush();
         Paint(s);
     }
+
+    private static InteractivePage Hosting(Host? host, string id = "f") =>
+        InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><p id=p>p</p><iframe id=" + id + " style='display:block;width:150px;height:60px'"
+            + (host is null ? " srcdoc='<p>leaf'" : "") + "></iframe>", Options(host));
+
+    // A page a script still holds after its frame left the document, with a frame in a frame inside it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (InteractivePage Held, List<WeakReference> Inner, Host? Host) HoldRemovedFrame(bool hosted)
+    {
+        var middleHost = new Host();
+        var outerHost = new Host();
+        InteractivePage held;
+        if (hosted)
+        {
+            middleHost.Frame = InteractivePage.Create("<!DOCTYPE html><p>leaf", Options(null));
+            outerHost.Frame = Hosting(middleHost);
+            held = Hosting(outerHost);
+        }
+        else
+        {
+            held = InteractivePage.Create("<!DOCTYPE html><p id=p>p</p><iframe id=f style='display:block;width:150px;height:70px' srcdoc=\"<iframe id=f srcdoc='<p>leaf'></iframe>\"></iframe>", Options(null));
+        }
+
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><iframe id=f style='display:block;width:200px;height:100px'></iframe>");
+        var top = new Shown(InteractivePage.Create(doc, Options(new Host { Frame = held })), doc, null, new Painter(), new RetainedDisplayList());
+        Paint(top);
+        Assert.True(held.TryGetFramePage(held.Page.Document.GetElementById("f"), out InteractivePage? middle));
+        Assert.True(middle!.TryGetFramePage(middle.Page.Document.GetElementById("f"), out InteractivePage? leaf));
+        held.HandlePointer(Ix.Down(20, 60));
+        held.HandlePointer(Ix.Up(20, 60));
+        doc.Root.QuerySelector("#f")!.Remove();
+        top.Page.Flush();
+        Paint(top);
+        outerHost.Frame = null;
+        middleHost.Frame = null;
+        return (held, [new WeakReference(middle), new WeakReference(middle.Page.Document), new WeakReference(leaf), new WeakReference(leaf!.Page.Document)], hosted ? outerHost : null);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AHeldPageLetsGoOfTheFramesInside(bool hosted, bool dispose)
+    {
+        (InteractivePage held, List<WeakReference> inner, Host? host) = HoldRemovedFrame(hosted);
+        Collect();
+        Assert.Equal("alive,alive,alive,alive", Alive(inner));
+        if (dispose)
+        {
+            held.Dispose();
+        }
+        else
+        {
+            held.ReleaseNestedPages();
+        }
+
+        Collect();
+        // Disposing keeps the last frame of the engine's own documents.
+        Assert.Equal(dispose && !hosted ? "alive,alive,alive,alive" : "gone,gone,gone,gone", Alive(inner));
+        Assert.True(held.Layout.GetBoundingClientRect(held.Page.Document.GetElementById("p")).Height > 0);
+        if (!dispose)
+        {
+            AssertShownAgain(held, host);
+        }
+
+        GC.KeepAlive(held);
+    }
+
+    private static void AssertShownAgain(InteractivePage held, Host? host)
+    {
+        Node element = held.Page.Document.GetElementById("f");
+        Assert.False(held.TryGetFramePage(element, out _));
+        if (host is not null)
+        {
+            host.Frame = InteractivePage.Create("<!DOCTYPE html><p>again", Options(null));
+        }
+
+        held.Repaint(new Painter(), new RetainedDisplayList(), new PaintOptions(400, 300) { Images = held.Page.Options.Images, Fonts = held.Page.Options.Fonts });
+        Assert.True(held.TryGetFramePage(element, out InteractivePage? again));
+        Assert.True(host is null || ReferenceEquals(again, host.Frame));
+    }
 }
