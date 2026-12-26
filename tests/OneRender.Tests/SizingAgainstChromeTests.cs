@@ -77,6 +77,9 @@ public class SizingAgainstChromeTests
         { "g: table|overflow:scroll;width:5px", """<div id=o style="display:table"><div id=i style="overflow:scroll;width:5px"><div style="width:3000px;height:10px"></div></div></div>""", 5, 5, 25 },
         { "g: table|overflow:scroll;width:0", """<div id=o style="display:table"><div id=i style="overflow:scroll;width:0"><div style="width:3000px;height:10px"></div></div></div>""", 0, 0, 25 },
         { "g: table|overflow:scroll;width:5px;padding:0 4px", """<div id=o style="display:table"><div id=i style="overflow:scroll;width:5px;padding:0 4px"><div style="width:3000px;height:10px"></div></div></div>""", 13, 13, 25 },
+        { "c: calc on a width below it", """<div id=o style="display:grid;grid-template-columns:auto 1fr;width:0"><div id=i style="min-width:calc-size(auto,size + 40px);width:10px"><div style="width:40px;height:10px"></div></div><div></div></div>""", 0, 40, 10 },
+        { "c: calc below the content minimum", """<div id=o style="display:grid;grid-template-columns:auto auto;width:min-content"><div id=i style="min-width:calc-size(auto,size + 5px);width:10px"><div style="width:40px;height:10px"></div></div><div></div></div>""", 10, 10, 10 },
+        { "c: calc in a min-content grid", """<div id=o style="display:grid;grid-template-columns:auto auto;width:min-content"><div id=i style="min-width:calc-size(auto,size + 40px)"><div style="width:40px;height:10px"></div></div><div></div></div>""", 40, 40, 10 },
     };
 
     [Theory]

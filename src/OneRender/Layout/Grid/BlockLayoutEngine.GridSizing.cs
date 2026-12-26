@@ -1575,8 +1575,8 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        // The reference browser leaves the calculation of calc-size(auto, ...) off a content-based minimum: such an item is sized as under
-        // `auto`. Where the automatic minimum is 0, the calculation runs on that 0.
+        // The reference browser runs the calculation of calc-size(auto, ...) on 0, not on a content-based minimum: under a content-based
+        // one the item asks for the larger of that and what it would ask under `auto`.
         bool calcOnContent = v.MinWidth.Kind == LengthKind.CalcSize && v.MinWidth.CalcSize!.Basis.Kind == LengthKind.Auto
             && AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End, calcSize: true);
         if (v.MinWidth.Kind == LengthKind.CalcSize && !calcOnContent)
@@ -1631,6 +1631,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         si.MinContribution = Math.Min(si.MinContent, mnVal + edges + extra);
+        if (calcOnContent)
+        {
+            // The calculation run on 0 is still a minimum of the item's, and the larger of the two counts.
+            CalcSizePair(v.MinWidth.CalcSize!, 0, 0, ph, v.BoxSizing == BoxSizingKind.BorderBox, out double floor, out _);
+            si.MinContribution = Math.Max(si.MinContribution, floor + edges + extra);
+        }
     }
 
     private void RowContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
