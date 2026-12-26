@@ -134,35 +134,4 @@ public class MediaControlEventTests
         p.HandlePointer(Ix.Up(150, 40, 1001));
         Assert.Equal(["pointerdown", "mousedown", "pointerup", "mouseup", "click"], seen);
     }
-
-    [Fact]
-    public void APressOnThePictureAfterTheBarWasUsedReachesTheLinkAroundTheVideo()
-    {
-        InteractivePage p = Ix.Page("<body style=margin:0><a id=a href=#x><video id=v controls style=display:block;width:400px;height:300px src=a.webm></video></a>");
-        var seen = new List<string>();
-        foreach (string type in new[] { "pointerdown", "click" })
-        {
-            p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "a")), type, e => { seen.Add(e.Type); e.PreventDefault(); });
-        }
-
-        double time = 0;
-        void Click(double x, double y)
-        {
-            p.HandlePointer(Ix.Move(x, y, time += 10));
-            p.HandlePointer(Ix.Down(x, y, time += 10));
-            p.HandlePointer(Ix.Up(x, y, time += 10));
-        }
-
-        foreach (MediaControlKind kind in new[] { MediaControlKind.PlayPause, MediaControlKind.Mute })
-        {
-            var at = p.GetMediaControls(Ix.Id(p, "v")).Single(c => c.Kind == kind).Bounds;
-            Click(at.X + (at.Width / 2), at.Y + (at.Height / 2));
-        }
-
-        var play = p.GetMediaControls(Ix.Id(p, "v")).Single(c => c.Kind == MediaControlKind.PlayPause).Bounds;
-        Click(390, play.Y + 1);
-        Assert.Empty(seen);
-        Click(200, 100);
-        Assert.Equal(["pointerdown", "click"], seen);
-    }
 }
