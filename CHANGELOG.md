@@ -119,6 +119,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- An SVG used as an image now takes the fragment of its address: the named element matches `:target` in it, and a `view` element or `svgView()` chooses its view box, in `img`, backgrounds, masks, border images, list markers and `content` (icon sprites showed nothing). The host is asked for a file once, however many of its parts a page shows.
 - A border side without a width no longer draws a hairline when the box is rotated or skewed (chevrons drawn from two borders showed as diamonds).
 - A cancelled press (`pointerdown` or `mousedown`) no longer moves the focus between a page and the documents in its frames. The window of a frame now gets `focus` and `blur` as the focus enters and leaves it, and a frame passed through on the way to a nested one gets neither.
 - A scrollbar left from an earlier layout goes when its box gets more room and the content fits without the bar, as on a fresh page.
