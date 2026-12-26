@@ -104,6 +104,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A transition declared under `@container` now runs when the change that makes the rule apply also changes the value (it was not shown), and an element inserted under a container starts none from the styles of the old container size.
+- A running transition whose property changes to another value with no duration declared any more is cancelled; it went on to its old end.
 - `InteractivePage.FlushStylesFor` with a property now lays out when a rule under `@container` can start an animation or a transition, and for elements a shadow tree's rules reach; it could answer with the styles from before the change.
 - A box that loses its classic scrollbar (`overflow: scroll` to `visible`, say) no longer leaves the boxes around it wider by the bar's width.
 - A scrollbar that is gone is no longer painted (`overflow: auto` to `visible`, then `clip`).
