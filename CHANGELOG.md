@@ -97,6 +97,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `br` that the page gives a `display` (`inline`, or through a rule such as `.editor * { display: inline }`) still breaks the line, as in browsers; only `display: none` and `contents` take the break away. The lines around it ran together before.
 - A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
 - `Repaint` and `PatchAnimations` no longer leave a box in an old place when the page was advanced more than once since the last paint (an animation that ended in the first of two frames).
 - Content added after a block whose margin reached through the end of the box around it keeps that margin inside, as a fresh page does: the page could stay taller or shorter by that margin.

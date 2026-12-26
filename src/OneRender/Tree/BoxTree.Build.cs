@@ -222,7 +222,7 @@ public sealed partial class BoxTree
         }
 
         ReplacedKind replaced = st.ReplacedOf(s);
-        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.IsLineBreakElement(s);
+        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.TagNameOf(s).Equals("br", StringComparison.Ordinal);
         if (d.IsContents)
         {
             // CSS Display 3 §2.5: the element generates no box and its children are generated as if they were its parent's children;
@@ -243,6 +243,13 @@ public sealed partial class BoxTree
             }
 
             return;
+        }
+
+        if (isBr)
+        {
+            // HTML rendering section 15.3.1 makes a br a newline. Browsers keep it one under any display the author gives it (display: none
+            // and contents, handled above, remove it), so no other value reaches the box tree.
+            d = DisplayType.Inline;
         }
 
         // CSS Writing Modes 3 §3.1: an inline box whose block flow direction differs from its parent's computes to inline-block.
