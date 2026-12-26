@@ -34,6 +34,7 @@ public sealed partial class HtmlFrontEnd
         bool dark = tree.Styles[style].DarkScheme;
         string? markup = SvgSerializer.Serialize(element, _svgText, styles, tree.Styles[style].Color, dark, motion, lengths: SvgLengthsOf(tree, style), visitedStyle: VisitedSvgStyles(element, styles), styleOf: SvgStyleOf(style), visit: visit, animated: animated);
         markup = WithSvgReferences(element, node, markup, styles, dark);
+        tree.NoteSvgInk(node, markup, tree.Styles[style].Color);
         if (sync && (_svgMoving.Count > 0 || tree.HasSvgMotion))
         {
             SyncSvgMotion(tree, node, element, styles, style);
@@ -203,12 +204,13 @@ public sealed partial class HtmlFrontEnd
     }
 
     /// <summary>
-    /// Makes the markup of the drawings whose animated values changed again; true when any did. The cost is that drawing's alone: no style
-    /// of the page is computed and no box made.
+    /// Makes the markup of the drawings whose animated values or current colour changed again; true when any did. The cost is that
+    /// drawing's alone: no style of the page is computed and no box made.
     /// </summary>
     internal bool RemakeSvgs(StyledTree tree, bool noteChange)
     {
         StyleSource styles = _current;
+        tree.MarkRecolouredSvgs();
         if (tree.SvgDirty.Count == 0)
         {
             return false;
@@ -222,6 +224,7 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
+            tree.SvgRemakes++;
             Node element = styles.Document.GetNode(source);
             StyleId style = tree.StyleOf(node);
             Func<Node, ComputedStyle, string?>? motion = null;

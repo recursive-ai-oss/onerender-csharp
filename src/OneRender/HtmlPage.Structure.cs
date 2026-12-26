@@ -1067,6 +1067,7 @@ public sealed partial class HtmlPage
         if (again2 is not null)
         {
             Motion?.RefollowRebuilt(st);
+            RemakeSvgs(noteChange: true);
         }
 
         if (!Recount(view, cancellationToken))
