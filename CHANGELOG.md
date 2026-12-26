@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.
 - Container query units follow when an element stops being a query container (`display: table`, say); they kept its old size.
 - A change inside a box below a margin that collapses through boxes with a percentage height no longer leaves what follows one margin too low.
 - A new `label` or `selected` attribute on an option of a drop-down updates the text and width of the `select`.

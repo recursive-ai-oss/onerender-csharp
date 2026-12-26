@@ -131,6 +131,7 @@ public class CustomPropertyEditEqualityTests
         "@property --n{syntax:'<length>';inherits:true;initial-value:12px}:root{--unused:9}", "@property --c{syntax:'<color>';inherits:false;initial-value:#0a0}",
         ".plain::before{content:var(--t)}:root{--unused:4}", ".box::first-line{color:var(--w)}", ".ink::first-letter{color:var(--c)}:root{--c:#909}",
         "::-webkit-scrollbar{width:var(--gap)}:root{--gap:11px}", "input::placeholder{letter-spacing:var(--gap)}",
+        "@keyframes v{from{color:var(--t)}to{color:red}}",
     ];
 
     [Theory]
