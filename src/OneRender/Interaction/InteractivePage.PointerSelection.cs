@@ -39,17 +39,35 @@ public sealed partial class InteractivePage
         }
     }
 
-    private InputOutcome PagePointerDown(Node target, in PointerInput p)
+    private InputOutcome PagePointerDown(Node target, in PointerInput p, bool ask = true)
     {
         if (!_pointerSelectsText || p.Button != 0 || target.IsNull || !HostOf(target).IsNull || InFormControl(target))
         {
             return InputOutcome.None;
         }
 
-        if (!CaretPositionFromPoint(p.X, p.Y, out Node tn, out int off) || !HostOf(tn).IsNull || InFormControl(tn)
-            || _queries.GetUsedUserSelect(tn.Parent) == UserSelectKind.None || !PointIsOnContent(target))
+        bool atText = CaretPositionFromPoint(p.X, p.Y, out Node tn, out int off) && HostOf(tn).IsNull && !InFormControl(tn);
+        bool excluded = atText && _queries.GetUsedUserSelect(tn.Parent) == UserSelectKind.None;
+        if (!atText || excluded || !PointIsOnContent(target))
         {
+            // A press on empty area would place a caret there in a browser, so it is asked about too; one on text that cannot be selected is not.
+            if (ask && BeforeSelectionStart is not null && !excluded && _queries.GetUsedUserSelect(target.IsElement ? target : target.Parent) != UserSelectKind.None
+                && !MaySelectionStart(atText ? tn : target, atText ? off : 0))
+            {
+                return InputOutcome.None;
+            }
+
             return RemoveSelection() ? InputOutcome.EditChanged : InputOutcome.None;
+        }
+
+        if (ask && BeforeSelectionStart is not null)
+        {
+            if (!MaySelectionStart(tn, off) || (tn = Renode(tn)).IsNull)
+            {
+                return InputOutcome.None;
+            }
+
+            off = Math.Min(off, PointLength(tn));
         }
 
         int unit = Math.Min(_clickCount, 3);

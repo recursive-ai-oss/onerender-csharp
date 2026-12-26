@@ -168,7 +168,7 @@ public sealed partial class InteractivePage
             // The element still takes the focus from a press on its controls (not from one on a menu risen over something else); no listener hears of the press.
             if (input.Action == PointerAction.Down && input.Button == 0 && !target.IsNull && IsMediaTag(target))
             {
-                ReturnToWindow();
+                outcome |= LeaveFrameFocus(cancellationToken);
                 outcome |= SetFocus(FocusableAncestorOrSelf(Renode(target)), FocusReason.PointingDevice, scroll: false);
             }
 
@@ -733,14 +733,34 @@ public sealed partial class InteractivePage
             FlushPending();
         }
 
+        // A cancelled press moves no focus between documents (HTML §6.6, UI Events), in either direction. A finger moves none until it has tapped.
+        bool canceled = mouseCanceled || pointerCanceled;
+        bool focusStaysAway = pointerCanceled && (FocusedFrame() is not null || (_pressEmbedder is { } outer && !ReferenceEquals(outer._focusFrame, this)));
+        if (canceled)
+        {
+            LeaveFocusWithEmbedder();
+        }
+        else if (!touchDown)
+        {
+            TakeFocusFromEmbedder(default);
+        }
+
         // A press that took the focus from a frame gives it to this window again.
-        ReturnToWindow();
+        if (FocusedFrame() is null)
+        {
+            ReturnToWindow();
+        }
+        else if (!canceled && !touchDown)
+        {
+            outcome |= LeaveFrameFocus(default);
+        }
+
         target = Renode(target);
 
         // A finger's press has no default action yet: the mousedown that carries it comes after the finger lifts, and only for a tap
         // (Pointer Events §11.3), so a contact that scrolls or is canceled leaves focus and caret alone. A slider follows the finger
         // from the press.
-        if (button == 0 && !mouseCanceled && !target.IsNull)
+        if (button == 0 && !mouseCanceled && !focusStaysAway && !target.IsNull)
         {
             outcome |= touchDown ? BeginRangeDrag(target, in p, default) : PressDefault(ref target, in p);
         }
@@ -768,7 +788,9 @@ public sealed partial class InteractivePage
         target = Renode(target);
         Node focusable = FocusableAncestorOrSelf(target);
         _navigationStart = target;
+        _pressMayBeCancelled = !mayDrag && BeforeSelectionStart is not null;
         outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
+        _pressMayBeCancelled = false;
         target = Renode(target);
         _navigationStart = Renode(_navigationStart);
         focusable = Renode(focusable);
@@ -841,6 +863,7 @@ public sealed partial class InteractivePage
                     if (!FireMouseOnly("mousedown", true, true, target, in pressed, _clickCount, default))
                     {
                         tap |= InputOutcome.DefaultPrevented;
+                        LeaveFocusWithEmbedder();
                     }
                     else if (button == 0)
                     {
@@ -850,8 +873,8 @@ public sealed partial class InteractivePage
                             FlushPending();
                         }
 
-                        tap |= LeaveFrameFocusForPress(default);
-                        ReturnToWindow();
+                        TakeFocusFromEmbedder(default);
+                        tap |= LeaveFrameFocus(default);
                         target = Renode(target);
                         // A tap on a slider sets its value and leaves the focus where it was, as in Chrome.
                         if (!target.IsNull && !IsRange(target))
