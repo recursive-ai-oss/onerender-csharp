@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A new `media` attribute on a `link` or `style` element (`media=print` switched to `all` once loaded) applies its sheet without building the page again.
 - `InteractivePage.FlushStylesFor` has a form that takes the property to be read. For `display`, `float`, `position`, `visibility`, `direction`, `pointer-events` and `cursor` it does not lay the page out for an element inside a query container unless a rule under `@container` can reach that property.
 - A positioned box in a scrolling box is placed beside the classic scrollbars the box ends up with, on a fresh page and after an edit. It could stand as if there were none, a scrollbar's width too far right or down.
 - A style sheet that redefines the `@keyframes` of a running animation now always changes what the animation shows.

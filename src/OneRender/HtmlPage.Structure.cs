@@ -72,7 +72,9 @@ public sealed partial class HtmlPage
             || name == "popover"
             || (name == "open" && element.LocalName == "dialog")
             || (name == "value" && ValueIsNotShown(element))
-            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio));
+            || (name == "name" && element.LocalName == "input" && HtmlFrontEnd.Classify(element) != ControlKind.Radio)
+            // On these it only picks sheets, which is followed as a sheet change. A source element's picks a picture.
+            || (name == "media" && element.LocalName is "link" or "style"));
 
     // The value of a box that is not an input, a bar or a list item is read by no box; a checkbox or radio button does not show its own.
     private static bool ValueIsNotShown(Node element) => element.LocalName switch
