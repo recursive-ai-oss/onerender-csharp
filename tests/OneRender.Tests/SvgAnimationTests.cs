@@ -222,6 +222,24 @@ public class SvgAnimationTests
         Assert.Equal(25, page.GetBoundingClientRect(t).X, 2);
     }
 
+    // A frame in which another element must be painted again: the drawing is painted with it.
+    [Fact]
+    public void ADrawingMovesInAFrameThatPaintsThePageAgain()
+    {
+        const string css = "#t{animation:a 1s linear infinite}@keyframes a{to{fill:#f00}}#d{height:20px;animation:b 1s linear infinite}@keyframes b{to{background-color:#0f0}}";
+        InteractivePage page = Open(MutableDocument.Parse(Head + css + "</style><div id=d></div>" + Box));
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        page.Repaint(painter, list, new PaintOptions(200, 200));
+        page.Advance(0);
+        for (int i = 1; i < 5; i++)
+        {
+            Assert.Equal(InputOutcome.Animated | InputOutcome.Relaid, page.Advance(i * 150));
+            page.Repaint(painter, list, new PaintOptions(200, 200));
+            Assert.True(Pixels(list.Current).AsSpan().SequenceEqual(Fresh(page)), "frame " + i);
+        }
+    }
+
     [Fact]
     public void ADrawingThatCannotBeSeenAsksForNoFrame()
     {
