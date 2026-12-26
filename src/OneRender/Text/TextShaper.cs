@@ -20,6 +20,7 @@ public sealed class TextShaper
 
     private const int MaxClusterCodePoints = 32;
     private const int Ways = 4;
+    private const int FirstCacheEntries = 64;
 
     private struct CacheEntry
     {
@@ -33,8 +34,9 @@ public sealed class TextShaper
     }
 
     private readonly FontCatalog _fonts;
-    private readonly CacheEntry[] _cache;
-    private readonly int _mask;
+    private PagedArray<CacheEntry, Blocks1024> _cache;
+    private readonly int _capacity;
+    private int _mask; // over the entries there are now: they grow to _capacity as the cache fills
     private int _tick;
     private int _cached;
     private readonly ShapedRun _shaped = new();
@@ -67,7 +69,9 @@ public sealed class TextShaper
             size <<= 1;
         }
 
-        _cache = new CacheEntry[size];
+        _capacity = size;
+        size = Math.Min(size, FirstCacheEntries);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
         _mask = size - 1;
     }
 
@@ -78,12 +82,12 @@ public sealed class TextShaper
     public int CachedRuns => _cached;
 
     /// <summary>The most runs the cache holds.</summary>
-    public int CacheCapacity => _cache.Length;
+    public int CacheCapacity => _capacity;
 
     /// <summary>Empties the cache.</summary>
     public void ClearCache()
     {
-        Array.Clear(_cache);
+        _cache.Clear();
         _cached = 0;
     }
 
@@ -119,7 +123,7 @@ public sealed class TextShaper
         // Two candidate sets from independent bits of the hash: a word whose first set is full goes to the second, so a cache that is
         // far from full does not evict (one set alone overflows by chance, with 1000 words in 4096 slots).
         int baseIndex = hash & _mask & ~(Ways - 1);
-        int altIndex = (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+        int altIndex = AltSet(hash);
         for (int set = 0; set < 2; set++)
         {
             int at = set == 0 ? baseIndex : altIndex;
@@ -138,20 +142,22 @@ public sealed class TextShaper
         ShapeInto(run, text, request, rightToLeft, vertical);
         list = _fonts.Resolve(request); // a font that failed to load while shaping makes the first list stale
 
-        int victim = -1;
-        for (int set = 0; set < 2 && victim < 0; set++)
+        // It grows while it has not its full size: before it is half full, and when both sets of a run are taken, so that runs are
+        // dropped only once it has grown.
+        if (_cache.Length < _capacity && _cached >= _cache.Length / 2)
         {
-            int at = set == 0 ? baseIndex : altIndex;
-            for (int k = 0; k < Ways; k++)
-            {
-                if (_cache[at + k].Run is null)
-                {
-                    victim = at + k;
-                    break;
-                }
-            }
+            GrowCache();
         }
 
+        int victim = FreeFor(hash);
+        while (victim < 0 && _cache.Length < _capacity)
+        {
+            GrowCache();
+            victim = FreeFor(hash);
+        }
+
+        baseIndex = hash & _mask & ~(Ways - 1);
+        altIndex = AltSet(hash);
         if (victim < 0)
         {
             // Both sets are full: replace the least recently used entry of either.
@@ -176,6 +182,53 @@ public sealed class TextShaper
 
         _cache[victim] = new CacheEntry { Hash = Hash(text, list.Id, request.Size, rightToLeft, vertical), Tick = ++_tick, Size = request.Size, Rtl = rightToLeft, Vertical = vertical, List = list, Run = run };
         return run;
+    }
+
+    private int AltSet(int hash) => (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+
+    // Four times the entries, each run put where a look-up will now ask for it. A run whose two sets are full is dropped.
+    private void GrowCache()
+    {
+        PagedArray<CacheEntry, Blocks1024> old = _cache;
+        int size = Math.Min(_capacity, old.Length * 4);
+        _cache = new PagedArray<CacheEntry, Blocks1024>(size);
+        _mask = size - 1;
+        _cached = 0;
+        for (int i = 0; i < old.Length; i++)
+        {
+            CacheEntry e = old[i];
+            if (e.Run is null)
+            {
+                continue;
+            }
+
+            int at = FreeFor(e.Hash);
+            if (at >= 0)
+            {
+                _cache[at] = e;
+                _cached++;
+            }
+        }
+    }
+
+    // A free entry in either of the two sets of a hash, or -1.
+    private int FreeFor(int hash)
+    {
+        int at = FreeEntry(hash & _mask & ~(Ways - 1));
+        return at >= 0 ? at : FreeEntry(AltSet(hash));
+    }
+
+    private int FreeEntry(int set)
+    {
+        for (int k = 0; k < Ways; k++)
+        {
+            if (_cache[set + k].Run is null)
+            {
+                return set + k;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>

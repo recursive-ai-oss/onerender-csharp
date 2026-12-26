@@ -83,7 +83,7 @@ internal sealed partial class InlineWorker
     private byte[] _plv = new byte[32];
     private Seg[] _sg = new Seg[16];
     private int _sgn;
-    private BM[] _bm = [];
+    private PagedArray<BM, Blocks512> _bm = new(0);
     private int _stamp;
     private int[] _touched = new int[16];
     private int _tn;
@@ -393,7 +393,7 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0;
         bool first = !_winOn || _winFirst;
         bool afterForced = true;
-        Ensure(ref _bm, _boxes.Count + 1);
+        _bm.Grow(_boxes.Count + 1);
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);

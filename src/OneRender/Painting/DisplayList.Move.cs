@@ -95,7 +95,7 @@ public sealed partial class DisplayList
 
         Array.Sort(ctrs, 0, counters.Length);
         int parent = _items[i].Parent;
-        PushState ps = StateOf(parent);
+        ref readonly PushState ps = ref StateOf(parent);
         LastMoveRefusal = "ctm";
         if (!IsTranslation(in ps.Ctm) || ps.Has3D)
         {
@@ -114,7 +114,7 @@ public sealed partial class DisplayList
         {
             int root = roots[n];
             int rparent = _items[root].Parent;
-            PushState rps = StateOf(rparent);
+            ref readonly PushState rps = ref StateOf(rparent);
             if (n > 0)
             {
                 // The same content under another copy of the scroll: it moves alike only where nothing cuts it off differently from the first.
@@ -239,7 +239,7 @@ public sealed partial class DisplayList
     internal bool IsDrawnWhole(int index)
     {
         ref ItemRecord r = ref _items[index];
-        PushState ps = StateOf(r.Parent);
+        ref readonly PushState ps = ref StateOf(r.Parent);
         if (!IsTranslation(in ps.Ctm) || ps.Has3D || r.Device.IsEmpty)
         {
             return false;
@@ -376,7 +376,7 @@ public sealed partial class DisplayList
     private bool StaticItemKeepsLook(int k, in RectF cin)
     {
         ref ItemRecord r = ref _items[k];
-        PushState ps = StateOf(r.Parent);
+        ref readonly PushState ps = ref StateOf(r.Parent);
         if (!IsTranslation(in ps.Ctm) || ps.Has3D)
         {
             return false;
