@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text;
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
@@ -366,6 +367,56 @@ public class LayoutChangeLogTests
             },
             "reading after a scroll");
         Allocation.AssertZero(() => v.Log.Read(v.Moved, v.Painted), "reading with nothing changed");
+
+        var moved = new List<InteractivePage.LayoutChange>();
+        var painted = new List<InteractivePage.LayoutChange>();
+        Allocation.AssertZero(
+            () =>
+            {
+                y = y == 0 ? 40 : 0;
+                v.Page.Page.Scroll.SetViewportOffset(0, y);
+                v.Log.Read(moved, painted);
+            },
+            "reading boxes after a scroll");
+    }
+
+    [Fact]
+    public void EachChangeCarriesTheBoxBeforeAndAfter()
+    {
+        var v = new View("<div id=a style='height:10px'></div><div id=b style='height:10px'>text</div><div id=c style='height:5px'></div>");
+        var full = v.Page.TrackLayoutChanges();
+        var moved = new List<InteractivePage.LayoutChange>();
+        var painted = new List<InteractivePage.LayoutChange>();
+        MutableNode a = v.Id("a"), b = v.Id("b"), c = v.Id("c");
+        Style(a, "height:30px");
+        c.Remove();
+        v.Read();
+        Assert.True(full.Read(moved, painted));
+        Assert.Equal(v.Moved, moved.Select(m => m.Node));
+        Assert.Equal(v.Painted, painted.Select(m => m.Node));
+
+        InteractivePage.LayoutChange down = moved.Single(m => m.Node == b);
+        Assert.True(down is { HadBox: true, HasBox: true, Visible: true, MayShowElsewhere: false });
+        Assert.Equal(new Rect(0, 10, 400, 10), down.Before);
+        Assert.Equal(new Rect(0, 30, 400, 10), down.After);
+        Assert.True(moved.Single(m => m.Node == c) is { HadBox: true, HasBox: false, Visible: false });
+
+        Style(a, "height:30px;opacity:0");
+        Style(b, "margin-top:1px");
+        Assert.True(full.Read(moved, painted));
+        Assert.True(moved.Single(m => m.Node == b) is { Visible: true, HiddenByOpacity: false });
+        Style(a, "height:31px;opacity:0");
+        Assert.True(full.Read(moved, painted));
+        Assert.True(moved.Single(m => m.Node == a) is { Visible: false, HiddenByOpacity: true });
+        Style(a, "height:32px;visibility:hidden");
+        Assert.True(full.Read(moved, painted));
+        Assert.True(moved.Single(m => m.Node == a) is { Visible: false, HiddenByOpacity: false });
+
+        Style(a, "height:30px;transform:translateY(2px)");
+        Style(b, "position:sticky;top:0");
+        b.FirstChild.SetData("other");
+        Assert.True(full.Read(moved, painted));
+        Assert.True(painted.Single(m => m.Node == b.FirstChild).MayShowElsewhere);
     }
 
     [Fact]

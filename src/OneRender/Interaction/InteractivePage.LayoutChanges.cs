@@ -12,9 +12,29 @@ public sealed partial class InteractivePage
     // Counts the calls of ImageAvailable, for the logs of layout changes: a picture that arrives may move nothing.
     private int _imageArrivals;
 
+    /// <summary>One node a <see cref="LayoutChangeLog"/> names, with where its border box was at the read before and where it is now.</summary>
+    /// <param name="Node">The element or text node; removed from the document it may be, when it lost its box.</param>
+    /// <param name="HadBox">Whether it had a box at the read before (false for a node the log sees for the first time).</param>
+    /// <param name="Before">
+    /// Its border box then, in CSS px from the document's origin as layout places it: the union of its fragments, without scrolling of inner
+    /// boxes or transforms. For a text node, the union of the rectangles of its text. Empty at the origin when <paramref name="HadBox"/> is false.
+    /// </param>
+    /// <param name="HasBox">Whether it has a box now.</param>
+    /// <param name="After">Its border box now, as <paramref name="Before"/>.</param>
+    /// <param name="Visible">Whether it has a box now that is <c>visibility: visible</c> and under no <c>opacity: 0</c>. Clipping is not looked at.</param>
+    /// <param name="HiddenByOpacity">
+    /// Whether it has a box now that is <c>visibility: visible</c> and that only an <c>opacity: 0</c> on it or above it hides, so an animation or
+    /// transition can bring it into sight without any change of its box.
+    /// </param>
+    /// <param name="MayShowElsewhere">
+    /// True when the box is fixed or sticky or inside a transformed or scrolling box: where it is on the screen is then not told by these
+    /// rectangles, and a host that needs it asks <c>GetBoundingClientRect</c>.
+    /// </param>
+    public readonly record struct LayoutChange(MutableNode Node, bool HadBox, Rect Before, bool HasBox, Rect After, bool Visible, bool HiddenByOpacity, bool MayShowElsewhere);
+
     /// <summary>
     /// Starts a record of which boxes change, for a host that reports layout shifts or first paints and would otherwise have to ask for every
-    /// box after every update. The page as it is now is the starting point of the first <see cref="LayoutChangeLog.Read"/>. A page that no one
+    /// box after every update. The page as it is now is the starting point of the first <see cref="LayoutChangeLog.Read(List{MutableNode}, List{MutableNode})"/>. A page that no one
     /// asked keeps nothing and does no extra work.
     /// </summary>
     /// <remarks>Each call gives a log of its own, with its own starting point. The page keeps no reference to it: drop it to stop.</remarks>
@@ -22,7 +42,7 @@ public sealed partial class InteractivePage
     public LayoutChangeLog TrackLayoutChanges() => new(this);
 
     /// <summary>
-    /// The elements whose boxes changed, and the nodes that may have come into sight, between one <see cref="Read"/> and the next. It compares
+    /// The elements whose boxes changed, and the nodes that may have come into sight, between one <see cref="Read(List{MutableNode}, List{MutableNode})"/> and the next. It compares
     /// what the page shows at the two reads, so it covers any number of updates in between, those forced by layout queries included, and a page
     /// built again as a whole; a node that changed and changed back is not named. Made by <see cref="InteractivePage.TrackLayoutChanges"/>.
     /// Use it on the page's thread.
@@ -40,6 +60,8 @@ public sealed partial class InteractivePage
         {
             public bool Boxed;
             public bool Visible;
+            // Visibility is visible and only an opacity of 0 hides it.
+            public bool Faded;
             public ulong Box;
             public ulong Paint;
             public Rect Rect;
@@ -103,7 +125,7 @@ public sealed partial class InteractivePage
             _owner = owner;
             if (!owner._disposed)
             {
-                Compare(null, null);
+                Compare(default, default);
             }
         }
 
@@ -136,12 +158,62 @@ public sealed partial class InteractivePage
             }
 
             _owner.FlushPending();
-            Compare(moved, painted);
+            Compare(new Sink(moved), new Sink(painted));
             return true;
         }
 
+        /// <summary>
+        /// As <c>Read</c> with lists of nodes, naming the same nodes in the same order, each with its border box at the read
+        /// before and now, so that a host need not ask for them one by one. The two overloads share one starting point.
+        /// </summary>
+        /// <param name="moved">Receives the elements whose border box changed position or size, and those that gained or lost a box.</param>
+        /// <param name="painted">Receives the elements and text nodes that may be visible now and were not at the read before.</param>
+        /// <returns>True; false when the page was disposed, and then there is nothing to say.</returns>
+        /// <exception cref="ArgumentNullException">An argument is null.</exception>
+        public bool Read(List<LayoutChange> moved, List<LayoutChange> painted)
+        {
+            ArgumentNullException.ThrowIfNull(moved);
+            ArgumentNullException.ThrowIfNull(painted);
+            moved.Clear();
+            painted.Clear();
+            if (_owner._disposed)
+            {
+                return false;
+            }
+
+            _owner.FlushPending();
+            Compare(new Sink(moved), new Sink(painted));
+            return true;
+        }
+
+        // Where the names go: the nodes alone, or each with its boxes. Neither when the first look is taken.
+        private readonly struct Sink
+        {
+            private readonly List<MutableNode>? _nodes;
+            private readonly List<LayoutChange>? _changes;
+
+            public Sink(List<MutableNode> nodes) => _nodes = nodes;
+
+            public Sink(List<LayoutChange> changes) => _changes = changes;
+
+            public bool Wanted => _nodes is not null || _changes is not null;
+
+            public void Add(in Entry e)
+            {
+                _nodes?.Add(e.Node);
+                _changes?.Add(new LayoutChange(e.Node, e.Was.Boxed, e.Was.Rect, e.Now.Boxed, e.Now.Rect, e.Now.Visible, e.Now.Faded && !e.Now.Visible, e.Uncertain));
+            }
+
+            // A node no pass reaches any more.
+            public void AddGone(in Entry e)
+            {
+                _nodes?.Add(e.Node);
+                _changes?.Add(new LayoutChange(e.Node, true, e.Was.Rect, false, default, false, false, e.Uncertain));
+            }
+        }
+
         // Looks at the page as it is and, where lists are given, says how it differs from the last look.
-        private void Compare(List<MutableNode>? moved, List<MutableNode>? painted)
+        private void Compare(Sink moved, Sink painted)
         {
             HtmlPage page = _owner._page;
             long version = _owner.CurrentVisualVersion(0);
@@ -164,18 +236,18 @@ public sealed partial class InteractivePage
             foreach (int place in _order)
             {
                 ref Entry e = ref _entries[place];
-                if (moved is not null)
+                if (moved.Wanted)
                 {
                     bool shifted = e.Now.Boxed != e.Was.Boxed || (e.Now.Boxed && e.Now.Box != e.Was.Box);
                     if (shifted && e.Element)
                     {
-                        moved.Add(e.Node);
+                        moved.Add(in e);
                     }
 
                     if (e.Now.Visible && (!e.Was.Visible || e.Forced || e.Now.Paint != e.Was.Paint
                         || ((shifted || resized) && (e.Uncertain || (!Overlap(e.Was.Rect, _viewport) && Overlap(e.Now.Rect, viewport))))))
                     {
-                        painted!.Add(e.Node);
+                        painted.Add(in e);
                     }
                 }
 
@@ -193,7 +265,7 @@ public sealed partial class InteractivePage
 
                 if (gone.Element && gone.Was.Boxed)
                 {
-                    moved?.Add(gone.Node);
+                    moved.AddGone(in gone);
                 }
 
                 gone = default;
@@ -285,7 +357,8 @@ public sealed partial class InteractivePage
             bool held = i < _held.Length && _held[i] == _pass;
             bool boxed = !box.IsNull && Measure(page, box, below.Stuck, ref boxHash, ref rect);
             bool opaque = below.Opaque && (box.IsNull || v.Opacity > 0);
-            bool visible = boxed && !held && opaque && !below.Skipped && v.Visibility == VisibilityKind.Visible;
+            bool shows = boxed && !held && !below.Skipped && v.Visibility == VisibilityKind.Visible;
+            bool visible = shows && opaque;
 
             ulong paint = 0;
             if (isText || !element)
@@ -381,6 +454,7 @@ public sealed partial class InteractivePage
                 }
 
                 e.Now.Visible |= visible;
+                e.Now.Faded |= shows && !opaque;
                 e.Now.Paint = Mix(e.Now.Paint, paint);
             }
 
@@ -552,9 +626,12 @@ public sealed partial class InteractivePage
         // Coordinates in steps of 1/256 px: a layout that shifts boxes can differ from one that places them afresh in the last bits.
         private static ulong Step(double v) => (ulong)(long)Math.Round(v * 256);
 
+        private static ulong Pair(double a, double b) => (Step(a) << 32) | (uint)Step(b);
+
         private static void Add(Rect r, ref ulong hash, ref Rect union, ref bool any)
         {
-            hash = Mix(Mix(Mix(Mix(hash, Step(r.X)), Step(r.Y)), Step(r.Width)), Step(r.Height));
+            // Two coordinates to a word: 32 bits hold any of them within 8 million pixels, and each is mixed at half the cost.
+            hash = Mix(Mix(hash, Pair(r.X, r.Y)), Pair(r.Width, r.Height));
             union = any ? union.Union(r) : r;
             any = true;
         }
@@ -597,7 +674,8 @@ public sealed partial class InteractivePage
         // What can bring a box and everything below it into sight without moving it. The values are told apart by instance, so that reading
         // them formats no text; an animation changes a transform in place and counts that in its revision.
         private static ulong Effects(in ComputedValues v) =>
-            Mix(Mix(Mix(Mix(Mix(Mix(Mix(Mix(StateHash.Seed, Of(v.Transform)), Of(v.Translate)), Of(v.Scale)), Of(v.Rotate)), Same(v.Filter)), Same(v.ClipPath)), Same(v.ClipRect)), Same(v.Mask));
+            v.Transform.IsNone && v.Translate.IsNone && v.Scale.IsNone && v.Rotate.IsNone && v.Filter.IsNone && v.ClipPath.Kind == ClipPathKind.None
+                && v.ClipRect is null && !v.Mask.HasImages ? 0 : Mix(Mix(Mix(Mix(Mix(Mix(Mix(Mix(StateHash.Seed, Of(v.Transform)), Of(v.Translate)), Of(v.Scale)), Of(v.Rotate)), Same(v.Filter)), Same(v.ClipPath)), Same(v.ClipRect)), Same(v.Mask));
 
         private static ulong Of(TransformSpec t) => t.IsNone ? 0 : Mix((ulong)RuntimeHelpers.GetHashCode(t), (ulong)t.Revision);
 
