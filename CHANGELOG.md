@@ -10,6 +10,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A change in a shadow tree builds again only its own host, not the outermost one above it, and a `details` element or a range input elsewhere no longer makes such a change build the whole page.
 - A new `src`, `srcset`, `sizes`, `loading` or the like on a picture source, `iframe`, `embed`, `object`, `video`, `audio`, image button or script no longer builds the page again: only the element that shows the resource is built.
 - A change to a page with no video, audio or scroll snapping costs nothing for them any more, and a video or audio element inside a `template` is no longer loaded when the page changes.
 - A click that a listener answers by changing the button (`popovertarget`, `command`, `disabled`) runs what the button says after the change.
@@ -89,6 +90,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A `details` element whose content is all taken out or moved away no longer keeps an empty content box until the page is built again.
 - A page no longer stops getting touch events after its fifteenth touch when the host gives every contact a new pointer id.
 - A press outside an open media controls menu closes the menu and is otherwise an ordinary press, as in Chrome: the page gets its events, a click on the picture plays or pauses, and a link around the video is followed. Before, the press was swallowed.
 - A held Enter key follows a focused link once, not on every repeat. Buttons and implicit form submission still repeat.
