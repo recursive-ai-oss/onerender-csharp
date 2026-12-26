@@ -42,7 +42,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A text node put in the place of another (`textContent`) keeps the box of the old one. Equal text costs no layout and no repaint, and other text is laid out and painted like a change of the characters.
 - A sticky positioned box anywhere on a page no longer makes every change paint the whole page again. A change inside a sticky box is painted in place, and one to what holds it moves the box where it now sticks.
 - A new `controls` attribute on a `video` or `audio` element builds that element again, not the page, and a new `playsinline` attribute, or `name` on an input that is not a radio button, builds nothing.
-- Hiding an element (`display: none`) while something under it has a running transition cancels it and no longer builds the page again.
+- Hiding an element (`display: none`) while something under it has a running transition or CSS animation cancels it and no longer builds the page again.
 - Text in Hebrew with points, Arabic with vowel marks, Burmese, Khmer, Sinhala, Tibetan and the Indic scripts is shaped correctly in more cases, as are letters typed with separate accents, accents in fonts with no `GPOS` table, and fonts with Apple’s `morx` table (OneFont 1.12.0). A space a font lacks is set with its space glyph instead of a missing-glyph box. Glyphs and positions of such text differ from before.
 - The first layout of a large page (over 4,096 nodes) allocates less: the trees it builds are sized once instead of doubled up to their size.
 - A style sheet that changes only custom properties on an element no longer computes that element again.

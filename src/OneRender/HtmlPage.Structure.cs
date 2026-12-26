@@ -1416,7 +1416,7 @@ public sealed partial class HtmlPage
                 _recount = true;
             }
 
-            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.OnlyTransitionsUnder(st, node) != false)
+            if (st.Styles[st.StyleOf(node)].Display.IsNone && Motion?.HidingOnlyCancels(st, node) != false)
             {
                 Motion?.CancelUnder(st, node, now);
             }
