@@ -198,6 +198,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// </summary>
     internal void RemapKeys(ReadOnlySpan<int> oldToNew)
     {
+        EffectsMayChange();
         if (_effects.Count > 0)
         {
             var all = new ElementEffects[_effects.Count];
@@ -357,6 +358,7 @@ internal sealed partial class AnimationController : IStyleHolder
     // nodes are removed. Boxes still name the rows, so they are retired, not freed.
     internal void CancelUnder(StyledTree tree, int node, double now)
     {
+        EffectsMayChange();
         if (_effects.Count == 0)
         {
             return;
@@ -474,6 +476,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <param name="styles">The cascade the tree was built from; important declarations in it keep their properties out of animations. May be null.</param>
     public void Recalc(StyledTree tree, StyledTree? previous, double now, StyleSource styles = default)
     {
+        EffectsMayChange();
         _styles = styles;
         ArgumentNullException.ThrowIfNull(tree);
         tree.CustomMotion = this;
@@ -536,6 +539,7 @@ internal sealed partial class AnimationController : IStyleHolder
     /// change of the node that holds it. Otherwise every node whose values may differ is pending with its old row intact.</returns>
     public bool RecalcPending(StyledTree tree, double now, StyleSource styles = default)
     {
+        EffectsMayChange();
         ArgumentNullException.ThrowIfNull(tree);
         tree.CustomMotion = this;
         _styles = styles;
@@ -624,6 +628,7 @@ internal sealed partial class AnimationController : IStyleHolder
     // Elements built again after the change set was recalculated (a display that came or went) show the cascade until given their effects.
     internal void RecalcRebuilt(StyledTree tree, int root)
     {
+        EffectsMayChange();
         if (_tree == tree)
         {
             _preserveRows = true;
@@ -678,6 +683,7 @@ internal sealed partial class AnimationController : IStyleHolder
     // Elements whose style stayed but whose @keyframes rules did not: those RecalcPending has not just looked at are looked at again.
     internal bool Revisit(StyledTree tree, List<int> nodes, double now)
     {
+        EffectsMayChange();
         bool touched = false, follow = false;
         _followStamp++;
         KeyframesMayHaveChanged = true;

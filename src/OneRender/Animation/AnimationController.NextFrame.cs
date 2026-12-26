@@ -15,6 +15,14 @@ internal sealed partial class AnimationController
     // Added to a boundary so that a tick at the time given is past it whatever the rounding of the subtraction gives.
     private const double PastBoundary = 0.001;
 
+    /// <summary>
+    /// Moves on whenever an element's effects, their keyframes or their base values may have changed: what was answered about them before
+    /// may no longer hold.
+    /// </summary>
+    internal long EffectsRevision { get; private set; }
+
+    private void EffectsMayChange() => EffectsRevision++;
+
     // How many notifications had been queued when the last frame ended: one queued since then waits for a frame to be delivered in.
     private int _notesAtFrame;
 
