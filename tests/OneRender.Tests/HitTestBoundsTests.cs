@@ -168,5 +168,14 @@ public class HitTestBoundsTests
 
         // The page has 6,000 positioned or transformed boxes; the walk without bounds examines all of them for each query.
         Assert.True(p.Hits.TestedFragments < Queries * 2 * 60, p.Hits.TestedFragments.ToString(CultureInfo.InvariantCulture));
+
+        // Mapping the point into the other spaces allocates nothing once the arrays exist.
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < Queries; i++)
+        {
+            p.Hits.HitTestAll(10 + (i * 37 % 380), 5 + (i * 53 % 290), buffer);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 }
