@@ -161,6 +161,12 @@ internal sealed partial class Fragmenter
             for (Fragment f = new Fragment(tree, rec.Frag); !f.IsNull && pieces < MaxFragmentainers; f = f.NextOfBox, pieces++)
             {
                 int piece = f.Index;
+                if (_relAt.Length <= piece)
+                {
+                    Array.Resize(ref _relAt, Math.Max(piece + 1, _relAt.Length * 2));
+                }
+
+                _relAt[piece] = i + 1;
                 Rect r = tree.BorderBoxOf(piece);
                 Rect moved = new(r.X + rec.Dx, r.Y + rec.Dy, r.Width, r.Height);
                 tree.SetBorderBox(new Fragment(tree, piece), moved);
@@ -200,6 +206,84 @@ internal sealed partial class Fragmenter
             }
         }
 
+        if (_relN > 0)
+        {
+            KeepFixedInPlace(tree);
+            Array.Clear(_relAt);
+        }
+
         ClearRelative();
+    }
+
+    // Positioned boxes are placed while the strip is unshifted, so a fixed box with an inset, whose containing block lies above a relative
+    // box it sits in, was placed against that block already: moving the relative box must not move it (CSS Position 3 section 3.1).
+    private void KeepFixedInPlace(FragmentTree tree)
+    {
+        int node = 0;
+        for (int steps = 0; node >= 0 && steps < 4_000_000; steps++)
+        {
+            if ((FragmentKind)tree.KindOf(node) == FragmentKind.Box)
+            {
+                Box b = _boxes.Make(tree.BoxOf(node));
+                if (!b.IsNull && b.Values.Position == PositionKind.Fixed)
+                {
+                    MoveBack(tree, node, in b.Values);
+                }
+            }
+
+            int child = tree.FirstChildOf(node);
+            if (child >= 0)
+            {
+                node = child;
+                continue;
+            }
+
+            while (node > 0 && tree.NextSiblingOf(node) < 0)
+            {
+                node = tree.ParentOf(node);
+            }
+
+            node = node > 0 ? tree.NextSiblingOf(node) : -1;
+        }
+    }
+
+    private void MoveBack(FragmentTree tree, int node, in ComputedValues v)
+    {
+        double dx = 0, dy = 0;
+        int a = tree.ParentOf(node);
+        for (int guard = 0; a >= 0 && guard < 256; guard++, a = tree.ParentOf(a))
+        {
+            if ((FragmentKind)tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            if (_boxes.Make(tree.BoxOf(a)).Values.CreatesTransformContext)
+            {
+                break;
+            }
+
+            if (a < _relAt.Length && _relAt[a] > 0)
+            {
+                dx += _rel[_relAt[a] - 1].Dx;
+                dy += _rel[_relAt[a] - 1].Dy;
+            }
+        }
+
+        if (v.Left.Kind == LengthKind.Auto && v.Right.Kind == LengthKind.Auto)
+        {
+            dx = 0;
+        }
+
+        if (v.Top.Kind == LengthKind.Auto && v.Bottom.Kind == LengthKind.Auto)
+        {
+            dy = 0;
+        }
+
+        if (dx != 0 || dy != 0)
+        {
+            Rect r = tree.BorderBoxOf(node);
+            tree.SetBorderBox(new Fragment(tree, node), new Rect(r.X - dx, r.Y - dy, r.Width, r.Height));
+        }
     }
 }
