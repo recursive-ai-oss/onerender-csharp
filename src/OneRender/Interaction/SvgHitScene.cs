@@ -2159,6 +2159,12 @@ internal sealed partial class SvgHitScene
 
             args.Clear();
             string body = s.Substring(i + 1, close - i - 1);
+            // A comma separates two arguments: one after the last makes the list invalid, as it does for the drawing.
+            if (body.AsSpan().TrimEnd().EndsWith(","))
+            {
+                return M.Identity;
+            }
+
             bool isTranslate = fn.StartsWith("translate", StringComparison.Ordinal), isScale = fn.StartsWith("scale", StringComparison.Ordinal);
             foreach (string part in body.Split([',', ' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
             {
