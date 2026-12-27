@@ -175,6 +175,18 @@ public class MutableDocumentPageTests
         Assert.True(p.MutationFlushCount >= 7);
     }
 
+    // The parser moves content out of a table and reparents misnested formatting elements, so it creates these nodes out of tree order. The
+    // first change after parsing adds and removes no node, and the page must still follow each one by where it now is.
+    [Theory]
+    [InlineData("<table><tr><td id=t>y</td></tr><a>x</a></table>")]
+    [InlineData("<b><p id=t>x</b>y</p><i>z</i>")]
+    public void TheFirstAttributeChangeOnMarkupTheParserReordersIsShown(string body)
+    {
+        (MutableDocument md, InteractivePage p) = Make("<!DOCTYPE html>", body);
+        Find(md, "t").SetAttribute("style", "text-align: right; color: red");
+        AssertSameAsFresh(p, md, "style attribute");
+    }
+
     [Fact]
     public void SeveralCommitsBetweenFlushesAreMerged()
     {
