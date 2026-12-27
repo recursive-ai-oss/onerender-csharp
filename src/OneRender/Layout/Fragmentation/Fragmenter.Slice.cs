@@ -519,8 +519,8 @@ internal sealed partial class Fragmenter
     internal double Balance(int c0, int c1, double rowStart, double rowEnd, int columns, double upper)
     {
         double total = rowEnd - rowStart;
-        // Positioned boxes can reach past content that has no block size of its own; the columns are balanced to hold them too.
-        for (int i = 0; i < _balIvN; i++)
+        // Positioned boxes can reach past content that has no block size of its own; the columns are then balanced to hold them.
+        for (int i = 0; !(rowEnd > rowStart) && i < _balIvN; i++)
         {
             total = Math.Max(total, _balIv[i].End - _balRowStart);
         }

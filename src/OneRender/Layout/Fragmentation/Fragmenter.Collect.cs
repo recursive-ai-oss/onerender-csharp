@@ -617,7 +617,7 @@ internal sealed partial class Fragmenter
             }
         }
 
-        if (!isRoot && box.Context is FormattingContext.Flex or FormattingContext.Grid)
+        if (!isRoot && box.Context is FormattingContext.Flex or FormattingContext.Grid && !v.IsGridLanes)
         {
             StartGap(in w, firstChild);
         }
