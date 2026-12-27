@@ -34,6 +34,9 @@ internal struct PlanInput
     /// </summary>
     public bool Nested;
 
+    /// <summary>The nested container holds absolutely positioned boxes.</summary>
+    public bool NestOof;
+
     /// <summary>The room left in the outer column where the container's first row of columns starts.</summary>
     public double NestFirstH;
 
@@ -709,6 +712,12 @@ internal sealed partial class Fragmenter
             double before = lead + (contentRows == 1 ? 0 : first + ((contentRows - 2) * rest));
             colLastH = Math.Min(lastCap, Math.Max(colLastH, inp.NestMinH - before));
             total = before + colLastH + Math.Max(0, inp.StripH - ce);
+            if (inp.NestOof && ce - cs < 1)
+            {
+                // With nothing in the flow the columns still have the outer column's room for positioned content to be cut by
+                // (CSS Break 3 section 5.1); they add nothing to the container's height.
+                colLastH = lastCap;
+            }
         }
 
         if (_pN + count > _pYs.Length)
