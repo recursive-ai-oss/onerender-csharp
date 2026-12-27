@@ -88,6 +88,11 @@ public sealed partial class BlockLayoutEngine
         {
             cell.Percent = cv.Width.Value;
         }
+        else if (cv.Width.Kind == LengthKind.Calc && cv.Width.Resolve(0) == 0 && cv.Width.Resolve(200) == 2 * cv.Width.Resolve(100))
+        {
+            // A calc() that comes to a plain percentage, such as calc(50% + 0px), is one (CSS Values 4 section 10.9).
+            cell.Percent = cv.Width.Resolve(100);
+        }
         else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
         {
             // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the

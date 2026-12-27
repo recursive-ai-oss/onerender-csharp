@@ -1331,6 +1331,13 @@ public sealed partial class BlockLayoutEngine
             b = Math.Max(b, mn);
         }
 
+        if (v.Display.Inside == InnerDisplay.Table && c.Kind == BoxKind.Container)
+        {
+            // CSS Tables 3 section 3: a table is never narrower than what its columns need, whatever its width says.
+            a = Math.Max(a, _minContent[c.Index]);
+            b = Math.Max(a, b);
+        }
+
         if (v.MaxWidth.IsIntrinsicKeyword || v.MinWidth.IsIntrinsicKeyword)
         {
             // CSS Sizing 3 §5.1: min-width and max-width keywords stand for the box's own intrinsic sizes; fit-content is its min-content
