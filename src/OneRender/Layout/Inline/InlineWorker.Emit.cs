@@ -60,11 +60,13 @@ internal sealed partial class InlineWorker
             if (over == 2)
             {
                 double cap = _fonts.GetMetrics(in box.Values).CapHeight;
-                above = cap > 0 ? cap : m.Size * 0.7;
+                // Cap and ex heights are measured from the alphabetic baseline, which lies Central below the baseline of upright and mixed
+                // vertical text (CSS Inline 3 section 3.2).
+                above = (cap > 0 ? cap : m.Size * 0.7) - m.Central;
             }
             else if (over == 3)
             {
-                above = m.XH;
+                above = m.XH - m.Central;
             }
             else if (over is 4 or 5)
             {
@@ -79,7 +81,7 @@ internal sealed partial class InlineWorker
 
         if (under == 2)
         {
-            below = 0;
+            below = m.Central;
         }
     }
 
@@ -1370,8 +1372,10 @@ internal sealed partial class InlineWorker
         if (v.Ext.TextBoxTrim != 0)
         {
             TextEdge(bx, v.Ext.TextBoxOver, v.Ext.TextBoxUnder, in m, out double ea, out double ed);
-            ca = (v.Ext.TextBoxTrim & 1) != 0 ? ea : m.A;
-            cd = (v.Ext.TextBoxTrim & 2) != 0 ? ed : m.D;
+            // In vertical-lr the over side is the block-end side (CSS Writing Modes 4 section 7.5), so trim-start cuts the under edge.
+            bool swap = _container.Values.OwnFrame == FlowFrame.VerticalLr;
+            ca = (v.Ext.TextBoxTrim & (swap ? 2 : 1)) != 0 ? ea : m.A;
+            cd = (v.Ext.TextBoxTrim & (swap ? 1 : 2)) != 0 ? ed : m.D;
         }
 
         double top = m.Base - ca - bt - pt;
