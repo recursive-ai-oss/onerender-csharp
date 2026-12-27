@@ -2191,6 +2191,9 @@ public sealed partial class Painter
         return double.IsNaN(m) ? 0 : m;
     }
 
+    private double ShiftSnapped(double from, double shift) =>
+        shift == 0 ? 0 : (Math.Floor(((from + shift) * _dpr) + 0.5) - Math.Floor((from * _dpr) + 0.5)) / _dpr;
+
     private void OffsetOf(int entry, out double x, out double y)
     {
         x = y = 0;
@@ -2329,6 +2332,9 @@ public sealed partial class Painter
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
                     e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
+                // The box was painted snapped where it stands, so it moves by whole device pixels to land snapped where it sticks.
+                x = ShiftSnapped(e.BorderBox.X + bx, x);
+                y = ShiftSnapped(e.BorderBox.Y + by, y);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
