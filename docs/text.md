@@ -234,6 +234,16 @@ belong to the element that made it) when the line's items (text runs and atomic 
   two-value form is not supported (invalid, dropped).
 - A page with such a box repaints in full (the incremental paint paths are not used), because the cut depends on the whole line.
 
+## text-fit
+
+`text-fit` (CSS Text 5 section 1.1) scales the text of a line after it is broken. The factor is (scalable width + remaining room) /
+scalable width, where the scalable width is the text, its percentage spacing and `text-autospace`; atomic inlines, box edges, `text-indent`
+and spacing given as a length keep their size, and so do font-relative lengths, including a percentage `line-height`. `line-height: normal`
+or a number follows the used size, as do the strut and the inline boxes. With `consistent` all lines take the smallest factor of the lines
+that hold something to scale. The specification leaves decorations open: with one factor for the block, a block's underline is placed from
+the used size; with a factor per line it stays where the computed size puts it. A block with a float beside it, or an initial letter, is not
+fitted. The factor is at most 10000.
+
 ## Limits and determinism
 
 Hostile font data fails with a status and detail, at the `FontLimits` above. A fuzz target (`fuzz/`, target `fontdata`) drives

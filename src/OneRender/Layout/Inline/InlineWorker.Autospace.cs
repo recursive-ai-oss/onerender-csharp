@@ -16,7 +16,7 @@ internal sealed partial class InlineWorker
     private double AutoAfter(in Elem e, in GlyphCluster cl)
     {
         int at = e.Start + cl.TextStart + cl.TextLength - 1;
-        return at >= 0 && at < _asp.Length ? _asp[at] : 0;
+        return at >= 0 && at < _asp.Length ? _asp[at] * _fit : 0;
     }
 
     internal const int AsNone = 0, AsIdeograph = 1, AsLetter = 2, AsNumeral = 3;

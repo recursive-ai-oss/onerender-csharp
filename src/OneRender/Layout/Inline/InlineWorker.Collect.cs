@@ -140,6 +140,8 @@ internal sealed partial class InlineWorker
     {
         ReturnBorrowed();
         _besideFloat = false;
+        _fit = 1;
+        _fitN = 0;
         _boxes = container.Tree!;
         _container = container;
         _fonts = fonts;

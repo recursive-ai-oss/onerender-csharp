@@ -198,6 +198,15 @@ internal struct TextExt
     /// <summary>text-spacing-trim (CSS Text 4 section 8.6): 0 normal, the initial value, then in the order of <see cref="SpacingTrims"/>.</summary>
     public byte SpacingTrim;
 
+    /// <summary><c>text-fit</c> (CSS Text 5 section 1.1): 0 none; else 1 grow or 2 shrink, plus 4 for per-line or 8 for per-line-all. Inherited.</summary>
+    public byte TextFit;
+
+    /// <summary>Whether <c>letter-spacing</c> was given as a percentage: it computes to a length, and <c>text-fit</c> still scales it. Inherited.</summary>
+    public bool LetterSpacingRelative;
+
+    /// <summary>The <c>text-fit</c> percentage as a factor, or 0 when there is none.</summary>
+    public double TextFitLimit;
+
     /// <summary><c>hanging-punctuation</c> (CSS Text 4 section 9.2.1) as flags: 1 first, 2 last, 4 force-end, 8 allow-end; 0 is none, the initial value.</summary>
     public byte HangPunct;
     /// <summary><c>math-depth</c> (CSS Fonts 4 section 2.6, MathML Core): the script nesting depth, 0 initially. Inherited.</summary>
@@ -304,6 +313,9 @@ internal struct TextExt
         t.HyphenString = parent.HyphenString;
         t.Autospace = parent.Autospace;
         t.SpacingTrim = parent.SpacingTrim;
+        t.TextFit = parent.TextFit;
+        t.LetterSpacingRelative = parent.LetterSpacingRelative;
+        t.TextFitLimit = parent.TextFitLimit;
         t.HangPunct = parent.HangPunct;
         t.MathDepth = parent.MathDepth;
         t.MathCompact = parent.MathCompact;
@@ -318,7 +330,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && SpacingTrim == o.SpacingTrim && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && SpacingTrim == o.SpacingTrim && TextFit == o.TextFit && LetterSpacingRelative == o.LetterSpacingRelative && TextFitLimit.Equals(o.TextFitLimit) && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && AppRegion == o.AppRegion && Resize == o.Resize;
 
@@ -365,6 +377,9 @@ internal struct TextExt
         h.Add(TextWrapStyle);
         h.Add(Autospace);
         h.Add(SpacingTrim);
+        h.Add(TextFit);
+        h.Add(LetterSpacingRelative);
+        h.Add(TextFitLimit);
         h.Add(HangPunct);
         h.Add(TextBoxTrim);
         h.Add(TextBoxOver);
@@ -448,6 +463,7 @@ internal struct TextExt
             case PropertyId.HyphenateCharacter: d.HyphenString = s.HyphenString; break;
             case PropertyId.TextAutospace: d.Autospace = s.Autospace; break;
             case PropertyId.TextSpacingTrim: d.SpacingTrim = s.SpacingTrim; break;
+            case PropertyId.TextFit: d.TextFit = s.TextFit; d.TextFitLimit = s.TextFitLimit; break;
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
             case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
             case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
@@ -621,6 +637,18 @@ internal struct TextExt
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
             case PropertyId.TextSpacingTrim:
                 return SpacingTrims.Names[v.Ext.SpacingTrim];
+            case PropertyId.TextFit:
+            {
+                int fit = v.Ext.TextFit;
+                if (fit == 0)
+                {
+                    return "none";
+                }
+
+                string text = ((fit & 3) == 1 ? "grow" : "shrink") + ((fit >> 2) switch { 1 => " per-line", 2 => " per-line-all", _ => "" });
+                return v.Ext.TextFitLimit > 0 ? text + " " + (v.Ext.TextFitLimit * 100).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + "%" : text;
+            }
+
             case PropertyId.TextAutospace:
             {
                 int off = v.Ext.Autospace;

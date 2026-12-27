@@ -366,7 +366,14 @@ public sealed partial class Painter
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0 && run.Wait is not { Blocked: true })
         {
-            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
+            // text-fit draws the run at a used size: the marks are sized from it, as the text is.
+            ComputedValues used = v;
+            if (v.Ext.TextFit != 0)
+            {
+                used.FontSize = run.FontSize;
+            }
+
+            PaintEmphasis(f, in used, in run, kept, first, xs, ox, oy, text, color);
         }
 
         if (decorators > 0)
@@ -873,6 +880,13 @@ public sealed partial class Painter
                 adjust = 1;
             }
 
+            // text-fit with a factor per line leaves the decorating block's line where its computed size puts it; one factor for the whole
+            // block moves it with the text.
+            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0)
+            {
+                adjust = 1;
+            }
+
             // The font's own measures (thickness, position, glyph outlines) are those of the size the glyphs are drawn at, which differs from the
             // decorating box's font size by the face's size-adjust and by font-size-adjust (CSS Fonts 5 §2.5, CSS Fonts 4 size-adjust); em and
             // percentage lengths still follow the font size itself.
@@ -943,7 +957,7 @@ public sealed partial class Painter
                 // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
                 ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs * (v0.Ext.TextFit != 0 && v0.FontSize > 0 ? fsRun / v0.FontSize : 1) : 0; // a percentage is of the size the text is used at
                 if (flipSides)
                 {
                     // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.

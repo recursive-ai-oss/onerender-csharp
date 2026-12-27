@@ -395,6 +395,7 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
+                _r.Ext.LetterSpacingRelative = ls.Kind == LengthKind.Percent;
                 if (ls.Kind is LengthKind.Percent or LengthKind.Calc)
                 {
                     ls = new Length(LengthKind.Px, ls.Resolve(_r.FontSize));
