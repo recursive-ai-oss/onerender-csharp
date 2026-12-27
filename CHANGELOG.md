@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - The static position of a positioned box in a table cell follows the cell's vertical alignment.
 - Percentage columns of a table inside a cell no longer widen the outer table's column.
 - A positioned box whose insets leave less than no room gets an empty room at its stronger inset (CSS Position 3 section 4.1).

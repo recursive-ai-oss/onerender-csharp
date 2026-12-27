@@ -70,6 +70,36 @@ internal sealed partial class InlineWorker
     // (CSS Text 4 section 8.2 asks for neither; see docs/layout-conventions.md).
     private static double SpacingAfter(in Elem e, byte flags) => (flags & CfNoLs) != 0 ? 0 : e.Ls;
 
+    // A line break ends a kern pair (CSS Text 3 section 5.1: the space a line ends at hangs or is removed, and does not pair with the
+    // next line's text). Left-to-right text in a right-to-left run is shaped in painted order (bidi-override), so the pair of a space and
+    // the letter after it is on that letter's advance, and a line that starts with the letter takes it back. What to add to the advance
+    // of cluster i, in logical order, of element e when a line starts with it.
+    private double LineStartKern(int e, int i)
+    {
+        ref Elem el = ref _el[e];
+        if (i == 0 || (el.Flags & EF.Rtl) == 0)
+        {
+            return 0;
+        }
+
+        ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+        GlyphCluster first = cls[cls.Length - 1 - i], space = cls[cls.Length - i];
+        if (space.TextLength != 1 || _t[el.Start + space.TextStart] != ' ')
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref V(el.Box);
+        ShapedText pair = ShapeIn(_t.AsSpan(el.Start + space.TextStart, 1 + first.TextLength), in v, true, el.Box);
+        if (pair.Clusters.Length != 2)
+        {
+            return 0;
+        }
+
+        double paired = pair.Clusters[0].Advance;
+        return ShapeIn(_t.AsSpan(el.Start + first.TextStart, first.TextLength), in v, true, el.Box).Width - paired;
+    }
+
     private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
     {
         double adv = cl.Advance + SpacingAfter(in e, flags) + AutoAfter(in e, in cl);
@@ -332,6 +362,11 @@ internal sealed partial class InlineWorker
                         }
 
                         double adv = ClusterAdvance(in el, in cl, fl);
+                        if (placed == 0)
+                        {
+                            adv += LineStartKern(e, i);
+                        }
+
                         double ownAuto = AutoAfter(in el, in cl); // the space text-autospace adds is not part of a line that ends at it
                         if (_hasTrim)
                         {
