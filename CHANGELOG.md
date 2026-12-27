@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Editing hosts: deleting across blocks moves only the first line and keeps its white-space; line breaks are line feeds where those are preserved; Enter in an inline host, or one that cannot hold a paragraph, breaks the line.
 - SVG filters: a displacement map computed from `currentColor`, from the filtered element or from an outside image now passes its input through, as Filter Effects requires.
 - `clip-path: rect()` and `xywh()` animate and transition, as the `inset()` they are equivalent to; they drew nothing while moving.
 - Editing, renaming, adding or removing a `filter`, `clipPath` or `mask` of an inline SVG now repaints the boxes that refer to it; the first version of the definition stayed in use.
@@ -249,6 +250,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Editing hosts: `ExecCommand` runs `insertHTML`, `insertImage` and `defaultParagraphSeparator`, and `QueryCommandState` and `QueryCommandValue` answer for the formatting, font and colour commands.
 - `text-fit` (CSS Text 5): `grow` and `shrink`, one factor for the block or one per line, with a percentage limit.
 - Decorations reach ruby base text; `text-autospace` is spaced correctly after `::first-line` and before right-to-left text.
 - Table cells left in ruby boxes are wrapped in an inline table instead of disappearing.

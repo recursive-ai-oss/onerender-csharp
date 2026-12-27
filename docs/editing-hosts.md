@@ -29,14 +29,20 @@ Each edit runs the Input Events Level 2 sequence at the host: a cancelable `befo
 | Ctrl+V / Ctrl+X | `insertFromPaste` / `deleteByCut` | clipboard text (each `\n` is a paragraph in rich text) / the selection |
 
 - **Spaces.** Where HTML would collapse a typed space (after a space, at the end of a block) a no-break space is inserted; a no-break space that ends up between two non-space characters becomes a plain space. Hosts with `white-space: pre*` or `break-spaces` get the character as typed.
-- **Blocks.** A block is an element whose computed `display` is not inline. Enter in content directly inside the host moves the content after the caret into a new `div` appended to the host (the first line stays as it is); inside a block it splits the block and the inline elements around the caret, cloning the block without its `id`. An empty block or host holds a `<br>` so that it keeps its line. Deleting across blocks, or Backspace at the start of one, moves the rest of the later block into the earlier one.
+- **Blocks.** A block is an element whose computed `display` is not inline. Enter in content directly inside the host moves the content after the caret into a new `div` (or `p`, after `defaultParagraphSeparator`) appended to the host (the first line stays as it is); inside a block it splits the block and the inline elements around the caret, cloning the block without its `id`. An empty block or host holds a `<br>` so that it keeps its line. A host that is laid out inline, or whose element holds only phrasing content (`span`, `p`, a heading and the like), takes no new block: Enter there is a line break.
+- **Line breaks.** Where the white-space at the caret preserves line feeds a line break is a line feed, otherwise a `<br>`. A break that ends its block is doubled, so that the line the caret moves to shows.
+- **Joining.** Deleting across a block boundary moves only the first line of the later content (up to a `<br>`, a preserved line feed or a block) to the end of the earlier line, and removes that break. Where the two blocks treat white space differently and the page's own styles say so, the moved text is wrapped in a `span` with the `white-space` it had; differences that come from the browser default for `pre` alone are not kept. A deletion that starts at the start of a line and ends in a block inside the same block removes the lines and leaves that block as it is, unless the block is emptied.
 - A range delete that ends up empty leaves one `<br>` in the block.
 
 ## Undo, redo and `execCommand`
 
 Ctrl or Cmd+Z, Shift+Ctrl/Cmd+Z and Ctrl+Y run a cancelable `beforeinput` at the host with `inputType` `historyUndo` or `historyRedo` when the host has a step to undo or redo (with an empty history nothing is fired, as in browsers); an editor with its own history cancels it and does the work. Uncancelled, the host's own history is applied and `input` follows. The history keeps the host's markup and selection from before and after each edit (typing in a row is one step; a composition is one step; at most 100 steps; a host over 1 Mi characters of markup keeps none). Undo writes the markup back with `innerHTML`, so nodes of the host are new after it. When the host's markup is not what the step left (a script edited it), the history is dropped and nothing changes. A new edit drops the redo steps.
 
-`InteractivePage.ExecCommand(name, value)` runs `insertText`, `delete`, `forwardDelete`, `insertParagraph`, `insertLineBreak`, `selectAll`, `undo` and `redo` (names without regard to case) on the host the selection is in, with the same `beforeinput` and `input` as the keys. It returns false for another command, outside a host (`selectAll` then selects the document), for a canceled `beforeinput`, and when there was nothing to do. An overload reports the `InputOutcome`.
+`InteractivePage.ExecCommand(name, value)` runs `insertText` (a line feed in the text makes a paragraph), `insertHTML`, `insertImage`, `delete`, `forwardDelete`, `insertParagraph`, `insertLineBreak`, the six character formats, `selectAll`, `undo` and `redo` (names without regard to case) on the host the selection is in, with the same `beforeinput` and `input` as the keys. `defaultParagraphSeparator` (`div` or `p`) applies to the whole page. It returns false for another command, outside a host (`selectAll` then selects the document), for a canceled `beforeinput`, and when there was nothing to do. An overload reports the `InputOutcome`.
+
+`insertHTML` parses its argument as a fragment (scripts in it do not run). Markup goes outside the formatting elements around the caret, splitting them; text alone stays inside them. Plain-text hosts take none of it.
+
+`QueryCommandState` answers for the character formats and `QueryCommandValue` for `fontName`, `fontSize`, `foreColor`, `backColor`/`hiliteColor` and `defaultParagraphSeparator`, from the element the selection starts in.
 
 ## Composition
 
@@ -44,4 +50,4 @@ Ctrl or Cmd+Z, Shift+Ctrl/Cmd+Z and Ctrl+Y run a cancelable `beforeinput` at the
 
 ## Not done
 
-`getTargetRanges()` on `beforeinput`; drag and drop of text; formatting commands (bold, lists, and the `execCommand` forms of them); `input` events for edits scripts make; hosts on pages without a mutable document.
+`getTargetRanges()` on `beforeinput`; drag and drop of text; block formatting commands (lists, indentation, alignment, `formatBlock`) and the font and colour commands; `input` events for edits scripts make; hosts on pages without a mutable document.
