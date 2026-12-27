@@ -52,6 +52,7 @@ public sealed partial class BlockLayoutEngine
     private double _anShiftX, _anShiftY; // the default anchor's scrolling since the offset it was measured with was remembered
     private RememberedScroll.Entry? _anRemembered; // the remembered scroll offsets of the box being resolved
     private int _anOption = -1; // the position option the box is being laid out with
+    private int _anAnchoredEdges; // edges of the inset-modified containing block the anchor gave (bits: top, right, bottom, left)
     private bool _anRecalculate; // whether that layout is an anchor recalculation point (CSS Anchor Positioning 1 §3.3)
     private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 

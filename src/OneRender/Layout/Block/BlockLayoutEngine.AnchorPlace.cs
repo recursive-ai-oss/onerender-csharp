@@ -52,6 +52,7 @@ public sealed partial class BlockLayoutEngine
         _anScrollX = _anScrollY = 0;
         _anShiftX = _anShiftY = 0;
         _anScrolls = false;
+        _anAnchoredEdges = 0;
         int anchoredNode = AnchorScrollState is null ? -1 : _boxes.NodeIndexOf(box);
         _anRemembered = anchoredNode < 0 ? null : AnchorScrollState!.RememberedScroll.Of(anchoredNode, _boxes.Styled.GenerationOf(anchoredNode));
         _anRemembered?.Begin(_anOption, _anRecalculate);
@@ -99,6 +100,7 @@ public sealed partial class BlockLayoutEngine
             _anCbW = cbw;
             _anCbH = cbh;
             _anAreaActive = true;
+            _anAnchoredEdges = (y0 >= 1 ? 1 : 0) | (x1 <= 1 ? 2 : 0) | (y1 <= 1 ? 4 : 0) | (x0 >= 1 ? 8 : 0);
             _anZeroX = _anZeroY = true;
         }
 
@@ -213,6 +215,11 @@ public sealed partial class BlockLayoutEngine
 
     private void AnchorAdjustInsets(ref double left, ref double right, ref double top, ref double bottom, ref double mlv, ref double mrv, ref double mtv, ref double mbv)
     {
+        for (int side = 0; side < 4; side++)
+        {
+            _anAnchoredEdges |= _anInsetSet[side] ? 1 << side : 0;
+        }
+
         if (_anInsetSet[0])
         {
             top = _anInset[0];
@@ -632,13 +639,26 @@ public sealed partial class BlockLayoutEngine
     {
         const double eps = 0.01;
         double l = _anFitL, t = _anFitT, r = _anFitR, b = _anFitB;
+        double iml = _anImL, imt = _anImT, imr = _anImR, imb = _anImB;
         if (_anDefault >= 0 && (_anShiftX != 0 || _anShiftY != 0))
         {
             int axes = CompensatedAxes();
-            ShiftByPageDistance((axes & 1) != 0 ? _anShiftX : 0, (axes & 2) != 0 ? _anShiftY : 0, ref l, ref t, ref r, ref b);
+            double sx = 0, sy = 0, sr = 0, sb = 0;
+            ShiftByPageDistance((axes & 1) != 0 ? _anShiftX : 0, (axes & 2) != 0 ? _anShiftY : 0, ref sx, ref sy, ref sr, ref sb);
+            l += sx;
+            r += sx;
+            t += sy;
+            b += sy;
+
+            // The block's edges that the anchor gave (a position area's lines at the anchor, anchor() insets) move with it;
+            // the containing block's own edges stay.
+            iml += (_anAnchoredEdges & 8) != 0 ? sx : 0;
+            imr += (_anAnchoredEdges & 2) != 0 ? sx : 0;
+            imt += (_anAnchoredEdges & 1) != 0 ? sy : 0;
+            imb += (_anAnchoredEdges & 4) != 0 ? sy : 0;
         }
 
-        return !_anImNegative && l >= _anImL - eps && r <= _anImR + eps && t >= _anImT - eps && b <= _anImB + eps;
+        return !_anImNegative && l >= iml - eps && r <= imr + eps && t >= imt - eps && b <= imb + eps;
     }
 
     // §3.3: the page axes (bit 0 horizontal, bit 1 vertical) in which the box follows its default anchor's scrolling: those where it is
