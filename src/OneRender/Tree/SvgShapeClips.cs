@@ -260,7 +260,7 @@ internal static class SvgShapeClips
                 continue;
             }
 
-            if (!styles.IsNull && styles.GetStyle(n) is { } style && style.IsDeclared("transform"))
+            if (n.GetAttribute("transform") is null && !styles.IsNull && styles.GetStyle(n) is { } style && style.IsDeclared("transform"))
             {
                 return false;
             }

@@ -54,4 +54,12 @@ public class ClipPathHitTests
         Assert.True(Hits(p, "b", 236, 36));
         Assert.False(Hits(p, "b", 234, 36));
     }
+
+    [Fact]
+    public void AGroupsStrokeBoxFollowsItsChildrensTransforms()
+    {
+        InteractivePage p = Page(string.Empty, "<svg width=200 height=200><g clip-path='circle(50%) stroke-box'><rect id=a x=0 y=60 width=80 height=80 fill=blue stroke=blue stroke-width=20 transform='translate(60,0)'/></g></svg>");
+        Assert.True(Hits(p, "a", 100, 100));
+        Assert.False(Hits(p, "a", 55, 55));
+    }
 }
