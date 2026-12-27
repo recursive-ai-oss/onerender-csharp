@@ -1059,14 +1059,14 @@ public sealed partial class BlockLayoutEngine
             if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
                 double fx = SelfFraction(v.JustifySelf, in v, v.Frame, cbRtl, inlineAxis: true);
-                double p = AlignInInsets(left, cbw - left - right, cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
+                double p = AlignInInsets(cbRtl ? Math.Min(left, cbw - right) : left, Math.Max(0, cbw - left - right), cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
                 x = cbx + p + mlv - px;
             }
 
             if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
                 double fy = SelfFraction(v.AlignSelf, in v, v.Frame, false, inlineAxis: false);
-                double p = AlignInInsets(top, cbh - top - bottom, cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
+                double p = AlignInInsets(top, Math.Max(0, cbh - top - bottom), cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
                 y = cby + p + mtv - py;
             }
         }
@@ -1263,6 +1263,19 @@ public sealed partial class BlockLayoutEngine
         out double usedStart, out double usedSize, out double usedMs, out double usedMe, double center = double.NaN)
     {
         bool sAuto = double.IsNaN(start), eAuto = double.IsNaN(end), zAuto = double.IsNaN(size);
+        // CSS Position 3 §4.1: insets that leave less than nothing give way at the end side (the weaker one) until the room is empty.
+        if (!sAuto && !eAuto && cb - start - end < 0)
+        {
+            if (startWins)
+            {
+                end = cb - start;
+            }
+            else
+            {
+                start = cb - end;
+            }
+        }
+
         if (!sAuto && !eAuto && !zAuto)
         {
             double free = cb - start - end - size - extra;
