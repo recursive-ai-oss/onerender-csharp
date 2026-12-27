@@ -1,5 +1,6 @@
 using OneRender.Painting;
 using Path = OneImage.Drawing.Path;
+using PathBoolean = OneImage.Drawing.PathBoolean;
 using PathBuilder = OneImage.Drawing.PathBuilder;
 
 namespace OneRender.Image;
@@ -92,19 +93,45 @@ internal static class Shapes
             return Path.Empty;
         }
 
-        return RoundedRect(
-            r.X + left,
-            r.Y + top,
-            w,
-            h,
-            Math.Max(0f, radii.TopLeftX - left),
-            Math.Max(0f, radii.TopLeftY - top),
-            Math.Max(0f, radii.TopRightX - right),
-            Math.Max(0f, radii.TopRightY - top),
-            Math.Max(0f, radii.BottomRightX - right),
-            Math.Max(0f, radii.BottomRightY - bottom),
-            Math.Max(0f, radii.BottomLeftX - left),
-            Math.Max(0f, radii.BottomLeftY - bottom));
+        var box = new RectF(r.X + left, r.Y + top, w, h);
+        var inner = new CornerRadii(
+            Math.Max(0f, radii.TopLeftX - left), Math.Max(0f, radii.TopLeftY - top),
+            Math.Max(0f, radii.TopRightX - right), Math.Max(0f, radii.TopRightY - top),
+            Math.Max(0f, radii.BottomRightX - right), Math.Max(0f, radii.BottomRightY - bottom),
+            Math.Max(0f, radii.BottomLeftX - left), Math.Max(0f, radii.BottomLeftY - bottom));
+        bool fits = inner.TopLeftX + inner.TopRightX <= w + 0.01f && inner.BottomLeftX + inner.BottomRightX <= w + 0.01f
+            && inner.TopLeftY + inner.BottomLeftY <= h + 0.01f && inner.TopRightY + inner.BottomRightY <= h + 0.01f;
+        return fits ? RoundedRect(box, inner) : CutCorners(box, inner);
+    }
+
+    // An inner radius may be longer than the inner box's side (only the outer curves are shortened to fit, Backgrounds 3 §5.5): the
+    // curve runs on past the box and is cut by it.
+    private static Path CutCorners(in RectF box, in CornerRadii c)
+    {
+        Path path = Path.Rectangle(box.X, box.Y, box.Width, box.Height);
+        for (int corner = 0; corner < 4; corner++)
+        {
+            (float x, float y) = corner switch
+            {
+                0 => (c.TopLeftX, c.TopLeftY),
+                1 => (c.TopRightX, c.TopRightY),
+                2 => (c.BottomRightX, c.BottomRightY),
+                _ => (c.BottomLeftX, c.BottomLeftY),
+            };
+            if (!(x > 0f && y > 0f))
+            {
+                continue;
+            }
+
+            float w = Math.Max(box.Width, x), h = Math.Max(box.Height, y);
+            Path one = RoundedRect(
+                corner is 1 or 2 ? box.Right - w : box.X, corner >= 2 ? box.Bottom - h : box.Y, w, h,
+                corner == 0 ? x : 0, corner == 0 ? y : 0, corner == 1 ? x : 0, corner == 1 ? y : 0,
+                corner == 2 ? x : 0, corner == 2 ? y : 0, corner == 3 ? x : 0, corner == 3 ? y : 0);
+            path = PathBoolean.Intersect(path, one);
+        }
+
+        return path;
     }
 
     public static Path FromItem(in DisplayItem it)

@@ -2267,9 +2267,11 @@ public sealed partial class BlockLayoutEngine
         _measureNesting++;
         // A box that lines up on its baseline needs its height now: a percentage of rows of a known length resolves here.
         double containingH = cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : needBaseline && cx.LaneAxis < 0 && v.Height.IsPercentage ? memoY : double.NaN;
+        _measureWithItems = needLast && b.Context == FormattingContext.Flex;
         Fragment f = RunIndependent(b, parent, areaW, containingH, out _);
         _trialNesting--;
         _measureNesting--;
+        _measureWithItems = false;
         _absForce = false;
         if (f.IsNull)
         {
@@ -2280,10 +2282,10 @@ public sealed partial class BlockLayoutEngine
         {
             Rect r = _out.BorderBoxOf(f.Index);
             it.MeasH = r.Height;
-            it.MeasBase = _out.BaselineOf(f.Index);
+            it.MeasBase = WithinScroller(b, _out.BaselineOf(f.Index), r.Height);
             if (needLast)
             {
-                it.MeasLastBase = LastBaselineFromFragment(f, r.Height, true, it.Opp);
+                it.MeasLastBase = WithinScroller(b, LastBaselineFromFragment(f, r.Height, true, it.Opp), r.Height);
             }
 
             MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);

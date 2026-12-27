@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
+- `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
+- The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.
+- `mask-mode: alpha` or `luminance` on a mask that references an inline `svg` `<mask>` no longer drops the mask's picture.
+- A video sized from its poster takes the size of the poster turned upright by its EXIF orientation, as it is drawn.
+- A `background-attachment: local` background is clipped as part of the scrollable area: a `content-box` one runs on with the content up to the padding edge, and a `border-box` one stays inside the borders (CSS Backgrounds 3 section 3.5).
+- A box shadow of a box broken across lines, columns or pages is sliced as that of the whole box: nothing of it is missing at a break, and a line's piece has no shadow past the break (CSS Break 4 section 5.4).
+- A `border-radius` whose inner curve is longer than the padding or content box is cut by that box, not scaled down, and inner curves are derived from the shortened outer radii (CSS Backgrounds 3 sections 5.2 and 5.5).
+- `background-attachment: fixed` under a transform behaves as `scroll` (CSS Transforms 1), and a PNG orientation recorded after the image data is ignored (CSS Images 3).
 - A change of style sheets on a page with many shadow trees, and starting many animations, take much less time: the rules of `@keyframes` and `@counter-style` are no longer joined into one text per name, and the sheets are searched once per animation name rather than once per element.
 - `RecursiveAI.OneRender.Image` uses OneImage 1.16.0.
 - The packaged fonts are held in memory once for both page text and SVG text, not once for each: a process that has drawn SVG text, inline and in an SVG image, holds about 15 MB less with the default fonts, and about 110 MB less with the CJK and emoji packages.
@@ -123,6 +132,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The first change to a parsed page that only edits text or attributes no longer restyles the wrong nodes, or makes `Flush` throw, where the parser reordered content (a misplaced element in a table, misnested formatting tags).
+- A positioned box whose writing mode crosses its containing block's, aligned within its insets (`anchor-center`, `center`), no longer runs past the inset given.
+- A box anchored to something that scrolls or sticks is placed by where the anchor shows: its position area, fallback choice and `position-visibility` follow scrolling at the next flush, and it follows a sticky anchor.
+- CSS animations and transitions of lengths written with `anchor()` or `anchor-size()` are interpolated against the anchors instead of having no effect.
+- The computed value of `position-area` is written in its shortest form, horizontal or block keyword first (`bottom left` reads back as `left bottom`, `span-right span-all` as `span-right`).
 - A `color-mix()` or relative color that uses `currentcolor` is computed with the color of the element that paints it (it was transparent), and an inherited `light-dark()` color keeps the choice made where it was declared.
 - `image-set()`: a resolution may be `calc()`, and an image of an unsupported `type()` is not chosen.
 - `box-shadow`: a box without area casts the shadow its spread gives it, a sharp shadow under an opaque rounded background no longer lets a light seam through along the curve, and the radii of a shadow with a negative inset spread, and in PDF of any spread, grow by the rule of CSS Borders 4.
@@ -143,6 +157,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Editing, renaming, adding or removing a `filter`, `clipPath` or `mask` of an inline SVG now repaints the boxes that refer to it; the first version of the definition stayed in use.
 - An SVG image is drawn sharp at the size it is shown at also when a host draws through its own `IImageResolver`, not only through `ImageStore`: it was drawn at its own size and then scaled as a bitmap.
 - `clip-path`: the `view-box` reference box of an SVG element with a `viewBox` starts at the origin, margin-box corners of a small radius are rounded as CSS Shapes defines, and an inline box over several lines is clipped by one path.
+- Flex and grid containers align on their own last baseline, and content widths that depend on a height through a preferred aspect ratio or a wrapping column follow it, also when that height changes later.
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
@@ -271,6 +286,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Editing hosts: `ExecCommand` also runs `styleWithCSS`, the colour, font and link commands, `removeFormat`, `justify*`, `indent`, `outdent`, `insertOrderedList`, `insertUnorderedList`, `formatBlock` and `insertHorizontalRule` (execCommand draft), with `QueryCommandState`, `QueryCommandValue` and the new `QueryCommandIndeterm` answering for them. A format asked for at a caret goes to the text typed next. The format commands and `ApplyFormat` now restructure markup as the draft says, for example `<strike>` for struck text and merged wrappers.
 - `InteractivePage.ModifySelection` moves or extends the document selection by character, word, line, paragraph or their boundaries, as `selection.modify()` does.
 - Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.
 - Editing hosts: `ExecCommand` runs `insertHTML`, `insertImage` and `defaultParagraphSeparator`, and `QueryCommandState` and `QueryCommandValue` answer for the formatting, font and colour commands.

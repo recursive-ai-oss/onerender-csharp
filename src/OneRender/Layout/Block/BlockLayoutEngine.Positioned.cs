@@ -765,9 +765,9 @@ public sealed partial class BlockLayoutEngine
                 // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
                 // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
                 double islandBasis = cbh;
-                if (v.Height.Kind == LengthKind.Auto && v.OwnFrame != FlowFrame.HorizontalTb)
+                if (v.Height.Kind == LengthKind.Auto && (v.OwnFrame == FlowFrame.HorizontalTb) != (v.Frame == FlowFrame.HorizontalTb))
                 {
-                    // CSS Position 3 §5.3: a vertical box's lines fit the inset-modified containing block (the flow root takes its own
+                    // CSS Position 3 §5.3: an orthogonal box's lines fit the inset-modified containing block (the flow root takes its own
                     // margins off the room it is given).
                     double fromStatic = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
                     islandBasis = Math.Max(0, cbh - fromStatic - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom));
@@ -986,6 +986,13 @@ public sealed partial class BlockLayoutEngine
             _absMl = ml;
             _absMr = mr;
             _absH = heightFromRatio ? double.NaN : usedH;
+            if (island && shrinkH && !heightKnown && !heightFromRatio && v.Height.Kind == LengthKind.Auto && (v.OwnFrame == FlowFrame.HorizontalTb) != (v.Frame == FlowFrame.HorizontalTb))
+            {
+                // An orthogonal box aligned within its insets keeps the length its lines were fitted to above; laying it out against the
+                // containing block would let them run past the insets.
+                _absH = replacedH;
+            }
+
         }
         else if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
         {

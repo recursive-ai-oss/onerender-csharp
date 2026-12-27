@@ -442,6 +442,9 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
 
     private static readonly string[] AreaPosWords = ["start", "end", "center", "span-all", "span-start", "span-end"];
 
+    // The canonical text of a computed position-area (Anchor Positioning 1 §3.1.2, and CSSOM's shortest form): the horizontal or block
+    // keyword comes first; a span-all beside a keyword that names its axis is left out; block and inline keywords paired with each other
+    // or with center drop their axis word; a repeated keyword is written once.
     internal static string AreaText(in PositionAreaSpec a)
     {
         if (!a.IsSet)
@@ -449,7 +452,32 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
             return "none";
         }
 
-        return KeywordText(a.First) + " " + KeywordText(a.Second);
+        AreaKeyword first = a.First, second = a.Second;
+        if (second.Axis is AreaKeyword.AxisX or AreaKeyword.AxisBlock || first.Axis is AreaKeyword.AxisY or AreaKeyword.AxisInline)
+        {
+            (first, second) = (second, first);
+        }
+
+        if (second.Pos == AreaKeyword.SpanAll && first.Pos is not (AreaKeyword.Center or AreaKeyword.SpanAll))
+        {
+            // start and end name no axis by themselves: with the other keyword gone, the axis has to be written out.
+            return KeywordText(first.Axis == AreaKeyword.AxisAny ? first with { Axis = AreaKeyword.AxisBlock } : first);
+        }
+
+        if (first.Pos == AreaKeyword.SpanAll && second.Pos is not (AreaKeyword.Center or AreaKeyword.SpanAll))
+        {
+            return KeywordText(second.Axis == AreaKeyword.AxisAny ? second with { Axis = AreaKeyword.AxisInline } : second);
+        }
+
+        bool logical = first.Axis is AreaKeyword.AxisBlock or AreaKeyword.AxisInline || second.Axis is AreaKeyword.AxisBlock or AreaKeyword.AxisInline;
+        if (logical)
+        {
+            first = first with { Axis = AreaKeyword.AxisAny };
+            second = second with { Axis = AreaKeyword.AxisAny };
+        }
+
+        string one = KeywordText(first), two = KeywordText(second);
+        return string.Equals(one, two, StringComparison.Ordinal) ? one : one + " " + two;
     }
 
     private static string KeywordText(in AreaKeyword k)

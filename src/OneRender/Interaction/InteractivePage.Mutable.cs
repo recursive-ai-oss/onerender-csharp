@@ -122,6 +122,7 @@ public sealed partial class InteractivePage
         outcome |= DrainDomFormState(cancellationToken);
         RunAutofocus();
         StartWaitingAnimations();
+        outcome |= SyncAnchorScroll(cancellationToken);
         return outcome;
     }
 
@@ -150,6 +151,7 @@ public sealed partial class InteractivePage
         ShowMovedStates(default);
         RunAutofocus();
         StartWaitingAnimations();
+        _carriedOutcome |= SyncAnchorScroll();
     }
 
     // Hover, press and focus move before their events run (UI Events 5.2, HTML focus update steps), and the cascade follows when the input
@@ -531,9 +533,11 @@ public sealed partial class InteractivePage
 
     private int[]? _identityMap;
 
-    // A commit that only changed text, attributes or classes: no node came, left or moved, so every index is as it was.
+    // A commit that only changed text, attributes or classes: no node came, left or moved, so every index is as it was. Not so after the
+    // parsed document, version 0: the parser numbers nodes as it creates them, which is not tree order where it moves content before a table
+    // (HTML, foster parenting) or reparents it (adoption agency), and the first snapshot made after it numbers them in tree order.
     private static bool KeepsEveryNodeIndex(DocumentChanges c, WorkingSnapshot from, WorkingSnapshot to) =>
-        !c.IsApproximate && c.Inserted.Count == 0 && c.Removed.Count == 0 && c.Moved.Count == 0 && c.ChildListChanged.Count == 0
+        from.Version != 0 && !c.IsApproximate && c.Inserted.Count == 0 && c.Removed.Count == 0 && c.Moved.Count == 0 && c.ChildListChanged.Count == 0
         && c.FlatChildrenChanged.Count == 0 && c.SlotsChanged.Count == 0 && c.ShadowRootsAttached.Count == 0
         && from.Document.NodeCount == to.Document.NodeCount;
 

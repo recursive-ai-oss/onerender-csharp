@@ -296,3 +296,13 @@ internal static class SvgClipDefs
         return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : 0;
     }
 }
+
+/// <summary>What CSS can refer to in one SVG file outside the page.</summary>
+internal sealed class SvgReferenceFile
+{
+    public Dictionary<string, FilterDef> FilterDefs { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, ClipPathDef> ClipPaths { get; } = new(StringComparer.Ordinal);
+
+    public List<SvgDef> SvgDefs { get; } = [];
+}

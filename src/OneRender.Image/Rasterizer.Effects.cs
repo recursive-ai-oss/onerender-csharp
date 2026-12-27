@@ -126,14 +126,21 @@ internal sealed partial class Rasterizer
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
 
         // Filter Effects 1 §15.1: an SVG filter paints inside its filter region, which can lie outside (or without) any content.
+        // A filter nested in a group draws in its region too, though the group holds nothing else.
         DisplayItem head = _list[index];
-        if (head.Kind == ItemKind.PushFilter)
+        for (int j = index; j < match; j++)
         {
-            for (int k = 0; k < head.FilterOpCount; k++)
+            DisplayItem item = _list[j];
+            if (item.Kind != ItemKind.PushFilter)
             {
-                if (head.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
+                continue;
+            }
+
+            for (int k = 0; k < item.FilterOpCount; k++)
+            {
+                if (item.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
                 {
-                    fr = InPlane(Moved(index, fr), newPlane, in toPlane);
+                    fr = InPlane(Moved(j, fr), newPlane, in toPlane);
                     x0 = Math.Min(x0, fr.X);
                     y0 = Math.Min(y0, fr.Y);
                     x1 = Math.Max(x1, fr.Right);
@@ -1053,6 +1060,11 @@ internal sealed partial class Rasterizer
         if (filter is null || region.IsEmpty || w < 1 || h < 1 || w > 8192 || h > 8192)
         {
             return px;
+        }
+
+        if (_options.Images is ImageStore store)
+        {
+            filter = store.EmbedSvgImages(filter);
         }
 
         int idAt = filter.IndexOf(" id=\"", StringComparison.Ordinal);

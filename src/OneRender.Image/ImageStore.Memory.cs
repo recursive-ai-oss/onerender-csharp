@@ -706,6 +706,33 @@ public sealed partial class ImageStore
         return (orientation is >= 1 and <= 8 ? orientation : 1, byRows);
     }
 
+    // CSS Images 3 §5.2: orientation data that follows the image data is ignored, so that a picture does not turn over once its end
+    // arrives. In a PNG that is an eXIf chunk after the first IDAT.
+    private static bool HasLateOrientation(ReadOnlySpan<byte> png)
+    {
+        if (png.Length < 8 || png[0] != 0x89 || !png[1..4].SequenceEqual("PNG"u8))
+        {
+            return false;
+        }
+
+        bool data = false;
+        for (long at = 8; at + 8 <= png.Length;)
+        {
+            int p = (int)at;
+            uint length = ((uint)png[p] << 24) | ((uint)png[p + 1] << 16) | ((uint)png[p + 2] << 8) | png[p + 3];
+            ReadOnlySpan<byte> type = png.Slice(p + 4, 4);
+            if (type.SequenceEqual("eXIf"u8))
+            {
+                return data;
+            }
+
+            data |= type.SequenceEqual("IDAT"u8);
+            at += 12L + length;
+        }
+
+        return false;
+    }
+
     // ITU-T T.81 table B.1: the first frame header is SOF0 or SOF1 in a sequential JPEG.
     private static bool IsSequentialJpeg(ReadOnlySpan<byte> jpeg)
     {

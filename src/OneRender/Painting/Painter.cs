@@ -2158,63 +2158,12 @@ public sealed partial class Painter
             return;
         }
 
+        bool isFixed = _boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !HasTransformedAncestor(f);
+        AnchorScroll.Of(_tree, _scroll!, a, AnchorScroll.ContainingBlockOf(_tree, f, _boxes.Make(_tree.BoxOf(f)).Values.Position), isFixed, _vpSource, _vw, _vh, out double sx, out double sy);
+        (double usedX, double usedY) = _tree.ScrollShiftUsedOf(f);
         int axes = _tree.ScrollShiftAxesOf(f);
-        double sx = 0, sy = 0;
-        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
-        {
-            if (IsAncestorOrSelf(s, f))
-            {
-                break;
-            }
-
-            if ((FragmentKind)_tree.KindOf(s) != FragmentKind.Box)
-            {
-                continue;
-            }
-
-            int bi = _tree.BoxOf(s);
-            Box b = _boxes.Make(bi);
-            if (b.IsAnonymous)
-            {
-                continue;
-            }
-
-            ref readonly ComputedValues sv = ref b.Values;
-            if (bi == _vpSource || !sv.IsScrollContainer)
-            {
-                continue;
-            }
-
-            ScrollRange range = ScrollRange.Of(_tree, s, in sv);
-            if (range.CanScroll)
-            {
-                int node = _boxes.NodeIndexOf(bi);
-                sx += range.ClampX(_scroll!.RequestedX(node, _boxes.Styled.GenerationOf(node)));
-                sy += range.ClampY(_scroll.RequestedY(node, _boxes.Styled.GenerationOf(node)));
-            }
-        }
-
-        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && _vpRange.CanScroll && !HasTransformedAncestor(f) && !InFixedBox(a))
-        {
-            sx += _vpRange.ClampX(_scroll!.ViewportX);
-            sy += _vpRange.ClampY(_scroll.ViewportY);
-        }
-
-        dx = (axes & 1) != 0 ? -sx : 0;
-        dy = (axes & 2) != 0 ? -sy : 0;
-    }
-
-    private bool InFixedBox(int f)
-    {
-        for (int p = f; p >= 0; p = _tree.ParentOf(p))
-        {
-            if (IsFixedBox(p))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        dx = (axes & 1) != 0 ? sx - usedX : 0;
+        dy = (axes & 2) != 0 ? sy - usedY : 0;
     }
 
     private bool IsFixedBox(int f) =>
@@ -2813,6 +2762,19 @@ public sealed partial class Painter
         return false;
     }
 
+    private bool IsTransformed(int f)
+    {
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
     private bool FormsFixedBlock(int a)
     {
@@ -3134,7 +3096,8 @@ public sealed partial class Painter
             blx = bly = brx = bry = 0;
         }
 
-        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
+        // Shortened to fit the box (Backgrounds 3 §5.5) before any inner curve is derived from them (§5.2).
+        return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly).Constrained((float)width, (float)height);
     }
 
     private static float Radius(Length l, double basis)
