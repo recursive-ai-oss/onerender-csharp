@@ -1031,6 +1031,9 @@ public sealed partial class Painter : IBoxMatrixSource
             || v.TopLayerOrder > 0
             // Transforms 2 §4.1.5: hiding the back face gives a participant in a 3D rendering context a plane of its own.
             || (v.BackfaceHidden && ThreeDimensional.Participates(this, i))
+            // Transforms 2 §4.1.2: a positioned box of a 3D rendering context that no transform above it moves sorts among the planes, so it
+            // keeps painting order with the coplanar ones; it is flat, and takes what it positions with it.
+            || (_has3D && positioned && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i))
             // The resize handle of a scroll container lies above its content, positioned and composited descendants included, as browsers
             // draw it: such a box paints them inside its own context.
             || (v.Ext.Resize != 0 && v.Control != Forms.ControlKind.TextArea && (_flags[i] & FlagScroller) != 0 && !_noResizeHandle);
@@ -1040,7 +1043,7 @@ public sealed partial class Painter : IBoxMatrixSource
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _has3D |= v.TransformStyle == TransformStyleKind.Preserve3D;
             bool backface = v.BackfaceHidden && ThreeDimensional.Participates(this, i);
-            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface || (box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i))) && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
+            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface || (positioned && _has3D && ThreeDimensional.Unmoved(this, i))) && box.IsTransformable && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
             {
                 z = JoinContext(i, z);
             }
@@ -1066,10 +1069,7 @@ public sealed partial class Painter : IBoxMatrixSource
             _phaseOf[i] = 1L << 40;
             if (link)
             {
-                // A positioned box no transform above it moves sorts with the planes of its 3D rendering context, so that it keeps
-                // painting order among the coplanar ones.
-                int step = _has3D && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i) ? JoinContext(i, 0) : 0;
-                Defer(context, i, step);
+                Defer(context, i, 0);
             }
 
             return;

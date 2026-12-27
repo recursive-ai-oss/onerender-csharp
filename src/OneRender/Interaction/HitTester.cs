@@ -1297,11 +1297,12 @@ public sealed partial class HitTester
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || (box.IsTransformable ? v.CreatesEffectContext : v.CreatesEffectContextOnInline || v.HasHostScope || v.WillChangePosition) || v.TopLayerOrder > 0
-            || (v.BackfaceHidden && ThreeDimensional.Participates(this, i));
+            || (v.BackfaceHidden && ThreeDimensional.Participates(this, i))
+            || (_has3D && positioned && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i));
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
-            if (!_lazyVisit && v.TopLayerOrder == 0 && (box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || v.BackfaceHidden || (box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i))) && ThreeDimensional.Participates(this, i))
+            if (!_lazyVisit && v.TopLayerOrder == 0 && (box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || v.BackfaceHidden || (positioned && _has3D && box.IsTransformable && ThreeDimensional.Unmoved(this, i))) && ThreeDimensional.Participates(this, i))
             {
                 z = JoinContext(i, z);
             }
@@ -1317,7 +1318,7 @@ public sealed partial class HitTester
         {
             _flags[i] |= FlagAtomic;
             _owner[i] = i;
-            Defer(i, _has3D && !_lazyVisit && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i) ? JoinContext(i, 0) : 0);
+            Defer(i, 0);
             return;
         }
 
