@@ -82,6 +82,7 @@ public sealed class FrameContentSizeTests
         p.LockInitialContainingBlock();
         p.SetViewport(300, 400, 1);
         Assert.Equal((300, 150), Size(p, "t"));
+        Assert.Equal((300, 150), p.ContentExtent());
         p.DisableInPlaceRestyle = true;
         p.SetViewport(320, 400, 1);
         Assert.Equal((300, 150), Size(p, "t"));

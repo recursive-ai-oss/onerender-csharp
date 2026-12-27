@@ -148,6 +148,19 @@ public sealed partial class InteractivePage
         _page.Lock(options);
     }
 
+    /// <summary>
+    /// How far this page's content reaches from the top left of its canvas, in CSS px: the right and bottom edges of the root element's
+    /// box and of what overflows it, whatever the viewport's size. A host reports it to the embedding page for a responsively sized
+    /// <c>iframe</c> (CSS Sizing 4 §5.3.1, <see cref="SetFrameContentSize"/>).
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the flush of pending changes.</param>
+    /// <returns>The width and height, rounded up to whole px; zeros for a page with no boxes.</returns>
+    public (double Width, double Height) ContentExtent(CancellationToken cancellationToken = default)
+    {
+        FlushStates(cancellationToken);
+        return _page.ContentExtent();
+    }
+
     private static double FrameDimension(double? value, string name)
     {
         if (value is not { } v)

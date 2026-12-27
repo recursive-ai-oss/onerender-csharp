@@ -223,6 +223,17 @@ public sealed partial class HtmlPage
         return (Math.Max(0, Options.ViewportWidth - left - right), Math.Max(0, Options.ViewportHeight - bottom));
     }
 
+    internal (double Width, double Height) ContentExtent()
+    {
+        if (Fragments.Count == 0)
+        {
+            return default;
+        }
+
+        Rect box = Fragments.BorderBoxOf(0), overflow = Fragments.OverflowOf(0);
+        return (Math.Ceiling(Math.Max(0, box.X + overflow.Right)), Math.Ceiling(Math.Max(0, box.Y + overflow.Bottom)));
+    }
+
     internal void Lock(HtmlPageOptions options)
     {
         Options = options;
