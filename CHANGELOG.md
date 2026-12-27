@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
 - `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
 - The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.
 - `mask-mode: alpha` or `luminance` on a mask that references an inline `svg` `<mask>` no longer drops the mask's picture.

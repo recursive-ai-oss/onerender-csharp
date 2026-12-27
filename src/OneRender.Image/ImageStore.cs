@@ -97,6 +97,7 @@ public sealed partial class ImageStore : IImageSource, IImageResolver, IResource
             _files.Remove(absolute);
         }
 
+        _embedded.Clear();
         ForgetIn(_byAddress, address, absolute);
         ForgetIn(_storedByAddress, address, absolute);
         Report();

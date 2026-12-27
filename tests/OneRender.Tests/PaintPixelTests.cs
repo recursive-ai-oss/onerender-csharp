@@ -124,6 +124,18 @@ public class PaintPixelTests
         Near(White, img, 30, 20);
     }
 
+    [Theory]
+    [InlineData("<svg width='20' height='20'><image href='a.png' width='20' height='20'/></svg>")]
+    [InlineData("<div style='width:20px;height:20px;filter:url(#f);will-change:filter'></div><svg width='0' height='0'>"
+        + "<filter id='f' x='0' y='0' width='1' height='1'><feImage href='a.png'/></filter></svg>")]
+    public void AFileNamedByAnImageOfAnInlineSvgIsDrawn(string body)
+    {
+        var png = new MemoryStream();
+        OneImage.Image.FromPixels<OneImage.Rgba32>(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Repeat(new OneImage.Rgba32(0, 0, 255, 255), 16)), 4, 4).Save(png, OneImage.PngFormat.Instance);
+        RgbaImage img = Render(body, resources: a => a.EndsWith("a.png", StringComparison.Ordinal) ? png.ToArray() : null);
+        Near(Blue, img, 10, 10);
+    }
+
     [Fact]
     public void TheBackgroundOfAnInlineBrokenAcrossLinesIsThatOfOneLongBox()
     {
