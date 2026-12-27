@@ -1,5 +1,6 @@
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -105,9 +106,11 @@ public class SoftHyphenInItsOwnBoxTests
     public void TheHyphenIsDrawnAtTheBreak()
     {
         InteractivePage page = InteractivePage.Create(
-            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Liberation Mono}div{width:0}</style></head><body><div id=d>ex<span id=s>&shy;</span>ample</div></body></html>",
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Liberation Mono}div{width:30px;text-align:right}</style></head><body><div id=d><b id=s>ex</b><span>&shy;</span>ample</div></body></html>",
             new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 400 });
         Assert.Equal(40, page.Layout.GetBoundingClientRect(Ix.Id(page, "d")).Height);
-        Assert.True(page.Layout.GetBoundingClientRect(Ix.Id(page, "s")).Width > 5);
+        // Right-aligned, the letters end one hyphen short of the edge.
+        Rect ex = page.Layout.GetBoundingClientRect(Ix.Id(page, "s"));
+        Assert.InRange(ex.X + ex.Width, 15, 25);
     }
 }
