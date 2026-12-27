@@ -1060,6 +1060,12 @@ public sealed partial class Painter
             return origin;
         }
 
+        // What one piece shows depends on the sizes of the others, which a patch of the list would not see change.
+        if (first != f || _tree.NextOfBoxOf(first) >= 0)
+        {
+            _noPatch = true;
+        }
+
         // Pieces cut by a column or page break follow each other along the block axis; the pieces of an inline box broken across lines
         // along the inline axis. `vertical` says that they follow each other from left to right or right to left.
         bool lines = ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) == 0;
