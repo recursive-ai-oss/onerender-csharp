@@ -199,6 +199,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Animations and transitions of `clip-path` shapes show on SVG elements.
+- Absolutely positioned boxes in a block that splits a positioned inline box are contained by that inline box.
+- `getComputedStyle` reports the used value of an auto margin on an absolutely positioned box with both insets set.
 - Content of a fixed box in the top layer (a popover or modal dialog) is no longer reported and hit as if the viewport scroll moved it.
 - A translucent `accent-color` is composited over white; the control defaults no longer reach elements outside the HTML namespace; `background-position-inline` and `-block` keep a control's native look.
 - `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background and border; a selection a script puts into an editing host shows its caret.

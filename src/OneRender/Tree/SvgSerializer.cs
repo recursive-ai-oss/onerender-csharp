@@ -45,13 +45,20 @@ internal static class SvgSerializer
 
             if (n.Kind == NodeKind.Element)
             {
+                StyledTree.SvgMotionState? moving = animated?.Invoke(n);
+                Dictionary<string, string>? overrides = moving?.Animated;
+
                 // A CSS shape in clip-path on an SVG element becomes a <clipPath> written ahead of it.
                 string? shapeClip = null;
                 ComputedStyle? cascaded = !styles.IsNull && n.Namespace == ElementNamespace.Svg ? styles.GetStyle(n) : null;
                 if (n.Namespace == ElementNamespace.Svg && n.Index != rootIndex)
                 {
                     string? written = null;
-                    if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
+                    if (overrides is not null && overrides.TryGetValue("clip-path", out string? running))
+                    {
+                        written = running;
+                    }
+                    else if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
                     {
                         written = cv.Text;
                     }
@@ -89,8 +96,6 @@ internal static class SvgSerializer
                     visit(n, cascaded);
                 }
 
-                StyledTree.SvgMotionState? moving = animated?.Invoke(n);
-                Dictionary<string, string>? overrides = moving?.Animated;
                 if (n.Index != rootIndex && IsContents(n, styles))
                 {
                     AppendHoisted(sb, n, cascaded, rootColor, dark);
@@ -810,7 +815,7 @@ internal static class SvgSerializer
             {
                 sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
                 open = true;
-                Escape(sb, running, true);
+                Escape(sb, name == "clip-path" && clipOverride is not null ? clipOverride : running, true);
                 (decided ??= []).Add(name);
                 colorWritten |= name == "color";
                 continue;

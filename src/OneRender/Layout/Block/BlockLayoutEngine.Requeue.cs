@@ -143,6 +143,15 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // A block split out of an inline box may be contained by that box, which the frame queueing the entry again does not know.
+        for (int b = box; b >= 0; b = _boxes.ParentOf(b))
+        {
+            if (_boxes.SplitOriginOf(b) >= 0)
+            {
+                return false;
+            }
+        }
+
         int f = prev.FirstFragmentOfBox(box);
         if (f < 0 || prev.NextOfBoxOf(f) >= 0)
         {
