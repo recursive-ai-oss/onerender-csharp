@@ -12,7 +12,8 @@ public sealed partial class InteractivePage
     /// Only the color properties of <c>:visited</c> rules take effect (<see cref="DocumentStyles.VisitedColorProperties"/>), with the alpha of the unvisited style,
     /// and a descendant of a visited link inherits them. Layout, <c>getComputedStyle</c>, selectors and hit testing answer as if no link were visited, so a page
     /// cannot read the history back. Under forced colors a visited link is <c>VisitedText</c>. Call again whenever the history changes; the page restyles
-    /// and repaints, keeping focus, hover, form state and scroll positions. State of an earlier call is replaced.
+    /// and repaints, keeping focus, hover, form state and scroll positions. State of an earlier call, or <see cref="HtmlPageOptions.VisitedLinks"/>, is replaced.
+    /// The call does not run autofocus.
     /// </remarks>
     /// <param name="isVisited">Answers for an <c>a</c> or <c>area</c> element with an <c>href</c>, resolving the address against the page's base URL; null for none.</param>
     /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
@@ -20,7 +21,9 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while restyling; calling again finishes the work.</exception>
     public InputOutcome SetVisitedLinks(Func<Node, bool>? isVisited, CancellationToken cancellationToken = default)
     {
-        FlushPending();
+        // Telling the page about history is neither a rendering opportunity nor input, so it leaves the autofocus candidates (HTML, the autofocus attribute)
+        // to the next flush, query or input.
+        FlushPending(autofocus: false);
         DocumentStyles before = CurrentView();
         if (before.Context.VisitedLinks is null && isVisited is null)
         {

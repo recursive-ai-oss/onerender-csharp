@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
 - The canvas background of a paged document is painted in the page areas only, not in the page margins.
+- The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
+- `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
@@ -157,6 +159,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Vertical writing: the content of a `vertical-rl`, `sideways-rl` or `sideways-lr` scroll container starts beside its scrollbar instead of under it.
+- Scroll anchoring now holds on to a line of text; a text node chosen as the anchor was dropped before.
+- Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.
+- Vertical writing: `scrollIntoView` aligns block and inline along the axes of the scrolling box; top-layer boxes with `auto` insets sit at the start of their containing block; an orthogonal flow is no longer sized by an ancestor that has a definite height and does not scroll; text that is a child of the root follows the writing mode the body gives it; combined text wider than its cell uses the font's half, third or quarter width forms before being squeezed.
 - Fragmentation: the rows of a `column-wrap` multi-column container inside another one continue in the next outer column; a positioned grid or flex child with a block offset stays where the offset puts it in a multi-column container; gap decorations run beside flex content that cannot be cut, and overlapping multi-column row rule segments paint once.
 - Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
@@ -325,6 +331,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `HtmlPageOptions.VisitedLinks` paints visited links as `:visited` from the first layout; `SetVisitedLinks` no longer runs autofocus.
 - Editing hosts: `ExecCommand` also runs `styleWithCSS`, the colour, font and link commands, `removeFormat`, `justify*`, `indent`, `outdent`, `insertOrderedList`, `insertUnorderedList`, `formatBlock` and `insertHorizontalRule` (execCommand draft), with `QueryCommandState`, `QueryCommandValue` and the new `QueryCommandIndeterm` answering for them. A format asked for at a caret goes to the text typed next. The format commands and `ApplyFormat` now restructure markup as the draft says, for example `<strike>` for struck text and merged wrappers.
 - `InteractivePage.ModifySelection` moves or extends the document selection by character, word, line, paragraph or their boundaries, as `selection.modify()` does.
 - Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.

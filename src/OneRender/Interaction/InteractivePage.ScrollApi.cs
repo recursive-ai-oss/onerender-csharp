@@ -395,24 +395,29 @@ public sealed partial class InteractivePage
         }
 
         var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
-        // The inline axis runs right to left in a box whose direction is rtl, so its start edge is the right one.
-        ScrollLogicalPosition inlineX = v.Direction == DirectionKind.Rtl ? Flip(inline) : inline;
+        // CSSOM View, "scroll a target into view": block and inline follow the scrolling box's writing mode, so in a vertical one block is the x
+        // axis; an axis that runs right to left or bottom to top has its start edge at that side.
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        StickyPositioning.ReversedAxes(in v, out bool backX, out bool backY);
+        ScrollLogicalPosition alongX = vertical ? block : inline, alongY = vertical ? inline : block;
+        alongX = backX ? Flip(alongX) : alongX;
+        alongY = backY ? Flip(alongY) : alongY;
         if (options.OnlyIfNeeded)
         {
             // Partly in sight: the least scroll is enough.
             if (target.Right > snapport.X && target.X < snapport.Right)
             {
-                inlineX = ScrollLogicalPosition.Nearest;
+                alongX = ScrollLogicalPosition.Nearest;
             }
 
             if (target.Bottom > snapport.Y && target.Y < snapport.Bottom)
             {
-                block = ScrollLogicalPosition.Nearest;
+                alongY = ScrollLogicalPosition.Nearest;
             }
         }
 
-        double dx = AlignDelta(target.X, target.Right, snapport.X, snapport.Right, inlineX);
-        double dy = AlignDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom, block);
+        double dx = AlignDelta(target.X, target.Right, snapport.X, snapport.Right, alongX);
+        double dy = AlignDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom, alongY);
         BoxScrollState(viewport, fragment, out double ox, out double oy, out _);
         bool changed = ScrollBoxTo(viewport, fragment, ox + dx, oy + dy, dx != 0, dy != 0, options.Behavior, snap: true, out double destX, out double destY);
         target = target.Translate(-(destX - ox), -(destY - oy));

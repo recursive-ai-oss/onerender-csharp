@@ -129,7 +129,7 @@ public sealed partial class InteractivePage
     }
 
     // Called at the start of everything that reads or changes the page.
-    private void FlushPending()
+    private void FlushPending(bool autofocus = true)
     {
         if (!_mediaSynced && !_disposed)
         {
@@ -153,7 +153,11 @@ public sealed partial class InteractivePage
 
         _carriedOutcome |= DrainDomFormState(default);
         ShowMovedStates(default);
-        RunAutofocus();
+        if (autofocus)
+        {
+            RunAutofocus();
+        }
+
         StartWaitingAnimations();
         _carriedOutcome |= SyncAnchorScroll();
     }

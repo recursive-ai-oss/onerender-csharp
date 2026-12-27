@@ -1155,14 +1155,14 @@ public sealed partial class Painter
             if (SvgFits(wrapped))
             {
                 ItemId drawing = Id2(f, PartSvg, 0);
-                _list.SvgImage(drawing, new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+                _list.SvgImage(drawing, new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur, SvgPictures(wrapped));
                 NoteMovingSvg(f, box, drawing, cr, m);
             }
         }
         else if (SvgFits(markup))
         {
             ItemId drawing = Id2(f, PartSvg, 0);
-            _list.SvgImage(drawing, cr, markup, cur);
+            _list.SvgImage(drawing, cr, markup, cur, SvgPictures(markup));
             NoteMovingSvg(f, box, drawing, cr, 0);
         }
 
@@ -1238,8 +1238,7 @@ public sealed partial class Painter
             return false;
         }
 
-        retained.Current.PatchSvg(new ItemId(e.Id), markup, damage);
-        return true;
+        return retained.Current.PatchSvg(new ItemId(e.Id), markup, SvgPictures(markup), damage);
     }
 
     private bool SvgFits(string markup)
@@ -1269,6 +1268,6 @@ public sealed partial class Painter
             return;
         }
 
-        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, markup, new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A));
+        _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, markup, new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A), SvgPictures(markup));
     }
 }

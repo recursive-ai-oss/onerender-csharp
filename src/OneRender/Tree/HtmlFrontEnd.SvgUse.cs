@@ -116,10 +116,16 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // The markup of an inline svg with what it takes from elsewhere, and then the transforms that depend on its elements' bounds.
+    // The markup of an inline svg with what it takes from elsewhere (the fonts of its text too), and then the transforms that depend on its elements' bounds.
     private string? WithSvgReferences(Node svg, int idx, string? markup, StyleSource styles, bool dark)
     {
         markup = WithSvgCopies(svg, idx, markup, styles, dark);
+        // SVG text is not shaped here, so nothing else would ask for the @font-face files only it names.
+        if (markup is not null && markup.Contains("<text", StringComparison.Ordinal))
+        {
+            (_tree.Styles.Fonts as Text.TextFontProvider)?.Catalog.LoadFacesNamedIn(markup);
+        }
+
         return markup is null || !markup.Contains(Interaction.SvgHitScene.TransformMarker, StringComparison.Ordinal)
             ? markup : Interaction.SvgHitScene.ResolveTransforms(markup, _tree.Styles);
     }

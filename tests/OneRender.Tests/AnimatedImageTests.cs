@@ -205,6 +205,7 @@ public class AnimatedImageTests
     [Theory]
     [InlineData("")]
     [InlineData("<iframe style='display:block;width:20px;height:8px;border:0' srcdoc='<img src=a style=display:block>'></iframe>")]
+    [InlineData("<svg width=20 height=8 style='display:block'><image width=20 height=8 href=a /></svg>")]
     public void ANewFrameIsPatchedIntoTheListAndEqualsAFullPaint(string frame)
     {
         var h = new Harness(Gif(4, 0, (0, 10), (1, 10), (2, 10)), "<img id=i src=a style='display:block'><div style='width:30px;height:8px;background:url(a)'></div>"

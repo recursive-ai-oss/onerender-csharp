@@ -433,7 +433,22 @@ public sealed partial class DisplayList
     /// <param name="rect">Where the SVG viewport is, in CSS px.</param>
     /// <param name="markup">The serialized <c>&lt;svg&gt;</c> element, at most <see cref="MaxSvgChars"/> characters.</param>
     /// <param name="color">The value of <c>currentColor</c>.</param>
-    public void SvgImage(ItemId id, in RectF rect, string markup, in PaintColor color)
+    public void SvgImage(ItemId id, in RectF rect, string markup, in PaintColor color) => SvgImage(id, rect, markup, color, default);
+
+    /// <summary>
+    /// <see cref="SvgImage(ItemId, in RectF, string, in PaintColor)"/> for a drawing whose <c>image</c> and <c>feImage</c> elements show
+    /// pictures of the host's (format 1.6).
+    /// </summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="rect">Where the drawing goes, in CSS px.</param>
+    /// <param name="markup">The serialized <c>svg</c> element.</param>
+    /// <param name="color">The <c>currentColor</c> of the drawing.</param>
+    /// <param name="images">
+    /// The pictures of the drawing: one entry for each <c>href</c> of its <c>image</c> and <c>feImage</c> elements in document order, null
+    /// where there is no picture. Empty when none has one. At most <see cref="DisplayListLimits.MaxSvgImages"/> entries, none with the
+    /// handle value <see cref="int.MinValue"/>.
+    /// </param>
+    public void SvgImage(ItemId id, in RectF rect, string markup, in PaintColor color, ReadOnlySpan<ImageHandle?> images)
     {
         ArgumentNullException.ThrowIfNull(markup);
         CheckRect(rect);
@@ -447,19 +462,71 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("Too many strings in one list.");
         }
 
+        CheckSvgImages(images);
+        bool pictured = AnyPicture(images);
+        if (pictured && _handleCount + images.Length > DisplayListLimits.MaxSvgImageHandles)
+        {
+            throw new DisplayListLimitException("Too many pictures of inline SVG in one list.");
+        }
+
         Begin(ItemKind.SvgImage, id, rect, 0, 8);
         PutRect(rect);
         PutColor(ClampColor(color));
         _items[_count - 1].A = StoreString(markup);
         ulong key = SvgKeyOf(markup, ClampColor(color));
+        if (pictured)
+        {
+            Grow(ref _handles, _handleCount + images.Length);
+            _items[_count - 1].D = _handleCount;
+            _items[_count - 1].E = images.Length;
+            H((ulong)images.Length);
+            foreach (ImageHandle? image in images)
+            {
+                int value = image?.Value ?? NoPicture;
+                _handles[_handleCount++] = value;
+                H((ulong)(uint)value);
+                key = Fnv32(key, (uint)value);
+            }
+        }
+
         _items[_count - 1].B = (int)(uint)key;
         _items[_count - 1].C = (int)(uint)(key >> 32);
-        _requiredMinor = Math.Max(_requiredMinor, 2);
+        _requiredMinor = Math.Max(_requiredMinor, pictured ? 6 : 2);
         Finish(_count - 1);
     }
 
-    // The drawing of an inline svg moved: the item keeps its place and colour and takes the new markup. Allocates nothing.
-    internal void PatchSvg(ItemId id, string markup, DamageRegion? damage)
+    private static void CheckSvgImages(ReadOnlySpan<ImageHandle?> images)
+    {
+        if (images.Length > DisplayListLimits.MaxSvgImages)
+        {
+            throw new DisplayListLimitException("An SVG drawing carries at most " + DisplayListLimits.MaxSvgImages + " pictures.");
+        }
+
+        foreach (ImageHandle? image in images)
+        {
+            if (image is { Value: NoPicture })
+            {
+                throw new ArgumentException("The handle value int.MinValue is reserved.", nameof(images));
+            }
+        }
+    }
+
+    private static bool AnyPicture(ReadOnlySpan<ImageHandle?> images)
+    {
+        foreach (ImageHandle? image in images)
+        {
+            if (image is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The drawing of an inline svg moved, or a picture in it changed frames: the item keeps its place and colour and takes the new markup
+    // and pictures. False when it cannot, because it then carries another number of pictures. Allocates nothing.
+    internal bool PatchSvg(ItemId id, string markup, ReadOnlySpan<ImageHandle?> images, DamageRegion? damage)
     {
         int i = Find(id.Value);
         if (i < 0 || _items[i].Kind != ItemKind.SvgImage)
@@ -467,10 +534,29 @@ public sealed partial class DisplayList
             throw new ArgumentException("The list has no SvgImage item with that id.", nameof(id));
         }
 
+        CheckSvgImages(images);
         ref ItemRecord rec = ref _items[i];
-        if (string.Equals(_strings[rec.A - 1], markup, StringComparison.Ordinal))
+        int count = AnyPicture(images) ? images.Length : 0;
+        if (count != rec.E)
         {
-            return;
+            return false;
+        }
+
+        bool same = string.Equals(_strings[rec.A - 1], markup, StringComparison.Ordinal);
+        for (int n = 0; n < count; n++)
+        {
+            int value = images[n]?.Value ?? NoPicture;
+            if (_handles[rec.D + n] != value)
+            {
+                _handles[rec.D + n] = value;
+                same = false;
+                ImagesRewritten = true;
+            }
+        }
+
+        if (same)
+        {
+            return true;
         }
 
         ulong h = Mix(HashSeed, (ulong)ItemKind.SvgImage);
@@ -485,13 +571,26 @@ public sealed partial class DisplayList
             h = Mix(h, c);
         }
 
-        rec.ContentHash = Mix(h, (ulong)markup.Length);
+        h = Mix(h, (ulong)markup.Length);
         _strings[rec.A - 1] = markup;
         var color = new PaintColor(_num[rec.Num + 4], _num[rec.Num + 5], _num[rec.Num + 6], _num[rec.Num + 7]);
         ulong key = SvgKeyOf(markup, color);
+        if (count > 0)
+        {
+            h = Mix(h, (ulong)count);
+            for (int n = 0; n < count; n++)
+            {
+                int value = _handles[rec.D + n];
+                h = Mix(h, (ulong)(uint)value);
+                key = Fnv32(key, (uint)value);
+            }
+        }
+
+        rec.ContentHash = h;
         rec.B = (int)(uint)key;
         rec.C = (int)(uint)(key >> 32);
         damage?.Add(rec.Device);
+        return true;
     }
 
     // ---------------------------------------------------------------- 3D
@@ -700,6 +799,22 @@ public readonly partial struct DisplayItem
 
     /// <summary>The markup of an <see cref="ItemKind.SvgImage"/>, or null.</summary>
     public string? SvgMarkup => Rec.Kind == ItemKind.SvgImage ? _list.StringAt(Rec.A) : null;
+
+    /// <summary>
+    /// The number of picture entries of an <see cref="ItemKind.SvgImage"/> (format 1.6): one for each <c>href</c> of its <c>image</c> and
+    /// <c>feImage</c> elements in document order, or 0 when none of them has a picture.
+    /// </summary>
+    public int SvgImageCount => Rec.Kind == ItemKind.SvgImage ? Rec.E : 0;
+
+    /// <summary>The picture of one entry of an <see cref="ItemKind.SvgImage"/>.</summary>
+    /// <param name="index">The entry, from 0 to <see cref="SvgImageCount"/> - 1.</param>
+    /// <returns>The handle, or null when that <c>href</c> has no picture.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such entry.</exception>
+    public ImageHandle? GetSvgImage(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)SvgImageCount, nameof(index));
+        return _list.SvgImageAt(Rec.D + index);
+    }
 
     /// <summary>The <c>currentColor</c> of an <see cref="ItemKind.SvgImage"/>.</summary>
     public PaintColor SvgColor => Rec.Kind == ItemKind.SvgImage ? ReadColor(4) : default;
