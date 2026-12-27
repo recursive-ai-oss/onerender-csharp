@@ -268,6 +268,22 @@ public class CustomHighlightTests
     }
 
     [Fact]
+    public void ACaretColorChangedWhileTheFieldIsFocusedIsPaintedAnew()
+    {
+        const string field = "<body><input value=ab>";
+        (MutableDocument md, InteractivePage page) = Open(field);
+        MutableNode input = Body(md).FirstChild;
+        var screen = new Screen(page);
+        page.Focus(input);
+        screen.Draw();
+        input.SetAttribute("style", "caret-color: red");
+
+        (MutableDocument fresh, InteractivePage other) = Open("<body><input value=ab style='caret-color: red'>");
+        other.Focus(Body(fresh).FirstChild);
+        Assert.Equal(new Screen(other).Draw(), screen.Draw());
+    }
+
+    [Fact]
     public void AnInnerBoxsDecorationLiesOverAnOuterOnes()
     {
         const string both = "text-decoration: 4px underline";

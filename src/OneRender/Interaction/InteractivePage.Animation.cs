@@ -506,6 +506,13 @@ public sealed partial class InteractivePage
         bool frameImages = (_imagesArrived || _imagePaint) && painter.ShowsFrames;
         bool imagesMoved = _imagesArrived && same && painter.ImagesMoved(framed.Images);
         _imagesArrived = false;
+        // A field being edited holds its caret and selection colors: styles that changed since they were read give new ones.
+        if (_editColorsAt != MutationFlushCount && Active() is { } editing)
+        {
+            _editColorsAt = MutationFlushCount;
+            ReadControlAttributes(_editElement, editing);
+        }
+
         // A highlight is paint the styles and layout say nothing about, so a page with any, or one that just lost them, is painted in full.
         RefreshHighlightsAfterEdit();
         bool highlights = _highlightsChanged || _page.Form.Highlights is not null;
