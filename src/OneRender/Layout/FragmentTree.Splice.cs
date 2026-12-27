@@ -167,6 +167,8 @@ public sealed partial class FragmentTree
         _traits[d] = src._traits[s];
         _anchorBox[d] = src._anchorBox[s];
         _anchorAxes[d] = src._anchorAxes[s];
+        _anchorDx[d] = src._anchorDx[s];
+        _anchorDy[d] = src._anchorDy[s];
         _textStart[d] = src._textStart[s];
         _textLength[d] = src._textLength[s];
         _fragmentainer[d] = src._fragmentainer[s];
@@ -251,7 +253,7 @@ public sealed partial class FragmentTree
 
     /// <summary>True when fragment <paramref name="i"/> has the border, padding and traits fragment <paramref name="j"/> of <paramref name="o"/> has.</summary>
     internal bool SameEdgesAs(int i, FragmentTree o, int j) =>
-        _traits[i] == o._traits[j] && _anchorBox[i] == o._anchorBox[j] && _anchorAxes[i] == o._anchorAxes[j] && _fragmentainer[i] == o._fragmentainer[j]
+        _traits[i] == o._traits[j] && _anchorBox[i] == o._anchorBox[j] && _anchorAxes[i] == o._anchorAxes[j] && _anchorDx[i] == o._anchorDx[j] && _anchorDy[i] == o._anchorDy[j] && _fragmentainer[i] == o._fragmentainer[j]
         && BorderOf(i).Equals(o.BorderOf(j)) && PaddingOf(i).Equals(o.PaddingOf(j));
 
     internal bool SameOverflowAs(int i, FragmentTree o, int j) => OverflowOf(i).Equals(o.OverflowOf(j));
@@ -259,7 +261,7 @@ public sealed partial class FragmentTree
     private bool SameValuesAt(int i, FragmentTree o, int j, out bool overflowOnly)
     {
         overflowOnly = false;
-        if (_w[i] != o._w[j] || _h[i] != o._h[j] || _traits[i] != o._traits[j] || _anchorBox[i] != o._anchorBox[j] || _anchorAxes[i] != o._anchorAxes[j] || _fragmentainer[i] != o._fragmentainer[j]
+        if (_w[i] != o._w[j] || _h[i] != o._h[j] || _traits[i] != o._traits[j] || _anchorBox[i] != o._anchorBox[j] || _anchorAxes[i] != o._anchorAxes[j] || _anchorDx[i] != o._anchorDx[j] || _anchorDy[i] != o._anchorDy[j] || _fragmentainer[i] != o._fragmentainer[j]
             || _textStart[i] != o._textStart[j] || _textLength[i] != o._textLength[j]
             || !BorderOf(i).Equals(o.BorderOf(j)) || !PaddingOf(i).Equals(o.PaddingOf(j)))
         {

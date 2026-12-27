@@ -1250,7 +1250,7 @@ public sealed class HitTester
         // Positioned boxes belong to the containing-block chain, not to the tree parent, for clips and scrolling (CSS2 §10.1).
         if (parent >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
         {
-            _containing[i] = ContainingBlockOf(i, v.Position);
+            _containing[i] = AnchorScroll.ContainingBlockOf(_tree, i, v.Position);
             _effectParent[i] = _containing[i] < 0 ? -1 : (IsEffect(_containing[i]) ? _containing[i] : _effectParent[_containing[i]]);
         }
 
@@ -1329,38 +1329,6 @@ public sealed class HitTester
 
     // The nearest ancestor box that contains an absolutely positioned box: the nearest positioned one, or the root. Fixed boxes
     // are contained by the viewport, which neither clips nor scrolls them.
-    private int ContainingBlockOf(int f, PositionKind position)
-    {
-        for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
-        {
-            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
-            {
-                continue;
-            }
-
-            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
-            // Transforms 1 §2 and Filter Effects 1 §5: a transform, perspective, filter or will-change that implies one makes its box the
-            // containing block of fixed boxes as well as absolute ones, so a fixed box scrolls with the scroll container that is that block.
-            bool formsBlock = av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
-            if (position == PositionKind.Fixed)
-            {
-                if (formsBlock)
-                {
-                    return a;
-                }
-
-                continue;
-            }
-
-            if (a == 0 || av.Position != PositionKind.Static || formsBlock)
-            {
-                return a;
-            }
-        }
-
-        return -1;
-    }
-
     private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
 
     // The ranking of a top-layer box among the others (modal dialogs, popovers, the open drop-down list); 0 for everything else.
@@ -2688,45 +2656,11 @@ public sealed class HitTester
             return;
         }
 
-        double sx = 0, sy = 0;
-        bool underFixed = (_flags[a] & FlagFixed) != 0;
-        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
-        {
-            bool inside = false;
-            for (int p = f, n = 0; p >= 0 && n < 4096; p = _tree.ParentOf(p), n++)
-            {
-                if (p == s)
-                {
-                    inside = true;
-                    break;
-                }
-            }
-
-            if (inside)
-            {
-                // The scrollers from here up move both boxes, but a fixed box up here still keeps the anchor still in the viewport.
-                underFixed |= InFixedChain(s);
-                break;
-            }
-
-            underFixed |= (_flags[s] & FlagFixed) != 0;
-            if ((_flags[s] & FlagScrollable) != 0)
-            {
-                ScrollOffset(s, out double ox, out double oy);
-                sx += ox;
-                sy += oy;
-            }
-        }
-
-        if ((_flags[f] & FlagFixed) != 0 && !underFixed && _vpRange.CanScroll)
-        {
-            sx += _vpRange.ClampX(_scroll!.ViewportX);
-            sy += _vpRange.ClampY(_scroll.ViewportY);
-        }
-
+        AnchorScroll.Of(_tree, _scroll!, a, _containing[f], (_flags[f] & FlagFixed) != 0, _vpSource, _vw, _vh, out double sx, out double sy);
+        (double usedX, double usedY) = _tree.ScrollShiftUsedOf(f);
         int axes = _tree.ScrollShiftAxesOf(f);
-        dx = (axes & 1) != 0 ? -sx : 0;
-        dy = (axes & 2) != 0 ? -sy : 0;
+        dx = (axes & 1) != 0 ? sx - usedX : 0;
+        dy = (axes & 2) != 0 ? sy - usedY : 0;
     }
 
     /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>

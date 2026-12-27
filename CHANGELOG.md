@@ -132,6 +132,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A positioned box whose writing mode crosses its containing block's, aligned within its insets (`anchor-center`, `center`), no longer runs past the inset given.
+- A box anchored to something that scrolls or sticks is placed by where the anchor shows: its position area, fallback choice and `position-visibility` follow scrolling at the next flush, and it follows a sticky anchor.
+- CSS animations and transitions of lengths written with `anchor()` or `anchor-size()` are interpolated against the anchors instead of having no effect.
+- The computed value of `position-area` is written in its shortest form, horizontal or block keyword first (`bottom left` reads back as `left bottom`, `span-right span-all` as `span-right`).
 - A `color-mix()` or relative color that uses `currentcolor` is computed with the color of the element that paints it (it was transparent), and an inherited `light-dark()` color keeps the choice made where it was declared.
 - `image-set()`: a resolution may be `calc()`, and an image of an unsupported `type()` is not chosen.
 - `box-shadow`: a box without area casts the shadow its spread gives it, a sharp shadow under an opaque rounded background no longer lets a light seam through along the curve, and the radii of a shadow with a negative inset spread, and in PDF of any spread, grow by the rule of CSS Borders 4.

@@ -122,6 +122,7 @@ public sealed partial class InteractivePage
         outcome |= DrainDomFormState(cancellationToken);
         RunAutofocus();
         StartWaitingAnimations();
+        outcome |= SyncAnchorScroll(cancellationToken);
         return outcome;
     }
 
@@ -150,6 +151,7 @@ public sealed partial class InteractivePage
         ShowMovedStates(default);
         RunAutofocus();
         StartWaitingAnimations();
+        _carriedOutcome |= SyncAnchorScroll();
     }
 
     // Hover, press and focus move before their events run (UI Events 5.2, HTML focus update steps), and the cascade follows when the input

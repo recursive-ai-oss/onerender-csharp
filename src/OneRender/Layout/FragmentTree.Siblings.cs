@@ -57,6 +57,8 @@ public sealed partial class FragmentTree
         Array.Copy(source._traits, first, _traits, d0, count);
         Array.Copy(source._anchorBox, first, _anchorBox, d0, count);
         Array.Copy(source._anchorAxes, first, _anchorAxes, d0, count);
+        Array.Copy(source._anchorDx, first, _anchorDx, d0, count);
+        Array.Copy(source._anchorDy, first, _anchorDy, d0, count);
         AnyScrollShift |= source.AnyScrollShift;
         AnyHidden |= source.AnyHidden;
         Array.Copy(source._box, first, _box, d0, count);

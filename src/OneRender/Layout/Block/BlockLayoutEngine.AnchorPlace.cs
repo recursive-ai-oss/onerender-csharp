@@ -49,6 +49,8 @@ public sealed partial class BlockLayoutEngine
         _anDefault = -2;
         _anRefAxes = 0;
         _anDefaultMissing = false;
+        _anScrollX = _anScrollY = 0;
+        _anScrolls = false;
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
         _anShrinkX = _anShrinkY = _anZeroX = _anZeroY = false;
@@ -939,9 +941,9 @@ public sealed partial class BlockLayoutEngine
                 axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
             }
 
-            if (axes != 0)
+            if (axes != 0 || _anScrolls)
             {
-                _out.SetScrollShift(_abs[e].Frag, _anDefault, axes);
+                _out.SetScrollShift(_abs[e].Frag, _anDefault, axes, _anScrollX, _anScrollY);
             }
         }
 
@@ -965,6 +967,8 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        int anchorFragment = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(anchor);
+
         // A positioned anchor that was itself hidden hides what hangs on it.
         for (int x = anchor; x >= 0; x = _boxes.ParentOf(x))
         {
@@ -981,7 +985,14 @@ public sealed partial class BlockLayoutEngine
                     Rect bb = _out.BorderBoxOf(f);
                     Insets bd = _out.BorderOf(f);
                     double cl = _ox[f] + bd.Left, ct = _oy[f] + bd.Top, cr = _ox[f] + bb.Width - bd.Right, cb = _oy[f] + bb.Height - bd.Bottom;
-                    double il = Math.Max(l, cl), it = Math.Max(t, ct), ir = Math.Min(r, cr), ib = Math.Min(b, cb);
+                    double dx = 0, dy = 0;
+                    if (anchorFragment >= 0)
+                    {
+                        // Where scrolling has carried the anchor within this clipper.
+                        AnchorScroll.Of(_out, AnchorScrollState!, anchorFragment, _out.ParentOf(f), false, _vpSource, _icbW, _icbH, out dx, out dy);
+                    }
+
+                    double il = Math.Max(l + dx, cl), it = Math.Max(t + dy, ct), ir = Math.Min(r + dx, cr), ib = Math.Min(b + dy, cb);
                     bool zeroArea = r - l <= 0 || b - t <= 0;
                     if (ir < il || ib < it || (!zeroArea && (ir <= il || ib <= it)))
                     {

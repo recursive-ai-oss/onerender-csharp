@@ -842,6 +842,12 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
+        scroll ??= new ScrollState();
+        if (engine is BlockLayoutEngine block)
+        {
+            block.AnchorScrollState = scroll;
+        }
+
         // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay, also
         // those of frames that have no box for now.
         styled.Frames ??= incremental ? previous?.Frames : null;
@@ -871,10 +877,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             styled.Styler = null;
         }
 
-        if (scroll is not null)
-        {
-            page.Scroll = scroll;
-        }
+        page.Scroll = scroll;
 
         return page;
     }
