@@ -21,10 +21,20 @@ public class PaintImageTests
 
         public List<string> Asked { get; } = [];
 
+        // Set once the picture a worklet draws has arrived.
+        public bool PictureArrived { get; set; }
+
         public bool TryGetImage(string address, out ImageInfo image)
         {
             image = default;
-            return false;
+            if (!PictureArrived || address != "p.png")
+            {
+                return false;
+            }
+
+            _drawn.Add(new RgbaImage(1, 1, [0, 0, 255, 255]));
+            image = new ImageInfo(new ImageHandle(_drawn.Count), 1, 1);
+            return true;
         }
 
         public bool TryGetPaintImage(in PaintImageRequest request, out ImageInfo image)
@@ -36,7 +46,7 @@ public class PaintImageTests
             }
 
             Asked.Add($"{request.Width}x{request.Height}@{request.Zoom} [{string.Join('|', request.Arguments)}]");
-            bool green = request.GetPropertyValue("--c") == "g";
+            bool green = request.GetPropertyValue("--c") == "g" || (request.Arguments.Count == 1 && request.TryGetImage(request.Arguments[0], out _));
             int w = (int)Math.Ceiling(request.Width * request.Zoom), h = (int)Math.Ceiling(request.Height * request.Zoom);
             var pixels = new byte[w * h * 4];
             for (int i = 0; i < w * h; i++)
@@ -101,6 +111,16 @@ public class PaintImageTests
         page.InvalidatePaintImages();
         pixel();
         Assert.Equal(before + 1, host.Asked.Count);
+    }
+
+    [Fact]
+    public void APictureTheWorkletAskedForPaintsAgainWhenItArrives()
+    {
+        var (page, host, pixel) = Open("<div style='width:40px;height:20px;background-image:paint(fill, p.png)'></div>");
+        Assert.Equal((255, 0), pixel());
+        host.PictureArrived = true;
+        page.ImageAvailable();
+        Assert.Equal((0, 255), pixel());
     }
 
     [Theory]
