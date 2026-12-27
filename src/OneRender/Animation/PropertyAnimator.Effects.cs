@@ -689,6 +689,15 @@ internal static partial class PropertyAnimator
             case ShapeKind.Inset:
             {
                 Length[] l = MixAll(a.Lengths, b.Lengths, t, false, add);
+                for (int i = 0; i < l.Length; i++)
+                {
+                    // CSS Values 4 §10.12: a percentage with no length beside it serializes as the percentage.
+                    if (l[i].Kind == LengthKind.Calc && ShapeText.TryParts(l[i], out double percent, out double px) && px == 0 && percent != 0)
+                    {
+                        l[i] = Length.FromPercent(percent);
+                    }
+                }
+
                 Length[] r = MixAll(a.Radii, b.Radii, t, true, add);
                 return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset(l, r)) { Shape = ShapeKind.Inset, Box = a.Box, Lengths = l, Radii = r };
             }
