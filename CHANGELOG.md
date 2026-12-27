@@ -125,6 +125,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
+- A flex container whose writing mode crosses its flex container's, sized from its content, is no longer left out of the page.
+- Flexbox: items in vertical writing modes, and items of a vertical flex container, align on their baselines also in columns and across opposite block directions, sharing a line by the side their baseline is on (CSS Box Alignment 3).
+- Grid: percentage margins and padding of an item are of its grid area when the automatic rows are sized, not of the grid's width.
+- Vertical writing modes: a box whose writing mode crosses its container's is aligned by `justify-self` and `align-self` also when positioned between two insets or stretched on a block line, `self-start` and `self-end` follow its own sides, and an overflowing aligned positioned box stays inside its containing block unless `unsafe` (CSS Box Alignment 3).
 - An `input` of type `submit` or `reset` with an empty `value` attribute has no label; the words "Submit" and "Reset" show only where the attribute is missing.
 - An SVG used as an image now takes the fragment of its address: the named element matches `:target` in it, and a `view` element or `svgView()` chooses its view box, in `img`, backgrounds, masks, border images, list markers and `content` (icon sprites showed nothing). The host is asked for a file once, however many of its parts a page shows.
 - A border side without a width no longer draws a hairline when the box is rotated or skewed (chevrons drawn from two borders showed as diamonds).
