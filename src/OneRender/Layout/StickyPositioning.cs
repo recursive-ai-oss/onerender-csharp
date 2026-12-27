@@ -131,6 +131,10 @@ public static class StickyPositioning
         return Clamp(d, start, end, marginStart, marginEnd, cbStart, cbEnd);
     }
 
+    // CSS Position 3 §3.4: each axis sticks to the nearest ancestor that scrolls on that axis; one that only clips it is passed over.
+    internal static bool ScrollsAlong(in OneRender.Style.ComputedValues v, bool vertical) =>
+        (vertical ? v.OverflowY : v.OverflowX) is not (OneRender.Style.OverflowKind.Visible or OneRender.Style.OverflowKind.Clip);
+
     // CSS Position 3 §3.4: a sticky box is held to its containing block, the nearest block container or table ancestor. An atomic or inline box on a line has the
     // line box and any inline boxes between it and that block. -1 when there is none, or the box is a piece of a column.
     internal static int ContainingBlockOf(FragmentTree tree, int fragment)
