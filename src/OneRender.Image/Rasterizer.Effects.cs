@@ -1136,10 +1136,15 @@ internal sealed partial class Rasterizer
             // The previous result is what a first primitive without an input reads, so it must be the source again.
             "<feOffset in=\"__src\" dx=\"0\" dy=\"0\" color-interpolation-filters=\"sRGB\"/>");
         string m = string.Concat("matrix(", N(userToLayer.M11), " ", N(userToLayer.M12), " ", N(userToLayer.M21), " ", N(userToLayer.M22), " ", N(userToLayer.M31), " ", N(userToLayer.M32), ")");
+
+        // Filter Effects 1 §15.7: a percentage in a primitive's subregion refers to the filtered element's box, so that box is the
+        // viewport the filter is read in.
+        string open2 = bw > 0 && bh > 0 ? string.Concat("<svg width=\"", N(bw), "\" height=\"", N(bh), "\" overflow=\"visible\">") : string.Empty;
+        string close2 = open2.Length > 0 ? "</svg>" : string.Empty;
         return string.Concat(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"", w.ToString(CultureInfo.InvariantCulture),
             "\" height=\"", h.ToString(CultureInfo.InvariantCulture), "\" viewBox=\"0 0 ", w.ToString(CultureInfo.InvariantCulture), " ", h.ToString(CultureInfo.InvariantCulture),
-            "\"><g transform=\"", m, "\">", head, inserted, tail, "<g filter=\"url(#", id, ")\"><rect x=\"0\" y=\"0\" width=\"", N(bw), "\" height=\"", N(bh), "\" fill=\"#000\" fill-opacity=\"0\"/></g></g></svg>");
+            "\"><g transform=\"", m, "\">", open2, head, inserted, tail, "<g filter=\"url(#", id, ")\"><rect x=\"0\" y=\"0\" width=\"", N(bw), "\" height=\"", N(bh), "\" fill=\"#000\" fill-opacity=\"0\"/></g>", close2, "</g></svg>");
     }
 
     // Premultiplied channels lie in [0, alpha]; a blur can leave alpha a hair below zero, which Math.Clamp rejects.
