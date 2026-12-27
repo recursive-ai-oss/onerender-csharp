@@ -218,6 +218,8 @@ public sealed partial class InteractivePage
                 v.LineHeight = Forms.FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
                 ColorValue r = cv.CaretColor.Resolve(cv.Color);
                 v.CaretColor = cv.CaretColorAuto ? default : new Painting.PaintColor(r.R, r.G, r.B, r.A);
+                Node inSnapshot = InSnapshot(element);
+                v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv);
             }
         }
     }

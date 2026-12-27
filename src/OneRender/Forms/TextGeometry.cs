@@ -290,7 +290,9 @@ internal readonly struct TextGeometry
     {
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
         GlyphRunId id = _tree.GlyphRunOf(f);
-        double width = _tree.BorderBoxOf(f).Width;
+        // A vertical line is measured along its inline axis, which runs down the page.
+        bool turned = _tree.Boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != Style.FlowFrame.HorizontalTb;
+        double width = turned ? _tree.BorderBoxOf(f).Height : _tree.BorderBoxOf(f).Width;
         if (!id.IsValid)
         {
             return 0;

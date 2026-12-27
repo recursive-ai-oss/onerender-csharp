@@ -175,7 +175,7 @@ public sealed partial class Painter
         TextGeometry g = EditGeometry(e.LineHeight > 0 ? e.LineHeight : box.Values.FontSize * 1.15);
         if (g.TryCaret(_editTextNode.Text.IsEmpty ? 0 : e.CaretOffset, out double x, out double y, out double h, painted: true))
         {
-            if (e.CompositionStart < 0)
+            if (e.CompositionStart < 0 && e.Caret.IsPlainBar)
             {
                 EmitCaret(f, x, y, h, in box.Values, empty: true);
             }
@@ -192,16 +192,45 @@ public sealed partial class Painter
             ? Math.Min(x, content.X + e.ScrollX + content.Width - 1)
             : x;
 
-    private RectF CaretRectOf(double x, double y, double h)
+    private RectF CaretRectOf(double x, double y, double h, CaretLook look = default, double next = 0)
     {
-        RectF r = SnapRect(x, y, 1, h);
-        return r.Width < 1f ? new RectF(r.X, r.Y, 1f, r.Height) : r;
+        Rect area = look.Area(x, y, h, next);
+        RectF r = SnapRect(area.X, area.Y, area.Width, area.Height);
+        return r.Width < 1f || r.Height < 1f ? new RectF(r.X, r.Y, Math.Max(1f, r.Width), Math.Max(1f, r.Height)) : r;
     }
 
-    private PaintColor CaretColorOf(in ComputedValues v)
+    // Where no character follows the caret (the end of a line, an empty element, before an atomic inline) a block or underscore is 1ch wide
+    // (Chrome 156). Asked at each paint, since the face may have arrived after the caret was placed.
+    private double CaretWidth(CaretLook look, double next, in ComputedValues v)
     {
-        PaintColor c = _edit!.CaretColor;
-        return c.IsTransparent ? new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A) : c;
+        if (next > 0 || look.Shape == CaretShape.Bar)
+        {
+            return next;
+        }
+
+        double zero = _fonts?.GetMetrics(in v).ZeroAdvance ?? 0;
+        return zero > 0 ? zero : v.FontSize / 2;
+    }
+
+    private PaintColor CaretColorOf(in ComputedValues v) => _edit!.Caret.Color(_edit.CaretColor, in v);
+
+    // How far the character after the caret reaches, or zero at the end of the fragment; in right-to-left text it lies before the caret, so
+    // the caret's left edge moves to it.
+    private static double NextAdvance(in TextGeometry g, int f, int offset, ref double x, double origin)
+    {
+        // A surrogate pair or a combining mark has no advance of its own, so look past a few code units.
+        for (int k = 1; k <= 3; k++)
+        {
+            double to = origin + g.LocalX(f, offset + k);
+            if (Math.Abs(to - x) > 0.01)
+            {
+                double advance = Math.Abs(to - x);
+                x = Math.Min(x, to);
+                return advance;
+            }
+        }
+
+        return 0;
     }
 
     // Paints the caret as an item of its own, present while the control is edited and transparent when the caret is off or the selection is
@@ -217,9 +246,12 @@ public sealed partial class Painter
         _list.FillRect(id, CaretRectOf(x, y, h), e.CaretVisible ? CaretColorOf(in v) : default(PaintColor));
     }
 
-    private void FillCaret(int f, double x, double y, double h, in ComputedValues v)
+    private void FillCaret(int f, double x, double y, double h, in ComputedValues v, double next = 0)
     {
-        _list.FillRect(ControlId(f, EditPart + 3), CaretRectOf(x, y, h), CaretColorOf(in v));
+        if (!_edit!.Caret.Hidden)
+        {
+            _list.FillRect(ControlId(f, EditPart + 3), CaretRectOf(x, y, h, _edit.Caret, CaretWidth(_edit.Caret, next, in v)), CaretColorOf(in v));
+        }
     }
 
     // The selection highlight of fragment i of the edited text and of the empty lines after it. A line break the selection takes in shows as
@@ -437,7 +469,7 @@ public sealed partial class Painter
         // With no IME text in progress, the items a caret or selection change touches have a fixed number, so they can be rewritten in
         // place (TryPatchCaret). Otherwise the control is painted as it always was.
         bool hasSel = e.SelectionEnd > e.SelectionStart;
-        bool fixedItems = e.CompositionStart < 0 && clipped == !e.Multiline;
+        bool fixedItems = e.CompositionStart < 0 && clipped == !e.Multiline && e.Caret.IsPlainBar;
         RectF selRect = default;
         if (fixedItems)
         {
@@ -462,6 +494,14 @@ public sealed partial class Painter
             }
 
             selRect = rects.Count > 0 ? rects[0] : default;
+        }
+
+        // A block caret lies behind the character it covers, so it is painted with the fragment that holds it, before the glyphs.
+        if (e.Caret.Shape == CaretShape.Block && e.CaretVisible && (g.NextFragment(f) < 0 || (e.CaretOffset >= start && e.CaretOffset < end))
+            && (e.CaretOffset >= start || start == 0) && g.TryCaret(e.CaretOffset, out double bx, out double by, out double bh, painted: true))
+        {
+            double next = e.CaretOffset >= start && e.CaretOffset < end ? NextAdvance(in g, f, e.CaretOffset, ref bx, bb.X) : 0;
+            FillCaret(f, CaretInWindow(in g, e, bx), by, bh, in v, next);
         }
 
         PaintTextSpelled(f);
@@ -501,7 +541,7 @@ public sealed partial class Painter
             EmitRecolorSlots(in g, e);
         }
 
-        if (g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h, painted: true))
+        if (e.Caret.Shape != CaretShape.Block && g.NextFragment(f) < 0 && g.TryCaret(e.CaretOffset, out double x, out double y2, out double h, painted: true))
         {
             x = CaretInWindow(in g, e, x);
             if (fixedItems)
@@ -510,7 +550,11 @@ public sealed partial class Painter
             }
             else if (e.CaretVisible)
             {
-                FillCaret(f, x, y2, h, in v);
+                // An underscore is as wide as the character after the caret, when this fragment holds it.
+                double next = e.Caret.Shape == CaretShape.Underscore && e.CaretOffset >= start && e.CaretOffset < end
+                    ? NextAdvance(in g, f, e.CaretOffset, ref x, bb.X)
+                    : 0;
+                FillCaret(f, x, y2, h, in v, next);
             }
         }
 

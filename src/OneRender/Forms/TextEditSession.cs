@@ -221,7 +221,7 @@ internal sealed class TextEditSession
     public bool UpdateBlink(double time)
     {
         double elapsed = Math.Max(0, time - _activity);
-        bool visible = !ReadOnly && Editor.IsCollapsed && Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;
+        bool visible = !ReadOnly && Editor.IsCollapsed && (View.Caret.Manual || Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0);
         if (Composing)
         {
             visible = Math.Floor(elapsed / BlinkHalfPeriod) % 2 == 0;
