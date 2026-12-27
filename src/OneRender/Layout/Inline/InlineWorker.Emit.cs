@@ -60,11 +60,13 @@ internal sealed partial class InlineWorker
             if (over == 2)
             {
                 double cap = _fonts.GetMetrics(in box.Values).CapHeight * _fit;
-                above = cap > 0 ? cap : m.Size * 0.7;
+                // Cap and ex heights are measured from the alphabetic baseline, which lies Central below the baseline of upright and mixed
+                // vertical text (CSS Inline 3 section 3.2).
+                above = (cap > 0 ? cap : m.Size * 0.7) - m.Central;
             }
             else if (over == 3)
             {
-                above = m.XH;
+                above = m.XH - m.Central;
             }
             else if (over is 4 or 5)
             {
@@ -79,7 +81,7 @@ internal sealed partial class InlineWorker
 
         if (under == 2)
         {
-            below = 0;
+            below = m.Central;
         }
     }
 
@@ -992,6 +994,11 @@ internal sealed partial class InlineWorker
             ResetHangLevels(baseRtl);
         }
 
+        if (ta == 3)
+        {
+            CloseLineToExpansion(ref seps);
+        }
+
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
         PunctuationHang(total, hang, regionW, baseRtl, out double hangStart, out double hangEnd);
@@ -1273,7 +1280,8 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0, lineW);
+                    // A static position on a line of vertical-lr is turned with the line, over side to the right, so its block shift is mirrored first.
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.VerticalLr ? -sdy : sdy, lineW);
                     break;
                 }
 
@@ -1382,8 +1390,10 @@ internal sealed partial class InlineWorker
         if (v.Ext.TextBoxTrim != 0)
         {
             TextEdge(bx, v.Ext.TextBoxOver, v.Ext.TextBoxUnder, in m, out double ea, out double ed);
-            ca = (v.Ext.TextBoxTrim & 1) != 0 ? ea : m.A;
-            cd = (v.Ext.TextBoxTrim & 2) != 0 ? ed : m.D;
+            // In vertical-lr the over side is the block-end side (CSS Writing Modes 4 section 7.5), so trim-start cuts the under edge.
+            bool swap = _container.Values.OwnFrame == FlowFrame.VerticalLr;
+            ca = (v.Ext.TextBoxTrim & (swap ? 2 : 1)) != 0 ? ea : m.A;
+            cd = (v.Ext.TextBoxTrim & (swap ? 1 : 2)) != 0 ? ed : m.D;
         }
 
         double top = m.Base - ca - bt - pt;
@@ -1591,6 +1601,8 @@ internal sealed partial class InlineWorker
         Ensure(ref _clx, vb - va + 1);
         double cx = 0;
         double yShift = ob.Abs;
+        TextJustifyKind justify = V(el.Box).TextJustify;
+        bool between = MayJustify();
         for (int v = va; v < vb; v++)
         {
             GlyphCluster cl = cls[v];
@@ -1599,10 +1611,12 @@ internal sealed partial class InlineWorker
             if ((fl & CfWordSep) != 0)
             {
                 ex += el.Ws;
-                if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
-                {
-                    ex += sepExtra;
-                }
+            }
+
+            int logical = rtl ? k - 1 - v : v;
+            if (sepExtra != 0 && (p.HangFrom1 == 0 || logical < p.HangFrom1 - 1) && logical != p.NoExpand1 - 1 && Expands(in el, in cl, justify, between))
+            {
+                ex += sepExtra;
             }
 
             double trim = 0, shift = 0;

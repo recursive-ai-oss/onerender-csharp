@@ -47,6 +47,8 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ObjectViewBox: // appended after the range below, so it must be matched first
+                return ParseViewBox(v);
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
@@ -552,6 +554,63 @@ internal sealed partial class StyleComputer
     }
 
     // CSS Overflow 4 §3: auto | stable && both-edges?
+    // none | inset() | rect() | xywh(), without `round`.
+    private bool ParseViewBox(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue fn))
+        {
+            return false;
+        }
+
+        if (IsIdentPart(fn, out ReadOnlySpan<char> word))
+        {
+            _r.ObjectViewBox = default;
+            return word.Equals("none", StringComparison.OrdinalIgnoreCase);
+        }
+
+        ViewBoxKind kind = fn.IsFunctionNamed("inset") ? ViewBoxKind.Inset : fn.IsFunctionNamed("rect") ? ViewBoxKind.Rect : fn.IsFunctionNamed("xywh") ? ViewBoxKind.Xywh : ViewBoxKind.None;
+        if (kind == ViewBoxKind.None)
+        {
+            return false;
+        }
+
+        var sides = new Length[4];
+        int n = 0;
+        foreach (ComponentValue part in fn.Children)
+        {
+            if (part.IsWhitespace)
+            {
+                continue;
+            }
+
+            LengthAllow allow = LengthAllow.Percent | (kind == ViewBoxKind.Rect ? LengthAllow.Auto : 0) | (kind == ViewBoxKind.Xywh && n >= 2 ? LengthAllow.NonNegative : 0);
+            if (n == 4 || !TryLengthPart(part, allow, out sides[n++]))
+            {
+                return false;
+            }
+        }
+
+        if (kind == ViewBoxKind.Inset)
+        {
+            if (n == 0)
+            {
+                return false;
+            }
+
+            // As margins: the missing sides repeat their opposite ones.
+            sides[1] = n > 1 ? sides[1] : sides[0];
+            sides[2] = n > 2 ? sides[2] : sides[0];
+            sides[3] = n > 3 ? sides[3] : sides[1];
+        }
+        else if (n != 4)
+        {
+            return false;
+        }
+
+        _r.ObjectViewBox = new ViewBoxSpec(kind, sides[0], sides[1], sides[2], sides[3]);
+        return true;
+    }
+
     private bool ParseScrollbarGutter(ComponentValueList v)
     {
         if (IsWord(v, "auto"))
@@ -807,6 +866,7 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollPaddingBottom: d.ScrollPaddingBottom = s.ScrollPaddingBottom; break;
             case PropertyId.ScrollPaddingLeft: d.ScrollPaddingLeft = s.ScrollPaddingLeft; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
+            case PropertyId.ObjectViewBox: d.ObjectViewBox = s.ObjectViewBox; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;
             case PropertyId.CaretColor: d.CaretColor = s.CaretColor; d.CaretColorAuto = s.CaretColorAuto; break;

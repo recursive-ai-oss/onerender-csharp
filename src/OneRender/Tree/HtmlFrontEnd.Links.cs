@@ -90,7 +90,8 @@ public sealed partial class HtmlFrontEnd
 
     // The visited color with the unvisited alpha, so a :visited rule cannot tell the page which pixels are translucent (Selectors 4 section 8.3).
     private static ColorValue Unveil(ColorValue unvisited, ColorValue visited) =>
-        visited.IsCurrentColor || unvisited.IsCurrentColor ? (visited.IsCurrentColor ? unvisited : visited) : new ColorValue(visited.R, visited.G, visited.B, unvisited.A);
+        visited.IsCurrentColor || unvisited.IsCurrentColor || visited.IsFunctionOfCurrentColor || unvisited.IsFunctionOfCurrentColor
+            ? (visited.IsCurrentColor ? unvisited : visited) : new ColorValue(visited.R, visited.G, visited.B, unvisited.A);
 
     // The visited cascade for the shapes of an inline svg inside a visited link, for fill and stroke; null when no link around it is visited.
     private Func<Node, ComputedStyle?>? VisitedSvgStyles(Node svg, StyleSource styles) =>

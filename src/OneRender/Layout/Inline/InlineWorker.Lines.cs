@@ -40,6 +40,7 @@ internal sealed partial class InlineWorker
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
         public bool InkBefore; // abs: something that draws comes before it in logical order on the line
         public int HangFrom1;  // text: separators from this logical cluster on (plus one; 0 for none) hang and take no justification
+        public int NoExpand1;  // text: the logical cluster (plus one; 0 for none) that ends the line and takes no justification
         public int HyBox1;     // hyphen: the box whose style the hyphen takes, plus one; 0 for the text's own
     }
 
@@ -561,10 +562,9 @@ internal sealed partial class InlineWorker
                 }
 
                 // A line too narrow for its first unbreakable piece moves down to where there is more room (§9.5).
-                // A line that cannot wrap and will be cut with an ellipsis stays beside the float and is cut at the line box's edge instead
-                // (text-overflow-006: "PASS FAIL" beside a float shows "PASS...").
-                bool cutBeside = cv.TextWrapMode == TextWrapModeKind.NoWrap && cv.TextOverflow != TextOverflowKind.Clip && cv.OverflowX != OverflowKind.Visible;
-                if (!cutBeside && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
+                // Where the container does not wrap, the line stays beside the float and overflows (or is cut with its ellipsis there), as the
+                // reference browser lays it out (docs/layout-conventions.md).
+                if (cv.TextWrapMode == TextWrapModeKind.Wrap && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
                     continue;
@@ -990,7 +990,7 @@ internal sealed partial class InlineWorker
                     for (int i = a; i < b; i++)
                     {
                         int pos = el.Start + cls[rtl ? k - 1 - i : i].TextStart;
-                        if (ink && wrap && _opp[pos] != OppNone)
+                        if (ink && (wrap || _opp[pos] == OppAcross) && _opp[pos] != OppNone)
                         {
                             return true;
                         }
@@ -1274,12 +1274,14 @@ internal sealed partial class InlineWorker
         bool rtl = (el.Flags & EF.Rtl) != 0;
         double w = 0;
         seps = 0;
+        bool between = MayJustify();
+        TextJustifyKind justify = V(el.Box).TextJustify;
         for (int i = ca; i < cb; i++)
         {
             GlyphCluster cl = cls[rtl ? k - 1 - i : i];
             byte fl = _cf[el.Start + cl.TextStart];
             w += ClusterAdvance(in el, in cl, fl);
-            if ((fl & CfWordSep) != 0)
+            if (Expands(in el, in cl, justify, between))
             {
                 seps++;
             }
@@ -1379,6 +1381,7 @@ internal sealed partial class InlineWorker
                     break;
                 case EK.Atomic:
                     AddPiece(PK.Atomic, e, 0, 0, el.W, el.Owner, el.Level);
+                    _pc[_pn - 1].Seps = V(el.Box).TextJustify == TextJustifyKind.InterCharacter && MayJustify() ? 1 : 0;
                     x += el.W;
                     ink = true;
                     break;
