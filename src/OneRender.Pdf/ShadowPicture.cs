@@ -53,13 +53,13 @@ internal static class ShadowPicture
         {
             // The border box moved by the offset and grown by the spread; radii grow with it, a square corner stays square (§7.1).
             shape = new RectF(box.X + it.ShadowOffsetX - spread, box.Y + it.ShadowOffsetY - spread, box.Width + (2f * spread), box.Height + (2f * spread));
-            shapeRadii = Grow(radii, spread);
+            shapeRadii = spread > 0 ? radii.Outset(spread, box.Width, box.Height) : Grow(radii, spread);
         }
         else
         {
             // What is left of the padding box after cutting out the offset, shrunk box (§7.2).
             shape = new RectF(box.X + it.ShadowOffsetX + spread, box.Y + it.ShadowOffsetY + spread, box.Width - (2f * spread), box.Height - (2f * spread));
-            shapeRadii = Grow(radii, -spread);
+            shapeRadii = spread < 0 ? radii.Outset(-spread, box.Width, box.Height) : Grow(radii, -spread);
             hasShape = !(shape.Width <= 0f || shape.Height <= 0f);
         }
 

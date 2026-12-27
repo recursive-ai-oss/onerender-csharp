@@ -50,6 +50,14 @@ public class PaintAndBuilderEditTests
         Assert.InRange(b, 95, 145);
     }
 
+    // CSS Backgrounds 3 section 7.1.1: the spread gives a box without area a shadow with one.
+    [Fact]
+    public void ABoxWithoutAreaCastsItsSpreadShadow()
+    {
+        RgbaImage img = Render("<div style='margin:20px;width:0;height:0;box-shadow:0 0 0 10px #000'></div>", 40, 40);
+        Assert.Equal((0, 0, 0), Px(img, 20, 20));
+    }
+
     // CSS Color 5 section 10: a function of currentcolor is kept until it is used, so where it is inherited it follows the heir's color.
     [Theory]
     [InlineData("rgb(from currentcolor r g b)")]

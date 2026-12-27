@@ -234,7 +234,7 @@ public sealed partial class Painter
 
         Rect bb = _tree.BorderBoxOf(f);
         bool emptyBox = !(bb.Width > 0) || !(bb.Height > 0);
-        if (emptyBox && v.BorderImage.Source.Kind == ImageSourceKind.None)
+        if (emptyBox && v.BorderImage.Source.Kind == ImageSourceKind.None && v.BoxShadow.Count == 0)
         {
             return;
         }
@@ -267,16 +267,14 @@ public sealed partial class Painter
         bool sliced = open != 0;
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
 
-        if (!emptyBox)
-        {
-            PaintOuterShadows(f, in v, in g, cur);
-        }
+        // A box with no area still casts a shadow that its spread gives an area (Backgrounds 3 section 7.1.1).
+        PaintOuterShadows(f, in v, in g, cur);
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
         if (emptyBox)
         {
-            // A box with no area paints no background or shadow, but its border image area can still lie outside it (Backgrounds 3 section 6.2).
+            // A box with no area paints no background, but its border image area can still lie outside it (Backgrounds 3 section 6.2).
         }
         else if (look == NativeLook.Replace)
         {
@@ -500,6 +498,10 @@ public sealed partial class Painter
             _scopes++;
         }
 
+        bool covered = !g.BorderRadii.IsZero && g.Border.Width > 0 && g.Border.Height > 0 && v.BackgroundColor.A >= 1f && !v.BackgroundColor.IsCurrentColor && !v.BackgroundColor.IsFunctionOfCurrentColor
+            && v.Background.Clips[(v.Background.LayerCount - 1) % v.Background.Clips.Length] == BackgroundBoxKind.BorderBox
+            && v.Control == ControlKind.None && !v.Mask.HasImages && f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground);
+
         // Backgrounds 3 §7.1: the first shadow is on top, so they are drawn last to first.
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -518,6 +520,24 @@ public sealed partial class Painter
             if (g.Shape != 0)
             {
                 PaintShapedShadow(f, in g, s, c, i);
+                continue;
+            }
+
+            // A sharp shadow under an opaque rounded background needs no hole: cut at the box's edge as well as covered by it, the two
+            // antialiased edges would let the page show through along the curve.
+            if (covered && !(s.Blur > 0))
+            {
+                float spread = C(s.Spread);
+                RectF r = new(g.Border.X + C(s.OffsetX) - spread, g.Border.Y + C(s.OffsetY) - spread, g.Border.Width + (2 * spread), g.Border.Height + (2 * spread));
+                if (!r.IsEmpty)
+                {
+                    CornerRadii radii = spread >= 0 ? g.BorderRadii.Outset(spread, g.Border.Width, g.Border.Height)
+                        : new CornerRadii(
+                            Grow(g.BorderRadii.TopLeftX, spread, 0), Grow(g.BorderRadii.TopLeftY, spread, 0), Grow(g.BorderRadii.TopRightX, spread, 0), Grow(g.BorderRadii.TopRightY, spread, 0),
+                            Grow(g.BorderRadii.BottomRightX, spread, 0), Grow(g.BorderRadii.BottomRightY, spread, 0), Grow(g.BorderRadii.BottomLeftX, spread, 0), Grow(g.BorderRadii.BottomLeftY, spread, 0));
+                    _list.FillRoundedRect(Id2(f, 2, i), r, radii.Constrained(r.Width, r.Height), c);
+                }
+
                 continue;
             }
 
