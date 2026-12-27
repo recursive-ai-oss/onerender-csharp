@@ -549,6 +549,14 @@ public sealed partial class BlockLayoutEngine
 
         int used = last;
         bool fit = recorded && RunOption(e, c, an, last, keepIfFit: true);
+        if (recorded && !fit)
+        {
+            // It no longer fits where it was anchored: it comes first again, anchored where its anchors show now.
+            _anRecalculate = true;
+            fit = RunOption(e, c, an, last, keepIfFit: true);
+            _anRecalculate = false;
+        }
+
         if (!fit && an.TryOrder == 0)
         {
             for (int i = -1; i < n && !fit; i++)
