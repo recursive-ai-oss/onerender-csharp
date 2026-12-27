@@ -335,7 +335,7 @@ internal sealed class HostDom
             if (IsText(cur))
             {
                 string d = cur.Data;
-                if (d.Length == 0)
+                if (d.Length == 0 || IsCollapsedAway(cur))
                 {
                     cur = forward ? cur.NextSibling : cur.PreviousSibling;
                     continue;
@@ -403,6 +403,21 @@ internal sealed class HostDom
         }
 
         return p;
+    }
+
+    // White space between blocks, or alone in one, that collapses to nothing: the caret never stops in it.
+    private bool IsCollapsedAway(MutableNode text)
+    {
+        foreach (char c in text.Data)
+        {
+            if (c is not (' ' or '\t' or '\n' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        MutableNode p = text.PreviousSibling, n = text.NextSibling;
+        return IsBlock(text.Parent) && (p.IsNull || IsBlock(p)) && (n.IsNull || IsBlock(n)) && !(p.IsNull && n.IsNull) && !PreservesBreaks(text.Parent);
     }
 
     /// <summary>A word step (Ctrl+arrow) inside one text node (<see cref="Forms.WordStops"/>); at a node's edge a plain step.</summary>
@@ -1086,13 +1101,9 @@ internal sealed class HostDom
     /// </summary>
     public DomPoint InsertParagraph(DomPoint p)
     {
-        if (Plain)
-        {
-            return InsertLineBreak(p);
-        }
-
+        // A plaintext-only host takes no new element of its own, but a block already in it splits as any block does.
         MutableNode block = BlockOf(p.Node);
-        if (block.Equals(Host) && !TakesParagraphs)
+        if (block.Equals(Host) && (Plain || !TakesParagraphs))
         {
             return InsertLineBreak(p);
         }
@@ -1265,6 +1276,7 @@ internal sealed class HostDom
         }
 
         MutableNode blockA = BlockOf(a.Node), blockB = BlockOf(b.Node);
+        bool hadText = !FirstTextIn(blockA).IsNull;
         MutableNode ta = TopChild(common, a.Node), tb = TopChild(common, b.Node);
         MutableNode first = !ta.IsNull ? ta.NextSibling : ChildAt(common, a.Offset);
         MutableNode stop = !tb.IsNull ? tb : ChildAt(common, b.Offset);
@@ -1296,8 +1308,11 @@ internal sealed class HostDom
 
         // A deletion that starts at the start of a line and ends in a block inside the same block removes the lines and leaves
         // that block as it is.
-        bool merge = !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
-            && !IsTablePart(blockB) && !(IsInclusiveAncestor(blockA, blockB) && HasContent(blockB) && AtLineStart(a));
+        bool keepsBlock = !blockA.Equals(blockB) && IsInclusiveAncestor(blockA, blockB) && HasContent(blockB) && AtLineStart(a);
+        bool merge = !keepsBlock && !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
+            && !IsTablePart(blockB);
+        // A block deleted from its start, with the range going on past every later block, goes with its content.
+        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a) && hadText;
         MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
@@ -1311,12 +1326,24 @@ internal sealed class HostDom
             JoinFirstLine(blockA, blockB, lineStart);
         }
 
+        if (emptiesBlock && !HasContent(blockA) && !IsTablePart(blockA) && !blockA.Parent.IsNull)
+        {
+            MutableNode parent = blockA.Parent;
+            int index = IndexOf(blockA);
+            parent.RemoveChild(blockA);
+            EnsurePlaceholder(BlockOf(parent));
+            return Canonical(new DomPoint(parent, index));
+        }
+
         if (!blockA.IsNull)
         {
             EnsurePlaceholder(blockA);
         }
 
-        return Settle(a, blockA);
+        DomPoint caret = Settle(a, blockA);
+
+        // The lines before the block are gone and the block stays: what is typed next goes to its start.
+        return keepsBlock && !blockB.Parent.IsNull ? Canonical(new DomPoint(blockB, 0)) : caret;
     }
 
     private static bool IsTablePart(MutableNode n) => IsElement(n) && n.LocalName is "td" or "th" or "caption" or "tr" or "tbody" or "thead" or "tfoot" or "table";
@@ -1459,30 +1486,32 @@ internal sealed class HostDom
             to.RemoveChild(to.LastChild);
         }
 
-        MutableNode wrapper = default;
+        var run = new List<MutableNode>();
         for (MutableNode move = first; count-- > 0 && !move.IsNull;)
         {
             MutableNode next = move.NextSibling;
-            bool own = IsElement(move) && (IsBlock(move) || HasOwnWhiteSpace(move, source));
-            if (keep && !own)
+            if (!keep || (IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move))))
             {
-                if (wrapper.IsNull)
-                {
-                    wrapper = _doc.CreateElement("span");
-                    wrapper.SetAttribute("style", "white-space: " + source + ";");
-                    to.InsertBefore(wrapper, before);
-                }
-
-                wrapper.AppendChild(move);
+                MoveKeeping(run, source, to, before);
+                to.InsertBefore(move, before);
+            }
+            else if (IsElement(move) && _whiteSpace(move) != source)
+            {
+                // A class or the element itself says otherwise than the block; that stays with it where the class may not reach.
+                string own = _whiteSpace(move);
+                MoveKeeping(run, source, to, before);
+                run.Add(move);
+                MoveKeeping(run, own, to, before);
             }
             else
             {
-                wrapper = default;
-                to.InsertBefore(move, before);
+                run.Add(move);
             }
 
             move = next;
         }
+
+        MoveKeeping(run, source, to, before);
 
         for (MutableNode up = from; !up.IsNull && !up.Equals(Host) && !IsInclusiveAncestor(up, to) && IsLeftOver(up) && !up.Parent.IsNull;)
         {
@@ -1492,8 +1521,54 @@ internal sealed class HostDom
         }
     }
 
-    private bool HasOwnWhiteSpace(MutableNode element, string inherited) =>
-        _whiteSpace(element) != inherited || (element.GetAttribute("style")?.Contains("white-space", StringComparison.OrdinalIgnoreCase) ?? false);
+    // Moves a run that keeps its white-space: a lone element says so itself, anything else goes into a span. A span that only
+    // carried the white-space of a lone element inside it is dropped for that element.
+    private void MoveKeeping(List<MutableNode> run, string whiteSpace, MutableNode to, MutableNode before)
+    {
+        if (run.Count == 0)
+        {
+            return;
+        }
+
+        string declaration = "white-space: " + whiteSpace + ";";
+        if (run.Count == 1 && IsElement(run[0]) && !IsAtomic(run[0]) && !IsBr(run[0]))
+        {
+            MutableNode element = run[0];
+            if (IsWhiteSpaceSpan(element) && element.FirstChild.Equals(element.LastChild) && IsElement(element.FirstChild) && !IsAtomic(element.FirstChild))
+            {
+                MutableNode span = element;
+                element = element.FirstChild;
+                span.RemoveChild(element);
+                span.Parent.RemoveChild(span);
+            }
+
+            string style = element.GetAttribute("style")?.Trim() ?? string.Empty;
+            element.SetAttribute("style", style.Length == 0 ? declaration : style.TrimEnd(';') + "; " + declaration);
+            to.InsertBefore(element, before);
+        }
+        else
+        {
+            MutableNode span = _doc.CreateElement("span");
+            span.SetAttribute("style", declaration);
+            to.InsertBefore(span, before);
+            foreach (MutableNode node in run)
+            {
+                span.AppendChild(node);
+            }
+        }
+
+        run.Clear();
+    }
+
+    private static bool IsWhiteSpaceSpan(MutableNode element) =>
+        element.LocalName == "span" && element.AttributeCount == 1 && (element.GetAttribute("class") is not null || DeclaresOnlyWhiteSpace(element));
+
+    private static bool DeclaresOnlyWhiteSpace(MutableNode element) =>
+        element.GetAttribute("style") is { } style && style.Trim().TrimEnd(';') is var one && !one.Contains(';', StringComparison.Ordinal)
+        && one.StartsWith("white-space", StringComparison.OrdinalIgnoreCase);
+
+    private static bool DeclaresWhiteSpace(MutableNode element) =>
+        element.GetAttribute("style")?.Contains("white-space", StringComparison.OrdinalIgnoreCase) ?? false;
 
     // A block the join emptied: nothing but empty text, or white space that collapses away.
     private bool IsLeftOver(MutableNode block)
