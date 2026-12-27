@@ -95,6 +95,14 @@ internal sealed partial class AnimationController
                     transform |= id == PropertyId.Transform;
                     origin |= id == PropertyId.TransformOrigin;
                     break;
+                // Masking 1 section 5.1: the serializer lowers the shape the element shows now.
+                case PropertyId.ClipPath when inner:
+                    if (ComputedValueText.Get(id, in row) is { } shape)
+                    {
+                        (values ??= new Dictionary<string, string>(StringComparer.Ordinal))["clip-path"] = shape;
+                    }
+
+                    break;
                 case PropertyId.Opacity when inner:
                     (values ??= new Dictionary<string, string>(StringComparer.Ordinal))["opacity"] = row.Opacity.ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture);
                     break;
