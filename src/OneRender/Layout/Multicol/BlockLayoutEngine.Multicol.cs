@@ -96,6 +96,7 @@ public sealed partial class BlockLayoutEngine
         ref Frame t = ref _frames[ti];
         double strip = t.Cursor + _pos + _neg;
         _pos = _neg = 0;
+        _clearedRun = false;
         if (_bsp > 0)
         {
             strip = Math.Max(strip, _bfcs[_bsp - 1].MaxBottom);
@@ -158,6 +159,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(colHeight) && NestedContext(ti, out double firstH, out double outerH))
         {
             input.Nested = true;
+            input.NestOof = HasPositionedDescendant(_boxes.Make(_frames[ti].Box));
             input.NestFirstH = firstH;
             input.NestH = outerH;
             input.NestMinH = t.MinH;
@@ -201,8 +203,7 @@ public sealed partial class BlockLayoutEngine
         return contentH;
     }
 
-    // Absolutely positioned boxes are placed after the columns are planned and may reach columns the flow does not, so a container with
-    // one keeps the columns it has on its own rather than following the outer container's.
+    // Whether the container holds absolutely positioned boxes, which may reach columns its flow does not.
     private static bool HasPositionedDescendant(Box root)
     {
         Box b = root.FirstChild;
