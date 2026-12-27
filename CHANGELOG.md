@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `align-content` on a block inside columns applies; `last baseline` falls back to the end; content taller than its box stays at the start unless the alignment is `unsafe`.
 - `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.
 - A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.

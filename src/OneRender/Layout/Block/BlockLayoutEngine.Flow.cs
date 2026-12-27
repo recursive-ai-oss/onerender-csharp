@@ -1631,8 +1631,9 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
     {
-        // Alignment of fragmented content is left undefined by the specification; content inside columns stays at its start.
-        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || _mcOpen > 0)
+        // A multi-column container does not align its own content (left undefined by the specification); a block inside its columns aligns
+        // its content like any other, before the columns are cut (observed in Chrome).
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0)
         {
             return;
         }
@@ -1653,11 +1654,16 @@ public sealed partial class BlockLayoutEngine
             case AlignKind.End or AlignKind.FlexEnd:
                 dy = free;
                 break;
+            // Box Alignment 3 §9.3: a last baseline with no group to share it with falls back to the safe end. A grid or flex item has one.
+            case AlignKind.LastBaseline when _boxes.Make(t.Box).Parent is { IsNull: false, Context: not (FormattingContext.Grid or FormattingContext.Flex) }:
+                dy = Math.Max(0, free);
+                break;
             default:
                 return;
         }
 
-        if (free < 0 && v.AlignContentOverflow == AlignOverflowKind.Safe)
+        // Content taller than its box stays at the start unless the alignment is marked unsafe (observed in Chrome for block containers).
+        if (free < 0 && v.AlignContentOverflow != AlignOverflowKind.Unsafe)
         {
             return;
         }
