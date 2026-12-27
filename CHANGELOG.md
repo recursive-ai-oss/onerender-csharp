@@ -6,7 +6,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Hit testing follows `clip-path` `path()`, `shape()`, rounded insets and `url()` references; a basic shape on an SVG element uses CSS geometry, stroke and transformed group boxes.
+- `overlay` is supported: it reads `auto` while an element is in the top layer, and a transition of it delays entering or leaving the top layer.
+- Animations: `clip-path` `shape()` interpolates command by command, also with `path()`, and basic shapes add under `animation-composition`.
 - Filters: math functions in filter arguments are clamped to their range, and a percentage in a primitive of a referenced `userSpaceOnUse` filter refers to the filtered box.
+- Inline SVG: 3D transforms and `perspective()` on SVG elements scale them by their distance, and the `perspective` of an `svg` without a view box reaches its child elements.
+- A scroller with `perspective` is painted again after it scrolls, so its perspective origin stays with the box.
+- Animations: `unset` in an `element.animate()` keyframe stands for the property's unset value, nothing is added to `perspective: none`, an interpolated `rotate` axis is a unit vector, and the `rotate` axis takes math functions.
+- Animations: `element.animate()` keyframes in `em` or with `var()` follow the element when its font size or custom properties change; `skewX()` and `skewY()` no longer pair with each other or with `skew()`, and an extrapolated `perspective()` under 1px counts as 1px.
 - 3D transforms: `preserve-3d` contexts accumulate matrices and paint planes by depth, `backface-visibility` follows the accumulated matrix, `perspective` reaches child elements only, transforms no longer apply to inline boxes, and transformed table rows and row groups contain their positioned content.
 - A filtered inline box contains fixed boxes, which scroll with it, and a filter referred to by `filter: url()` inherits `color-interpolation-filters`.
 - `::selection` covers the text's own box as well as the line, a transparent selection color hides the selected text, the text's decorations take the selection color, and `display: inline` on `::marker` keeps a bullet a shape.
@@ -196,6 +203,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Animations and transitions of `clip-path` shapes show on SVG elements.
+- Absolutely positioned boxes in a block that splits a positioned inline box are contained by that inline box.
+- `getComputedStyle` reports the used value of an auto margin on an absolutely positioned box with both insets set.
+- Content of a fixed box in the top layer (a popover or modal dialog) is no longer reported and hit as if the viewport scroll moved it.
+- A translucent `accent-color` is composited over white; the control defaults no longer reach elements outside the HTML namespace; `background-position-inline` and `-block` keep a control's native look.
+- `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background and border; a selection a script puts into an editing host shows its caret.
 - Anchored boxes with `position-try-fallbacks` no longer lose the content of flex boxes inside them.
 - An inherited `color` written with `currentcolor` inside a function (such as `color-mix`) is no longer applied again by each descendant.
 - A change of `image-orientation` gives a picture its other size at once.

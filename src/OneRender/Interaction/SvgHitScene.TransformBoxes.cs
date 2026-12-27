@@ -547,7 +547,7 @@ internal sealed partial class SvgHitScene
     private static string? MatrixOf(string marker, StyleTable styles, in Bounds bounds, in BoxInfo info)
     {
         string[] parts = marker.Split('|');
-        if (parts.Length != 4 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int style) || style >= styles.Count)
+        if (parts.Length is not (4 or 5) || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int style) || style >= styles.Count)
         {
             return null;
         }
@@ -591,6 +591,24 @@ internal sealed partial class SvgHitScene
         // Transforms 2 §6: translate, rotate, scale, then transform, all about the origin.
         m = Matrix4x4.CreateTranslation((float)-ox, (float)-oy, (float)-oz) * m * v.Scale.ToMatrix(w, h) * v.Rotate.ToMatrix(w, h) * v.Translate.ToMatrix(w, h)
             * Matrix4x4.CreateTranslation((float)ox, (float)oy, (float)oz);
+        // Transforms 2 §5: the parent's perspective, about its perspective origin in the viewport.
+        if (parts.Length == 5 && int.TryParse(parts[4], NumberStyles.None, CultureInfo.InvariantCulture, out int outer) && outer < styles.Count
+            && styles[new StyleId(outer)].Perspective > 0)
+        {
+            ref readonly ComputedValues p = ref styles[new StyleId(outer)];
+            var at = new Vector3((float)p.PerspectiveOrigin.X.Resolve(info.VpW), (float)p.PerspectiveOrigin.Y.Resolve(info.VpH), 0);
+            Matrix4x4 perspective = Matrix4x4.Identity;
+            perspective.M34 = (float)(-1 / p.Perspective);
+            m = m * Matrix4x4.CreateTranslation(-at) * perspective * Matrix4x4.CreateTranslation(at);
+        }
+
+        // Flattened, a plane that stayed facing the viewer is scaled by its distance; a tilted one is only approximated by matrix().
+        if (m.M14 == 0 && m.M24 == 0 && m.M44 > 0 && m.M44 != 1)
+        {
+            float w44 = 1 / m.M44;
+            (m.M11, m.M12, m.M21, m.M22, m.M41, m.M42) = (m.M11 * w44, m.M12 * w44, m.M21 * w44, m.M22 * w44, m.M41 * w44, m.M42 * w44);
+        }
+
         if (m.M11 == 1 && m.M12 == 0 && m.M21 == 0 && m.M22 == 1 && m.M41 == 0 && m.M42 == 0)
         {
             return null;

@@ -389,6 +389,12 @@ internal static partial class PropertyAnimator
     /// </summary>
     public static bool ValuesEqual(StyleTable table, PropertyId id, in ComputedValues a, in ComputedValues b)
     {
+        if (id == PropertyId.Overlay)
+        {
+            // The place in the top layer is not part of the value.
+            return a.TopLayerOrder > 0 == b.TopLayerOrder > 0;
+        }
+
         switch (Kinds[(int)id])
         {
             case Kind.Number:
@@ -739,6 +745,15 @@ internal static partial class PropertyAnimator
                 table.CopyProperty(id, ref result, in from);
             }
 
+            return;
+        }
+
+        if (id == PropertyId.Overlay)
+        {
+            // CSS Position 4 §3.3: auto at every point between the ends when either end is auto, so the element stays in the top layer
+            // until a transition out of it is over.
+            bool useFrom = progress <= 0 || (progress < 1 && to.TopLayerOrder == 0);
+            table.CopyProperty(id, ref result, in useFrom ? ref from : ref to);
             return;
         }
 

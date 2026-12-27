@@ -58,11 +58,11 @@ public sealed partial class Painter
     // Everything about a text field's view that decides what is painted, except the caret and selection.
     private readonly record struct EditSignature(
         int Source, int CompStart, int CompEnd, int TargetStart, int TargetEnd, double ScrollX, double LineHeight,
-        PaintColor CaretColor, PaintColor SelBackground, PaintColor SelForeground, bool Multiline)
+        PaintColor CaretColor, CaretLook Caret, PaintColor SelBackground, PaintColor SelForeground, bool Multiline)
     {
         internal static EditSignature Of(TextEditView e) => new(
             e.SourceElement, e.CompositionStart, e.CompositionEnd, e.TargetStart, e.TargetEnd, e.ScrollX,
-            e.LineHeight, e.CaretColor, e.SelectionBackground, e.SelectionForeground, e.Multiline);
+            e.LineHeight, e.CaretColor, e.Caret, e.SelectionBackground, e.SelectionForeground, e.Multiline);
     }
 
     private void RecordCaret(FragmentTree fragments, RetainedDisplayList retained, in PaintOptions options)

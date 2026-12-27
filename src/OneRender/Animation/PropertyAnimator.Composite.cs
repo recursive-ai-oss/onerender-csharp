@@ -35,6 +35,13 @@ internal static partial class PropertyAnimator
                 return;
             case Kind.Px:
             {
+                // perspective: none is a keyword, which nothing can be added to (Web Animations 1 section 5.4.2).
+                if (id == PropertyId.Perspective && (underlying.Perspective <= 0 || effect.Perspective <= 0))
+                {
+                    table.CopyProperty(id, ref result, in effect);
+                    return;
+                }
+
                 double v = GetPx(in underlying, id) + GetPx(in effect, id);
                 SetPx(ref result, id, PxNonNegative(id) ? Math.Max(0, v) : v);
                 return;
@@ -164,6 +171,15 @@ internal static partial class PropertyAnimator
                 return;
             }
 
+            case Kind.ClipPath:
+                if (!ClipPathsAddable(underlying.ClipPath, effect.ClipPath))
+                {
+                    break;
+                }
+
+                result.ClipPath = MixClipPaths(underlying.ClipPath, effect.ClipPath, 0, add: true);
+                return;
+
             case Kind.Transform:
             {
                 TransformSpec a = TransformOf(in underlying, id), b = TransformOf(in effect, id);
@@ -256,6 +272,7 @@ internal static partial class PropertyAnimator
             case TransformKind.Skew:
                 f.A = x.A + y.A;
                 f.B = x.B + y.B;
+                f.C = x.C;
                 break;
             case TransformKind.Rotate:
                 if (x.Angle == 0 || y.Angle == 0 || SameAxis(x, y))

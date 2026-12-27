@@ -51,6 +51,7 @@ public class SvgAnimationTests
         { "fill opacity and width", Box, "#t{stroke:black;animation:a 1s linear infinite}@keyframes a{to{fill-opacity:0;stroke-width:9}}", "#t{stroke:black;fill-opacity:.75;stroke-width:3}" },
         { "opacity", Box, "#t{animation:a 1s linear infinite}@keyframes a{to{opacity:0}}", "#t{opacity:.75}" },
         { "radius", Ring, "#t{animation:a 1s linear infinite}@keyframes a{to{r:20px}}", "#t{r:35px}" },
+        { "clip-path shape", Box, "#t{clip-path:circle(50%);animation:a 1s linear infinite}@keyframes a{to{clip-path:circle(10%)}}", "#t{clip-path:circle(40%)}" },
         { "shape transform", Box, "#t{animation:a 1s linear infinite}@keyframes a{to{transform:translate(80px,40px) scale(2)}}", "#t{transform:translate(20px,10px) scale(1.25)}" },
     };
 

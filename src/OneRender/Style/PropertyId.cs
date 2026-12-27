@@ -339,12 +339,15 @@ internal enum PropertyId : ushort
 
     /// <summary><c>overscroll-behavior-y</c>.</summary>
     OverscrollBehaviorY,
+
+    /// <summary><c>overlay</c> (CSS Position 4 §3.3): whether the element is in the top layer. Only the top layer and a transition set it.</summary>
+    Overlay,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.OverscrollBehaviorY + 1;
+    public const int Count = (int)PropertyId.Overlay + 1;
 
     private static readonly string[] Names =
     [
@@ -401,7 +404,7 @@ internal static class Properties
         "user-select", "forced-color-adjust", "app-region", "resize",
         "flex-line-count",
         "-webkit-box-align",
-        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target", "interactivity", "overscroll-behavior-x", "overscroll-behavior-y",
+        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target", "interactivity", "overscroll-behavior-x", "overscroll-behavior-y", "overlay",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

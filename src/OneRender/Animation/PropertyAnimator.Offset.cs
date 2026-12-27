@@ -106,24 +106,8 @@ internal static partial class PropertyAnimator
         return a.Verbs.SequenceEqual(b.Verbs);
     }
 
-    private static bool ShapesInterpolable(OffsetPathSpec a, OffsetPathSpec b)
-    {
-        if (a.Commands.Length != b.Commands.Length || a.EvenOdd != b.EvenOdd || a.StartEnds != b.StartEnds)
-        {
-            return false;
-        }
-
-        for (int i = 0; i < a.Commands.Length; i++)
-        {
-            ShapeCommand x = a.Commands[i], y = b.Commands[i];
-            if (x.Op != y.Op || x.By != y.By || x.HasC2 != y.HasC2 || x.Clockwise != y.Clockwise || x.Large != y.Large || x.Ends != y.Ends || x.C1From != y.C1From || x.C2From != y.C2From || x.RadiusPair != y.RadiusPair)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static bool ShapesInterpolable(OffsetPathSpec a, OffsetPathSpec b) =>
+        a.EvenOdd == b.EvenOdd && a.StartEnds == b.StartEnds && CommandsMatch(a.Commands, b.Commands);
 
     // The path whose every coordinate is the mix of the two paths' (which have the same verbs), as geometry and as path data.
     private static void MixPaths(PathBuffer pa, PathBuffer pb, double t, PathBuffer geometry, StringBuilder data)
@@ -265,38 +249,10 @@ internal static partial class PropertyAnimator
 
             default:
                 {
-                    var cmds = new ShapeCommand[a.Commands.Length];
+                    ShapeCommand[] cmds = LerpCommands(a.Commands, b.Commands, t);
                     Length sx = LerpLength(a.StartX, b.StartX, t, false), sy = LerpLength(a.StartY, b.StartY, t, false);
-                    var sb = new StringBuilder("shape(").Append(a.EvenOdd ? "evenodd " : string.Empty).Append("from ").Append(sx.ToCss()).Append(' ').Append(sy.ToCss());
-                    for (int i = 0; i < cmds.Length; i++)
-                    {
-                        ShapeCommand x = a.Commands[i], y = b.Commands[i];
-                        cmds[i] = new ShapeCommand
-                        {
-                            Op = x.Op,
-                            By = x.By,
-                            HasC2 = x.HasC2,
-                            Clockwise = x.Clockwise,
-                            Large = x.Large,
-                            X = LerpLength(x.X, y.X, t, false),
-                            Y = LerpLength(x.Y, y.Y, t, false),
-                            C1X = LerpLength(x.C1X, y.C1X, t, false),
-                            C1Y = LerpLength(x.C1Y, y.C1Y, t, false),
-                            C2X = LerpLength(x.C2X, y.C2X, t, false),
-                            C2Y = LerpLength(x.C2Y, y.C2Y, t, false),
-                            RadiusX = LerpLength(x.RadiusX, y.RadiusX, t, true),
-                            RadiusY = LerpLength(x.RadiusY, y.RadiusY, t, true),
-                            RotateDegrees = Lerp(x.RotateDegrees, y.RotateDegrees, t),
-                            Ends = x.Ends,
-                            C1From = x.C1From,
-                            C2From = x.C2From,
-                            RadiusPair = x.RadiusPair,
-                        };
-                        sb.Append(", ").Append(cmds[i].Op.ToString().ToLowerInvariant()).Append(cmds[i].By ? " by " : " to ").Append(cmds[i].X.ToCss()).Append(' ').Append(cmds[i].Y.ToCss());
-                    }
-
-                    sb.Append(')').Append(boxText);
-                    return new OffsetPathSpec(OffsetPathKind.Shape, sb.ToString()) { Box = a.Box, StartX = sx, StartY = sy, StartEnds = a.StartEnds, Commands = cmds, EvenOdd = a.EvenOdd };
+                    var from = new PositionSpec(new PositionAxis(sx, (a.StartEnds & ShapeEnds.X) != 0), new PositionAxis(sy, (a.StartEnds & ShapeEnds.Y) != 0));
+                    return new OffsetPathSpec(OffsetPathKind.Shape, ShapeText.Function(a.EvenOdd, from, cmds) + boxText) { Box = a.Box, StartX = sx, StartY = sy, StartEnds = a.StartEnds, Commands = cmds, EvenOdd = a.EvenOdd };
                 }
         }
     }

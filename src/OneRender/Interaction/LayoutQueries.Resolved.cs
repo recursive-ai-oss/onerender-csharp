@@ -128,6 +128,11 @@ public sealed partial class LayoutQueries
             }
         }
 
+        if (name is "margin-top" or "margin-right" or "margin-bottom" or "margin-left" && UsedPositionedAutoMargin(node, name, f) is { } usedMargin)
+        {
+            return usedMargin;
+        }
+
         switch (name)
         {
             case "top":
@@ -254,9 +259,29 @@ public sealed partial class LayoutQueries
         }
 
         Rect abs = _hits.AbsoluteBox(f.Index);
+        ContainingGeometry(f, out double padX, out double padY, out double cbW, out double cbH);
+
+        if (!self.IsAuto && !other.IsAuto)
+        {
+            return ComputedStyleSerializer.Px(self.ResolveOr(horizontal ? cbW : cbH, 0));
+        }
+
+        double mTop = v.MarginTop.ResolveOr(cbW, 0), mRight = v.MarginRight.ResolveOr(cbW, 0), mBottom = v.MarginBottom.ResolveOr(cbW, 0), mLeft = v.MarginLeft.ResolveOr(cbW, 0);
+        return name switch
+        {
+            "top" => ComputedStyleSerializer.Px(abs.Y - mTop - padY),
+            "left" => ComputedStyleSerializer.Px(abs.X - mLeft - padX),
+            "bottom" => ComputedStyleSerializer.Px(padY + cbH - (abs.Bottom + mBottom)),
+            _ => ComputedStyleSerializer.Px(padX + cbW - (abs.Right + mRight)),
+        };
+    }
+
+    // The padding box edge and size of the containing block an absolutely positioned box was laid out against.
+    private void ContainingGeometry(Fragment f, out double padX, out double padY, out double cbW, out double cbH)
+    {
+        Rect abs = _hits.AbsoluteBox(f.Index);
         Rect own = f.BorderBox;
         Rect rel = _fragments.ContainingRectOf(f.Index);
-        double padX, padY, cbW, cbH;
         if (rel.Width >= 0)
         {
             padX = abs.X - own.X + rel.X;
@@ -285,20 +310,38 @@ public sealed partial class LayoutQueries
                 cbH = Math.Max(0, cabs.Height - cbd.Vertical);
             }
         }
+    }
 
-        if (!self.IsAuto && !other.IsAuto)
+    // CSS Position 3 section 4.3: with both insets of an axis given, an auto margin is what the layout left between the box and that inset.
+    private string? UsedPositionedAutoMargin(StyledNode node, string name, Fragment f)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        if (f.IsNull || f.Kind != FragmentKind.Box || v.Display.IsNone || v.Position is not (PositionKind.Absolute or PositionKind.Fixed))
         {
-            return ComputedStyleSerializer.Px(self.ResolveOr(horizontal ? cbW : cbH, 0));
+            return null;
         }
 
-        double mTop = v.MarginTop.ResolveOr(cbW, 0), mRight = v.MarginRight.ResolveOr(cbW, 0), mBottom = v.MarginBottom.ResolveOr(cbW, 0), mLeft = v.MarginLeft.ResolveOr(cbW, 0);
-        return name switch
+        (Length margin, Length start, Length end) = name switch
         {
-            "top" => ComputedStyleSerializer.Px(abs.Y - mTop - padY),
-            "left" => ComputedStyleSerializer.Px(abs.X - mLeft - padX),
-            "bottom" => ComputedStyleSerializer.Px(padY + cbH - (abs.Bottom + mBottom)),
-            _ => ComputedStyleSerializer.Px(padX + cbW - (abs.Right + mRight)),
+            "margin-top" => (v.MarginTop, v.Top, v.Bottom),
+            "margin-bottom" => (v.MarginBottom, v.Top, v.Bottom),
+            "margin-left" => (v.MarginLeft, v.Left, v.Right),
+            _ => (v.MarginRight, v.Left, v.Right),
         };
+        if (!margin.IsAuto || start.IsAuto || end.IsAuto)
+        {
+            return null;
+        }
+
+        Rect abs = _hits.AbsoluteBox(f.Index);
+        ContainingGeometry(f, out double padX, out double padY, out double cbW, out double cbH);
+        return ComputedStyleSerializer.Px(name switch
+        {
+            "margin-top" => abs.Y - padY - v.Top.ResolveOr(cbH, 0),
+            "margin-bottom" => padY + cbH - v.Bottom.ResolveOr(cbH, 0) - abs.Bottom,
+            "margin-left" => abs.X - padX - v.Left.ResolveOr(cbW, 0),
+            _ => padX + cbW - v.Right.ResolveOr(cbW, 0) - abs.Right,
+        });
     }
 
     // The content box of the block container a relatively positioned box's percentages refer to (inline boxes and lines are skipped).

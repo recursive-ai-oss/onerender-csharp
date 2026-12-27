@@ -45,13 +45,20 @@ internal static class SvgSerializer
 
             if (n.Kind == NodeKind.Element)
             {
+                StyledTree.SvgMotionState? moving = animated?.Invoke(n);
+                Dictionary<string, string>? overrides = moving?.Animated;
+
                 // A CSS shape in clip-path on an SVG element becomes a <clipPath> written ahead of it.
                 string? shapeClip = null;
                 ComputedStyle? cascaded = !styles.IsNull && n.Namespace == ElementNamespace.Svg ? styles.GetStyle(n) : null;
                 if (n.Namespace == ElementNamespace.Svg && n.Index != rootIndex)
                 {
                     string? written = null;
-                    if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
+                    if (overrides is not null && overrides.TryGetValue("clip-path", out string? running))
+                    {
+                        written = running;
+                    }
+                    else if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
                     {
                         written = cv.Text;
                     }
@@ -67,7 +74,7 @@ internal static class SvgSerializer
                     if (written is not null)
                     {
                         var defs = new StringBuilder();
-                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId))
+                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId, styles))
                         {
                             sb.Append("<defs>").Append(defs).Append("</defs>");
                             shapeClip = "url(#" + clipId + ")";
@@ -89,8 +96,6 @@ internal static class SvgSerializer
                     visit(n, cascaded);
                 }
 
-                StyledTree.SvgMotionState? moving = animated?.Invoke(n);
-                Dictionary<string, string>? overrides = moving?.Animated;
                 if (n.Index != rootIndex && IsContents(n, styles))
                 {
                     AppendHoisted(sb, n, cascaded, rootColor, dark);
@@ -149,6 +154,13 @@ internal static class SvgSerializer
                     && NeedsOwnTransform(n, cascaded, cssTransformDeclared, cssTransform))
                 {
                     marker = string.Create(CultureInfo.InvariantCulture, $"{styleOf(n, cascaded)}|{(cssTransformDeclared ? "c" : "")}{(cascaded.IsDeclared("transform-origin") ? "o" : "")}|{(cssTransformDeclared ? null : n.GetAttribute("transform"))?.Replace('|', ' ')}|{n.GetAttribute("transform-origin")?.Replace('|', ' ')}");
+                    // Transforms 2 §7: the perspective of the outermost svg reaches its child elements. Without a view box its lengths
+                    // are user units, which is the only case handled.
+                    if (n.Parent.Index == rootIndex && styles.GetStyle(n.Parent) is { } outer && outer.IsDeclared("perspective") && n.Parent.GetAttribute("viewBox") is null)
+                    {
+                        marker = string.Create(CultureInfo.InvariantCulture, $"{marker}|{styleOf(n.Parent, outer)}");
+                    }
+
                     cssTransformDeclared = true;
                     cssTransform = null;
                     originApplied = true;
@@ -617,7 +629,9 @@ internal static class SvgSerializer
             return true;
         }
 
-        if (cssDeclared && style.GetValue("transform") is { } t && (t.Text.Contains('%', StringComparison.Ordinal) || t.Text.Contains('(', StringComparison.Ordinal) && t.Text.Contains("calc", StringComparison.OrdinalIgnoreCase)))
+        // A three-dimensional function needs the full matrix before it is flattened.
+        if (cssDeclared && style.GetValue("transform") is { } t && (t.Text.Contains('%', StringComparison.Ordinal) || t.Text.Contains('(', StringComparison.Ordinal) && t.Text.Contains("calc", StringComparison.OrdinalIgnoreCase)
+            || t.Text.Contains("3d(", StringComparison.OrdinalIgnoreCase) || t.Text.Contains("perspective(", StringComparison.OrdinalIgnoreCase) || t.Text.Contains("translateZ(", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }
@@ -810,7 +824,7 @@ internal static class SvgSerializer
             {
                 sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
                 open = true;
-                Escape(sb, running, true);
+                Escape(sb, name == "clip-path" && clipOverride is not null ? clipOverride : running, true);
                 (decided ??= []).Add(name);
                 colorWritten |= name == "color";
                 continue;
