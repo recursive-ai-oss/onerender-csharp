@@ -185,6 +185,8 @@ internal sealed partial class AnimationController
             }
         }
 
+        HoldSlots(e, ref row, now);
+
         if (structural)
         {
             RebuildTouched(e);

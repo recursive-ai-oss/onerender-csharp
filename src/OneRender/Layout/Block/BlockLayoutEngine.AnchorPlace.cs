@@ -140,6 +140,32 @@ public sealed partial class BlockLayoutEngine
             _anShrinkY = false;
         }
 
+        KeepZeroed(box);
+        ResolveAnchorExpressions(an, ref lv, cbw, cbh);
+        KeepResolved(box, an, ref lv);
+    }
+
+    private void KeepZeroed(int box)
+    {
+        int node = _boxes.NodeIndexOf(box);
+        if (AnchorScrollState is null || node < 0)
+        {
+            return;
+        }
+
+        int axes = (_anZeroX ? 1 : 0) | (_anZeroY ? 2 : 0);
+        if (axes != 0)
+        {
+            AnchorScrollState.AutoIsZero[node] = axes;
+        }
+        else if (AnchorScrollState.AutoIsZero.Count > 0)
+        {
+            AnchorScrollState.AutoIsZero.Remove(node);
+        }
+    }
+
+    private void ResolveAnchorExpressions(AnchorStyle an, ref ComputedValues lv, double cbw, double cbh)
+    {
         if (an.Exprs is null)
         {
             return;
@@ -157,7 +183,7 @@ public sealed partial class BlockLayoutEngine
             // The expression belongs to the property as written; the style being changed is the frame's view of it.
             AnchorSlot slot = MapSlot(_anFrame, written);
             double basis = slot is AnchorSlot.Top or AnchorSlot.Bottom or AnchorSlot.Height or AnchorSlot.MinHeight or AnchorSlot.MaxHeight ? cbh : cbw;
-            double val = ex.Eval(_anEnv, written, basis);
+            double val = ex.Eval(_anEnv!, written, basis);
             switch (slot)
             {
                 case AnchorSlot.Top:
@@ -406,6 +432,65 @@ public sealed partial class BlockLayoutEngine
         int icb = _abs[inner].Cb >= 0 ? _out.BoxOf(_abs[inner].Cb) : -1;
         int ocb = _abs[outer].Cb >= 0 ? _out.BoxOf(_abs[outer].Cb) : -1;
         return icb >= 0 && icb != ocb && (ocb < 0 || IsDescendantOrSelf(icb, ocb));
+    }
+
+    // Records what the anchor functions and the option in use came to, for transitions, and gives the properties a running transition
+    // holds the value the box's own style has.
+    private void KeepResolved(int box, AnchorStyle an, ref ComputedValues lv)
+    {
+        if (AnchorScrollState is null)
+        {
+            return;
+        }
+
+        Box b = _boxes.Make(box);
+        ref readonly ComputedValues own = ref b.Values;
+        AnchorStyle? ownAnchor = own.AnchorData;
+        int held = ownAnchor?.Held ?? 0;
+        int node = _boxes.NodeIndexOf(box);
+        if (node >= 0)
+        {
+            int generation = _boxes.Styled.GenerationOf(node);
+            bool made = false;
+            AnchoredValues.Entry? entry = ownAnchor is { Exprs: not null } or { Fallbacks.Length: > 0 }
+                ? AnchorScrollState.Anchored.Of(node, generation, in own, out made)
+                : AnchorScrollState.Anchored.Find(node, generation);
+            if (entry is not null)
+            {
+                entry.Set = 0;
+                for (int s = 0; s < AnchoredValues.Slots; s++)
+                {
+                    AnchorSlot slot = MapSlot(_anFrame, (AnchorSlot)s);
+                    bool expression = an.ExprOf((AnchorSlot)s) is not null;
+                    Length value = expression && slot <= AnchorSlot.Left
+                        ? (double.IsNaN(_anInset[(int)slot]) ? Length.Auto : Length.FromPx(_anInset[(int)slot]))
+                        : AnchoredValues.Get(in lv, slot);
+                    if (expression || value != AnchoredValues.Get(in own, slot))
+                    {
+                        entry.Set |= 1 << s;
+                        entry.Resolved[s] = value;
+                    }
+
+                    if (made)
+                    {
+                        entry.Shown[s] = (entry.Set & (1 << s)) != 0 ? value : AnchoredValues.Get(in own, slot);
+                    }
+                }
+            }
+        }
+
+        for (int s = 0; held != 0 && s < AnchoredValues.Slots; s++)
+        {
+            if ((held & (1 << s)) != 0)
+            {
+                AnchorSlot slot = MapSlot(_anFrame, (AnchorSlot)s);
+                AnchoredValues.Put(ref lv, slot, AnchoredValues.Get(in own, slot));
+                if (slot <= AnchorSlot.Left)
+                {
+                    _anInsetSet[(int)slot] = false;
+                }
+            }
+        }
     }
 
     private void ResolveAnchored(int e, Box c, AnchorStyle an)
@@ -784,7 +869,14 @@ public sealed partial class BlockLayoutEngine
             return cached;
         }
 
-        OptionStyle? built = BuildOption(c, sid, an, an.Fallbacks![index], rules);
+        TryOption option = an.Fallbacks![index];
+        OptionStyle? built = BuildOption(c, sid, an, option, rules);
+        if (option.Name is not null && rules is not null && rules.TryGet(option.Name, out PositionTryRule? read) && read.UsesVar)
+        {
+            // Boxes of one style can have other custom properties.
+            return built;
+        }
+
         if (_optionCache.Count > 4096)
         {
             _optionCache.Clear();
@@ -813,7 +905,8 @@ public sealed partial class BlockLayoutEngine
                     return null; // an unknown name has no effect (§6.1)
                 }
 
-                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl);
+                int node = _boxes.NodeIndexOf(c.Index);
+                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl, rule.UsesVar && node >= 0 ? _boxes.Styled.CustomOf(node) : null);
                 ComputedValues cv = _boxes.Styled.Styles.ComputeDetached(src, sid, true);
                 // The rule names physical sides, while layout reads the box through its flow frame; the rule is applied to the box's own
                 // style and the frame view is made again.
