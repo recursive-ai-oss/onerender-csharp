@@ -108,7 +108,17 @@ internal static class ScriptEffects
             var f = new ScriptKeyframe { Offset = offsets[i], Easing = easing, Composite = k.Composite };
             foreach (KeyValuePair<string, string> v in k.Values)
             {
-                f.Declaration.TrySet(v.Key, v.Value);
+                if (v.Key.StartsWith("--", StringComparison.Ordinal))
+                {
+                    if (v.Value.Length <= StyleComputer.MaxValueLength)
+                    {
+                        f.Custom.Add(v);
+                    }
+                }
+                else
+                {
+                    f.Declaration.TrySet(v.Key, v.Value);
+                }
             }
 
             frames[i] = f;

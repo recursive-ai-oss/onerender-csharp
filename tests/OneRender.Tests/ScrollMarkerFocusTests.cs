@@ -122,4 +122,70 @@ public class ScrollMarkerFocusTests
 
         Assert.Equal(100, Left(p));
     }
+
+    [Fact]
+    public void ALinkThatLeavesItsScrollTargetGroupStopsBeingCurrent()
+    {
+        InteractivePage p = InteractivePage.Create(RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("""
+            <style>#g { scroll-target-group: auto } a:target-current { color: green } #s { overflow: auto; height: 100px } #s div { height: 100px }</style>
+            <div id=g><a id=l1 href=#t1>one</a><a id=l2 href=#t2>two</a></div>
+            <div id=s><div id=t1></div><div id=t2></div></div>
+            """), new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        p.Flush();
+        var doc = p.MutableDocument!;
+        Assert.Equal(128 / 255f, Green(p, "l1"), 3);
+
+        var body = doc.GetElementById("g").Parent;
+        body.InsertBefore(doc.CreateElement("p"), body.FirstChild);
+        doc.GetElementById("l1").SetAttribute("href", "");
+        p.Flush();
+
+        Assert.Equal(0, Green(p, "l1"));
+    }
+
+    private static float Green(InteractivePage p, string id)
+    {
+        var st = p.Page.Styled;
+        return st.Styles[st.StyleOf(st.FindBySource(Ix.Id(p, id).Index).Index)].Color.G;
+    }
+
+    private static InteractivePage Page(string html) => InteractivePage.Create("<style>body{margin:0} #s::scroll-marker-group{display:flex;height:10px} div::scroll-marker{content:'x'}</style>" + html,
+        new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600, Scrollbars = ScrollbarMode.Hidden });
+
+    private static string? Current(InteractivePage p)
+    {
+        p.Flush();
+        return p.GetScrollControls(Ix.Id(p, "s")).SingleOrDefault(c => c.Current).Element.GetAttribute("id");
+    }
+
+    // A target far ahead becomes current only once it is less than half a scrollport away.
+    [Theory]
+    [InlineData(400, "a")]
+    [InlineData(690, "a")]
+    [InlineData(710, "b")]
+    public void ADistantTargetIsNotCurrentUntilItIsNear(double left, string current)
+    {
+        InteractivePage p = Page("<style>#s{scroll-marker-group:after;overflow:auto;width:600px;white-space:nowrap} #s>div{display:inline-block;width:100px;height:50px;margin-right:900px;vertical-align:top}</style><div id=s><div id=a></div><div id=b></div></div>");
+        p.ScrollTo(Ix.Id(p, "s"), new ScrollToOptions { Left = left });
+        Assert.Equal(current, Current(p));
+    }
+
+    [Theory]
+    [InlineData(0, 0, "a")]
+    [InlineData(100, 0, "a")]
+    [InlineData(0, 100, "b")]
+    public void TheBlockAxisChoosesBeforeTheInlineAxis(double left, double top, string current)
+    {
+        InteractivePage p = Page("<style>#s{scroll-marker-group:after;overflow:auto;width:200px;height:200px;position:relative} #s>div{position:absolute;width:50px;height:50px}</style><div id=s><span style='display:block;width:800px;height:800px'></span><div id=a style='left:100px;top:0'></div><div id=b style='left:0;top:100px'></div></div>");
+        p.ScrollTo(Ix.Id(p, "s"), new ScrollToOptions { Left = left, Top = top });
+        Assert.Equal(current, Current(p));
+    }
+
+    [Fact]
+    public void TheElementScrolledIntoViewIsCurrentWhereItCannotBeAligned()
+    {
+        InteractivePage p = Page("<style>#s{scroll-marker-group:after;overflow:auto;height:200px} #s>div{height:50px}</style><div id=s><div id=a></div><div></div><div></div><div></div><div id=b><span id=in>x</span></div><div></div><div></div></div>");
+        p.ScrollIntoView(Ix.Id(p, "in"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start });
+        Assert.Equal("b", Current(p));
+    }
 }

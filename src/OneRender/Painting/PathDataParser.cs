@@ -1,5 +1,7 @@
 using System.Globalization;
 
+using OneRender.Style;
+
 namespace OneRender.Painting;
 
 /// <summary>
@@ -339,6 +341,99 @@ internal static class PathDataParser
             }
 
             sb.Append(' ').Append(v.ToString("R", CultureInfo.InvariantCulture));
+        }
+    }
+
+    /// <summary>
+    /// The computed text of <c>path()</c> data: absolute commands, each and every number set off by one space (CSS Shapes 1 §3).
+    /// Data that does not parse is returned unchanged.
+    /// </summary>
+    public static string Absolute(string data)
+    {
+        if (!IsValid(data))
+        {
+            return data;
+        }
+
+        var sb = new System.Text.StringBuilder(data.Length + 16);
+        Span<double> a = stackalloc double[7];
+        int i = 0, n = data.Length;
+        char cmd = '\0';
+        double cx = 0, cy = 0, sx = 0, sy = 0;
+        while (true)
+        {
+            SkipWs(data, ref i);
+            if (i >= n)
+            {
+                return sb.ToString();
+            }
+
+            if (char.IsAsciiLetter(data[i]))
+            {
+                cmd = data[i++];
+                if (cmd is 'Z' or 'z')
+                {
+                    sb.Append(" Z");
+                    cx = sx;
+                    cy = sy;
+                    continue;
+                }
+            }
+
+            char up = char.ToUpperInvariant(cmd);
+            bool rel = char.IsAsciiLetterLower(cmd);
+            int per = up switch { 'H' or 'V' => 1, 'A' => 7, 'C' => 6, 'S' or 'Q' => 4, _ => 2 };
+            for (int k = 0; k < per; k++)
+            {
+                if (up == 'A' && k is 3 or 4)
+                {
+                    Flag(data, ref i, out bool flag);
+                    a[k] = flag ? 1 : 0;
+                }
+                else
+                {
+                    Num(data, ref i, out a[k]);
+                }
+            }
+
+            if (rel)
+            {
+                for (int k = 0; k < per; k++)
+                {
+                    // An arc's radii, rotation and flags are not coordinates; the others alternate x and y.
+                    if (up != 'A' || k >= 5)
+                    {
+                        a[k] += up == 'V' || (up != 'H' && (up == 'A' ? k == 6 : (k & 1) == 1)) ? cy : cx;
+                    }
+                }
+            }
+
+            sb.Append(sb.Length > 0 ? " " : string.Empty).Append(up);
+            for (int k = 0; k < per; k++)
+            {
+                sb.Append(' ').Append(CssText.Number(a[k]));
+            }
+
+            if (up == 'H')
+            {
+                cx = a[0];
+            }
+            else if (up == 'V')
+            {
+                cy = a[0];
+            }
+            else
+            {
+                cx = a[per - 2];
+                cy = a[per - 1];
+            }
+
+            if (up == 'M')
+            {
+                sx = cx;
+                sy = cy;
+                cmd = rel ? 'l' : 'L';
+            }
         }
     }
 

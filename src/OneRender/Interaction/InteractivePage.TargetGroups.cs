@@ -1,6 +1,7 @@
 using OneRender.Layout;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Interaction;
@@ -122,46 +123,16 @@ public sealed partial class InteractivePage
 
         foreach ((int key, List<(Node Anchor, Node Target)> list) in byScroller)
         {
-            Node scroller = scrollers[key];
-            if (!ScrollTarget(scroller, out bool viewport, out int fragment))
+            var targets = new List<Node>(list.Count);
+            foreach ((Node _, Node target) in list)
             {
-                continue;
+                targets.Add(target);
             }
 
-            BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
-            bool horizontal = r.MaxX > r.MinX && !(r.MaxY > r.MinY);
-            Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
-            double p0 = horizontal ? port.X : port.Y, p1 = p0 + (horizontal ? port.Width : port.Height);
-            int best = -1;
-            double bestShare = 0;
-            foreach ((Node anchor, Node target) in list)
+            int at = CurrentTargetOf(scrollers[key], targets);
+            if (at >= 0)
             {
-                Rect t = _queries.GetBoundingClientRect(target);
-                double t0 = horizontal ? t.X : t.Y, t1 = t0 + (horizontal ? t.Width : t.Height);
-                double shown = Math.Min(t1, p1) - Math.Max(t0, p0);
-                double basis = Math.Min(t1 - t0, p1 - p0);
-                if (!(shown > 0) || !(basis > 0))
-                {
-                    continue;
-                }
-
-                double share = shown / basis;
-                if (share >= 0.5)
-                {
-                    best = anchor.Index;
-                    break;
-                }
-
-                if (share > bestShare)
-                {
-                    bestShare = share;
-                    best = anchor.Index;
-                }
-            }
-
-            if (best >= 0)
-            {
-                result.Add(best);
+                result.Add(list[at].Anchor.Index);
             }
         }
 
@@ -181,5 +152,31 @@ public sealed partial class InteractivePage
 
         Node root = _page.Document.DocumentElement;
         return ScrollTarget(root, out _, out _) ? root : default;
+    }
+
+    // The links of the mutable document that were last told they match :target-current.
+    private readonly List<MutableNode> _mirroredLinks = [];
+
+    // Element.matches on the live document reads the document's own states, not the cascade's, and a flush takes its set of current targets from
+    // there too. So the links of scroll-target-groups are mirrored into it. Marker targets are not: only their markers match :target-current.
+    private void MirrorCurrentLinks(List<int> links)
+    {
+        if (_mutable is null || (links.Count == 0 && _mirroredLinks.Count == 0))
+        {
+            return;
+        }
+
+        foreach (MutableNode was in _mirroredLinks)
+        {
+            _mutable.SetTargetCurrent(was, false);
+        }
+
+        _mirroredLinks.Clear();
+        foreach (int link in links)
+        {
+            MutableNode now = MutableNodeOf(_page.Document.GetNode(link));
+            _mutable.SetTargetCurrent(now, true);
+            _mirroredLinks.Add(now);
+        }
     }
 }

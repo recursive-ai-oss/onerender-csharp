@@ -1362,9 +1362,14 @@ internal sealed partial class StyleComputer
         return value >= 0 && double.IsFinite(value);
     }
 
-    private static bool PartNumber(ComponentValue part, out double value)
+    private bool PartNumber(ComponentValue part, out double value)
     {
         value = 0;
+        if (part.Kind == ComponentValueKind.Function)
+        {
+            return TryMathNumber(part, out value) && value >= 0 && !double.IsInfinity(value);
+        }
+
         if (part.Kind != ComponentValueKind.Token || part.Token.Kind != CssTokenKind.Number)
         {
             return false;

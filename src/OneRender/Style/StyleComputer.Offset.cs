@@ -130,6 +130,8 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    internal static string RaySizeWord(RaySizeKind size) => RaySizeWords[(int)size];
+
     private bool ParseOffsetPath(ComponentValueList v, out OffsetPathSpec spec)
     {
         spec = OffsetPathSpec.None;
@@ -292,25 +294,26 @@ internal sealed partial class StyleComputer
                         return false;
                     }
 
-                    int count = items.Count - i - 1;
-                    var pos = new ComponentValue[Math.Min(count, 5)];
-                    if (count is < 1 or > 4)
+                    // The position ends at the ray's next part: the three may be written in any order.
+                    int count = 0;
+                    while (i + 1 + count < items.Count && count < 4 && IsRayPositionPart(items[i + 1 + count]))
                     {
-                        return false;
+                        count++;
                     }
 
+                    var pos = new ComponentValue[count];
                     for (int k = 0; k < count; k++)
                     {
                         pos[k] = items[i + 1 + k];
                     }
 
-                    if (!ParsePosition(pos.AsSpan(0, count), out PositionSpec ps))
+                    if (count == 0 || !ParsePosition(pos, out PositionSpec ps))
                     {
                         return false;
                     }
 
                     at = ps;
-                    break;
+                    i += count;
                 }
                 else
                 {
@@ -340,7 +343,12 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        var sb = new StringBuilder("ray(").Append(CssText.Number(degrees)).Append("deg ").Append(RaySizeWords[(int)size]);
+        // CSSOM serializes the shortest form: closest-side is the default size and is left out.
+        var sb = new StringBuilder("ray(").Append(CssText.Number(degrees)).Append("deg");
+        if (size != RaySizeKind.ClosestSide)
+        {
+            sb.Append(' ').Append(RaySizeWords[(int)size]);
+        }
         if (contain)
         {
             sb.Append(" contain");
@@ -355,6 +363,9 @@ internal sealed partial class StyleComputer
         spec = new OffsetPathSpec(OffsetPathKind.Ray, sb.ToString()) { Box = box, RayDegrees = degrees, RaySize = size, RayContain = contain, At = at };
         return true;
     }
+
+    private bool IsRayPositionPart(ComponentValue p) =>
+        IsIdentPart(p, out ReadOnlySpan<char> w) ? !w.Equals("contain", StringComparison.OrdinalIgnoreCase) && WordIndex(w, RaySizeWords) < 0 : !TryAnglePart(p, out _);
 
     internal static string OffsetPositionText(PositionSpec p) => OffsetAxisText(p.X) + " " + OffsetAxisText(p.Y);
 
