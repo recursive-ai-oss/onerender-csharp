@@ -167,6 +167,8 @@ public sealed partial class BlockLayoutEngine
             input.NestAvoidBefore = v.BreakBefore is BreakKind.Avoid or BreakKind.AvoidColumn;
         }
 
+        input.CutRows = wrap && NestedContext(ti, out _, out _);
+
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
         // Multicol 1 with Box Alignment 3 section 9.1: the container's baseline comes from the columns, not from the strip they are cut from.
