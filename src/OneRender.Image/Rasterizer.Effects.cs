@@ -149,9 +149,17 @@ internal sealed partial class Rasterizer
             }
         }
 
+        // What is drawn through a perspective inside the layer is recorded flat, in its own plane; where it lands is in the items' bounds.
+        int projectedEnd = 0;
         for (int j = index + 1; j < match; j++)
         {
-            RectF b = InPlane(Moved(j, _list[j].LayerBounds), newPlane, in toPlane);
+            DisplayItem inner = _list[j];
+            if (inner.Kind == ItemKind.PushTransform3D && !_in3D && !projection)
+            {
+                projectedEnd = Math.Max(projectedEnd, inner.MatchIndex);
+            }
+
+            RectF b = InPlane(Moved(j, j < projectedEnd ? _list.DeviceBoundsOf(j) : inner.LayerBounds), newPlane, in toPlane);
             if (b.IsEmpty)
             {
                 continue;

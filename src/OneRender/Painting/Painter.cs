@@ -2930,7 +2930,7 @@ public sealed partial class Painter : IBoxMatrixSource
     {
         for (int a = f; a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && (_boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext || _boxes.Make(_tree.BoxOf(a)).Values.WillChangeContainingBlock))
             {
                 return true;
             }
