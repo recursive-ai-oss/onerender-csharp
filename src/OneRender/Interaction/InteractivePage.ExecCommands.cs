@@ -197,7 +197,10 @@ public sealed partial class InteractivePage
     private bool TryQueryCommand<T>(Func<EditingCommands, T> query, out T result)
     {
         result = default!;
-        if (!TryHostContext(out HostCtx c) || HostIsPlain(c.HostNode))
+        _scriptCommand++;
+        bool found = TryHostContext(out HostCtx c);
+        _scriptCommand--;
+        if (!found || HostIsPlain(c.HostNode))
         {
             return false;
         }

@@ -264,6 +264,19 @@ public sealed partial class InteractivePage
     public bool ExecCommand(string commandId, string? value, out InputOutcome outcome, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(commandId);
+        _scriptCommand++;
+        try
+        {
+            return ExecCommandCore(commandId, value, out outcome, cancellationToken);
+        }
+        finally
+        {
+            _scriptCommand--;
+        }
+    }
+
+    private bool ExecCommandCore(string commandId, string? value, out InputOutcome outcome, CancellationToken cancellationToken)
+    {
         double t = _lastTime;
         outcome = InputOutcome.None;
         if (commandId.Equals("selectAll", StringComparison.OrdinalIgnoreCase))

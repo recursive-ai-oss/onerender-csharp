@@ -169,8 +169,18 @@ public sealed partial class InteractivePage
             return _focused.IsNull || !FocusRules.IsTextEntry(_focused);
         }
 
-        return !_focused.IsNull && IsInclusiveAncestor(host, _focused);
+        if (!_focused.IsNull && IsInclusiveAncestor(host, _focused))
+        {
+            return true;
+        }
+
+        // A command acts on the selection whether or not its host has focus (execCommand draft, "active range"),
+        // unless the focus is in a text control, which the command is then about.
+        return _scriptCommand > 0 && (_focused.IsNull || !FocusRules.IsTextEntry(_focused));
     }
+
+    // Above zero while execCommand or one of its queries is running.
+    private int _scriptCommand;
 
     private Node SnapNode(MutableNode m) => !m.IsNull && _snap is not null && _snap.Contains(m) ? _snap.ToNode(m) : default;
 

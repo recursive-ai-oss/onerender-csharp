@@ -86,4 +86,16 @@ public class EditingCommandTests
         Assert.False(p.ExecCommand("italic"));
         Assert.Equal(before, ed.GetHtml());
     }
+
+    [Fact]
+    public void ACommandActsOnASelectionInAHostWithoutFocus()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><div id=ed contenteditable=true>abc</div>");
+        var p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        MutableNode ed = md.GetElementById("ed");
+        Select(p, ed.FirstChild, 1, ed.FirstChild, 2);
+        Assert.True(p.ExecCommand("italic"));
+        Assert.Equal("a<i>b</i>c", ed.GetHtml());
+        Assert.True(p.QueryCommandState("italic"));
+    }
 }
