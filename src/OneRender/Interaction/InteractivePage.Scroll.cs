@@ -577,8 +577,13 @@ public sealed partial class InteractivePage
             (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
             bool takeX = dx != 0 && v.OverflowX is OverflowKind.Auto or OverflowKind.Scroll && CanMove(ox, dx, r.MinX, r.MaxX);
             bool takeY = dy != 0 && v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll && CanMove(oy, dy, r.MinY, r.MaxY);
+            // CSS Overscroll Behavior 1 §3: what a contain or none box cannot use of a scroll goes no further, on the axes it scrolls.
+            bool holdsX = v.OverscrollX is OverscrollKind.Contain or OverscrollKind.None && StickyPositioning.ScrollsAlong(in v, vertical: false);
+            bool holdsY = v.OverscrollY is OverscrollKind.Contain or OverscrollKind.None && StickyPositioning.ScrollsAlong(in v, vertical: true);
             if (!takeX && !takeY)
             {
+                dx = holdsX ? 0 : dx;
+                dy = holdsY ? 0 : dy;
                 continue;
             }
 
@@ -590,12 +595,12 @@ public sealed partial class InteractivePage
                 ny = r.ClampY(ny);
                 SnapDestination(false, cur, in r, takeX, takeY, ref nx, ref ny, snap == SnapKind.Directional, ox, oy);
             }
-            if (takeX)
+            if (takeX || holdsX)
             {
                 dx = 0;
             }
 
-            if (takeY)
+            if (takeY || holdsY)
             {
                 dy = 0;
             }

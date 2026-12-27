@@ -41,6 +41,8 @@ public partial struct ComputedValues
         t.PointerEvents = b.PointerEvents;
         t.TouchAction = b.TouchAction;
         t.ScrollBehavior = b.ScrollBehavior;
+        t.OverscrollX = b.OverscrollX;
+        t.OverscrollY = b.OverscrollY;
         t.OverflowAnchor = b.OverflowAnchor;
         t.ScrollInitialTarget = b.ScrollInitialTarget;
         t.Ext.UserSelect = b.Ext.UserSelect;
