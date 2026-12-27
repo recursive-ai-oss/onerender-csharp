@@ -58,6 +58,21 @@ public class AnchorPositioningTests
         Assert.True((l.Frag("t").Traits & FragmentTraits.Hidden) != 0);
     }
 
+    // A box whose writing mode crosses the containing block's, centered on its anchor with one inset given: its lines fit what the
+    // inset leaves (CSS Anchor Positioning 1 §4.2, CSS Position 3 §5.3).
+    [Theory]
+    [InlineData("horizontal-tb", "vertical-rl", "align-self:anchor-center;right:anchor(left);width:20px;top:20px", 20, 80)]
+    [InlineData("vertical-rl", "horizontal-tb", "justify-self:anchor-center;top:anchor(bottom);height:20px;left:20px", 80, 20)]
+    public void AnOrthogonalAnchorCenteredBoxFitsBetweenItsInsets(string containing, string own, string style, double width, double height)
+    {
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:100px;height:100px;writing-mode:" + containing + "'>" +
+            "<div style='anchor-name:--a;position:absolute;left:40px;top:40px;width:50px;height:50px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;writing-mode:" + own + ";" + style + "'>aaaa aaaa aaaa aaaa aaaa aaaa aaaa aaaa</div></div>");
+        Rect box = l["t"];
+        Assert.Equal(containing == "horizontal-tb" ? height : width, containing == "horizontal-tb" ? box.Height : box.Width);
+    }
+
     [Fact]
     public void APopoverIsAnchoredToItsInvoker()
     {
