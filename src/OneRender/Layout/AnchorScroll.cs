@@ -238,11 +238,13 @@ internal static class AnchorScroll
         Insets pBorder = tree.BorderOf(p), pPad = tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        double fromX = 0, fromY = 0;
         if (p == s)
         {
             ScrollRange pr = ScrollRange.Of(tree, s, in boxes.Make(tree.BoxOf(s)).Values);
             cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
             cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            (fromX, fromY) = (pr.MinX, pr.MinY);
         }
 
         Origin(tree, p, out double px, out double py);
@@ -251,7 +253,7 @@ internal static class AnchorScroll
         StickyPositioning.ReversedAxes(in boxes.Make(tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             new Rect(x + bx, y + by, bb.Width, bb.Height), Margin(v.MarginTop, cbW), Margin(v.MarginRight, cbW), Margin(v.MarginBottom, cbW), Margin(v.MarginLeft, cbW),
-            new Rect(px + bx + pBorder.Left + pPad.Left, py + by + pBorder.Top + pPad.Top, cbRectW, cbH), port, sx, sy,
+            new Rect(px + bx + pBorder.Left + pPad.Left + fromX, py + by + pBorder.Top + pPad.Top + fromY, cbRectW, cbH), port, sx, sy,
             Inset(v.Top, port.Height), Inset(v.Right, port.Width), Inset(v.Bottom, port.Height), Inset(v.Left, port.Width), out double ox, out double oy, endX, endY);
         bx += ox;
         by += oy;

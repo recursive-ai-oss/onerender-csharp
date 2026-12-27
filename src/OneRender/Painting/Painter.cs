@@ -2107,6 +2107,7 @@ public sealed partial class Painter
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        double fromX = 0, fromY = 0;
         if (p == s && s >= 0)
         {
             // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content
@@ -2114,11 +2115,13 @@ public sealed partial class Painter
             ScrollRange pr = ScrollRange.Of(_tree, s, in _boxes.Make(_tree.BoxOf(s)).Values);
             cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
             cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            // The overflow of a reversed scroller lies before its content box.
+            (fromX, fromY) = (pr.MinX, pr.MinY);
         }
 
         var cb = new Rect(
-            _absX[p] + pBorder.Left + pPad.Left,
-            _absY[p] + pBorder.Top + pPad.Top,
+            _absX[p] + pBorder.Left + pPad.Left + fromX,
+            _absY[p] + pBorder.Top + pPad.Top + fromY,
             cbRectW,
             cbH);
         Rect bb = _tree.BorderBoxOf(f);
