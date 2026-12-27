@@ -531,9 +531,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         CreateWithStyles(document, options, out _, cancellationToken);
 
     // styleSources lets a mutable document add what only it knows (the style sheets its nodes adopted) to the cascade's options.
-    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
+    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null, Node target = default)
     {
-        styles = CreateStyles(document, options, cancellationToken, styleSources);
+        styles = CreateStyles(document, options, cancellationToken, styleSources, target);
         HtmlPage page = BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
         styles = page.ContainerStyles ?? styles;
         return page;
@@ -582,7 +582,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     internal static string Scripting(bool hostRunsScripts) => hostRunsScripts ? "enabled" : "none";
 
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
-    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
+    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null, Node target = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(options);
@@ -590,7 +590,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment };
+        var context = new StyleContext { Media = StyleMedia(options), Environment = options.Environment, Target = target };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions()
         {
