@@ -968,7 +968,7 @@ public sealed partial class Painter
             // percentage lengths still follow the font size itself.
             double scale = fs * adjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
-            _waveOrigin = _decoStyle is null ? _absX[_decorators[d]] : _decoX;
+            _waveOrigin = _decoStyle is null && !_decoPiece ? _absX[_decorators[d]] : _decoX;
             PaintColor color = _maskText ? PaintColor.Black : _decoForce ?? ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {

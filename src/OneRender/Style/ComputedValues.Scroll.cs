@@ -17,13 +17,14 @@ public partial struct ComputedValues
         v.ScrollSnapAlignBlock = ScrollSnapAlignKind.None;
         v.ScrollSnapAlignInline = ScrollSnapAlignKind.None;
         v.ScrollSnapStop = ScrollSnapStopKind.Normal;
+        v.OverscrollX = v.OverscrollY = OverscrollKind.Auto;
         v.ScrollMarginTop = v.ScrollMarginRight = v.ScrollMarginBottom = v.ScrollMarginLeft = 0;
         v.ScrollPaddingTop = v.ScrollPaddingRight = v.ScrollPaddingBottom = v.ScrollPaddingLeft = Length.Auto;
     }
 
     internal static bool ScrollEquals(in ComputedValues a, in ComputedValues b) =>
         a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.OverflowAnchor == b.OverflowAnchor && a.ScrollInitialTarget == b.ScrollInitialTarget && a.ContentVisibility == b.ContentVisibility && a.InSkippedSubtree == b.InSkippedSubtree && a.DetailsClosed == b.DetailsClosed && a.ContainerW == b.ContainerW && a.ContainerH == b.ContainerH && a.OwnContainerW == b.OwnContainerW && a.OwnContainerH == b.OwnContainerH && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
-        && a.ScrollSnapAlignBlock == b.ScrollSnapAlignBlock && a.ScrollSnapAlignInline == b.ScrollSnapAlignInline && a.ScrollSnapStop == b.ScrollSnapStop
+        && a.ScrollSnapAlignBlock == b.ScrollSnapAlignBlock && a.ScrollSnapAlignInline == b.ScrollSnapAlignInline && a.ScrollSnapStop == b.ScrollSnapStop && a.OverscrollX == b.OverscrollX && a.OverscrollY == b.OverscrollY
         && a.ScrollMarginTop.Equals(b.ScrollMarginTop) && a.ScrollMarginRight.Equals(b.ScrollMarginRight) && a.ScrollMarginBottom.Equals(b.ScrollMarginBottom) && a.ScrollMarginLeft.Equals(b.ScrollMarginLeft)
         && a.ScrollPaddingTop.Equals(b.ScrollPaddingTop) && a.ScrollPaddingRight.Equals(b.ScrollPaddingRight) && a.ScrollPaddingBottom.Equals(b.ScrollPaddingBottom) && a.ScrollPaddingLeft.Equals(b.ScrollPaddingLeft);
 
@@ -45,6 +46,8 @@ public partial struct ComputedValues
         h.Add(v.ScrollSnapAlignBlock);
         h.Add(v.ScrollSnapAlignInline);
         h.Add(v.ScrollSnapStop);
+        h.Add(v.OverscrollX);
+        h.Add(v.OverscrollY);
         h.Add(v.ScrollMarginTop);
         h.Add(v.ScrollMarginRight);
         h.Add(v.ScrollMarginBottom);

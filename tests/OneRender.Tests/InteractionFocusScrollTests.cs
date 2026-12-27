@@ -291,6 +291,22 @@ public class WheelAndKeyScrollTests
         Assert.Equal(30, p.Layout.ScrollTop(outer));
     }
 
+    // CSS Overscroll Behavior 1 section 3: what a contain or none box cannot use goes no further, per axis it scrolls.
+    [Theory]
+    [InlineData("overscroll-behavior:contain", 0)]
+    [InlineData("overscroll-behavior-y:none", 0)]
+    [InlineData("overscroll-behavior-x:none", 30)]
+    [InlineData("overscroll-behavior:chain", 30)]
+    [InlineData("overflow:hidden;overscroll-behavior:contain", 0)]
+    public void OverscrollBehaviorStopsAScrollFromChaining(string style, int outerTop)
+    {
+        InteractivePage p = Ix.Page(Nested.Replace("overflow:auto'><div style='height:300px'>", "overflow:auto;" + style + "'><div style='height:300px'>", StringComparison.Ordinal), 300, 150);
+        Node inner = Ix.Id(p, "inner"), outer = Ix.Id(p, "outer");
+        p.ScrollElementTo(inner, 0, 1000);
+        Wheel(p, 10, 10, 30);
+        Assert.Equal(outerTop, p.Layout.ScrollTop(outer));
+    }
+
     [Fact]
     public void AWheelTurnTheHostConsumedReachesListenersButScrollsNothing()
     {

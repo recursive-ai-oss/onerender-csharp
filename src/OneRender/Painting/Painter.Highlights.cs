@@ -28,6 +28,7 @@ public sealed partial class Painter
     // While set, the decorations painted are those of a highlight, from its values and over one stretch; or the text's own in the highlight's color.
     private HighlightPaint? _decoStyle;
     private PaintColor? _decoForce;
+    private bool _decoPiece; // a wave over one stretch starts at the stretch, as the text of an element of its own would draw it
 
     private void ResolveHighlights(in PaintOptions options)
     {
@@ -59,7 +60,7 @@ public sealed partial class Painter
         }
 
         StyledNode node = _boxes.Make(_tree.BoxOf(f)).Node;
-        if (node.IsNull || node.Kind != StyledNodeKind.Text)
+        if (node.IsNull || node.Kind is not (StyledNodeKind.Text or StyledNodeKind.FirstLetter))
         {
             return false;
         }
@@ -76,10 +77,12 @@ public sealed partial class Painter
             CollectCustomHighlights(f, node, element, view);
         }
 
-        // The selection alone is painted here when it has decorations or shadows; its colors alone are drawn with the text.
-        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h) && (_hlSpans.Count > 0 || h.Paint is { Decorated: true } or { Shadowed: true }))
+        // The selection alone is painted here in vertical text, when it has decorations or shadows, or gives a color to text that has decorations, which take
+        // that color over the selected stretch; else its colors are drawn with the text.
+        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h)
+            && (_hlSpans.Count > 0 || _boxes.Make(_tree.BoxOf(f)).Values.WritingMode is not WritingModeKind.HorizontalTb || h.Paint is { Decorated: true } or { Shadowed: true } || (h.ForegroundSet && CollectDecorators(f) > 0)))
         {
-            _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.Foreground.IsTransparent ? null : h.Foreground };
+            _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.ForegroundSet ? h.Foreground : null };
             _hlSpans.Add((_hlSelection, selFrom, selTo, layers));
         }
 
@@ -89,7 +92,7 @@ public sealed partial class Painter
     // The stretches of a text fragment the custom highlights cover, bottom layer first.
     private void CollectCustomHighlights(int f, StyledNode node, StyledNode element, HighlightView view)
     {
-        int source = _boxes.Styled.TextSourceOf(node.Index);
+        (int source, int cut) = _boxes.Styled.TextOriginOf(node.Index);
         if ((uint)source >= (uint)view.Ordinal.Length || view.Ordinal[source] < 0)
         {
             return;
@@ -97,7 +100,7 @@ public sealed partial class Painter
 
         int ordinal = view.Ordinal[source];
         int start = _tree.TextStartOf(f), end = start + _tree.TextLengthOf(f);
-        long first = HighlightView.Position(ordinal, start), last = HighlightView.Position(ordinal, end);
+        long first = HighlightView.Position(ordinal, cut + start), last = HighlightView.Position(ordinal, cut + end);
         for (int layer = 0; layer < view.Layers.Length; layer++)
         {
             HighlightView.Interval[] stretches = view.Layers[layer];
@@ -108,8 +111,8 @@ public sealed partial class Painter
                     break;
                 }
 
-                int from = stretches[i].Start <= first ? start : (int)(uint)stretches[i].Start;
-                int to = stretches[i].End >= last ? end : (int)(uint)stretches[i].End;
+                int from = stretches[i].Start <= first ? start : (int)(uint)stretches[i].Start - cut;
+                int to = stretches[i].End >= last ? end : (int)(uint)stretches[i].End - cut;
                 if (to > from)
                 {
                     _hlSpans.Add((paint, from, to, layer));
@@ -188,8 +191,8 @@ public sealed partial class Painter
                 PaintColor fill = span.Paint.BackgroundIsCurrent ? current : span.Paint.Background;
                 if (!fill.IsTransparent)
                 {
-                    // A selection alone covers what it covers without decorations; over custom highlights, the text's own box as theirs do.
-                    (double y, double tall) = !turned && _hlSpans.Count == 1 && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
+                    // The selection covers what it covers on text without highlights; the others the text's own box.
+                    (double y, double tall) = !turned && ReferenceEquals(span.Paint, _hlSelection) ? SelectionExtent(f, top, height) : (top, height);
                     _list.FillRect(Id2(f, PartHighlight, _hlItem++), HighlightRect(f, in g, piece.From, piece.To, y, tall), fill);
                 }
 
@@ -350,6 +353,7 @@ public sealed partial class Painter
 
         _decoOverride = savedOverride;
         _decoInkRange = savedInk;
+        _decoPiece = false;
         _decoX = savedX;
         _decoW = savedW;
     }
@@ -358,6 +362,7 @@ public sealed partial class Painter
     {
         double x0 = g.LocalX(f, from), x1 = g.LocalX(f, to);
         _decoOverride = true;
+        _decoPiece = true;
         _decoInkRange = true;
         _decoX = _absX[f] + Math.Min(x0, x1);
         _decoW = Math.Abs(x1 - x0);

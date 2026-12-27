@@ -194,6 +194,8 @@ public sealed partial class InteractivePage
         return s;
     }
 
+    private int _editColorsAt;
+
     // Attributes that decide what the control accepts, read when editing starts and again for each session use.
     private void ReadControlAttributes(Node element, TextEditSession s)
     {

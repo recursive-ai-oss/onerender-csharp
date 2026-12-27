@@ -14,6 +14,20 @@ internal sealed class DocumentHostLookups(string? baseUrl, IImageSource? images,
     // they are.
     private HashSet<string>? _chosen;
 
+    // A key the host makes is its own name, so it goes back as it is.
+    public string AddressWithModifiers(string address, in UrlRequestModifiers modifiers)
+    {
+        string asked = Resolve(address);
+        string key = images?.AddressWithModifiers(asked, modifiers) ?? asked;
+        if (string.Equals(key, asked, StringComparison.Ordinal) && resolver is not null)
+        {
+            key = resolver.AddressWithModifiers(asked, modifiers);
+        }
+
+        (_chosen ??= new HashSet<string>(StringComparer.Ordinal)).Add(key);
+        return key;
+    }
+
     public bool TryGetImage(string address, out ImageInfo image)
     {
         image = default;

@@ -700,6 +700,8 @@ internal sealed class OneHtmlSource : DeclarationSource
         return false;
     }
 
+    public override bool Declares(PropertyId id) => _style is null || Declared(id).IsDeclaredIn(_style);
+
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
     {
         value = default;

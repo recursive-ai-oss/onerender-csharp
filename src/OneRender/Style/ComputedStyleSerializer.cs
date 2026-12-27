@@ -117,6 +117,8 @@ public static class ComputedStyleSerializer
             // CSSOM §6.7.2: a shorthand reads as the shortest text its longhands make.
             case "overflow":
                 return Pair(Modeled("overflow-x", node), Modeled("overflow-y", node));
+            case "overscroll-behavior":
+                return Pair(Modeled("overscroll-behavior-x", node), Modeled("overscroll-behavior-y", node));
             case "background-position":
                 {
                     string[]? xs = Modeled("background-position-x", node)?.Split(", ");

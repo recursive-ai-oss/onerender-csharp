@@ -690,10 +690,21 @@ public sealed partial class StyledTree : IStyleHolder
     // The index of the document text node a text node was made from, or -1 (generated text, replaced content, a builder tree).
     internal int TextSourceOf(int i) => _tsrc[i];
 
+    // ::first-letter cuts a text node into up to three nodes: where each one's text starts in the document's node.
+    private readonly Dictionary<int, (int Source, int Offset)> _cutText = [];
+
+    /// <summary>The document's text node the node's text comes from, or -1, and where in that node's text it starts.</summary>
+    internal (int Source, int Offset) TextOriginOf(int i) => _cutText.Count > 0 && _cutText.TryGetValue(i, out var cut) ? cut : (_tsrc[i], 0);
+
     // After the document changed to a snapshot with other node indices (a mutable document): every node's source index moves to its new
     // value, and the lookup from source to node is made again. A node whose source is gone, or a removed node, has none.
     internal void RemapSource(Document document, ReadOnlySpan<int> oldToNew, int newCount)
     {
+        if (_cutText.Count > 0)
+        {
+            RemapCutText(oldToNew);
+        }
+
         _document = document;
         if (_sourceToNode.Length < newCount)
         {
@@ -763,9 +774,23 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    private void RemapCutText(ReadOnlySpan<int> oldToNew)
+    {
+        foreach (int i in new List<int>(_cutText.Keys))
+        {
+            (int old, int offset) = _cutText[i];
+            _cutText[i] = (old >= 0 && old < oldToNew.Length ? oldToNew[old] : -1, offset);
+        }
+    }
+
     // The text node of the document that a text node of this tree stands for is another one now, with the same place in the tree.
     internal void RebindText(int i, int sourceIndex)
     {
+        if (_cutText.TryGetValue(i, out var cut))
+        {
+            _cutText[i] = (sourceIndex, cut.Offset);
+        }
+
         _tsrc[i] = sourceIndex;
         _sourceToNode[sourceIndex] = i;
     }
@@ -844,6 +869,11 @@ public sealed partial class StyledTree : IStyleHolder
         _computed[i] = null;
         _pseudo[i] = 0;
         _tsrc[i] = isText ? sourceIndex : -1;
+        if (_cutText.Count > 0)
+        {
+            _cutText.Remove(i);
+        }
+
         _tag[i] = 0;
         if (_lang.Count > 0)
         {
@@ -987,12 +1017,14 @@ public sealed partial class StyledTree : IStyleHolder
 
         string whole = TextOf(t).ToString();
         int parent = _parent[t];
+        (int source, int offset) = TextOriginOf(t);
         if (start > 0)
         {
             int before = NewNodeBefore(StyledNodeKind.Text, parent, new StyleId(_style[parent]), t);
             if (before >= 0)
             {
                 SetText(before, whole.AsSpan(0, start));
+                _cutText[before] = (source, offset);
             }
         }
 
@@ -1000,9 +1032,11 @@ public sealed partial class StyledTree : IStyleHolder
         if (fl >= 0)
         {
             SetText(fl, whole.AsSpan(start, length));
+            _cutText[fl] = (source, offset + start);
         }
 
         SetText(t, whole.AsSpan(start + length));
+        _cutText[t] = (source, offset + start + length);
     }
 
     private readonly Dictionary<int, int> _firstLine = [];

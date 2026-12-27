@@ -469,6 +469,10 @@ public sealed partial class InteractivePage
             dy = 0;
         }
 
+        // CSS Overscroll Behavior 1 §3: a framed document whose root contains its scrolling passes nothing on to the page around it.
+        ref readonly ComputedValues root = ref frame._page.Boxes.Root.Values;
+        dx = root.OverscrollX is OverscrollKind.Contain or OverscrollKind.None ? 0 : dx;
+        dy = root.OverscrollY is OverscrollKind.Contain or OverscrollKind.None ? 0 : dy;
         _lastTime = input.Time;
         bool wasDeferred = DeferScrollEvents;
         DeferScrollEvents = wasDeferred || input.Mode != WheelDeltaMode.Pixel;

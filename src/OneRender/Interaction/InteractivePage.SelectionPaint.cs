@@ -142,7 +142,8 @@ public sealed partial class InteractivePage
             paint.Color = foreground;
         }
 
-        return new SelectionHighlight(background, foreground, selectable, defaults, paint);
+        // A declared transparent color hides the selected glyphs; an undeclared one, or currentcolor, leaves the text's own.
+        return new SelectionHighlight(background, foreground, selectable, defaults, paint, defaults || paint?.Color is not null);
     }
 
     // Whether a rule gives the property a value: one that rolls back to the browser's own sheet, which has none, does not.

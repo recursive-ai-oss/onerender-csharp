@@ -156,7 +156,7 @@ internal static partial class ComputedValueText
 
     internal static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
     {
-        ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
+        ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Request?.Written ?? i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\"" + i.Request?.Modifiers.CssText() + ")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
         ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + CssText.UnscaleText(i.FilterOps!.Text) + ")",
         ImageSourceKind.CrossFade => CrossFadeText(i.FadeItems!),

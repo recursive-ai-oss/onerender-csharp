@@ -66,6 +66,12 @@ public sealed class StyleTable
 
     private readonly StyleComputer _computer = new();
 
+    internal void SetUrlHosts(Painting.IImageSource? images, Tree.IResourceResolver? files)
+    {
+        _computer.ImageKeys = images;
+        _computer.FileKeys = files;
+    }
+
     // Whether the document the styles are computed for is in quirks mode (CSS Values 4 appendix C).
     internal bool QuirkyLengths
     {

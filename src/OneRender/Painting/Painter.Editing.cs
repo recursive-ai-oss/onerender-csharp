@@ -279,7 +279,8 @@ public sealed partial class Painter
         double space = goesOn ? SpaceWidth(i) : 0;
         bool rtl = _boxes.Make(_tree.BoxOf(i)).Values.Direction == DirectionKind.Rtl;
         double left = Math.Min(x0, x1) - (rtl ? space : 0), right = Math.Max(x0, x1) + (rtl ? 0 : space);
-        into.Add(SnapRect(left, bb.Y, right - left, bb.Height));
+        (double top, double height) = SelectionExtent(i, bb.Y, bb.Height);
+        into.Add(SnapRect(left, top, right - left, height));
         if (breaks > 1 && g.TryContentRect(out Rect content))
         {
             double line = g.LinePitchAt(start);
@@ -290,7 +291,7 @@ public sealed partial class Painter
                 int feed = IndexOfBreak(at, k);
                 if (feed >= e.SelectionStart && feed < e.SelectionEnd)
                 {
-                    into.Add(SnapRect(g.AlignedStart(content), bb.Y + (k * line), space > 0 ? space : SpaceWidth(i), bb.Height));
+                    into.Add(SnapRect(g.AlignedStart(content), top + (k * line), space > 0 ? space : SpaceWidth(i), height));
                 }
             }
         }

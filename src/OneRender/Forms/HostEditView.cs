@@ -108,8 +108,9 @@ public sealed class HostEditView
 
 /// <summary>What <c>::selection</c> gives the text of one element: the highlight fill and the color the selected glyphs are drawn in.</summary>
 /// <param name="Background">The fill behind the selected text; transparent for none.</param>
-/// <param name="Foreground">The color of the selected glyphs; transparent to keep the text's own color.</param>
+/// <param name="Foreground">The color of the selected glyphs, when <paramref name="ForegroundSet"/>.</param>
 /// <param name="Selectable">False when <c>user-select</c> keeps the text out of the selection.</param>
 /// <param name="Default">True when no <c>::selection</c> rule applies and the colors are the browser's.</param>
 /// <param name="Paint">The rules as a highlight layer, with their decorations and shadows; null when they give nothing to paint.</param>
-internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false, HighlightPaint? Paint = null);
+/// <param name="ForegroundSet">Whether <paramref name="Foreground"/> is the color of the selected text; false leaves the text its own.</param>
+internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false, HighlightPaint? Paint = null, bool ForegroundSet = false);
