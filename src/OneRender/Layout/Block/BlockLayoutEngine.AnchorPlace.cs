@@ -140,8 +140,28 @@ public sealed partial class BlockLayoutEngine
             _anShrinkY = false;
         }
 
+        KeepZeroed(box);
         ResolveAnchorExpressions(an, ref lv, cbw, cbh);
         KeepResolved(box, an, ref lv);
+    }
+
+    private void KeepZeroed(int box)
+    {
+        int node = _boxes.NodeIndexOf(box);
+        if (AnchorScrollState is null || node < 0)
+        {
+            return;
+        }
+
+        int axes = (_anZeroX ? 1 : 0) | (_anZeroY ? 2 : 0);
+        if (axes != 0)
+        {
+            AnchorScrollState.AutoIsZero[node] = axes;
+        }
+        else if (AnchorScrollState.AutoIsZero.Count > 0)
+        {
+            AnchorScrollState.AutoIsZero.Remove(node);
+        }
     }
 
     private void ResolveAnchorExpressions(AnchorStyle an, ref ComputedValues lv, double cbw, double cbh)
@@ -849,7 +869,14 @@ public sealed partial class BlockLayoutEngine
             return cached;
         }
 
-        OptionStyle? built = BuildOption(c, sid, an, an.Fallbacks![index], rules);
+        TryOption option = an.Fallbacks![index];
+        OptionStyle? built = BuildOption(c, sid, an, option, rules);
+        if (option.Name is not null && rules is not null && rules.TryGet(option.Name, out PositionTryRule? read) && read.UsesVar)
+        {
+            // Boxes of one style can have other custom properties.
+            return built;
+        }
+
         if (_optionCache.Count > 4096)
         {
             _optionCache.Clear();
@@ -878,7 +905,8 @@ public sealed partial class BlockLayoutEngine
                     return null; // an unknown name has no effect (§6.1)
                 }
 
-                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl);
+                int node = _boxes.NodeIndexOf(c.Index);
+                StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl, rule.UsesVar && node >= 0 ? _boxes.Styled.CustomOf(node) : null);
                 ComputedValues cv = _boxes.Styled.Styles.ComputeDetached(src, sid, true);
                 // The rule names physical sides, while layout reads the box through its flow frame; the rule is applied to the box's own
                 // style and the frame view is made again.

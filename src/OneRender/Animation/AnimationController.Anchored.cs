@@ -135,9 +135,27 @@ internal sealed partial class AnimationController
         }
     }
 
+    private static PropertyId PropertyOf(AnchorSlot slot) => slot switch
+    {
+        AnchorSlot.Top => PropertyId.Top,
+        AnchorSlot.Right => PropertyId.Right,
+        AnchorSlot.Bottom => PropertyId.Bottom,
+        AnchorSlot.Left => PropertyId.Left,
+        AnchorSlot.Width => PropertyId.Width,
+        AnchorSlot.Height => PropertyId.Height,
+        AnchorSlot.MinWidth => PropertyId.MinWidth,
+        AnchorSlot.MinHeight => PropertyId.MinHeight,
+        AnchorSlot.MaxWidth => PropertyId.MaxWidth,
+        AnchorSlot.MaxHeight => PropertyId.MaxHeight,
+        AnchorSlot.MarginTop => PropertyId.MarginTop,
+        AnchorSlot.MarginRight => PropertyId.MarginRight,
+        AnchorSlot.MarginBottom => PropertyId.MarginBottom,
+        _ => PropertyId.MarginLeft,
+    };
+
     // A running transition's value stands above the anchor function and above a position option (CSS Cascade 5 §6.1: the transition origin
     // is the highest), so the row says which properties layout has to take from it.
-    private static void HoldSlots(ElementEffects e, ref ComputedValues row)
+    private static void HoldSlots(ElementEffects e, ref ComputedValues row, double now)
     {
         if (row.AnchorData is not { } data)
         {
@@ -150,6 +168,15 @@ internal sealed partial class AnimationController
             if (e.Transitions[i].CustomName is null && AnchorStyle.SlotOf(e.Transitions[i].Property) is { } slot)
             {
                 held |= 1 << (int)slot;
+            }
+        }
+
+        // An animation's value stands above an option too (§6.5.1); one written with an anchor function is left to be resolved.
+        for (int s = 0; e.Animations.Count > 0 && data.Fallbacks is not null && s < AnchoredValues.Slots; s++)
+        {
+            if (data.ExprOf((AnchorSlot)s) is null && AnimationHolds(e, PropertyOf((AnchorSlot)s), now))
+            {
+                held |= 1 << s;
             }
         }
 

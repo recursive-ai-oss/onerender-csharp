@@ -20,10 +20,55 @@ internal sealed class PositionTryRule
 
     public List<(string Property, string Value)> Declarations { get; }
 
-    /// <summary>The declarations as a style source; logical property names are turned into physical ones for a horizontal-tb, left-to-right box.</summary>
-    public StyleDeclaration.Source GetSource(bool rtl)
+    /// <summary>Whether a declaration reads a custom property, so that what the rule says differs from box to box.</summary>
+    public bool UsesVar => _usesVar ??= Declarations.Exists(static d => d.Value.Contains("var(", StringComparison.OrdinalIgnoreCase));
+
+    private bool? _usesVar;
+
+    private const int MaxSubstituted = 4096;
+
+    // CSS Variables 1 section 3, for one value against the computed custom properties of the box, which hold no var() of their own. Null
+    // when a name has neither a value nor a fallback, or the result would be too long.
+    private static string? Substitute(string value, IReadOnlyDictionary<string, string>? custom, int depth)
     {
-        if (_source is not null && !rtl)
+        int at = value.IndexOf("var(", StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+        {
+            return value;
+        }
+
+        int open = 1, comma = -1, i = at + 4;
+        for (; i < value.Length; i++)
+        {
+            char ch = value[i];
+            open += ch == '(' ? 1 : ch == ')' ? -1 : 0;
+            if (open == 0)
+            {
+                break;
+            }
+
+            if (ch == ',' && open == 1 && comma < 0)
+            {
+                comma = i;
+            }
+        }
+
+        if (depth >= 16 || value.Length > MaxSubstituted)
+        {
+            return null;
+        }
+
+        string name = value[(at + 4)..(comma < 0 ? i : comma)].Trim();
+        string? found = custom is not null && custom.TryGetValue(name, out string? v) ? v
+            : comma >= 0 ? value[(comma + 1)..i].Trim()
+            : null;
+        return found is null ? null : Substitute(string.Concat(value.AsSpan(0, at), found, i < value.Length ? value.AsSpan(i + 1) : default), custom, depth + 1);
+    }
+
+    /// <summary>The declarations as a style source; logical property names are turned into physical ones for a horizontal-tb, left-to-right box.</summary>
+    public StyleDeclaration.Source GetSource(bool rtl, IReadOnlyDictionary<string, string>? custom = null)
+    {
+        if (_source is not null && !rtl && !UsesVar)
         {
             return _source;
         }
@@ -33,6 +78,17 @@ internal sealed class PositionTryRule
         foreach ((string prop, string value) in Declarations)
         {
             string physical = PhysicalName(prop, rtl);
+            if (UsesVar && Substitute(value, custom, 0) is var replaced && !ReferenceEquals(replaced, value))
+            {
+                // Invalid at computed-value time reads as unset (CSS Variables 1 section 3.1).
+                if (replaced is null || !d.TrySet(physical, replaced))
+                {
+                    NoteUnset(physical);
+                }
+
+                continue;
+            }
+
             d.TrySet(physical, value);
             if (value.AsSpan().Trim().Equals("unset", StringComparison.OrdinalIgnoreCase))
             {
@@ -44,7 +100,7 @@ internal sealed class PositionTryRule
 
         _declaration = d;
         var s = new StyleDeclaration.Source { Declaration = d };
-        if (!rtl)
+        if (!rtl && !UsesVar)
         {
             _source = s;
         }

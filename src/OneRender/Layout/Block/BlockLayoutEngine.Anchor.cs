@@ -1139,9 +1139,9 @@ public sealed partial class BlockLayoutEngine
 
             default:
             {
-                // A percentage runs from the property's own side of the anchor (Anchor Positioning 1 §2.5: 0% is the side the inset is on).
+                // Anchor Positioning 1 §3.2: a percentage runs from the start side (0%) to the end side (100%), whichever inset it is in.
                 double w = max - min;
-                edge = slotMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
+                edge = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl) ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
                 break;
             }
         }
