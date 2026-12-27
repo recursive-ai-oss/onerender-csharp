@@ -279,6 +279,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
+            case PropertyId.ScrollInitialTarget: return v.ScrollInitialTarget ? "nearest" : "none";
             case PropertyId.ScrollSnapStop: return v.ScrollSnapStop == ScrollSnapStopKind.Always ? "always" : "normal";
             case PropertyId.ScrollMarginTop: return CssText.Px(v.ScrollMarginTop);
             case PropertyId.ScrollMarginRight: return CssText.Px(v.ScrollMarginRight);

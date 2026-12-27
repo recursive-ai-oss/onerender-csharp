@@ -68,6 +68,7 @@ public sealed partial class InteractivePage
         // The document's own edits fire events too (blur and focusout when the focused element is taken out of it), so the page's hooks are
         // in place from the start and not only once a host asks for the event document.
         document.EventHooks ??= created._bridge;
+        created.ApplyInitialScrollTargets();
         return created;
     }
 
@@ -806,6 +807,7 @@ public sealed partial class InteractivePage
         }
 
         ApplyAnchors();
+        ApplyInitialScrollTargets();
         outcome |= ClampScrollPositions();
         SettleDetachedHover();
         outcome |= RefreshHover();
@@ -1085,6 +1087,7 @@ public sealed partial class InteractivePage
         HashSet<int>? left = TakeRemovedElements(from);
         _page.Scroll.Forget(_page.Styled, left);
         _page.Scroll.Renumber(oldToNew, left);
+        _page.Scroll.Remembered.Renumber(oldToNew, left);
         _page.Styled.Frames?.Renumber(oldToNew, left);
         RemapScrollTargets(oldToNew);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;

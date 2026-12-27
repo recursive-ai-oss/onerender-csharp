@@ -203,6 +203,9 @@ public sealed class ScrollState
     // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
     internal PositionChoices PositionChoices { get; } = new();
 
+    // And the sizes boxes had, for contain-intrinsic-size: auto.
+    internal RememberedSizes Remembered { get; } = new();
+
     internal AnchoredValues Anchored { get; } = new();
 
     // By node, the axes (1 horizontal, 2 vertical) in which a position area or anchor-center with an anchor is in effect: there auto insets
@@ -211,6 +214,35 @@ public sealed class ScrollState
 
     /// <summary>Whether an element was ever given a position.</summary>
     internal bool Used { get; private set; }
+
+    // The containers, by styled node, whose position is the one their scroll-initial-target gave them and so may follow it again.
+    private HashSet<int>? _initial;
+    private bool _viewportGiven;
+    private bool _viewportInitial;
+
+    // Whether nothing but an initial scroll target has ever given the viewport a position.
+    internal bool ViewportTakesInitialTarget => !_viewportGiven || _viewportInitial;
+
+    internal void MarkViewportInitial()
+    {
+        _viewportGiven = true;
+        _viewportInitial = true;
+    }
+
+    internal bool TakesInitialTarget(Box box)
+    {
+        int node = box.Tree!.NodeIndexOf(box.Index);
+        return node >= 0 && (node >= _gen.Length || _gen[node] != box.Tree.Styled.GenerationOf(node) + 1 || _initial?.Contains(node) == true);
+    }
+
+    internal void MarkInitial(Box box)
+    {
+        int node = box.Tree!.NodeIndexOf(box.Index);
+        if (node >= 0)
+        {
+            (_initial ??= []).Add(node);
+        }
+    }
 
     /// <summary>The requested horizontal viewport offset in px; 0 initially.</summary>
     public double ViewportX { get; private set; }
@@ -224,6 +256,8 @@ public sealed class ScrollState
     public void SetViewportOffset(double x, double y)
     {
         Version++;
+        _viewportGiven = true;
+        _viewportInitial = false;
         ViewportX = double.IsNaN(x) ? 0 : x;
         ViewportY = double.IsNaN(y) ? 0 : y;
     }
@@ -256,6 +290,7 @@ public sealed class ScrollState
         }
 
         Used = true;
+        _initial?.Remove(node);
         _x[node] = double.IsNaN(x) ? 0 : x;
         _y[node] = double.IsNaN(y) ? 0 : y;
         _gen[node] = box.Tree.Styled.GenerationOf(node) + 1;

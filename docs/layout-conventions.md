@@ -346,3 +346,13 @@ CSS Text 4 section 8.6, with these choices:
 - The curly closing quotation marks count as fullwidth closing punctuation for the mark after them only in Chinese text.
 - `auto` is `trim-both`.
 - In Chinese text a line may break before `‘` `“` and after `’` `”` beside an ideograph.
+
+## Last remembered size (`contain-intrinsic-size: auto`)
+
+CSS Sizing 4 section 5.2.1, with these choices:
+
+- The size is the content box, recorded when the host runs a frame (`InteractivePage.Advance`). A page that is never advanced uses the length.
+- A box under size containment that does not skip its contents records the size the containment gives it
+  ([csswg-drafts 7807](https://github.com/w3c/csswg-drafts/issues/7807), WPT `contain-intrinsic-size/auto-007`).
+- A box skips its contents under `content-visibility: hidden`, and under `auto` when it lay outside the viewport at its last recording.
+  Contents under `auto` are still laid out, so this only decides the size of a box that also has size containment.

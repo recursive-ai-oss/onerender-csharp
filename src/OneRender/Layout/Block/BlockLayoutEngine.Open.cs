@@ -533,7 +533,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
                 // aspect ratio with a known width gives the height first (CSS Sizing 4 §5.1), so contain only keeps the children out of it.
-                double ch = v.ContainIntrinsicHeight;
+                double ch = ContainIntrinsic(c, in v, width: false);
                 if (double.IsNaN(ch) && v.Frame == FlowFrame.HorizontalTb)
                 {
                     ch = ContainedGridExtent(c, columns: false);
