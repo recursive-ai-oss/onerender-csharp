@@ -6,7 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Columns and pages: each column of a grid-lanes container breaks on its own.
+- Columns and pages: flex and grid containers cut by a page break now fragment by their own rules, as they do in columns (where all pages have one size); an item of a row that cannot be cut moves to the next page or column alone, a column item keeps its margin after a gap is cut off, and each column of a grid-lanes container breaks on its own.
 - Paged output: a safe printable inset is applied as at most a quarter of the sheet's shorter side, so a very large one no longer shrinks the page area to 1px.
 - The rendered legend of a multi-column fieldset stays in the border, above the columns.
 - Multi-column: an absolutely positioned box whose containing block is a positioned inline box, or a nested multi-column container, is cut by the columns that fragment it.

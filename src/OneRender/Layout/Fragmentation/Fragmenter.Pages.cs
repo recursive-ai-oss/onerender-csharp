@@ -30,6 +30,42 @@ internal sealed partial class Fragmenter
         Finish();
     }
 
+    /// <summary>
+    /// Lets the flex and grid containers a page break crosses fragment by their own rules (CSS Flexbox 1 §12, CSS Grid 2 §13): their
+    /// items break on their own and the container grows by what a break pushes down. The pages must all be <paramref name="pageHeight"/>
+    /// tall, because the content is moved to fit those boundaries.
+    /// </summary>
+    /// <returns>True when the tree changed, so the pages have to be planned again.</returns>
+    internal bool UnfoldPages(FragmentTree tree, double pageHeight, double stride, bool firstPageRight, int maxPages)
+    {
+        bool changed = false;
+        _ufN = 0;
+        _ufBN = 0;
+        ReadOnlySpan<double> sizes = [pageHeight];
+        var input = new PlanInput { Frag = _pageRoot, ColW = 0 };
+        try
+        {
+            _flexCollect = true;
+            while (true)
+            {
+                _pageCt.ThrowIfCancellationRequested();
+                Collect(tree, _pageRoot, 0, FragmentationKind.Page, false, _pageCt);
+                Finish();
+                PlanPages(0, sizes, false, firstPageRight, maxPages, stride, out _);
+                if (!TryUnfold(tree, ref input, _pageCt))
+                {
+                    return changed;
+                }
+
+                changed = true;
+            }
+        }
+        finally
+        {
+            _flexCollect = false;
+        }
+    }
+
     private int _pageRoot;
     private CancellationToken _pageCt;
 

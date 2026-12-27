@@ -46,6 +46,9 @@ internal sealed partial class Fragmenter
         public int CutStart;
         public int CutCount;
         public bool Over;
+
+        /// <summary>How far the item moves down by itself to the next fragmentainer.</summary>
+        public double Push;
     }
 
     private const int MaxUnfolds = 64;
@@ -1136,28 +1139,42 @@ internal sealed partial class Fragmenter
             for (int attempt = 0; ; attempt++)
             {
                 _ucN = mark;
-                bool anyOver = false;
+                int over = 0;
                 for (int k = i0; k < i1; k++)
                 {
-                    double yi = fs + _ui[k].Top + s;
-                    ItemCuts(ref _ui[k], yi);
-                    anyOver |= _ui[k].Over;
+                    _ui[k].Push = 0;
+                    ItemCuts(ref _ui[k], fs + _ui[k].Top + s);
+                    over += _ui[k].Over ? 1 : 0;
                 }
 
                 double refY = lineNo == 0 ? fs : lyS;
-                double lim = Limit(lyS);
                 bool atTop = refY - (Limit(refY) - _uH) <= Eps;
-                if (anyOver && !atTop && attempt == 0)
+                if (over == 0 || atTop)
                 {
+                    break;
+                }
+
+                if (over == i1 - i0 && attempt == 0)
+                {
+                    // Nothing in the line can start here, so the line (the container, for the first one) moves whole.
                     if (lineNo == 0)
                     {
                         return 2;
                     }
 
-                    s += lim - lyS;
+                    s += Limit(lyS) - lyS;
                     lyS = fs + ly + s;
                     changed = true;
                     continue;
+                }
+
+                // Flexbox 1 section 12: the items of a row line are parallel flows, so one that cannot start here moves down alone.
+                _ucN = mark;
+                for (int k = i0; k < i1; k++)
+                {
+                    double yi = fs + _ui[k].Top + s;
+                    _ui[k].Push = _ui[k].Over && yi - (Limit(yi) - _uH) > Eps ? Limit(yi) - yi : 0;
+                    ItemCuts(ref _ui[k], yi + _ui[k].Push);
                 }
 
                 break;
@@ -1165,10 +1182,12 @@ internal sealed partial class Fragmenter
 
             double lineEnd = lyS + lh;
             double baseEnd = lineEnd;
+            double pushedEnd = lineEnd;
             // First pass: cuts and heights; the line's end follows from the tallest item.
             for (int k = i0; k < i1; k++)
             {
-                double yi = fs + _ui[k].Top + s;
+                double yi = fs + _ui[k].Top + s + _ui[k].Push;
+                changed |= _ui[k].Push > Eps;
                 double cs = ApplyCuts(_ui[k].Frag, default, yi, _ui[k].CutStart, _ui[k].CutCount);
                 if (_ui[k].CutCount > 0 && (!grid || _uOpened))
                 {
@@ -1184,6 +1203,10 @@ internal sealed partial class Fragmenter
 
                 _ui[k].Bottom = _ui[k].Top + hn;
                 lineEnd = Math.Max(lineEnd, yi + hn + _ui[k].MBottom);
+                if (_ui[k].Push > Eps)
+                {
+                    pushedEnd = Math.Max(pushedEnd, yi + hn + _ui[k].MBottom);
+                }
             }
 
             double delta = lineEnd - baseEnd;
@@ -1191,8 +1214,10 @@ internal sealed partial class Fragmenter
             {
                 Rect r = tree.BorderBoxOf(_ui[k].Frag);
                 double origBottom = r.Bottom + _ui[k].MBottom;
-                bool flush = Math.Abs(origBottom - lb) <= Eps && (_ui[k].AutoHeight || FollowsLineEnd(fFrag, _ui[k].Frag));
-                double newY = _ui[k].Top + s;
+                // An item aligned to the line's end stays where alignment put it when only another item's move made the line taller.
+                bool flush = _ui[k].Push <= Eps && Math.Abs(origBottom - lb) <= Eps
+                    && (_ui[k].AutoHeight || (FollowsLineEnd(fFrag, _ui[k].Frag) && lineEnd > pushedEnd + Eps));
+                double newY = _ui[k].Top + s + _ui[k].Push;
                 double newH = _ui[k].Bottom - _ui[k].Top;
                 if (flush)
                 {
@@ -1326,7 +1351,8 @@ internal sealed partial class Fragmenter
                 int cs0 = _ucN;
                 for (int j = 0; j + 1 < sr.Count; j++)
                 {
-                    PushCut(_fkYe[j], _fkYs[j + 1]);
+                    // A flex item keeps its margin after a break: only the space between the margin boxes is cut off.
+                    PushCut(_fkYe[j], Math.Max(_fkYe[j], _fkYs[j + 1] - LeadingMargin(i0, i1, _fkYs[j + 1])));
                 }
 
                 ClearRecord();
@@ -1371,6 +1397,19 @@ internal sealed partial class Fragmenter
         }
 
         return true;
+    }
+
+    private double LeadingMargin(int i0, int i1, double top)
+    {
+        for (int k = i0; k < i1; k++)
+        {
+            if (Math.Abs(_ui[k].Top - top) <= Eps)
+            {
+                return Math.Max(0, _ui[k].MTop);
+            }
+        }
+
+        return 0;
     }
 
     private void PushCut(double ye, double ys)
