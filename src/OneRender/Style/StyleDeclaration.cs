@@ -125,6 +125,43 @@ public sealed class StyleDeclaration
         return true;
     }
 
+    // TrySet for a name that may be flow-relative: it sets the physical properties the name stands for in the given writing mode.
+    internal void TrySetFor(string property, string value, WritingModeKind mode, bool rtl)
+    {
+        if (!LogicalProperties.TryMap(property, mode, rtl, out string[] physical, out bool perSide))
+        {
+            TrySet(property, value);
+            return;
+        }
+
+        if (physical.Length == 1 || !perSide)
+        {
+            foreach (string name in physical)
+            {
+                TrySet(name, value);
+            }
+
+            return;
+        }
+
+        if (value.Length is 0 or > StyleComputer.MaxValueLength)
+        {
+            return;
+        }
+
+        ShorthandExpansion expansion = Shorthands.Expand(property, CssTree.ParseComponentValueList(value).Values);
+        if (expansion.Status == ShorthandStatus.Expanded)
+        {
+            foreach (ExpandedLonghand l in expansion.Longhands)
+            {
+                if (LogicalProperties.TryMap(l.Name, mode, rtl, out string[] side, out _) && Properties.TryGet(side[0], out PropertyId id))
+                {
+                    Put(id, l.Keyword != CssWideKeyword.None ? CssTree.ParseComponentValueList(CssWideKeywords.ToCss(l.Keyword)).Values : l.Value);
+                }
+            }
+        }
+    }
+
     /// <summary>Forgets every declared value.</summary>
     public void Clear()
     {

@@ -115,6 +115,10 @@ internal static class ScriptEffects
                         f.Custom.Add(v);
                     }
                 }
+                else if (LogicalProperties.IsLogical(v.Key))
+                {
+                    f.Written ??= NotCustom(k);
+                }
                 else
                 {
                     f.Declaration.TrySet(v.Key, v.Value);
@@ -128,6 +132,20 @@ internal static class ScriptEffects
         }
 
         return frames;
+    }
+
+    private static List<KeyValuePair<string, string>> NotCustom(AnimationKeyframe k)
+    {
+        var values = new List<KeyValuePair<string, string>>();
+        foreach (KeyValuePair<string, string> v in k.Values)
+        {
+            if (!v.Key.StartsWith("--", StringComparison.Ordinal))
+            {
+                values.Add(v);
+            }
+        }
+
+        return values;
     }
 
     /// <summary>Validates <paramref name="timing"/> and writes it into the effect, clamping times to the engine's range.</summary>

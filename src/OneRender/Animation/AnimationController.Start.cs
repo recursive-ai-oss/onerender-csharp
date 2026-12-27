@@ -465,7 +465,7 @@ internal sealed partial class AnimationController
                     return PropertyAnimator.IsAnimatable(id);
                 case TransitionTargetKind.Property when t.Property == id:
                     return true;
-                case TransitionTargetKind.Shorthand when TransitionShorthands.TryExpand(t.Name, out PropertyId[] longs) && Array.IndexOf(longs, id) >= 0:
+                case TransitionTargetKind.Shorthand when TransitionShorthands.TryExpand(t.Name, in v, out PropertyId[] longs) && Array.IndexOf(longs, id) >= 0:
                     return true;
             }
         }
@@ -516,7 +516,7 @@ internal sealed partial class AnimationController
                     Mark((int)t.Property, ti, entryOf);
                     break;
                 case TransitionTargetKind.Shorthand:
-                    if (TransitionShorthands.TryExpand(t.Name, out PropertyId[] longs))
+                    if (TransitionShorthands.TryExpand(t.Name, in after, out PropertyId[] longs))
                     {
                         foreach (PropertyId l in longs)
                         {
