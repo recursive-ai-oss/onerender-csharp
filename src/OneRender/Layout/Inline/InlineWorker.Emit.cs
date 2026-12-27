@@ -992,6 +992,11 @@ internal sealed partial class InlineWorker
             ResetHangLevels(baseRtl);
         }
 
+        if (ta == 3)
+        {
+            CloseLineToExpansion(ref seps);
+        }
+
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
         PunctuationHang(total, hang, regionW, baseRtl, out double hangStart, out double hangEnd);
@@ -1591,6 +1596,8 @@ internal sealed partial class InlineWorker
         Ensure(ref _clx, vb - va + 1);
         double cx = 0;
         double yShift = ob.Abs;
+        TextJustifyKind justify = V(el.Box).TextJustify;
+        bool between = MayJustify();
         for (int v = va; v < vb; v++)
         {
             GlyphCluster cl = cls[v];
@@ -1599,10 +1606,12 @@ internal sealed partial class InlineWorker
             if ((fl & CfWordSep) != 0)
             {
                 ex += el.Ws;
-                if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
-                {
-                    ex += sepExtra;
-                }
+            }
+
+            int logical = rtl ? k - 1 - v : v;
+            if (sepExtra != 0 && (p.HangFrom1 == 0 || logical < p.HangFrom1 - 1) && logical != p.NoExpand1 - 1 && Expands(in el, in cl, justify, between))
+            {
+                ex += sepExtra;
             }
 
             double trim = 0, shift = 0;
