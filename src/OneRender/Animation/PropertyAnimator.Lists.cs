@@ -241,40 +241,33 @@ internal static partial class PropertyAnimator
     // discretely on its own, as the line names do; lists of different lengths are discrete as a whole.
     private static bool GridInterpolable(GridTrackList a, GridTrackList b) =>
         !a.IsSubgrid && !b.IsSubgrid && !a.IsEmpty && !b.IsEmpty && a.AutoFit == b.AutoFit && a.HasAutoRepeat == b.HasAutoRepeat
-        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length && SameRepeats(a.Written, b.Written);
+        && a.Head.Length == b.Head.Length && a.Auto.Length == b.Auto.Length && a.Tail.Length == b.Tail.Length
+        // A list written with repeat() is kept in that form, which one track changing on its own would break up.
+        && ((a.Written is null && b.Written is null) || AllTracksMatch(a, b));
 
-    // Lists written with integer repeat() combine only when they repeat alike: the same counts in the same order.
-    private static bool SameRepeats(string? a, string? b)
+    private static bool AllTracksMatch(GridTrackList a, GridTrackList b) => TracksMatch(a.Head, b.Head) && TracksMatch(a.Auto, b.Auto) && TracksMatch(a.Tail, b.Tail);
+
+    private static bool SameNames(string[]?[] a, string[]?[] b)
     {
-        if (a is null || b is null)
+        if (a.Length != b.Length)
         {
-            return a is null && b is null;
+            return false;
         }
 
-        int i = 0, k = 0;
-        while (true)
+        for (int i = 0; i < a.Length; i++)
         {
-            i = a.IndexOf("repeat(", i, StringComparison.Ordinal);
-            k = b.IndexOf("repeat(", k, StringComparison.Ordinal);
-            if (i < 0 || k < 0)
-            {
-                return i < 0 && k < 0;
-            }
-
-            int endA = a.IndexOf(',', i), endB = b.IndexOf(',', k);
-            if (endA < 0 || endB < 0 || !a.AsSpan(i, endA - i).SequenceEqual(b.AsSpan(k, endB - k)))
+            if (!(a[i] ?? []).AsSpan().SequenceEqual(b[i] ?? []))
             {
                 return false;
             }
-
-            i = endA;
-            k = endB;
         }
+
+        return true;
     }
 
     /// <summary>
-    /// False for a pair of grid track lists where some track does not combine. Keyframes that add to or accumulate on the underlying value
-    /// change such a pair discretely as a whole.
+    /// False for a pair of grid track lists where some track or line name differs in kind. Keyframes that add to or accumulate on the
+    /// underlying value change such a pair discretely as a whole.
     /// </summary>
     internal static bool GridTracksAllCombine(PropertyId id, in ComputedValues a, in ComputedValues b)
     {
@@ -284,7 +277,7 @@ internal static partial class PropertyAnimator
         }
 
         GridTrackList x = GridOf(in a, id), y = GridOf(in b, id);
-        return GridInterpolable(x, y) && TracksMatch(x.Head, y.Head) && TracksMatch(x.Auto, y.Auto) && TracksMatch(x.Tail, y.Tail);
+        return GridInterpolable(x, y) && AllTracksMatch(x, y) && SameNames(x.HeadNames, y.HeadNames) && SameNames(x.AutoNames, y.AutoNames) && SameNames(x.TailNames, y.TailNames);
     }
 
     private static bool TracksMatch(GridTrackSize[] a, GridTrackSize[] b)
