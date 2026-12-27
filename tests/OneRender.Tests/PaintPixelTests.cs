@@ -86,6 +86,18 @@ public class PaintPixelTests
     // ---------------------------------------------------------------- backgrounds
 
     [Fact]
+    public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
+    {
+        // Two columns of a box with an offset shadow: the second piece has shadow from its very top, as one whole box would.
+        RgbaImage img = Render(
+            "<div style='columns:2;column-gap:20px;column-fill:auto;width:60px;height:20px'>"
+            + "<div style='height:40px;box-shadow:5px 5px blue'></div></div>", 80, 40);
+        Near(Blue, img, 62, 1);
+        Near(White, img, 22, 1);
+        Near(White, img, 2, 22);
+    }
+
+    [Fact]
     public void AnInnerCurveLongerThanItsBoxIsCutByItNotShrunk()
     {
         // Outer radius 100, inner 75 in a 50 px box: the point (31,31) lies outside the radius-75 curve, though inside one shrunk to 50.

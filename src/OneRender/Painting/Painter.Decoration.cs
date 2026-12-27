@@ -523,30 +523,10 @@ public sealed partial class Painter
             return;
         }
 
-        // CSS Break 3 §5.4 (box-decoration-break: slice): the shadow is drawn as if the box were whole, so it is not painted across the
-        // edge of a fragment that faces a break.
-        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
-        bool clipBreak = (traits & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0;
-        if (clipBreak)
+        int open = ShadowOpenSides(f, in v);
+        if (open != 0)
         {
-            const float Far = 1e6f;
-            bool contBefore = (traits & FragmentTraits.BlockContinuesBefore) != 0, contAfter = (traits & FragmentTraits.BlockContinuesAfter) != 0;
-            if (v.OwnFrame == FlowFrame.HorizontalTb)
-            {
-                float top = contBefore ? g.Border.Y : -Far;
-                float bottom = contAfter ? g.Border.Y + g.Border.Height : Far;
-                _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
-            }
-            else
-            {
-                // The block axis is horizontal: blocks stack from the right in vertical-rl, so a fragment's block start is its right edge.
-                bool rl = v.OwnFrame == FlowFrame.VerticalRl;
-                float left = (rl ? contAfter : contBefore) ? g.Border.X : -Far;
-                float right = (rl ? contBefore : contAfter) ? g.Border.X + g.Border.Width : Far;
-                _list.PushClipRect(Id2(f, 30, 0), new RectF(left, -Far, right - left, 2 * Far));
-            }
-
-            _scopes++;
+            PushShadowSliceClip(Id2(f, 30, 0), open, in g.Border);
         }
 
         bool covered = !g.BorderRadii.IsZero && g.Border.Width > 0 && g.Border.Height > 0 && v.BackgroundColor.A >= 1f && !v.BackgroundColor.IsCurrentColor && !v.BackgroundColor.IsFunctionOfCurrentColor
@@ -577,13 +557,15 @@ public sealed partial class Painter
 
             // A sharp shadow under an opaque rounded background needs no hole: cut at the box's edge as well as covered by it, the two
             // antialiased edges would let the page show through along the curve.
+            // The piece is drawn as part of a box that runs on past its open sides, so nothing of the shadow is missing at a break.
+            RectF box = ExtendOpen(in g.Border, open, s);
             if (covered && !(s.Blur > 0))
             {
                 float spread = C(s.Spread);
-                RectF r = new(g.Border.X + C(s.OffsetX) - spread, g.Border.Y + C(s.OffsetY) - spread, g.Border.Width + (2 * spread), g.Border.Height + (2 * spread));
+                RectF r = new(box.X + C(s.OffsetX) - spread, box.Y + C(s.OffsetY) - spread, box.Width + (2 * spread), box.Height + (2 * spread));
                 if (!r.IsEmpty)
                 {
-                    CornerRadii radii = spread >= 0 ? g.BorderRadii.Outset(spread, g.Border.Width, g.Border.Height)
+                    CornerRadii radii = spread >= 0 ? g.BorderRadii.Outset(spread, box.Width, box.Height)
                         : new CornerRadii(
                             Grow(g.BorderRadii.TopLeftX, spread, 0), Grow(g.BorderRadii.TopLeftY, spread, 0), Grow(g.BorderRadii.TopRightX, spread, 0), Grow(g.BorderRadii.TopRightY, spread, 0),
                             Grow(g.BorderRadii.BottomRightX, spread, 0), Grow(g.BorderRadii.BottomRightY, spread, 0), Grow(g.BorderRadii.BottomLeftX, spread, 0), Grow(g.BorderRadii.BottomLeftY, spread, 0));
@@ -593,10 +575,10 @@ public sealed partial class Painter
                 continue;
             }
 
-            _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
+            _list.DrawBoxShadow(Id2(f, 2, i), box, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
         }
 
-        if (clipBreak)
+        if (open != 0)
         {
             _list.PopClip();
             _scopes--;
@@ -611,6 +593,12 @@ public sealed partial class Painter
         }
 
         ShadowList shadows = v.BoxShadow;
+        int open = shadows.Count == 0 ? 0 : ShadowOpenSides(f, in v);
+        if (open != 0)
+        {
+            PushShadowSliceClip(Id2(f, 30, 1), open, in g.Padding);
+        }
+
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
             ShadowSpec s = shadows.Items[i];
@@ -631,8 +619,59 @@ public sealed partial class Painter
                 continue;
             }
 
-            _list.DrawBoxShadow(Id2(f, 3, i), g.Padding, g.PaddingRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), true);
+            _list.DrawBoxShadow(Id2(f, 3, i), ExtendOpen(in g.Padding, open, s), g.PaddingRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), true);
         }
+
+        if (open != 0)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+    }
+
+    // CSS Break 4 §5.4: under box-decoration-break: slice the shadow is that of the whole box, cut where the box was broken: the page
+    // sides of this piece that face a break (bit 1 left, 2 right, 4 top, 8 bottom).
+    private int ShadowOpenSides(int f, in ComputedValues v)
+    {
+        if (v.BoxDecorationBreak == BoxDecorationBreakKind.Clone)
+        {
+            return 0;
+        }
+
+        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
+        int open = OpenSides(in v, traits);
+        bool before = (traits & FragmentTraits.BlockContinuesBefore) != 0, after = (traits & FragmentTraits.BlockContinuesAfter) != 0;
+        if (v.OwnFrame == FlowFrame.HorizontalTb)
+        {
+            return open | (before ? 4 : 0) | (after ? 8 : 0);
+        }
+
+        // Blocks stack from the right in vertical-rl, so a fragment's block start is its right edge.
+        bool rl = v.OwnFrame == FlowFrame.VerticalRl;
+        return open | (before ? (rl ? 2 : 1) : 0) | (after ? (rl ? 1 : 2) : 0);
+    }
+
+    private void PushShadowSliceClip(ItemId id, int open, in RectF r)
+    {
+        const float Far = 1e6f;
+        float left = (open & 1) != 0 ? r.X : -Far, right = (open & 2) != 0 ? r.Right : Far;
+        float top = (open & 4) != 0 ? r.Y : -Far, bottom = (open & 8) != 0 ? r.Bottom : Far;
+        _list.PushClipRect(id, new RectF(left, top, right - left, bottom - top));
+        _scopes++;
+    }
+
+    // Far enough past each open side that neither the shadow's edge there nor its blur reaches back into the piece.
+    private static RectF ExtendOpen(in RectF r, int open, ShadowSpec s)
+    {
+        if (open == 0)
+        {
+            return r;
+        }
+
+        float by = C(Math.Abs(s.OffsetX) + Math.Abs(s.OffsetY) + (2 * Math.Max(0, s.Blur)) + Math.Abs(s.Spread) + 1);
+        float left = r.X - ((open & 1) != 0 ? by : 0), top = r.Y - ((open & 4) != 0 ? by : 0);
+        float right = r.Right + ((open & 2) != 0 ? by : 0), bottom = r.Bottom + ((open & 8) != 0 ? by : 0);
+        return new RectF(left, top, right - left, bottom - top);
     }
 
     // ------------------------------------------------------------------ backgrounds
