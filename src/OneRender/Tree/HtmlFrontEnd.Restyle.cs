@@ -113,6 +113,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             string? markup = SvgMarkup(tree, node, element, styles, resolved, null, sync: true);
             if (!string.Equals(markup, tree.ReplacedSourceOf(node), StringComparison.Ordinal))
             {
+                _svgDefsStale |= HasSvgDefs(markup) || HasSvgDefs(tree.ReplacedSourceOf(node));
                 tree.SetReplacedSource(node, markup);
                 if (tree.FirstChildOf(node) >= 0)
                 {
