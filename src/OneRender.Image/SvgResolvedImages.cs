@@ -11,47 +11,33 @@ internal static class SvgResolvedImages
     // The most characters of embedded pictures one document may take, as for an ImageStore.
     private const int MaxEmbeddedChars = 16 * 1024 * 1024;
 
-    // Documents whose pictures were all there, so that each is written once; and each picture's PNG.
-    private static readonly ConditionalWeakTable<string, string> s_embedded = new();
+    // Each document with the pictures that were written into it, so that it is written once while they stay; and each picture's PNG.
+    private static readonly ConditionalWeakTable<string, Written> s_embedded = new();
     private static readonly ConditionalWeakTable<RgbaImage, string> s_urls = new();
 
-    internal static string Embed(string markup, IImageResolver images)
+    private sealed record Written(RgbaImage?[] Pictures, string Document);
+
+    internal static string Embed(string markup, in DisplayItem item, IImageResolver images)
     {
-        if (!SvgImageRefs.MayName(markup))
+        int count = item.SvgImageCount;
+        if (count == 0)
         {
             return markup;
         }
 
-        if (s_embedded.TryGetValue(markup, out string? done))
+        if (s_embedded.TryGetValue(markup, out Written? done) && done.Pictures.Length == count && Unchanged(done.Pictures, in item, images))
         {
-            return done;
+            return done.Document;
         }
 
-        ImageHandle?[] handles = SvgImageRefs.Handles(markup);
-        if (handles.Length == 0)
-        {
-            return markup;
-        }
-
+        var pictures = new RgbaImage?[count];
         List<(int Start, int Length)> hrefs = SvgImageRefs.Hrefs(markup);
         StringBuilder? sb = null;
         int copied = 0, budget = MaxEmbeddedChars;
-        bool complete = true;
-        for (int i = 0; i < hrefs.Count && i < handles.Length; i++)
+        for (int i = 0; i < count; i++)
         {
-            if (handles[i] is not { } handle)
-            {
-                continue;
-            }
-
-            if (images.Resolve(handle) is not { } image)
-            {
-                complete = false;
-                continue;
-            }
-
             // A PNG of noise is a little over its pixels, and base64 a third more: what cannot fit is not encoded.
-            if (image.Pixels.Length > budget)
+            if (item.GetSvgImage(i) is not { } handle || (pictures[i] = images.Resolve(handle)) is not { } image || i >= hrefs.Count || image.Pixels.Length > budget)
             {
                 continue;
             }
@@ -69,12 +55,21 @@ internal static class SvgResolvedImages
         }
 
         string result = sb is null ? markup : sb.Append(markup, copied, markup.Length - copied).ToString();
-        if (complete)
+        s_embedded.AddOrUpdate(markup, new Written(pictures, result));
+        return result;
+    }
+
+    private static bool Unchanged(RgbaImage?[] pictures, in DisplayItem item, IImageResolver images)
+    {
+        for (int i = 0; i < pictures.Length; i++)
         {
-            s_embedded.AddOrUpdate(markup, result);
+            if (!ReferenceEquals(pictures[i], item.GetSvgImage(i) is { } handle ? images.Resolve(handle) : null))
+            {
+                return false;
+            }
         }
 
-        return result;
+        return true;
     }
 
     private static string Encode(RgbaImage image) => "data:image/png;base64," + Convert.ToBase64String(image.ToPng());

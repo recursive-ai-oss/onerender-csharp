@@ -47,7 +47,7 @@ public sealed partial class DisplayList
         for (int i = 0; i < _count; i++)
         {
             ref ItemRecord r = ref _items[i];
-            if (r.Kind == ItemKind.Image && r.A == image.Value)
+            if (Draws(in r, image.Value))
             {
                 into?.Add(r.Device);
                 n++;
@@ -72,16 +72,27 @@ public sealed partial class DisplayList
         for (int i = 0; i < _count; i++)
         {
             ref ItemRecord r = ref _items[i];
-            if (r.Kind != ItemKind.Image)
+            if (!NamesImage(i))
             {
                 continue;
             }
 
-            drawn.Add(r.A);
             RectF d = r.Device;
-            if (d.X < viewWidth && d.Y < viewHeight && d.X + d.Width > 0 && d.Y + d.Height > 0)
+            bool seen = d.X < viewWidth && d.Y < viewHeight && d.X + d.Width > 0 && d.Y + d.Height > 0;
+            bool svg = r.Kind == ItemKind.SvgImage;
+            for (int k = 0; k < (svg ? r.E : 1); k++)
             {
-                inView.Add(r.A);
+                int handle = svg ? _handles[r.D + k] : r.A;
+                if (svg && handle == NoPicture)
+                {
+                    continue;
+                }
+
+                drawn.Add(handle);
+                if (seen)
+                {
+                    inView.Add(handle);
+                }
             }
         }
     }

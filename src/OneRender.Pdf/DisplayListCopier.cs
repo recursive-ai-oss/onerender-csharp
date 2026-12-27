@@ -53,7 +53,13 @@ internal static class DisplayListCopier
                     }
 
                 case ItemKind.SvgImage:
-                    target.SvgImage(it.Id, it.Rect, it.SvgMarkup ?? string.Empty, it.SvgColor);
+                    var pictures = new ImageHandle?[it.SvgImageCount];
+                    for (int k = 0; k < pictures.Length; k++)
+                    {
+                        pictures[k] = it.GetSvgImage(k);
+                    }
+
+                    target.SvgImage(it.Id, it.Rect, it.SvgMarkup ?? string.Empty, it.SvgColor, pictures);
                     break;
                 case ItemKind.BackdropFilter:
                     target.BackdropFilter(it.Id, it.Rect, it.Radii, Ops(in it), it.BackdropThrough);

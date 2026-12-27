@@ -44,4 +44,40 @@ public class SvgImageResolverTests
         Assert.True(drawn.Pixels[((2 * drawn.Width) + 2) * 4] < 64);
         Assert.True(drawn.Pixels[((20 * drawn.Width) + 20) * 4] > 192);
     }
+
+    private sealed class AlwaysGreen : IImageResolver
+    {
+        public RgbaImage? Resolve(ImageHandle handle) => HtmlRender.ToImage("<body style='margin:0;background:#080'>", new HtmlRenderOptions { Width = 4, Height = 4 });
+    }
+
+    [Theory]
+    [InlineData("<!--images:0-->")]
+    [InlineData("</svg><!--images:0-->")]
+    public void ACommentInTheMarkupNamesNoPicture(string comment)
+    {
+        var list = new DisplayList();
+        string markup = "<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'><rect width='50' height='50' fill='red'/><image width='50' height='50' href='g.png'/>"
+            + (comment.StartsWith("</", System.StringComparison.Ordinal) ? comment : comment + "</svg>");
+        list.SvgImage(new ItemId(1), new RectF(0, 0, 50, 50), markup, PaintColor.Black);
+        RgbaImage drawn = DisplayListRasterizer.Render(list, 50, 50, new RasterOptions { Images = new AlwaysGreen() });
+        int at = ((25 * drawn.Width) + 25) * 4;
+        Assert.Equal(0, list[0].SvgImageCount);
+        Assert.True(drawn.Pixels[at] > 192 && drawn.Pixels[at + 1] < 64);
+    }
+
+    [Fact]
+    public void TheItemCarriesOneEntryForEachHrefAndOnlyThenNeedsTheNewMinor()
+    {
+        var list = new DisplayList();
+        list.SvgImage(new ItemId(1), new RectF(0, 0, 5, 5), "<svg></svg>", PaintColor.Black, [null]);
+        Assert.Equal(2, list.RequiredMinor);
+        ulong plain = list[0].SvgKey;
+        list.SvgImage(new ItemId(2), new RectF(0, 0, 5, 5), "<svg></svg>", PaintColor.Black, [null, new ImageHandle(7)]);
+        Assert.Equal(6, list.RequiredMinor);
+        Assert.Equal(2, list[1].SvgImageCount);
+        Assert.Null(list[1].GetSvgImage(0));
+        Assert.Equal(new ImageHandle(7), list[1].GetSvgImage(1));
+        Assert.NotEqual(plain, list[1].SvgKey);
+        Assert.Equal(1, list.InvalidateImage(new ImageHandle(7), null));
+    }
 }

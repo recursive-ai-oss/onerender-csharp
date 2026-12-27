@@ -1,19 +1,14 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text;
 
 namespace OneRender.Painting;
 
 // The files an inline svg's image and feImage elements name. The SVG renderer of a backend cannot ask for them, and a backend may only be
-// able to turn an ImageHandle into pixels. So the painter looks each address up as it does that of an img, and writes the handles it got at
-// the end of the markup: the backend reads the pictures through them, and the markup changes, so is painted again, when one arrives.
+// able to turn an ImageHandle into pixels. So the painter looks each address up as it does that of an img, and puts the handles it got on
+// the SvgImage item, one for each href in order, for the backend to read the pictures through.
 internal static class SvgImageRefs
 {
-    private const string MarkStart = "<!--images:";
-    private const string MarkEnd = "-->";
-
     // The most references of one document that are looked up.
-    private const int MaxReferences = 1024;
+    private const int MaxReferences = DisplayListLimits.MaxSvgImages;
 
     internal static bool MayName(string markup) =>
         markup.Contains("<image ", StringComparison.Ordinal) || markup.Contains("<feImage ", StringComparison.Ordinal);
@@ -70,55 +65,6 @@ internal static class SvgImageRefs
         int hash = value.IndexOf('#');
         return (hash < 0 ? value : value[..hash]).ToString().Replace("&amp;", "&", StringComparison.Ordinal);
     }
-
-    // The mark holds one entry per href, in order: the handle, or nothing.
-    internal static string Mark(string markup, ReadOnlySpan<ImageHandle?> handles)
-    {
-        var sb = new StringBuilder(markup, markup.Length + 16 + (handles.Length * 8)).Append(MarkStart);
-        for (int i = 0; i < handles.Length; i++)
-        {
-            if (i > 0)
-            {
-                sb.Append(',');
-            }
-
-            if (handles[i] is { } handle)
-            {
-                sb.Append(handle.Value.ToString(CultureInfo.InvariantCulture));
-            }
-        }
-
-        return sb.Append(MarkEnd).ToString();
-    }
-
-    // The handles of a marked document; empty when it is not marked. Only a mark after the document's own end is read, where nothing the
-    // page wrote can be.
-    internal static ImageHandle?[] Handles(string markup)
-    {
-        int end = markup.EndsWith(Painter.StoredOrientationMark, StringComparison.Ordinal) ? markup.Length - Painter.StoredOrientationMark.Length : markup.Length;
-        if (!markup.AsSpan(0, end).EndsWith(MarkEnd, StringComparison.Ordinal))
-        {
-            return [];
-        }
-
-        int start = markup.LastIndexOf(MarkStart, end - 1, StringComparison.Ordinal);
-        if (start < 0 || !markup.AsSpan(0, start).EndsWith("</svg>", StringComparison.Ordinal))
-        {
-            return [];
-        }
-
-        string[] parts = markup[(start + MarkStart.Length)..(end - MarkEnd.Length)].Split(',');
-        var handles = new ImageHandle?[parts.Length];
-        for (int i = 0; i < parts.Length; i++)
-        {
-            if (int.TryParse(parts[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value))
-            {
-                handles[i] = new ImageHandle(value);
-            }
-        }
-
-        return handles;
-    }
 }
 
 public sealed partial class Painter
@@ -127,20 +73,20 @@ public sealed partial class Painter
     {
         public readonly string[] Addresses = addresses;
         public readonly ImageHandle?[] Handles = new ImageHandle?[addresses.Length];
-        public string? Marked;
     }
 
-    // By document and whether it takes its pictures as stored, so that a frame that changes nothing makes no string.
+    // By document, so that a frame that changes nothing allocates nothing.
     private readonly ConditionalWeakTable<string, SvgImages> _svgImages = new();
 
-    private string WithSvgImages(string markup)
+    // What the image source holds for each image and feImage href of a drawing, in order; empty when it holds nothing. The span is good
+    // until the next call for the same drawing.
+    private ReadOnlySpan<ImageHandle?> SvgPictures(string markup)
     {
         if (_images is null || !SvgImageRefs.MayName(markup))
         {
-            return markup;
+            return default;
         }
 
-        bool stored = markup.EndsWith(StoredOrientationMark, StringComparison.Ordinal);
         if (!_svgImages.TryGetValue(markup, out SvgImages? entry))
         {
             List<(int Start, int Length)> hrefs = SvgImageRefs.Hrefs(markup);
@@ -153,27 +99,14 @@ public sealed partial class Painter
             _svgImages.Add(markup, entry = new SvgImages(addresses));
         }
 
-        bool any = false, changed = false;
+        bool stored = markup.EndsWith(StoredOrientationMark, StringComparison.Ordinal);
+        bool any = false;
         for (int i = 0; i < entry.Addresses.Length; i++)
         {
-            ImageHandle? handle = entry.Addresses[i].Length > 0 && TryImage(entry.Addresses[i], out ImageInfo info, stored) ? info.Handle : null;
-            any |= handle is not null;
-            changed |= handle != entry.Handles[i];
-            entry.Handles[i] = handle;
+            entry.Handles[i] = entry.Addresses[i].Length > 0 && TryImage(entry.Addresses[i], out ImageInfo info, stored) ? info.Handle : null;
+            any |= entry.Handles[i] is not null;
         }
 
-        if (!any)
-        {
-            return markup;
-        }
-
-        if (changed || entry.Marked is null)
-        {
-            entry.Marked = stored
-                ? SvgImageRefs.Mark(markup[..^StoredOrientationMark.Length], entry.Handles) + StoredOrientationMark
-                : SvgImageRefs.Mark(markup, entry.Handles);
-        }
-
-        return entry.Marked;
+        return any ? entry.Handles : default;
     }
 }

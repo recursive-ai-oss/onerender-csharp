@@ -8,6 +8,19 @@ public sealed partial class DisplayList
 
     internal string? StringAt(int oneBased) => oneBased <= 0 ? null : _strings[oneBased - 1];
 
+    // The pictures of the SvgImage items: of each, rec.E entries from rec.D.
+    private const int NoPicture = int.MinValue;
+    private int[] _handles = new int[4];
+    private int _handleCount;
+
+    internal ImageHandle? SvgImageAt(int k) => _handles[k] == NoPicture ? null : new ImageHandle(_handles[k]);
+
+    // Whether the item at i shows a picture of the host's: an image, or an inline svg that names one.
+    internal bool NamesImage(int i) => _items[i].Kind == ItemKind.Image || (_items[i].Kind == ItemKind.SvgImage && _items[i].E > 0);
+
+    private bool Draws(in ItemRecord r, int image) =>
+        r.Kind == ItemKind.Image ? r.A == image : r.Kind == ItemKind.SvgImage && r.E > 0 && _handles.AsSpan(r.D, r.E).Contains(image);
+
     // ---------------------------------------------------------------- adding items
 
     private static bool IsPush(ItemKind k) =>
@@ -290,7 +303,7 @@ public sealed partial class DisplayList
     private int _owRewalkCount;
 
     /// <summary>Payload entries (numbers, glyphs, text, paths, gradients, states) in use; a rewriting caller compares it with the size of the last full build to decide when to rebuild.</summary>
-    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount + _verbCount + _pathCount;
+    internal long PayloadSize => (long)_numCount + _glyphCount + _textCount + _coordCount + _stopCount + _stateCount + _gradientCount + _stringCount + _verbCount + _pathCount + _handleCount;
 
     /// <summary>Makes room for rewriting to append twice what the list holds, so rewriting does not allocate until a full rebuild is due.</summary>
     internal void ReserveHeadroom()
@@ -308,6 +321,7 @@ public sealed partial class DisplayList
         Grow(ref _gradients, (2 * _gradientCount) + 8);
         Grow(ref _stops, (2 * _stopCount) + 64);
         Grow(ref _strings, (2 * _stringCount) + 16);
+        Grow(ref _handles, (2 * _handleCount) + 4);
     }
 
     /// <summary>True when a rewrite since the flag was last cleared changed an image item (its handle or where it is drawn). The host's image visibility report depends only on those.</summary>
@@ -317,11 +331,11 @@ public sealed partial class DisplayList
     internal int EndOfScope(int push) => IsPush(_items[push].Kind) && _items[push].Match > push ? _items[push].Match + 1 : -1;
 
     /// <summary>How much of each payload array is in use, to give back what items dropped again had taken.</summary>
-    internal readonly record struct PayloadMark(int Num, int Glyphs, int Text, int Coords, int Stops, int States, int Gradients, int Strings, int Verbs, int Paths);
+    internal readonly record struct PayloadMark(int Num, int Glyphs, int Text, int Coords, int Stops, int States, int Gradients, int Strings, int Verbs, int Paths, int Handles);
 
     internal RectF DeviceBoundsOf(int i) => _items[i].Device;
 
-    internal PayloadMark MarkPayload() => new(_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount);
+    internal PayloadMark MarkPayload() => new(_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount, _handleCount);
 
     /// <summary>
     /// When the items built since <paramref name="newFirst"/> draw what the retired range from <paramref name="start"/> to <paramref name="end"/> draws,
@@ -349,7 +363,7 @@ public sealed partial class DisplayList
         }
 
         _count = newFirst;
-        (_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount) = mark;
+        (_numCount, _glyphCount, _textCount, _coordCount, _stopCount, _stateCount, _gradientCount, _stringCount, _verbCount, _pathCount, _handleCount) = mark;
         RebuildIdIndex();
         return true;
     }
@@ -693,7 +707,7 @@ public sealed partial class DisplayList
             bool changed = o.ContentHash != n.ContentHash || o.CtxHash != n.CtxHash || o.Device != n.Device;
             if (changed)
             {
-                if (n.Kind == ItemKind.Image)
+                if (n.Kind == ItemKind.Image || (n.Kind == ItemKind.SvgImage && (n.E > 0 || o.E > 0)))
                 {
                     ImagesRewritten = true;
                 }
@@ -734,6 +748,13 @@ public sealed partial class DisplayList
             Array.Copy(_num, n.Num, _num, o.Num, n.NumN);
             _numCount = n.Num;
             n.Num = o.Num;
+        }
+
+        if (n.Kind == ItemKind.SvgImage && n.E > 0 && n.E == o.E && n.D + n.E == _handleCount)
+        {
+            Array.Copy(_handles, n.D, _handles, o.D, n.E);
+            _handleCount = n.D;
+            n.D = o.D;
         }
 
         if (n.Kind == ItemKind.GlyphRun && n.C == o.C && n.E == o.E && n.B + n.C == _glyphCount && n.D + n.E == _textCount)
