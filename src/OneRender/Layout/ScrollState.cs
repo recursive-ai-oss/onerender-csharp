@@ -204,6 +204,8 @@ public sealed class ScrollState
     // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
     internal PositionChoices PositionChoices { get; } = new();
 
+    internal RememberedScroll RememberedScroll { get; } = new();
+
     // And the sizes boxes had, for contain-intrinsic-size: auto.
     internal RememberedSizes Remembered { get; } = new();
 

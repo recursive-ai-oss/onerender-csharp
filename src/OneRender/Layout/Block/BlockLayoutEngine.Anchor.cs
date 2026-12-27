@@ -49,6 +49,9 @@ public sealed partial class BlockLayoutEngine
     private bool _anDefaultMissing;
     private double _anScrollX, _anScrollY; // the default anchor's scroll and sticky displacement that its rectangle includes
     private bool _anScrolls; // whether anything that scrolls or sticks lies between the default anchor and the box
+    private double _anShiftX, _anShiftY; // the default anchor's scrolling since the offset it was measured with was remembered
+    private RememberedScroll.Entry? _anRemembered; // the remembered scroll offsets of the box being resolved
+    private int _anOption = -1; // the position option the box is being laid out with
     private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
@@ -606,8 +609,26 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
+        _anScrolls = ScrollOffsetOfAnchor(found, f, out _anScrollX, out _anScrollY, out _anShiftX, out _anShiftY);
         ShiftByPageDistance(_anScrollX, _anScrollY, ref _anDefL, ref _anDefT, ref _anDefR, ref _anDefB);
+    }
+
+    // Anchor Positioning 1 §3.3: an anchor is measured with its scroll containers at their initial positions plus its remembered scroll
+    // offset. The shift is how far scrolling has carried it since. Returns whether anything that scrolls or sticks lies between the two.
+    private bool ScrollOffsetOfAnchor(int anchor, int fragment, out double x, out double y, out double shiftX, out double shiftY)
+    {
+        bool depends = AnchorScroll.Of(_out, AnchorScrollState!, fragment, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out x, out y, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
+        shiftX = x;
+        shiftY = y;
+        int node = _boxes.NodeIndexOf(anchor);
+        if (node >= 0)
+        {
+            _anRemembered?.Use(node, _boxes.Styled.GenerationOf(node), ref x, ref y);
+        }
+
+        shiftX -= x;
+        shiftY -= y;
+        return depends;
     }
 
     // Moves a rectangle in the containing block's frame by a distance along the page's axes.
@@ -647,7 +668,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     // Anchor Positioning 1 §3.3: a box compensates for the default anchor's scrolling also when what an inset refers to scrolls with that
-    // anchor. Such an anchor is measured where the default one is shown, so that the box moves with both.
+    // anchor.
     private bool ScrollsWithDefaultAnchor(int target)
     {
         int def = ResolveDefaultAnchor();
@@ -1022,9 +1043,11 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        if (_anScrolls && ScrollsWithDefaultAnchor(target))
+        int fragment = AnchorScrollState is null ? -1 : _out.FirstFragmentOfBox(target);
+        if (fragment >= 0)
         {
-            ShiftByPageDistance(_anScrollX, _anScrollY, ref l, ref t, ref r, ref b);
+            ScrollOffsetOfAnchor(target, fragment, out double dx, out double dy, out _, out _);
+            ShiftByPageDistance(dx, dy, ref l, ref t, ref r, ref b);
         }
 
         return true;

@@ -50,7 +50,11 @@ public sealed partial class BlockLayoutEngine
         _anRefAxes = 0;
         _anDefaultMissing = false;
         _anScrollX = _anScrollY = 0;
+        _anShiftX = _anShiftY = 0;
         _anScrolls = false;
+        int anchoredNode = AnchorScrollState is null ? -1 : _boxes.NodeIndexOf(box);
+        _anRemembered = anchoredNode < 0 ? null : AnchorScrollState!.RememberedScroll.Of(anchoredNode, _boxes.Styled.GenerationOf(anchoredNode));
+        _anRemembered?.Begin(_anOption);
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
         _anShrinkX = _anShrinkY = _anZeroX = _anZeroY = false;
@@ -501,6 +505,7 @@ public sealed partial class BlockLayoutEngine
         bool fit;
         if (n == 0)
         {
+            _anOption = -1;
             ResolveCore(e, in c.Values, an, NoTactics);
             fit = Fits();
         }
@@ -633,6 +638,7 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        _anOption = option;
         int frag = _abs[e].Frag;
         FragmentMark mark = _out.Mark(new Fragment(_out, frag));
         int absMark = _absCount;
@@ -1096,6 +1102,10 @@ public sealed partial class BlockLayoutEngine
             if (axes != 0 || _anScrolls)
             {
                 _out.SetScrollShift(_abs[e].Frag, _anDefault, axes, _anScrollX, _anScrollY);
+
+                // §6.5: whether the box overflows is asked after its default scroll shift.
+                double sx = (axes & 1) != 0 ? _anShiftX : 0, sy = (axes & 2) != 0 ? _anShiftY : 0;
+                ShiftByPageDistance(sx, sy, ref _anFitL, ref _anFitT, ref _anFitR, ref _anFitB);
             }
         }
 
