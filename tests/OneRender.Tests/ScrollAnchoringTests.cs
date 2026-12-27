@@ -191,4 +191,17 @@ public class ScrollAnchoringTests
         page.Flush();
         Assert.Equal(250, ViewportTop(page, doc));
     }
+
+    [Fact]
+    public void AnEditDoesNotEndASmoothScroll()
+    {
+        InteractivePage page = Open(Page, out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        page.ScrollViewport(new ScrollToOptions { Top = 300, Behavior = ScrollBehavior.Smooth });
+        Find(doc.Root, "changer").SetAttribute("style", "height:200px");
+        page.Flush();
+        page.Advance(0);
+        page.Advance(1000);
+        Assert.Equal(300, ViewportTop(page, doc));
+    }
 }

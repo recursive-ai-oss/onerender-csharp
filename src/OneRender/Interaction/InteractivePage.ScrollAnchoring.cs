@@ -782,7 +782,8 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (OutOfFlowChanged(in r, sn))
+            // An adjustment would end a smooth scroll that is on its way.
+            if (OutOfFlowChanged(in r, sn) || IsScrollingSmoothly(r.Viewport, sNode))
             {
                 continue;
             }
@@ -794,7 +795,8 @@ public sealed partial class InteractivePage
                 origin = BlockStartOf(axis, PaddingBoxOf(sf.Index));
             }
 
-            double delta = AnchorStart(af.Index, axis) - origin - r.Start;
+            double start = AnchorStart(af.Index, axis) - origin;
+            double delta = start - r.Start;
             if (delta == 0)
             {
                 continue;
@@ -802,7 +804,9 @@ public sealed partial class InteractivePage
 
             (_anchoring, _anchorFromX, _anchorFromY) = (true, r.OldX, r.OldY);
             double x = r.OldX + (axis == BlockAxis.Right ? delta : axis == BlockAxis.Left ? -delta : 0);
-            double y = r.OldY + (axis == BlockAxis.Down ? delta : 0);
+
+            // Taken from the new position, so that an anchor kept at the same place in view lands on it without rounding left over.
+            double y = axis == BlockAxis.Down ? start - (r.Start - r.OldY) : r.OldY;
             bool moved = r.Viewport ? MoveViewport(x, y) : MoveContainer(sf.Index, x, y);
             _anchoring = false;
             if (moved)

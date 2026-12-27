@@ -966,6 +966,19 @@ public sealed partial class InteractivePage
         };
     }
 
+    private bool IsScrollingSmoothly(bool viewport, Node node)
+    {
+        for (int i = 0; i < _smoothCount; i++)
+        {
+            if (_smooth[i].Viewport == viewport && (viewport || _smooth[i].Target.Equals(node)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void CancelSmooth(bool viewport, Node node)
     {
         for (int i = _smoothCount - 1; i >= 0; i--)
