@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Percentage columns of a table inside a cell no longer widen the outer table's column.
 - A positioned box whose insets leave less than no room gets an empty room at its stronger inset (CSS Position 3 section 4.1).
 - `align-content` on a block inside columns applies; `last baseline` falls back to the end; content taller than its box stays at the start unless the alignment is `unsafe`.
 - `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.

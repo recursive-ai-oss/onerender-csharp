@@ -1394,6 +1394,12 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS2 §10.3.5: shrink-to-fit is min(max(preferred minimum, available), preferred). An auto-width table always does this (CSS2 §17.5.2.2).
             GetIntrinsic(c, out double imin, out double imax);
+            if (c.Context == FormattingContext.Table && InsideTableCell(c))
+            {
+                // Its own width does follow its percentage columns, unlike what it contributes to the outer table.
+                imax = Math.Max(imax, TableOwnMaxContent(c));
+            }
+
             cw = Math.Min(imax, Math.Max(imin, availContent));
         }
         else if (!double.IsNaN(cw) && c.Context == FormattingContext.Table)
