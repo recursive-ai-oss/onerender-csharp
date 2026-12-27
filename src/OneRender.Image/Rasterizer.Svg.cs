@@ -234,7 +234,7 @@ internal sealed partial class Rasterizer
         }
 
         IReadOnlyList<ReadOnlyMemory<byte>>? files = _options.SvgFontFiles is { Count: > 0 } f ? f : null;
-        FontCatalog? catalog = _options.SvgFontCatalog;
+        FontCatalog? catalog = _options.SvgFontCatalog ?? _list.PageFonts;
         SvgSystemFonts.Face[] system = SvgSystemFonts.Find(_list.SystemFonts ?? catalog?.SystemFonts, markup);
         bool further = system.Length > 0 || (OneRender.Fonts.OptionalFonts.Packages.Count > 0 && SvgSystemFonts.BeyondAscii(markup));
         if (files is null && !UsesWebFont(catalog, markup))
@@ -260,20 +260,7 @@ internal sealed partial class Rasterizer
     // Whether the page loaded an @font-face file whose family the document names: only then does it need fonts of its own.
     private static bool UsesWebFont(FontCatalog? catalog, string markup)
     {
-        if (catalog is null)
-        {
-            return false;
-        }
-
-        foreach (WebFontFile web in catalog.GetLoadedWebFonts())
-        {
-            if (markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return catalog is not null && catalog.NamesLoadedWebFont(markup);
     }
 
     // The family a generic keyword stands for in the page's text, so SVG text in sans-serif is the face HTML text in sans-serif is.

@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
 - Anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor` and `anchor()` names are scoped to the tree whose style sheet declares them, so `::part()`, `::slotted()` and `:host` rules name anchors of the right shadow tree.
 - A live page over a mutable document applies `:target` and `:target-within` from `MutableDocument.TargetElement`, when it is made and whenever the target changes.
 - The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
