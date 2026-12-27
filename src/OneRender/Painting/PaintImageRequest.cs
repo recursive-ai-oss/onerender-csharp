@@ -24,6 +24,9 @@ public readonly struct PaintImageRequest
         DevicePixelRatio = devicePixelRatio;
     }
 
+    /// <summary>The box being painted (a pseudo-element's own node): a key under which a host may keep the bitmap it drew.</summary>
+    public StyledNode Node => _node;
+
     /// <summary>The name the function gives, which a worklet registers.</summary>
     public string Name { get; }
 
