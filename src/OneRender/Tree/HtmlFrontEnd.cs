@@ -1484,6 +1484,10 @@ public sealed partial class HtmlFrontEnd
         {
             sid = ScrollButtonLook(sid, cs, owner, pseudo, styles);
         }
+        else if (kind == StyledNodeKind.ScrollMarkerGroup)
+        {
+            sid = ContainScrollMarkerGroup(sid);
+        }
 
         ref readonly ComputedValues v = ref _tree.Styles[sid];
         if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))

@@ -12,20 +12,20 @@ public sealed partial class InteractivePage
 {
     private (Node Anchor, Node Target)[] _groupAnchors = [];
     private HtmlPage? _groupAnchorsPage;
-    private object? _groupAnchorsSnapshot;
+    private Document? _groupAnchorsDocument;
 
     // The links of every scroll-target-group: auto element, with the element each names. Found again when the page or the edited document changed,
     // not on every animation tick (a restyle in place keeps both, and repainting a page that has none must allocate nothing).
     private (Node Anchor, Node Target)[] TargetGroupAnchors()
     {
-        if (ReferenceEquals(_groupAnchorsPage, _page) && ReferenceEquals(_groupAnchorsSnapshot, _snapshot))
+        if (ReferenceEquals(_groupAnchorsPage, _page) && ReferenceEquals(_groupAnchorsDocument, _page.Document))
         {
             return _groupAnchors;
         }
 
         _groupAnchorsPage = _page;
-        _groupAnchorsSnapshot = _snapshot;
-        var found = new List<(Node, Node)>();
+        _groupAnchorsDocument = _page.Document;
+        List<(Node, Node)>? found = null; // made only for a page that has such links, since every edit asks
         Document doc = _page.Document;
         DocumentStyles view = CurrentView();
         var styles = new StyleSource(view);
@@ -48,11 +48,11 @@ public sealed partial class InteractivePage
             Node target = doc.GetElementById(Uri.UnescapeDataString(href[1..]));
             if (!target.IsNull)
             {
-                found.Add((a, target));
+                (found ??= []).Add((a, target));
             }
         }
 
-        _groupAnchors = [.. found];
+        _groupAnchors = found is null ? [] : [.. found];
         return _groupAnchors;
     }
 

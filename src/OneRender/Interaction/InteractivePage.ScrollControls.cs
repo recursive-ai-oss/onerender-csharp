@@ -54,6 +54,24 @@ public sealed partial class InteractivePage
         _controlsVersion = _page.Scroll.Version;
     }
 
+    // The page's generation when the states were last brought up to date by a flush.
+    private int _controlsGeneration = -1;
+
+    // A page that is shown without having been scrolled or given input still has a current marker and disabled buttons, so a flush that built or
+    // restyled the page, or that follows a scroll, brings them up to date too.
+    private InputOutcome SyncScrollControlsAtFlush(CancellationToken cancellationToken)
+    {
+        if (_generation == _controlsGeneration && _page.Scroll.Version == _controlsVersion)
+        {
+            return InputOutcome.None;
+        }
+
+        bool changed = UpdateScrollControls(cancellationToken);
+        _controlsGeneration = _generation;
+        _controlsVersion = _page.Scroll.Version;
+        return changed ? InputOutcome.Relaid : InputOutcome.None;
+    }
+
     // What the parts' update did since the last input call returned: Relaid when they were restyled.
     private InputOutcome TakeControlsOutcome()
     {
