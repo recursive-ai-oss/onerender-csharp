@@ -1169,6 +1169,13 @@ public sealed partial class StyledTree : IStyleHolder
         _naturalDefault[idx] = true;
     }
 
+    // A missing side stays missing (NaN divided is NaN).
+    internal void DivideNatural(int idx, double by)
+    {
+        _naturalW[idx] /= by;
+        _naturalH[idx] /= by;
+    }
+
     internal void SetNatural(int idx, double w, double h)
     {
         _naturalW[idx] = w;

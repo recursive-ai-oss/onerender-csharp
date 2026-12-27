@@ -19,12 +19,12 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null, Func<Node, ComputedStyle, int>? styleOf = null, Action<Node, ComputedStyle>? visit = null, Func<Node, StyledTree.SvgMotionState?>? animated = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null, Func<Node, ComputedStyle?>? visitedStyle = null, Func<Node, bool>? rootChildFilter = null, bool referenced = false, string? idOverride = null, Func<Node, ComputedStyle, int>? styleOf = null, Action<Node, ComputedStyle>? visit = null, Func<Node, StyledTree.SvgMotionState?>? animated = null, Func<Node, ComputedStyle, int, (string Defs, string Url)?>? cssMask = null)
     {
         // A copy of a referenced element is written as a child is: nothing it inherits where it stands, so that it inherits from its use.
         int rootIndex = referenced ? -1 : root.Index;
         sb.Clear();
-        int nodes = 0, clips = 0;
+        int nodes = 0, clips = 0, masks = 0;
         int taintedFilter = -1;
         HashSet<int>? passThrough = null;
         TransformReference(root, out double refW, out double refH);
@@ -73,6 +73,15 @@ internal static class SvgSerializer
                             shapeClip = "url(#" + clipId + ")";
                         }
                     }
+                }
+
+                // Masking 1 §6: the CSS mask layers of an SVG element become a <mask> written ahead of it.
+                string? maskUrl = null;
+                if (cssMask is not null && cascaded is not null && n.Index != rootIndex && MayHaveCssMask(cascaded)
+                    && cssMask(n, cascaded, ++masks) is { } mask)
+                {
+                    sb.Append(mask.Defs);
+                    maskUrl = mask.Url;
                 }
 
                 if (visit is not null && cascaded is not null)
@@ -159,7 +168,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides, dropMask: maskUrl is not null);
                 }
 
                 // Filter Effects 1 §15.1: a displacement map fed a tainted map passes its input through, which is what a scale of 0 does.
@@ -191,6 +200,11 @@ internal static class SvgSerializer
                         sb.Append(" id=\"");
                         Escape(sb, idOverride, true);
                         sb.Append('"');
+                        continue;
+                    }
+
+                    if (maskUrl is not null && a.QualifiedName == "mask")
+                    {
                         continue;
                     }
 
@@ -274,6 +288,13 @@ internal static class SvgSerializer
                         Escape(sb, value, true);
                         sb.Append('"');
                     }
+                }
+
+                if (maskUrl is not null)
+                {
+                    sb.Append(" mask=\"");
+                    Escape(sb, maskUrl, true);
+                    sb.Append('"');
                 }
 
                 if (marker is not null)
@@ -370,6 +391,8 @@ internal static class SvgSerializer
 
     // CSS Display 4 §2.5 (unbox-svg): an SVG container, text content child or use element with display: contents is stripped from the
     // formatting tree and its contents stand in its place; any other SVG element with it computes to none and is left as written.
+    private static bool MayHaveCssMask(ComputedStyle style) => style.IsDeclared("mask-image") || style.IsDeclared("mask");
+
     private static bool IsContents(Node n, StyleSource styles)
     {
         if (n.Kind != NodeKind.Element || n.Namespace != ElementNamespace.Svg || n.LocalName is not ("g" or "svg" or "a" or "text" or "tspan" or "use"))
@@ -743,7 +766,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false, Dictionary<string, string>? animated = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null, ComputedStyle? visited = null, bool boxed = false, Dictionary<string, string>? animated = null, bool dropMask = false)
     {
         // The properties the cascade has decided. The element's own style text follows what is written here and would overrule it,
         // with a colour syntax or a var() the renderer cannot read, or with a declaration the cascade had dropped.
@@ -752,7 +775,7 @@ internal static class SvgSerializer
         bool colorWritten = false;
         foreach (string name in CascadedProperties)
         {
-            if (boxed && Array.IndexOf(BoxEffects, name) >= 0)
+            if ((boxed && Array.IndexOf(BoxEffects, name) >= 0) || (dropMask && name == "mask"))
             {
                 (decided ??= []).Add(name); // and out of the element's own style text
                 continue;

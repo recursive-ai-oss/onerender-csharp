@@ -200,6 +200,9 @@ public sealed class ScrollState
     /// <summary>Counts every position that was set, so a reader can tell whether anything moved since it last looked.</summary>
     internal int Version { get; private set; }
 
+    // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
+    internal PositionChoices PositionChoices { get; } = new();
+
     /// <summary>Whether an element was ever given a position.</summary>
     internal bool Used { get; private set; }
 

@@ -1060,6 +1060,12 @@ public sealed partial class Painter
             return origin;
         }
 
+        // What one piece shows depends on the sizes of the others, which a patch of the list would not see change.
+        if (first != f || _tree.NextOfBoxOf(first) >= 0)
+        {
+            _noPatch = true;
+        }
+
         // Pieces cut by a column or page break follow each other along the block axis; the pieces of an inline box broken across lines
         // along the inline axis. `vertical` says that they follow each other from left to right or right to left.
         bool lines = ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) == 0;
@@ -1738,7 +1744,7 @@ public sealed partial class Painter
     }
 
     // Images 3 §5.3 default sizing with a specified size (Backgrounds 3 §3.9), then `round` (§3.4).
-    private static void ComputeTileSize(in BackgroundSizeSpec s, bool natural, double nw, double nh, double aw, double ah, BackgroundRepeatKind rx, BackgroundRepeatKind ry, out double w, out double h)
+    internal static void ComputeTileSize(in BackgroundSizeSpec s, bool natural, double nw, double nh, double aw, double ah, BackgroundRepeatKind rx, BackgroundRepeatKind ry, out double w, out double h)
     {
         // CSS Images 3 §5.3 (default sizing algorithm): an image can have a width, a height, both (and so a ratio) or neither. A missing
         // dimension that no ratio supplies is the positioning area's (the default object size).

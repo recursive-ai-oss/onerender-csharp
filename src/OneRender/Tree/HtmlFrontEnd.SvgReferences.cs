@@ -1,3 +1,4 @@
+using System;
 using OneRender.Style;
 using RecursiveAI.OneHtml;
 
@@ -11,6 +12,9 @@ public sealed partial class HtmlFrontEnd
     private const int ReferenceWaiter = -1;
 
     private readonly Dictionary<string, SvgReferenceFile> _referenceFiles = new(StringComparer.Ordinal);
+
+    // Made once: a delegate made at every build would be an allocation on the rebuild path.
+    private Func<string, SvgReferenceFile?>? _referencedSvg;
 
     /// <summary>The definitions of the file that <paramref name="url"/> names before its <c>#</c>, or null when there is no such file.</summary>
     internal SvgReferenceFile? ReferencedSvg(string url)

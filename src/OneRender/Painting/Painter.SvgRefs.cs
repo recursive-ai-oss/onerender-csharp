@@ -130,7 +130,7 @@ public sealed partial class Painter
     private static string N(float v) => v.ToString("R", CultureInfo.InvariantCulture);
 
     // Appends a declaration to the style attribute of the first start tag (a later declaration wins), adding the attribute when absent.
-    private static string WithStyle(string markup, string declaration)
+    internal static string WithStyle(string markup, string declaration)
     {
         int open = markup.IndexOf('<', StringComparison.Ordinal);
         if (open < 0)
