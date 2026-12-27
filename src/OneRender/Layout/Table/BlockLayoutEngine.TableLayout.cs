@@ -564,7 +564,10 @@ public sealed partial class BlockLayoutEngine
 
             if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
             {
-                double bl = row.Ascent > 0 ? row.Ascent : LowestContentBottom(L, in row);
+                // Vertical text keeps the baseline of the first cell's own content, which central alignment is measured from.
+                double bl = row.Ascent > 0 ? row.Ascent
+                    : _boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb || row.CellCount == 0 ? LowestContentBottom(L, in row)
+                    : L.Cells[row.FirstCell].Synth ? row.Height - L.Cells[row.FirstCell].SynthBelow : L.Cells[row.FirstCell].Baseline;
                 if (!double.IsNaN(bl))
                 {
                     firstBaseline = originY + row.Y + bl;

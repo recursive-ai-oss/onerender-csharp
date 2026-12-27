@@ -105,6 +105,9 @@ internal sealed partial class Fragmenter
         /// <summary>The filler is the room after the last child of a box (see EndGap): a break may fall at its very top, right after that child.</summary>
         public bool TailGap;
 
+        /// <summary>For a <see cref="TailGap"/> filler, the strip offset of the box's top.</summary>
+        public double BoxTop;
+
         /// <summary>The filler is the room before a table's bottom captions: a break may also fall at its very end, before them.</summary>
         public bool ToCaption;
 
@@ -338,7 +341,7 @@ internal sealed partial class Fragmenter
             trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
         }
 
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end + tail, EdgeBottom = tail, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true };
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end + tail, EdgeBottom = tail, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true, BoxTop = w.Top };
     }
 
     private void ResetRow(int r)
