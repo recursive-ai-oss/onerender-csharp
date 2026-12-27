@@ -175,6 +175,7 @@ internal sealed partial class AnimationController
             }
         }
 
+        HoldSlots(e, ref row);
         for (int i = 0; i < e.Animations.Count; i++)
         {
             AnimationInstance a = e.Animations[i];

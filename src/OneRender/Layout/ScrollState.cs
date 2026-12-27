@@ -203,6 +203,8 @@ public sealed class ScrollState
     // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
     internal PositionChoices PositionChoices { get; } = new();
 
+    internal AnchoredValues Anchored { get; } = new();
+
     /// <summary>Whether an element was ever given a position.</summary>
     internal bool Used { get; private set; }
 
