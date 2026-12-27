@@ -236,6 +236,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Ruby: `ruby-overhang: spaces` overhangs spaces, tabs and the blank half of fullwidth punctuation; spaces at the edges of a base are kept; `text-indent` and transforms no longer move ruby text; blocks inside ruby are laid out inline.
+- `text-autospace` judges a combining mark or variation selector by the character it follows.
 - `text-spacing-trim` (CSS Text 4): the blank half of fullwidth CJK punctuation is trimmed between adjacent marks, at the start and end of lines as the value says; the initial value `normal` applies to all text.
 - `InteractivePage.BeforeSelectionStart` is asked, with the node and offset, before input starts a selection (`selectstart`); returning false cancels it.
 - `InteractivePage.DropFrameFocus` takes the keyboard focus from the document in a frame, for a host whose script moved the focus to another document.
