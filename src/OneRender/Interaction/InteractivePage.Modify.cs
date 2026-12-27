@@ -155,6 +155,12 @@ public sealed partial class InteractivePage
         }
 
         Node host = HostOf(_selFocus);
+        // With the keyboard in an editing host, a selection that is elsewhere stays where it is, as browsers leave it.
+        if (host.IsNull && !_focused.IsNull && !HostOf(_focused).IsNull)
+        {
+            return false;
+        }
+
         Node scope = host.IsNull ? _page.Document.DocumentElement : host;
 
         var focus = new DomPoint(_snap.ToMutable(_selFocus), _selFocusOffset);

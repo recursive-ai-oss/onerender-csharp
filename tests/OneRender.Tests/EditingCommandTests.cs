@@ -97,6 +97,17 @@ public class EditingCommandTests
     }
 
     [Theory]
+    [InlineData("<p>abc</p>\n<div contenteditable=\"false\">x</div>")]
+    [InlineData("<div contenteditable=\"false\">x</div>\n<p>abc</p>\n<div contenteditable=\"false\">y</div>")]
+    public void DeletingEverythingLeavesNoEmptiedParagraphBesideUneditableBlocks(string before)
+    {
+        (InteractivePage page, MutableNode ed) = Host(before);
+        Assert.True(page.ExecCommand("selectAll"));
+        Assert.True(page.ExecCommand("delete"));
+        Assert.Equal("<br>", ed.GetHtml());
+    }
+
+    [Theory]
     [InlineData("<p>A[]B</p>", "insertParagraph", "", "<p>A</p><p>B</p>")]
     [InlineData("[]", "insertHTML", "<div>abc</div><div>d<br>e</div>", "abc\nd\ne")]
     public void PlainTextHostSplitsBlocksAndTakesOnlyTheTextOfMarkup(string before, string command, string value, string after)

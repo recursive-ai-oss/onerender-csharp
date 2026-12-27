@@ -1310,6 +1310,8 @@ internal sealed class HostDom
         bool keepsBlock = !blockA.Equals(blockB) && IsInclusiveAncestor(blockA, blockB) && HasContent(blockB) && AtLineStart(a);
         bool merge = !keepsBlock && !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
             && !IsTablePart(blockB);
+        // A block deleted from its start, with the range going on past every later block, goes with its content.
+        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a);
         MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
@@ -1321,6 +1323,15 @@ internal sealed class HostDom
         if (merge)
         {
             JoinFirstLine(blockA, blockB, lineStart);
+        }
+
+        if (emptiesBlock && !HasContent(blockA) && !IsTablePart(blockA) && !blockA.Parent.IsNull)
+        {
+            MutableNode parent = blockA.Parent;
+            int index = IndexOf(blockA);
+            parent.RemoveChild(blockA);
+            EnsurePlaceholder(BlockOf(parent));
+            return Canonical(new DomPoint(parent, index));
         }
 
         if (!blockA.IsNull)
