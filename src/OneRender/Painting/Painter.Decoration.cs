@@ -442,6 +442,11 @@ public sealed partial class Painter
             if (!_contentLater[f])
             {
                 PaintReplaced(f, box, in v, in g);
+                if (_highlights is not null)
+                {
+                    PaintHighlightedReplaced(f, box, in g);
+                }
+
                 if (_selRange)
                 {
                     PaintSelectedReplaced(f, box, in g);
