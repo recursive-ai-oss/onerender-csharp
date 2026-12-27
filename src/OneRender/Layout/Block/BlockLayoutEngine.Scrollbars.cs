@@ -322,7 +322,7 @@ public sealed partial class BlockLayoutEngine
 
         double w = input.AvailableWidth - gl - gr;
         double h = input.AvailableHeight - gb;
-        return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
+        return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars, LockedIcb = input.LockedIcb };
     }
 
     // At close: the scroll container's content against its scrollport, under the gutters it was laid out with.

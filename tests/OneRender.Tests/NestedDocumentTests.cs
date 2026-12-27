@@ -124,7 +124,7 @@ public class NestedDocumentTests
     {
         var docs = new Documents(new Dictionary<string, string>
         {
-            ["http://host/dir/yes.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style><meta name='responsive-embedded-sizing'></head><div style='width:100px;height:400px'></div>",
+            ["http://host/dir/yes.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style><meta name='responsive-embedded-sizing' content='allow-origins=*'></head><div style='width:100px;height:400px'></div>",
             ["http://host/dir/no.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style></head><div style='width:100px;height:400px'></div>",
         });
         HtmlPage page = HtmlPage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=a frameborder=0 src='yes.html' style='display:block;frame-sizing:content-height'></iframe>"
@@ -138,6 +138,30 @@ public class NestedDocumentTests
         Assert.Equal(400, a.Height);
         Assert.Equal(150, b.Height);
         Assert.Equal(50, c.Height);
+    }
+
+    [Theory]
+    [InlineData("allow-origins=*", 400)]
+    [InlineData("allow-origins='self'", 400)]
+    [InlineData("allow-origins=https://other.example http:", 400)]
+    [InlineData("allow-origins=http://host", 400)]
+    [InlineData("allow-origins=https://other.example", 150)]
+    [InlineData("allow-origins='none'", 150)]
+    [InlineData("allow-origins=", 150)]
+    [InlineData("ALLOW-ORIGINS=*", 150)]
+    [InlineData("*", 150)]
+    [InlineData(null, 150)]
+    public void AFrameTakesItsDocumentsSizeOnlyWhenTheDocumentAllowsTheEmbeddersOrigin(string? content, int height)
+    {
+        string meta = content is null ? "<meta name=responsive-embedded-sizing>" : $"<meta name=responsive-embedded-sizing content=\"{content}\">";
+        var docs = new Documents(new Dictionary<string, string>
+        {
+            ["http://host/dir/a.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style>" + meta + "</head><div style='height:400px'></div>",
+        });
+        HtmlPage page = HtmlPage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=a frameborder=0 src='a.html' style='display:block;frame-sizing:content-block-size'></iframe>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Replaced = docs, BaseUrl = "http://host/dir/page.html" });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("a"), out Layout.Rect a));
+        Assert.Equal(height, a.Height);
     }
 
     [Fact]

@@ -80,6 +80,89 @@ public sealed partial class InteractivePage
         return InputOutcome.Relaid;
     }
 
+    /// <summary>
+    /// Sets the internal layout intrinsic size of an <c>iframe</c> (CSS Sizing 4 §5.3): the size of the document it shows, which a host that runs
+    /// frames itself reports once that document opted in with <c>&lt;meta name="responsive-embedded-sizing"&gt;</c> (§5.3.1). Layout uses the
+    /// dimension the element's <c>frame-sizing</c> names in place of the frame's natural 300 by 150; with <c>frame-sizing: auto</c> (the initial
+    /// value) the size is only kept. CSS sizes and the <c>width</c> and <c>height</c> attributes still come first. Only the element's box is laid out again.
+    /// </summary>
+    /// <remarks>
+    /// The host decides what may be reported: the engine does not see the frame's document, so it checks neither the opt-in nor its origin list.
+    /// Call with two nulls when the size is to be forgotten. The size stays with the element while it is in the document, over rebuilds of the
+    /// page; of at most 4096 elements. For frames the engine shows itself (<c>srcdoc</c>, <c>IResourceResolver.TryGetDocument</c>) nothing needs to be called.
+    /// </remarks>
+    /// <param name="element">The <c>iframe</c> element, a node of the page's document. Any other element, or the null node, changes nothing.</param>
+    /// <param name="width">The width in CSS px of the frame document's scrolling area, 0 or more (capped at 100,000); null for none.</param>
+    /// <param name="height">The height, likewise.</param>
+    /// <param name="cancellationToken">Cancels the layout.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when the layout was updated.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A size is negative or not a finite number.</exception>
+    public InputOutcome SetFrameContentSize(Node element, double? width, double? height, CancellationToken cancellationToken = default)
+    {
+        double w = FrameDimension(width, nameof(width)), h = FrameDimension(height, nameof(height));
+        if (element.IsNull)
+        {
+            return InputOutcome.None;
+        }
+
+        InputOutcome outcome = FlushStates(cancellationToken);
+        element = Renode(element);
+        if (element.IsNull || element.Namespace != ElementNamespace.Html || element.LocalName != "iframe"
+            || !_page.NestedFrames.SetHostSize(element.Index, w, h))
+        {
+            return outcome;
+        }
+
+        StyledNode node = _page.Styled.FindBySource(element.Index);
+        if (node.IsNull || !_page.Styled.IsAttached(node.Index) || node.Values.Ext.FrameSizing == 0)
+        {
+            return outcome;
+        }
+
+        _page.RelayoutReplaced(node.Index, cancellationToken);
+        _generation++;
+        _visualEvents++;
+        _hits.Invalidate();
+        SettleContainers(cancellationToken);
+        return outcome | InputOutcome.Relaid | ClampScrollPositions();
+    }
+
+    /// <summary>
+    /// Locks the initial containing block of this page at its present size, as for the document of a responsively sized <c>iframe</c>
+    /// (CSS Sizing 4 §5.3.1): later viewport sizes move the edges of the frame and its scrollbars, while percentages of the initial containing
+    /// block stay as they were, so a frame grown to its content does not grow the content again. A host calls it after the first layout of a
+    /// document that opted in. Calls after the first change nothing; the lock ends with the page (a new document gets a new page).
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the flush of pending changes.</param>
+    public void LockInitialContainingBlock(CancellationToken cancellationToken = default)
+    {
+        FlushStates(cancellationToken);
+        if (_options.LockedIcb is not null)
+        {
+            return;
+        }
+
+        HtmlPageOptions options = _options.WithEnvironmentValues(_options.Environment);
+        options.LockedIcb = _page.InitialContainingBlock();
+        _options = options;
+        _page.Lock(options);
+    }
+
+    private static double FrameDimension(double? value, string name)
+    {
+        if (value is not { } v)
+        {
+            return double.NaN;
+        }
+
+        if (!double.IsFinite(v) || v < 0)
+        {
+            throw new ArgumentOutOfRangeException(name, v, "A frame size is a finite number of CSS px, 0 or more.");
+        }
+
+        return Math.Min(v, 100_000);
+    }
+
     // The page that takes input for a frame's element now.
     private bool TryLiveFrameOf(StyledNode node, out InteractivePage? frame)
     {

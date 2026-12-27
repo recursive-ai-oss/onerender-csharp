@@ -37,6 +37,20 @@ public partial struct ComputedValues
     /// <summary>True when the box's content flows along a different frame than the one these values are expressed in: an orthogonal or opposed flow root.</summary>
     internal readonly bool IsFlowRoot => Frame != OwnFrame;
 
+    // CSS Sizing 4 §5.3: which dimension frame-sizing takes from the embedded document; logical ones follow the element's writing mode.
+    internal readonly bool FrameSizingTakes(bool width)
+    {
+        int value = Ext.FrameSizing;
+        if (value == 0)
+        {
+            return false;
+        }
+
+        bool horizontal = OwnFrame == FlowFrame.HorizontalTb;
+        bool takesWidth = value == 1 || (value == 3 && !horizontal) || (value == 4 && horizontal);
+        return takesWidth == width;
+    }
+
     /// <summary>
     /// The same style with its physical sides and axes renamed for <paramref name="frame"/> (CSS Writing Modes 4 §7.3 and §7.4): the
     /// frame's top is the block-start side, its left the line-left side, its width the inline size. Only what layout reads is renamed;

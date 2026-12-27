@@ -56,6 +56,9 @@ internal struct TextExt
 
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
+
+    /// <summary>The values of <c>frame-sizing</c> (CSS Sizing 4 §5.3); <see cref="FrameSizing"/> is an index into them.</summary>
+    internal static readonly string[] FrameSizingWords = ["auto", "content-width", "content-height", "content-block-size", "content-inline-size"];
     /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
     public byte ScrollMarkerGroup;
 
@@ -546,7 +549,7 @@ internal struct TextExt
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.FrameSizing:
-                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
+                return FrameSizingWords[v.Ext.FrameSizing];
             case PropertyId.TextEmphasisStyle:
             {
                 byte shape = v.Ext.EmphasisShape;
