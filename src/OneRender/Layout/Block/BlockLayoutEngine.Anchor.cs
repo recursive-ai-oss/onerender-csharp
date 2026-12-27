@@ -623,7 +623,9 @@ public sealed partial class BlockLayoutEngine
         shiftX = x;
         shiftY = y;
         int node = _boxes.NodeIndexOf(anchor);
-        if (node >= 0)
+
+        // A position area's lines at the default anchor follow it as it scrolls, so that the box is sized to the room there is now.
+        if (node >= 0 && !(anchor == _anDefault && _anStyle!.Area.IsSet))
         {
             _anRemembered?.Use(node, _boxes.Styled.GenerationOf(node), ref x, ref y);
         }
