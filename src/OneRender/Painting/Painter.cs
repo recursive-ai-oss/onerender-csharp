@@ -2846,11 +2846,23 @@ public sealed partial class Painter
     // Transforms 1 §2: inside a transformed box a fixed box is positioned against that box and scrolls with it.
     private bool HasTransformedAncestor(int f)
     {
-        for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
+        for (int a = f; a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && FormsFixedBlock(a))
+            if (a != f && (FragmentKind)_tree.KindOf(a) == FragmentKind.Box && FormsFixedBlock(a))
             {
                 return true;
+            }
+
+            // A filter on an inline box holds fixed boxes too, and their fragments do not sit in the inline box's (Filter Effects 1 section 5).
+            if (_tree.BoxOf(a) is int box and >= 0)
+            {
+                for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Kind == BoxKind.Inline; p = p.Parent)
+                {
+                    if (p.Values.CreatesFilterContainingBlockOnInline)
+                    {
+                        return true;
+                    }
+                }
             }
         }
 
