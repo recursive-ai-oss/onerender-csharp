@@ -2325,7 +2325,7 @@ public sealed class HitTester
         }
 
         // HTML §6.6.3: an inert element is not a hit target; what lies under it (or the modal's backdrop over it) is.
-        if (ElementOf(f) is { IsNull: false } owner && owner.Values.Inert)
+        if (ElementOf(f) is { IsNull: false } owner && IsInert(box.Node, owner))
         {
             return;
         }
@@ -2457,20 +2457,7 @@ public sealed class HitTester
             return default;
         }
 
-        StyledNode n = box.Node;
-        while (!n.IsNull && n.Kind != StyledNodeKind.Element)
-        {
-            // CSS Overflow 5 section 3: a scroll button, marker group or marker is not an element; it is hit as the element it was made for,
-            // which is not always the element around it in the tree.
-            int owner = n.Tree?.PartOwnerOf(n.Index) ?? -1;
-            if (owner >= 0 && n.Tree!.FindBySource(owner) is { IsNull: false } originating)
-            {
-                return originating;
-            }
-
-            n = n.Parent;
-        }
-
+        StyledNode n = ElementOfNode(box.Node);
         if (!n.IsNull && Style.TopLayerRank.IsBackdrop(box.Values.TopLayerOrder))
         {
             // CSS Position 4: the originating element of a ::backdrop is the element it backs, and that is its target. The backdrop box is the
@@ -2485,6 +2472,41 @@ public sealed class HitTester
         }
 
         return n;
+    }
+
+    private static StyledNode ElementOfNode(StyledNode n)
+    {
+        while (!n.IsNull && n.Kind != StyledNodeKind.Element)
+        {
+            // CSS Overflow 5 section 3: a scroll button, marker group or marker is not an element; it is hit as the element it was made for,
+            // which is not always the element around it in the tree.
+            int owner = n.Tree?.PartOwnerOf(n.Index) ?? -1;
+            if (owner >= 0 && n.Tree!.FindBySource(owner) is { IsNull: false } originating)
+            {
+                return originating;
+            }
+
+            n = n.Parent;
+        }
+
+        return n;
+    }
+
+    // Whether what a box of the node `made` draws takes no events. That is the element's inertness, except for pseudo-elements with a style of
+    // their own (CSS UI 4 section 6.3) and for scroll markers, which are as inert as the group that holds them, not as the element they stand for.
+    private static bool IsInert(StyledNode made, StyledNode element)
+    {
+        for (StyledNode n = made; !n.IsNull && n.Kind != StyledNodeKind.Element; n = n.Parent)
+        {
+            if (n.Kind == StyledNodeKind.ScrollMarker)
+            {
+                StyledNode group = n.Parent;
+                return group.Values.Ext.InteractivityInert || (ElementOfNode(group) is { IsNull: false } scroller && scroller.Values.Inert)
+                    || (n.Values.Ext.InteractivityInert && !element.Values.Ext.InteractivityInert);
+            }
+        }
+
+        return element.Values.Inert || (!made.IsNull && made.Values.Ext.InteractivityInert);
     }
 
     // Applies, from the outermost to the fragment itself, the inverse of every scroll, transform and clip on the way, leaving the

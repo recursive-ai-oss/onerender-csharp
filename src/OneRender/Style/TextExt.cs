@@ -136,6 +136,9 @@ internal struct TextExt
     /// <summary><c>forced-color-adjust</c> (CSS Color Adjust 1 §3.1): 0 auto, 1 none, 2 preserve-parent-color. Inherited.</summary>
     public byte ForcedColorAdjust;
 
+    /// <summary><c>interactivity: inert</c> (CSS UI 4 §6.3). Inherited.</summary>
+    public bool InteractivityInert;
+
     /// <summary><c>app-region</c> (non-standard, as shells use it): 0 none, 1 drag, 2 no-drag. Not inherited.</summary>
     public byte AppRegion;
 
@@ -332,7 +335,7 @@ internal struct TextExt
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && SpacingTrim == o.SpacingTrim && TextFit == o.TextFit && LetterSpacingRelative == o.LetterSpacingRelative && TextFitLimit.Equals(o.TextFitLimit) && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
-        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && AppRegion == o.AppRegion && Resize == o.Resize;
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && InteractivityInert == o.InteractivityInert && AppRegion == o.AppRegion && Resize == o.Resize;
 
     public readonly void Add(ref HashCode h)
     {
@@ -406,6 +409,7 @@ internal struct TextExt
         h.Add(MarginTrim);
         h.Add(UserSelect);
         h.Add(ForcedColorAdjust);
+        h.Add(InteractivityInert);
         h.Add(AppRegion);
         h.Add(Resize);
     }
@@ -445,6 +449,7 @@ internal struct TextExt
             case PropertyId.MarginTrim: d.MarginTrim = s.MarginTrim; break;
             case PropertyId.UserSelect: d.UserSelect = s.UserSelect; break;
             case PropertyId.ForcedColorAdjust: d.ForcedColorAdjust = s.ForcedColorAdjust; break;
+            case PropertyId.Interactivity: d.InteractivityInert = s.InteractivityInert; break;
             case PropertyId.AppRegion: d.AppRegion = s.AppRegion; break;
             case PropertyId.Resize: d.Resize = s.Resize; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
@@ -599,6 +604,8 @@ internal struct TextExt
                 return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.MarginTrim:
                 return MarginTrimText(v.Ext.MarginTrim);
+            case PropertyId.Interactivity:
+                return v.Ext.InteractivityInert ? "inert" : "auto";
             case PropertyId.ForcedColorAdjust:
                 return ForcedColorAdjustWords[Math.Min((int)v.Ext.ForcedColorAdjust, ForcedColorAdjustWords.Length - 1)];
             case PropertyId.AppRegion:

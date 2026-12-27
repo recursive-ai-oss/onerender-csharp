@@ -72,6 +72,7 @@ public sealed partial class HtmlFrontEnd
         v.Control = ControlKind.Button;
         v.AppearanceDisabled = author;
         v.NativeFrame = v.Appearance != AppearanceKind.None && !author;
+        AlignAsButton(ref v, cs);
         v.ControlState = styles.IsScrollButtonDisabled(owner, kind) ? ControlStates.Disabled : ControlStates.None;
         if (_tree.FocusedPartKey == ((long)owner.Index * 64) + (int)kind && !v.OutlineAuto && !(v.OutlineWidth > 0 && v.OutlineStyle != BorderStyleKind.None))
         {
@@ -84,6 +85,27 @@ public sealed partial class HtmlFrontEnd
         }
 
         return table.Derive(style, in v);
+    }
+
+    // A button's content alignment and padding go by the writing mode's axes (1px along the block axis, 6px along the inline one); the user
+    // agent sheet states them for horizontal text. Set here, as a rule of ours for every scroll button would count as styling each direction.
+    private static void AlignAsButton(ref ComputedValues v, ComputedStyle cs)
+    {
+        if (!AppearanceDisabling.IsAuthorDeclared(cs, "align-content"))
+        {
+            v.AlignContent = AlignKind.Normal;
+        }
+
+        if (v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            return;
+        }
+
+        Length block = Length.FromPx(v.Zoom), inline = Length.FromPx(6 * v.Zoom);
+        v.PaddingLeft = AppearanceDisabling.IsAuthorDeclared(cs, "padding-left") ? v.PaddingLeft : block;
+        v.PaddingRight = AppearanceDisabling.IsAuthorDeclared(cs, "padding-right") ? v.PaddingRight : block;
+        v.PaddingTop = AppearanceDisabling.IsAuthorDeclared(cs, "padding-top") ? v.PaddingTop : inline;
+        v.PaddingBottom = AppearanceDisabling.IsAuthorDeclared(cs, "padding-bottom") ? v.PaddingBottom : inline;
     }
 
     private void AddScrollParts(StyleSource styles, Node owner, int ownerIdx, int depth)

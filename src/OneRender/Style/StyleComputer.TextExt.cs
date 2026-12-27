@@ -99,6 +99,18 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.Interactivity:
+            {
+                // CSS UI 4 section 6.3: auto | inert.
+                if (!Word(v, ["auto", "inert"], out int iv))
+                {
+                    return false;
+                }
+
+                _r.Ext.InteractivityInert = iv == 1;
+                return true;
+            }
+
             case PropertyId.AppRegion:
             {
                 if (!Word(v, TextExt.AppRegionWords, out int region))
