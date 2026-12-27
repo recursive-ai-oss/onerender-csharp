@@ -94,6 +94,7 @@ internal sealed partial class Fragmenter
     // box's own boxes or lines.
     private bool _fillerBeforeTail;
     private double _fillerBoxTop;
+    private double _fillerTallTop;
     private double _fillerEnd;
 
     private bool FindFiller(double limit, double start, double h, int k, out double y, out double cloneTop, out double cloneBottom, out bool inRow, out double rowBottom)
@@ -166,6 +167,7 @@ internal sealed partial class Fragmenter
                 _fillerTrailMargin = f.TrailingMargin;
                 _fillerBeforeTail = beforeTail;
                 _fillerBoxTop = f.TailGap ? f.BoxTop : f.Top;
+                _fillerTallTop = f.InTall ? f.TallTop : double.NegativeInfinity;
                 _fillerEnd = f.TailGap && !f.ToCaption ? contentEnd : f.Bottom;
                 rowBottom = f.RowBottom;
                 cloneTop = f.CloneTop;
@@ -264,7 +266,7 @@ internal sealed partial class Fragmenter
                     else
                     {
                         int i1 = _last1[e];
-                        cut = i1 >= lo ? i1 : e;
+                        cut = i1 >= lo ? i1 : _last2[e] >= lo ? _last2[e] : e;
                     }
 
                     // Break 3 section 3.3 counts the lines of the block left in the fragment the break ends, so a block continued from
@@ -298,7 +300,7 @@ internal sealed partial class Fragmenter
                 {
                     for (int q = e; q > cut; q--)
                     {
-                        if (_c[q].RowH > h + Eps && _c[q].Level == 2 && !_c[q].Forced && _c[q].Ye - _c[cut].Ys < _c[q].RowH - Eps && _c[q].Ye >= _c[cut].Ys - Eps)
+                        if (_c[q].RowH > h + Eps && _c[q].Level >= 2 && !_c[q].Forced && _c[q].Ye - _c[cut].Ys < _c[q].RowH - Eps && _c[q].Ye >= _c[cut].Ys - Eps)
                         {
                             cut = q;
                             break;
@@ -309,7 +311,7 @@ internal sealed partial class Fragmenter
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
                 // the row moves instead of being cut. A row that would not fit even at the top of the next page is cut where the page ends.
                 if (FindFiller(limit, s, h, k, out fy, out fT, out fB, out bool inRow, out double rowBottom)
-                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || ((!_fillerBeforeTail || _c[cut].Ye <= _fillerBoxTop + Eps) && (inRow ? _kind == FragmentationKind.Column || rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))))
+                    && (cut < 0 || (!_fillerOverflows && _c[cut].Ye > _fillerTallTop + Eps && (_c[cut].Level > 0 || ((!_fillerBeforeTail || _c[cut].Ye <= _fillerBoxTop + Eps) && (inRow ? _kind == FragmentationKind.Column || rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))))
                     && !(_kind == FragmentationKind.Column && _fillerAvoidMono && cut >= 0 && _c[cut].Level == 0 && _c[cut].Ye > s + Eps))
                 {
                     filler = true;

@@ -128,6 +128,7 @@ public sealed partial class InteractivePage
                         if (target >= 0)
                         {
                             current.Add(target);
+                            MoveFocusToCurrentMarker(part, target);
                         }
 
                         break;
@@ -443,7 +444,7 @@ public sealed partial class InteractivePage
     /// The default action of a scroll button or marker: a button scrolls its container one page toward where it points, a marker brings its
     /// element to the start of the container.
     /// </summary>
-    private bool ActivateScrollPart(int part)
+    private bool ActivateScrollPart(int part, bool byArrowKey = false)
     {
         StyledTree st = _page.Styled;
         int ownerSource = st.PartOwnerOf(part);
@@ -457,20 +458,36 @@ public sealed partial class InteractivePage
         {
             case StyledNodeKind.ScrollMarker:
             {
+                long key = PartKey(part);
+                int groupOwner = st.PartOwnerOf(st.ParentOf(part));
+                Node container = groupOwner >= 0 ? _page.Document.GetNode(groupOwner) : owner;
+                bool tabs = IsTabsMode(container);
                 if (st.ColumnIndexOf(part) is var column and >= 0)
                 {
-                    return ActivateColumnMarker(owner, column);
+                    bool scrolled = ActivateColumnMarker(owner, column);
+                    MarkerActivated(key, container, owner, tabs, byArrowKey);
+                    return scrolled;
                 }
 
                 // The marker's element is a scroll target of the container whose group holds the marker; only that container moves, and the
                 // marker stays the current one while it stays there (CSS Overflow 5 section 2.1).
-                bool moved = ScrollIntoView(owner, new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Start, Container = ScrollIntoViewContainer.Nearest });
-                int groupOwner = st.PartOwnerOf(st.ParentOf(part));
-                if (groupOwner >= 0)
+                // An element that says where it snaps is aligned that way, as in the reference browser; otherwise at the start.
+                StyledNode target = st.FindBySource(ownerSource);
+                ScrollLogicalPosition block = ScrollLogicalPosition.Start, inline = ScrollLogicalPosition.Start;
+                if (!target.IsNull)
                 {
-                    SetCurrentScrollTarget(_page.Document.GetNode(groupOwner), ownerSource, -1);
+                    ComputedValues tv = target.Values;
+                    block = FromAlign(tv.ScrollSnapAlignBlock, ScrollLogicalPosition.Start);
+                    inline = FromAlign(tv.ScrollSnapAlignInline, ScrollLogicalPosition.Start);
                 }
 
+                bool moved = ScrollIntoView(owner, new ScrollIntoViewOptions { Block = block, Inline = inline, Container = ScrollIntoViewContainer.Nearest });
+                if (groupOwner >= 0)
+                {
+                    SetCurrentScrollTarget(Renode(container), Renode(owner).Index, -1);
+                }
+
+                MarkerActivated(key, container, owner, tabs, byArrowKey);
                 return moved;
             }
 
@@ -629,6 +646,17 @@ public sealed partial class InteractivePage
                 {
                     StyledNode sn = st.FindBySource(scroller.Index);
                     List<long> into = !sn.IsNull && (sn.Values.Ext.ScrollMarkerGroup & 3) == 1 ? before : after;
+                    if (IsTabsMode(scroller))
+                    {
+                        // CSS Overflow 5 section 3.1.6: in tabs mode the group is one tab stop, the current marker or else the first.
+                        if (TabStopMarker(part) is var stop and >= 0)
+                        {
+                            into.Add(PartKey(stop));
+                        }
+
+                        break;
+                    }
+
                     for (int m = st.FirstChildOf(part); m >= 0; m = st.NextSiblingOf(m))
                     {
                         if ((StyledNodeKind)st.KindOf(m) == StyledNodeKind.ScrollMarker)
@@ -671,6 +699,11 @@ public sealed partial class InteractivePage
         }
 
         int at = stops.IndexOf(_focusPart);
+        if (at < 0 && FocusedPartNode() is var focused and >= 0 && (StyledNodeKind)_page.Styled.KindOf(focused) == StyledNodeKind.ScrollMarker)
+        {
+            // A marker an arrow key reached has not become the group's stop yet: Tab leaves from where the group stands.
+            at = stops.IndexOf(PartKey(TabStopMarker(_page.Styled.ParentOf(focused))));
+        }
         int next = at + (forward ? 1 : -1);
         if (at < 0 || next < 0 || next >= stops.Count)
         {
@@ -743,6 +776,11 @@ public sealed partial class InteractivePage
         if (_focusPart < 0 || (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0)
         {
             return false;
+        }
+
+        if (input.Down && TryMarkerArrow(input.Key, out outcome))
+        {
+            return true;
         }
 
         bool enter = input.Key == "Enter" && input.Down;
