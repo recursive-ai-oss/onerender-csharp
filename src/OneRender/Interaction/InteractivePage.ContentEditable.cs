@@ -370,6 +370,7 @@ public sealed partial class InteractivePage
 
         DropStaleOverrides();
         HostHistoryEntry? history = BeginHostHistory(host, inputType);
+        _editedSinceLayout = true;
         DomPoint caret = edit(c.Dom, c.Start, c.End);
         if (inputType == "insertText" && data is { Length: > 0 } && _editing.Any && !c.Dom.Plain)
         {

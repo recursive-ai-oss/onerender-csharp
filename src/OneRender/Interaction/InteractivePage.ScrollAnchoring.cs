@@ -21,9 +21,22 @@ public sealed partial class InteractivePage
         public double OldX;
         public double OldY;
         public int PathHash;
+
+        // A text anchor is the anchor element's text child at this place among its text children; -1 when the anchor is the element itself.
+        public int TextChild;
         public MutableNode AreaY;
         public bool SnapOnly;
+        public int OutOfFlowStart;
+        public int OutOfFlowCount;
     }
+
+    // The absolutely positioned boxes each anchored scroller held before the edits, as ranges of one list, and the document they were in.
+    private MutableNode[] _outOfFlow = new MutableNode[8];
+    private int _outOfFlowCount;
+    private WorkingSnapshot? _anchoredIn;
+
+    // An edit the user or an editing command makes moves content where the caret is; holding the scroll position still is what editing expects.
+    private bool _editedSinceLayout;
 
     private AnchorRecord[] _anchors = new AnchorRecord[8];
     private int _anchorCount;
@@ -32,10 +45,16 @@ public sealed partial class InteractivePage
     private int[] _anchorCursor = new int[64];
     private bool[] _anchorOpaque = new bool[64];
 
+    // The part of the viewing region each level of the walk can be seen in: a box that clips narrows it for what it holds.
+    private double[] _anchorTop = new double[64];
+    private double[] _anchorBottom = new double[64];
+
     // Called before the edits of a flush are applied, while the page still shows the old layout.
     private void CaptureAnchors()
     {
         _anchorCount = 0;
+        _outOfFlowCount = 0;
+        _anchoredIn = _snap;
         if (_mutable is null || _snap is null)
         {
             return;
@@ -47,8 +66,10 @@ public sealed partial class InteractivePage
             return;
         }
 
+        bool edited = _editedSinceLayout;
+        _editedSinceLayout = false;
         ViewportOffset(out double vx, out double vy);
-        if (vy != 0)
+        if (vy != 0 && !edited)
         {
             ref readonly ComputedValues rv = ref _page.Boxes.Root.Values;
             if (rv.OverflowAnchor == OverflowAnchorKind.Auto && rv.WritingMode == WritingModeKind.HorizontalTb)
@@ -58,7 +79,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        int n = _page.Scroll.CollectScrolled(_page.Styled, ref _anchorScrollers);
+        int n = edited ? 0 : _page.Scroll.CollectScrolled(_page.Styled, ref _anchorScrollers);
         for (int i = 0; i < n; i++)
         {
             StyledNode sn = _page.Styled.Make(_anchorScrollers[i]);
@@ -281,7 +302,12 @@ public sealed partial class InteractivePage
 
     private void RecordAnchor(int scrollerFragment, bool viewport, double origin, double ox, double oy, double top, double bottom, StyledNode scrollerNode = default)
     {
-        int anchor = SelectAnchor(scrollerFragment, top, bottom);
+        int anchor = SelectFocusedAnchor(scrollerFragment, top, bottom);
+        if (anchor < 0)
+        {
+            anchor = SelectAnchor(scrollerFragment, scrollerFragment, top, bottom);
+        }
+
         if (anchor < 0)
         {
             return;
@@ -291,7 +317,20 @@ public sealed partial class InteractivePage
         Box ab = tree.Make(anchor).Box;
         StyledNode an = ab.Node;
         StyledNode root = viewport ? _page.Boxes.Root.Node : scrollerNode;
-        if (an.IsNull || an.SourceIndex < 0 || root.IsNull || root.SourceIndex < 0)
+        // A text node has no source of its own, so it is known by its element and its place among that element's text.
+        int textChild = -1;
+        StyledNode source = an;
+        if (!an.IsNull && an.Kind == StyledNodeKind.Text && an.SourceIndex < 0)
+        {
+            source = an.Parent;
+            textChild = 0;
+            for (StyledNode c = source.FirstChild; !c.IsNull && !c.Equals(an); c = c.NextSibling)
+            {
+                textChild += c.Kind == StyledNodeKind.Text ? 1 : 0;
+            }
+        }
+
+        if (source.IsNull || source.SourceIndex < 0 || root.IsNull || root.SourceIndex < 0)
         {
             return;
         }
@@ -301,28 +340,195 @@ public sealed partial class InteractivePage
             Array.Resize(ref _anchors, _anchors.Length * 2);
         }
 
+        int first = _outOfFlowCount;
+        CollectOutOfFlow(root);
         _anchors[_anchorCount++] = new AnchorRecord
         {
+            OutOfFlowStart = first,
+            OutOfFlowCount = _outOfFlowCount - first,
             Viewport = viewport,
             Scroller = _snap!.ToMutable(_page.Document.GetNode(root.SourceIndex)),
-            Anchor = _snap.ToMutable(_page.Document.GetNode(an.SourceIndex)),
-            Start = AnchorStart(anchor) - origin,
+            Anchor = _snap.ToMutable(_page.Document.GetNode(source.SourceIndex)),
+            TextChild = textChild,
+            Start = AnchorStart(FirstFragmentOf(ab, scrollerFragment)) - origin,
             OldX = ox,
             OldY = oy,
             PathHash = AnchorPathHash(an, root),
         };
     }
 
-    // The top of the anchor's scroll anchoring bounding rect: its first fragment, border box united with scrollable overflow, in layout space.
-    private double AnchorStart(int fragment)
+    // CSS Scroll Anchoring 1 §2.1: the focused text field or editing host is examined before the scroller's own children.
+    private int SelectFocusedAnchor(int scroller, double top, double bottom)
+    {
+        if (_focused.IsNull || !FocusRules.IsTextEntry(_focused))
+        {
+            return -1;
+        }
+
+        int f = FragmentIndexOf(_focused);
+        FragmentTree tree = _page.Fragments;
+        if (f < 0 || f == scroller)
+        {
+            return -1;
+        }
+
+        for (int a = f; a != scroller; a = tree.ParentOf(a))
+        {
+            if (a < 0)
+            {
+                return -1;
+            }
+
+            Box box = tree.Make(a).Box;
+            if (!box.IsNull && !box.IsAnonymous && AnchorExcluded(a, in box.Values, scroller))
+            {
+                return -1;
+            }
+        }
+
+        int vis = AnchorVisibility(f, top, bottom);
+        if (vis >= 2)
+        {
+            return -1;
+        }
+
+        if (vis == 0 || tree.FirstChildOf(f) < 0)
+        {
+            return f;
+        }
+
+        int inside = SelectAnchor(f, scroller, top, bottom);
+        return inside < 0 ? f : inside;
+    }
+
+    private static StyledNode TextChildOf(StyledNode element, int place)
+    {
+        for (StyledNode c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == StyledNodeKind.Text && place-- == 0)
+            {
+                return c;
+            }
+        }
+
+        return default;
+    }
+
+    private void CollectOutOfFlow(StyledNode scroller)
     {
         FragmentTree tree = _page.Fragments;
-        Fragment first = tree.FragmentOf(tree.Make(fragment).Box);
-        int f = first.IsNull ? fragment : first.Index;
-        Rect abs = _hits.AbsoluteBox(f);
-        Rect ov = tree.OverflowOf(f);
-        return abs.Y + Math.Min(0, ov.Y);
+        for (int i = NextInSubtree(0, 0); i >= 0; i = NextInSubtree(i, 0))
+        {
+            MutableNode node = OutOfFlowNode(tree, i, scroller);
+            if (node.IsNull)
+            {
+                continue;
+            }
+
+            if (_outOfFlowCount == _outOfFlow.Length)
+            {
+                Array.Resize(ref _outOfFlow, _outOfFlow.Length * 2);
+            }
+
+            _outOfFlow[_outOfFlowCount++] = node;
+        }
     }
+
+    // The element of an out-of-flow box fragment that is inside the scroller's element. A fixed box's fragment need not be among the scroller's.
+    private MutableNode OutOfFlowNode(FragmentTree tree, int i, StyledNode scroller)
+    {
+        if ((FragmentKind)tree.KindOf(i) != FragmentKind.Box)
+        {
+            return default;
+        }
+
+        Box box = tree.Make(i).Box;
+        if (box.IsNull || box.IsAnonymous || box.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            return default;
+        }
+
+        StyledNode n = box.Node;
+        for (int guard = 0; !n.IsNull && !n.Equals(scroller) && guard < 100000; guard++)
+        {
+            n = n.Parent;
+        }
+
+        return n.IsNull ? default : AreaNode(i);
+    }
+
+    // §2.2.2: an element of the scroller that becomes or stops being absolutely positioned suppresses the adjustment.
+    private bool OutOfFlowChanged(in AnchorRecord r, StyledNode scroller)
+    {
+        ReadOnlySpan<MutableNode> before = _outOfFlow.AsSpan(r.OutOfFlowStart, r.OutOfFlowCount);
+        foreach (MutableNode node in before)
+        {
+            Node n = _snap!.ToNode(node);
+            StyledNode sn = n.IsNull ? default : _page.Styled.FindBySource(n.Index);
+            if (!sn.IsNull && sn.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            {
+                return true;
+            }
+        }
+
+        FragmentTree tree = _page.Fragments;
+        for (int i = NextInSubtree(0, 0); i >= 0; i = NextInSubtree(i, 0))
+        {
+            MutableNode node = OutOfFlowNode(tree, i, scroller);
+            if (!node.IsNull && !before.Contains(node) && !_anchoredIn!.ToNode(node).IsNull)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // §2.1 "excluded subtree", asked again of the new styles: overflow-anchor: none set together with the change that moves the anchor.
+    private static bool OptedOut(StyledNode anchor, StyledNode scroller)
+    {
+        StyledNode n = anchor.Kind == StyledNodeKind.Text ? anchor.Parent : anchor;
+        for (int guard = 0; !n.IsNull && guard < 100000; guard++)
+        {
+            if (n.Values.OverflowAnchor == OverflowAnchorKind.None)
+            {
+                return true;
+            }
+
+            if (n.Equals(scroller))
+            {
+                break;
+            }
+
+            n = n.Parent;
+        }
+
+        return false;
+    }
+
+    // The box's first fragment inside the scroller, or -1. A text box's runs are not indexed by box, so they are looked for.
+    private int FirstFragmentOf(Box box, int scroller)
+    {
+        FragmentTree tree = _page.Fragments;
+        Fragment first = tree.FragmentOf(box);
+        if (!first.IsNull)
+        {
+            return first.Index;
+        }
+
+        for (int i = NextInSubtree(scroller, scroller); i >= 0; i = NextInSubtree(i, scroller))
+        {
+            if (tree.BoxOf(i) == box.Index)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    // The block start of the anchor's scroll anchoring bounding rect, in layout space. Overflow before that edge is clamped away.
+    private double AnchorStart(int fragment) => _hits.AbsoluteBox(fragment).Y;
 
     private static int AnchorPathHash(StyledNode from, StyledNode scroller)
     {
@@ -336,6 +542,8 @@ public sealed partial class InteractivePage
             h.Add(v.PaddingTop); h.Add(v.PaddingRight); h.Add(v.PaddingBottom); h.Add(v.PaddingLeft);
             h.Add(v.Width); h.Add(v.Height); h.Add(v.MinWidth); h.Add(v.MaxWidth); h.Add(v.MinHeight); h.Add(v.MaxHeight);
             h.Add(v.Position);
+            h.Add(v.Transform);
+            h.Add(v.Translate);
             if (n.Equals(scroller))
             {
                 break;
@@ -348,11 +556,11 @@ public sealed partial class InteractivePage
     }
 
     // §2.1 candidate examination, in tree order with an explicit stack. Returns the fragment of the anchor node, or -1.
-    private int SelectAnchor(int scroller, double top, double bottom)
+    private int SelectAnchor(int root, int scroller, double top, double bottom)
     {
         FragmentTree tree = _page.Fragments;
         int depth = 0;
-        AnchorPush(ref depth, scroller, tree.FirstChildOf(scroller), true);
+        AnchorPush(ref depth, root, tree.FirstChildOf(root), true, top, bottom);
         while (depth > 0)
         {
             int c = _anchorCursor[depth - 1];
@@ -370,10 +578,11 @@ public sealed partial class InteractivePage
             }
 
             _anchorCursor[depth - 1] = tree.NextSiblingOf(c);
+            double from = _anchorTop[depth - 1], to = _anchorBottom[depth - 1];
             FragmentKind kind = (FragmentKind)tree.KindOf(c);
             if (kind is FragmentKind.Line or FragmentKind.Column)
             {
-                AnchorPush(ref depth, c, tree.FirstChildOf(c), true);
+                AnchorPush(ref depth, c, tree.FirstChildOf(c), true, from, to);
                 continue;
             }
 
@@ -385,7 +594,7 @@ public sealed partial class InteractivePage
 
             if (kind == FragmentKind.Text)
             {
-                if (AnchorVisibility(c, top, bottom) != 2)
+                if (AnchorVisibility(c, from, to) < 2)
                 {
                     return c;
                 }
@@ -395,7 +604,7 @@ public sealed partial class InteractivePage
 
             if (box.IsAnonymous || (box.Kind == BoxKind.Inline))
             {
-                AnchorPush(ref depth, c, tree.FirstChildOf(c), true); // not a candidate itself: a non-atomic inline or an anonymous box
+                AnchorPush(ref depth, c, tree.FirstChildOf(c), true, from, to); // not a candidate itself: a non-atomic inline or an anonymous box
                 continue;
             }
 
@@ -404,48 +613,75 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            int vis = AnchorVisibility(c, top, bottom);
+            int vis = AnchorVisibility(c, from, to);
+            if (vis == 3)
+            {
+                // A box of no height is not itself in view, but what it holds can be (a float or a positioned box outside it).
+                AnchorPush(ref depth, c, tree.FirstChildOf(c), true, from, to);
+                continue;
+            }
+
             if (vis == 2)
             {
                 continue;
             }
 
-            if (vis == 0 || _hits.IsScrollContainer(c) || tree.FirstChildOf(c) < 0)
+            if (vis == 0 || tree.FirstChildOf(c) < 0)
             {
                 return c;
             }
 
-            AnchorPush(ref depth, c, tree.FirstChildOf(c), false);
+            if (ClipsAnchorContent(c, in box.Values))
+            {
+                Rect port = _hits.AbsoluteBox(c);
+                from = Math.Max(from, port.Y);
+                to = Math.Min(to, port.Bottom);
+            }
+
+            AnchorPush(ref depth, c, tree.FirstChildOf(c), false, from, to);
         }
 
         return -1;
     }
 
-    private void AnchorPush(ref int depth, int fragment, int firstChild, bool opaque)
+    private void AnchorPush(ref int depth, int fragment, int firstChild, bool opaque, double top, double bottom)
     {
         if (depth == _anchorStack.Length)
         {
             Array.Resize(ref _anchorStack, depth * 2);
             Array.Resize(ref _anchorCursor, depth * 2);
             Array.Resize(ref _anchorOpaque, depth * 2);
+            Array.Resize(ref _anchorTop, depth * 2);
+            Array.Resize(ref _anchorBottom, depth * 2);
         }
 
         _anchorStack[depth] = fragment;
         _anchorCursor[depth] = firstChild;
         _anchorOpaque[depth] = opaque;
+        _anchorTop[depth] = top;
+        _anchorBottom[depth] = bottom;
         depth++;
     }
 
-    // 0 fully visible, 1 partially visible, 2 fully clipped, in the scroller's optimal viewing region [top, bottom] (layout space).
+    // A box whose scrollable overflow ends at its border box, so nothing outside it shows what it holds.
+    private bool ClipsAnchorContent(int f, in ComputedValues v) => _hits.IsScrollContainer(f) || v.HasPaintContainment || v.ClipMarginAppliesY;
+
+    // 0 fully visible, 1 partially visible, 2 fully clipped, 3 of no height, in the scroller's optimal viewing region [top, bottom] (layout space).
     private int AnchorVisibility(int f, double top, double bottom)
     {
         FragmentTree tree = _page.Fragments;
         Rect abs = _hits.AbsoluteBox(f);
         Rect ov = tree.OverflowOf(f);
-        double t = abs.Y + Math.Min(0, ov.Y);
-        double b = abs.Y + Math.Max(abs.Height, ov.Bottom);
-        bool empty = b <= t;
-        if (b < top || t > bottom || (!empty && (b <= top || t >= bottom)))
+        Box box = tree.Make(f).Box;
+        bool clips = !box.IsNull && ClipsAnchorContent(f, in box.Values);
+        double t = abs.Y;
+        double b = abs.Y + (clips ? abs.Height : Math.Max(abs.Height, ov.Bottom));
+        if (b <= t)
+        {
+            return clips ? 2 : 3;
+        }
+
+        if (b <= top || t >= bottom)
         {
             return 2;
         }
@@ -464,7 +700,8 @@ public sealed partial class InteractivePage
         if (v.Position == PositionKind.Absolute)
         {
             FragmentTree tree = _page.Fragments;
-            for (int a = _hits.ContainingOf(f); ; a = tree.ParentOf(a))
+            // The viewport's scroller is the root fragment, and every box that does not stay with the screen is inside it.
+            for (int a = _hits.ContainingOf(f); scroller != 0; a = tree.ParentOf(a))
             {
                 if (a == scroller)
                 {
@@ -502,15 +739,31 @@ public sealed partial class InteractivePage
             }
 
             StyledNode sn = _page.Styled.FindBySource(sNode.Index), an = _page.Styled.FindBySource(aNode.Index);
+            if (r.TextChild >= 0 && !an.IsNull)
+            {
+                an = TextChildOf(an, r.TextChild);
+            }
+
             Box ab = an.IsNull ? default : _page.Boxes.PrincipalBox(an);
             Box sb = sn.IsNull ? default : _page.Boxes.PrincipalBox(sn);
-            if (ab.IsNull || sb.IsNull || AnchorPathHash(an, sn) != r.PathHash)
+            if (ab.IsNull || sb.IsNull || AnchorPathHash(an, sn) != r.PathHash || sb.Values.OverflowAnchor != OverflowAnchorKind.Auto || OptedOut(an, sn))
             {
                 continue;
             }
 
-            Fragment af = tree.FragmentOf(ab), sf = tree.FragmentOf(sb);
-            if (af.IsNull || sf.IsNull)
+            Fragment sf = tree.FragmentOf(sb);
+            if (sf.IsNull)
+            {
+                continue;
+            }
+
+            int af = FirstFragmentOf(ab, r.Viewport ? 0 : sf.Index);
+            if (af < 0)
+            {
+                continue;
+            }
+
+            if (OutOfFlowChanged(in r, sn))
             {
                 continue;
             }
@@ -521,7 +774,7 @@ public sealed partial class InteractivePage
                 origin = _hits.AbsoluteBox(sf.Index).Y + tree.BorderOf(sf.Index).Top;
             }
 
-            double delta = AnchorStart(af.Index) - origin - r.Start;
+            double delta = AnchorStart(af) - origin - r.Start;
             if (delta == 0)
             {
                 continue;

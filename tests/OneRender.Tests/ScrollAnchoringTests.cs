@@ -81,6 +81,7 @@ public class ScrollAnchoringTests
         InteractivePage page = Open(Page, out MutableDocument doc);
         // The partially visible box a is excluded, so the next one (b) anchors; growing the changer still moves the view by the same amount.
         Find(doc.Root, "a").SetAttribute("style", "overflow-anchor:none");
+        page.Flush();
         page.ScrollViewportTo(0, 150);
         Find(doc.Root, "changer").SetAttribute("style", "height:200px");
         page.Flush();
@@ -136,5 +137,48 @@ public class ScrollAnchoringTests
         Assert.Equal(100, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent)); // upward, the same stop is passed on the way
         page.ScrollViewportBy(new ScrollToOptions { Top = -100 });
         Assert.Equal(0, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
+    }
+
+    [Fact]
+    public void ATextAnchorIsFollowedWhenTextBeforeItWraps()
+    {
+        InteractivePage page = Open("<div id=changer style='font-size:20px;line-height:100px;width:100px;height:4000px'>aaaa <b>bbbb</b> cccc</div>", out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        MutableNode first = Find(doc.Root, "changer").FirstChild;
+        first.NodeValue = "aaaaaaa aaaaaaa ";
+        page.Flush();
+        Assert.Equal(250, ViewportTop(page, doc));
+    }
+
+    [Fact]
+    public void AbsolutelyPositionedContentAnchorsTheViewport()
+    {
+        InteractivePage page = Open("<div style='position:absolute;top:0;width:100px'>" + Page + "</div>", out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        Find(doc.Root, "changer").SetAttribute("style", "height:200px");
+        page.Flush();
+        Assert.Equal(250, page.Layout.ScrollTop(Find(doc.Root, "changer").Parent.Parent.Parent));
+    }
+
+    [Fact]
+    public void ABoxThatLeavesTheFlowSuppressesTheAdjustment()
+    {
+        InteractivePage page = Open(Page, out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        Find(doc.Root, "changer").SetAttribute("style", "height:200px");
+        Find(doc.Root, "e").SetAttribute("style", "position:absolute");
+        page.Flush();
+        Assert.Equal(150, ViewportTop(page, doc));
+    }
+
+    [Fact]
+    public void OverflowAnchorNoneSetWithTheChangeIsHonoured()
+    {
+        InteractivePage page = Open(Page, out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        Find(doc.Root, "a").SetAttribute("style", "overflow-anchor:none");
+        Find(doc.Root, "changer").SetAttribute("style", "height:200px");
+        page.Flush();
+        Assert.Equal(150, ViewportTop(page, doc));
     }
 }
