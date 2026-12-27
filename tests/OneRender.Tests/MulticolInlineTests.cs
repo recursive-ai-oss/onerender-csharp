@@ -51,4 +51,28 @@ public sealed class MulticolInlineTests
         Assert.Equal(2, Count(d[..c1], "line "));
         Assert.Equal(3, Count(d[c1..], "line "));
     }
+
+    // A line pushed to the next column makes its grid row taller by the room the break left (CSS Grid 2 section 13).
+    [Fact]
+    public void AGridRowGrowsForWhatAColumnBreakPushesDown()
+    {
+        string d = Dump("<div style='columns:2;column-gap:0;column-fill:auto;width:100px;height:100px'><div style='display:grid'><div style='line-height:0'>"
+            + "<div style='display:inline-block;width:50px;height:80px'></div><div style='display:inline-block;width:50px;height:100px'></div></div></div></div>");
+        Assert.Equal(2, Count(d, "column "));
+        int c1 = d.IndexOf("column 1", StringComparison.Ordinal);
+        Assert.Contains("box div [0, 0, 50 x 100]", d[c1..], StringComparison.Ordinal);
+    }
+
+    // Positioned content of a nested container continues in the outer columns (CSS Break 3 section 5.1), and the uncut strip
+    // does not count as overflow of the page.
+    [Fact]
+    public void PositionedContentOfNestedColumnsContinuesInTheOuterColumns()
+    {
+        string d = Dump("<div style='columns:2;column-gap:0;column-fill:auto;width:100px;height:100px'><div style='columns:2;column-gap:0;column-fill:auto'>"
+            + "<div style='position:relative;height:200px'><div style='position:absolute;top:0;width:25px;height:800px'></div></div></div></div>");
+        Assert.StartsWith("box html [0, 0, 800 x 100]", d, StringComparison.Ordinal);
+        int c1 = d.IndexOf("column 1 [50, 0, 50 x 100]", StringComparison.Ordinal);
+        Assert.True(c1 > 0, d);
+        Assert.Contains("column 2 [0, 0, 25 x 100]", d[c1..], StringComparison.Ordinal);
+    }
 }

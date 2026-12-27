@@ -26,3 +26,11 @@ An in-flow block that overflows a fixed-height parent continues in the columns t
 ## Balancing with positioned content
 
 A balanced container with an auto height makes its columns tall enough for the positioned boxes whose containing block is inside it (Break 3 §5.1, Multicol 1 §7.1): such a box that starts where the flow ends and reaches past it would otherwise open further columns. Positioned boxes are only placed after the columns are planned, so the first layout pass records where each one lies in the strip, and the layout is repeated (at most three times, from scratch) with those intervals as an extra condition of the balancing search. A candidate height fits only if every interval ends within the columns, after the content pushed by breaks moved the static positions that follow it, and a box that cannot break (a replaced box, a scroll container, a size-contained box) does not cross a column's end.
+
+## Nested containers with positioned content
+
+Absolutely positioned content of a nested container may need more rows of inner columns than its flow does. A nested container with no in-flow content has columns as tall as the room in the outer column, which add nothing to its height. Rows past the container's end continue in the outer columns that follow (CSS Break 3 §5.1).
+
+## Grid containers
+
+A grid breaks between its rows. When a break pushes down content inside an item, the row grows to hold it, unless the grid has a set height (Grid 2 §13). This is done only for grids whose rows can be told apart by where their items lie: not with an item spanning rows, a positioned child, `break-before` or `break-after: avoid` on an item, gap decorations, `display: grid-lanes`, or content too tall for any column. Those keep the plain cut.
