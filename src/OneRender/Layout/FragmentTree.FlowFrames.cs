@@ -35,6 +35,13 @@ public sealed partial class FragmentTree
         MapTableBorders(r, frame);
         MapGapRules(r, rw, rh, frame);
         int sp = 0;
+        double gutterRight = 0, gutterBottom = 0;
+        if (frame is FlowFrame.VerticalRl or FlowFrame.SidewaysLr && _box[r] >= 0 && ScrollbarBits.Applies(in Boxes.Make(_box[r]).Values))
+        {
+            ScrollbarBits.PhysicalGuttersOf(Boxes, _box[r], in Boxes.Make(_box[r]).Values, out _, out double right, out double bottom);
+            (gutterRight, gutterBottom) = frame == FlowFrame.VerticalRl ? (right, 0d) : (0d, bottom);
+        }
+
         PushMap(ref sp, r, rw, rh, frame);
         while (sp > 0)
         {
@@ -52,7 +59,10 @@ public sealed partial class FragmentTree
                     MapGapRules(c, cw, ch, cf);
                 }
 
-                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
+                // Blocks of vertical-rl start at the right and lines of sideways-lr at the bottom, where the page's scrollbars stand: the content
+                // starts beside them.
+                double along = p == r ? pw - gutterBottom : pw, across = p == r ? ph - gutterRight : ph;
+                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), along, across, cf);
                 Insets mappedBorder = MapInsets(BorderOf(c), cf);
                 Insets mappedPadding = MapInsets(PaddingOf(c), cf);
                 Rect mappedOverflow = MapRect(OverflowOf(c), cw, ch, cf);
@@ -66,7 +76,7 @@ public sealed partial class FragmentTree
                 if (cb.Width >= 0)
                 {
                     // The containing block of an out-of-flow box lives in the parent's frame, like the box itself.
-                    PutContainingRect(c, MapRect(cb, pw, ph, cf));
+                    PutContainingRect(c, MapRect(cb, along, across, cf));
                 }
 
                 // A subgrid in an orthogonal writing mode is turned with its owner (Grid 2 §9.1): its items sit in the owner's frame.

@@ -1687,7 +1687,7 @@ public sealed partial class BlockLayoutEngine
     {
         // CSS Writing Modes 4 §7.3.1: the containing block's inner max size, floored by its inner min size.
         double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : Math.Max(f.MaxH, f.MinH);
-        double anc = AncestorDefiniteHeight(pi);
+        double anc = AncestorScrollportHeight(pi);
         return double.IsNaN(cap) ? anc : double.IsNaN(anc) ? cap : Math.Min(cap, anc);
     }
 

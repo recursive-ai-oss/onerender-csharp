@@ -712,6 +712,17 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // CSS Position 4, top layer: the static-position rectangle of an element in it is its containing block, wherever it sits in the tree.
+        if (v.TopLayerOrder > 0 && a.Cb < 0)
+        {
+            a.StaticStart = cbx - px;
+            a.StaticEnd = cbx + cbw - px;
+            a.StaticTop = cby - py;
+            a.StaticAlign = 0;
+            a.StaticBottom = false;
+            a.ParentRtl = cbRtl;
+        }
+
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
         // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
@@ -1647,6 +1658,11 @@ public sealed partial class BlockLayoutEngine
                 r = t.Right;
             }
 
+            if (abs && target != 0 && scroller.Values.IsScrollContainer && EntirelyUnreachable(scroller, target, new Rect(ov.X + dx, ov.Y + dy, ov.Width, ov.Height)))
+            {
+                (l, tp, r, b) = (t.X, t.Y, t.Right, t.Bottom);
+            }
+
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
             if (abs)
@@ -1654,6 +1670,23 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbarsAfterAbsolutes(target);
             }
         }
+    }
+
+    // CSS Overflow 3 §2.2: a box that lies wholly before a start edge of the scroll container can never be scrolled to, so it does not
+    // lengthen the scrollable area on the other axis either. The area is in the frame the container's content is laid out in.
+    private bool EntirelyUnreachable(Box scroller, int fragment, Rect area)
+    {
+        ref readonly ComputedValues v = ref scroller.Values;
+        bool flowsLeft = v.Direction == DirectionKind.Rtl, flowsUp = false;
+        if (v.Frame == FlowFrame.HorizontalTb && v.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            ScrollRange.Origin(in v, scroller.Context == FormattingContext.Flex, out flowsLeft, out flowsUp);
+        }
+
+        Rect box = _out.BorderBoxOf(fragment);
+        Insets border = _out.BorderOf(fragment);
+        return (flowsLeft ? area.X >= box.Width - border.Right : area.Right <= border.Left)
+            || (flowsUp ? area.Y >= box.Height - border.Bottom : area.Bottom <= border.Top);
     }
 
     private static bool IndefiniteContainingBlockHeight(Box cb) =>

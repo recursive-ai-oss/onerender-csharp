@@ -48,14 +48,13 @@ public sealed partial class InteractivePage
         }
 
         ViewportOffset(out double vx, out double vy);
-        if (vy != 0)
+        ref readonly ComputedValues rv = ref _page.Boxes.Root.Values;
+        BlockAxis viewportAxis = BlockAxisOf(in rv);
+        if (rv.OverflowAnchor == OverflowAnchorKind.Auto && BlockOffset(viewportAxis, vx, vy) != 0)
         {
-            ref readonly ComputedValues rv = ref _page.Boxes.Root.Values;
-            if (rv.OverflowAnchor == OverflowAnchorKind.Auto && rv.WritingMode == WritingModeKind.HorizontalTb)
-            {
-                double pt = PaddingOf(rv.ScrollPaddingTop, _hits.ViewportHeight), pb = PaddingOf(rv.ScrollPaddingBottom, _hits.ViewportHeight);
-                RecordAnchor(0, true, 0, vx, vy, vy + pt, vy + _hits.ViewportHeight - pb);
-            }
+            var port = new Rect(vx, vy, _hits.ViewportWidth, _hits.ViewportHeight);
+            double origin = BlockStartOf(viewportAxis, new Rect(0, 0, _hits.ViewportWidth, _hits.ViewportHeight));
+            RecordAnchor(0, true, viewportAxis, origin, vx, vy, InFlowAxis(viewportAxis, Snapport(in rv, port)));
         }
 
         int n = _page.Scroll.CollectScrolled(_page.Styled, ref _anchorScrollers);
@@ -75,23 +74,21 @@ public sealed partial class InteractivePage
             }
 
             ref readonly ComputedValues v = ref box.Values;
-            if (v.OverflowAnchor != OverflowAnchorKind.Auto || v.WritingMode != WritingModeKind.HorizontalTb)
+            if (v.OverflowAnchor != OverflowAnchorKind.Auto)
             {
                 continue;
             }
 
             (double ox, double oy) = _page.Scroll.GetOffset(tree, box);
-            if (oy == 0)
+            BlockAxis axis = BlockAxisOf(in v);
+            if (BlockOffset(axis, ox, oy) == 0)
             {
                 continue; // §2.2.2: a scroller at its origin is not anchored
             }
 
-            Rect abs = _hits.AbsoluteBox(f.Index);
-            Insets border = tree.BorderOf(f.Index);
-            double origin = abs.Y + border.Top;
-            double h = abs.Height - border.Top - border.Bottom;
-            double pt = PaddingOf(v.ScrollPaddingTop, h), pb = PaddingOf(v.ScrollPaddingBottom, h);
-            RecordAnchor(f.Index, false, origin, ox, oy, origin + oy + pt, origin + oy + h - pb, sn);
+            Rect padding = PaddingBoxOf(f.Index);
+            var scrolled = new Rect(padding.X + ox, padding.Y + oy, padding.Width, padding.Height);
+            RecordAnchor(f.Index, false, axis, BlockStartOf(axis, padding), ox, oy, InFlowAxis(axis, Snapport(in v, scrolled)), sn);
         }
 
         CaptureSnaps();
@@ -279,9 +276,9 @@ public sealed partial class InteractivePage
         cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, PhysicalAlign(ly, backY)));
     }
 
-    private void RecordAnchor(int scrollerFragment, bool viewport, double origin, double ox, double oy, double top, double bottom, StyledNode scrollerNode = default)
+    private void RecordAnchor(int scrollerFragment, bool viewport, BlockAxis axis, double origin, double ox, double oy, Rect port, StyledNode scrollerNode = default)
     {
-        int anchor = SelectAnchor(scrollerFragment, top, bottom);
+        int anchor = SelectAnchor(scrollerFragment, axis, port.Y, port.Bottom);
         if (anchor < 0)
         {
             return;
@@ -291,7 +288,9 @@ public sealed partial class InteractivePage
         Box ab = tree.Make(anchor).Box;
         StyledNode an = ab.Node;
         StyledNode root = viewport ? _page.Boxes.Root.Node : scrollerNode;
-        if (an.IsNull || an.SourceIndex < 0 || root.IsNull || root.SourceIndex < 0)
+        // A text node keeps its document node apart from the elements' one.
+        int source = an.IsNull ? -1 : an.Kind == StyledNodeKind.Text ? _page.Styled.TextSourceOf(an.Index) : an.SourceIndex;
+        if (source < 0 || root.IsNull || root.SourceIndex < 0)
         {
             return;
         }
@@ -305,23 +304,89 @@ public sealed partial class InteractivePage
         {
             Viewport = viewport,
             Scroller = _snap!.ToMutable(_page.Document.GetNode(root.SourceIndex)),
-            Anchor = _snap.ToMutable(_page.Document.GetNode(an.SourceIndex)),
-            Start = AnchorStart(anchor) - origin,
+            Anchor = _snap.ToMutable(_page.Document.GetNode(source)),
+            Start = AnchorStart(anchor, axis) - origin,
             OldX = ox,
             OldY = oy,
             PathHash = AnchorPathHash(an, root),
         };
     }
 
-    // The top of the anchor's scroll anchoring bounding rect: its first fragment, border box united with scrollable overflow, in layout space.
-    private double AnchorStart(int fragment)
+    // Anchoring adjusts along the scroller's block axis (CSS Scroll Anchoring 1 section 2.3). Rectangles are turned so that y runs along it,
+    // from the block start: down the page, rightward, or leftward.
+    private enum BlockAxis : byte
+    {
+        Down,
+        Right,
+        Left,
+    }
+
+    private static BlockAxis BlockAxisOf(in ComputedValues v) => v.WritingMode switch
+    {
+        WritingModeKind.HorizontalTb => BlockAxis.Down,
+        WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl => BlockAxis.Left,
+        _ => BlockAxis.Right,
+    };
+
+    private static Rect InFlowAxis(BlockAxis axis, Rect r) => axis switch
+    {
+        BlockAxis.Down => r,
+        BlockAxis.Right => new Rect(r.Y, r.X, r.Height, r.Width),
+        _ => new Rect(r.Y, -r.Right, r.Height, r.Width),
+    };
+
+    private static double BlockStartOf(BlockAxis axis, Rect r) => InFlowAxis(axis, r).Y;
+
+    private static double BlockOffset(BlockAxis axis, double x, double y) => axis switch
+    {
+        BlockAxis.Down => y,
+        BlockAxis.Right => x,
+        _ => -x,
+    };
+
+    private static Rect Snapport(in ComputedValues v, Rect port)
+    {
+        double l = PaddingOf(v.ScrollPaddingLeft, port.Width), r = PaddingOf(v.ScrollPaddingRight, port.Width);
+        double t = PaddingOf(v.ScrollPaddingTop, port.Height), b = PaddingOf(v.ScrollPaddingBottom, port.Height);
+        return new Rect(port.X + l, port.Y + t, port.Width - l - r, port.Height - t - b);
+    }
+
+    private Rect PaddingBoxOf(int fragment)
+    {
+        Rect abs = _hits.AbsoluteBox(fragment);
+        Insets border = _page.Fragments.BorderOf(fragment);
+        return new Rect(abs.X + border.Left, abs.Y + border.Top, abs.Width - border.Left - border.Right, abs.Height - border.Top - border.Bottom);
+    }
+
+    // The block start of the anchor's scroll anchoring bounding rect: its first fragment, border box united with scrollable overflow, in layout space.
+    private double AnchorStart(int fragment, BlockAxis axis)
     {
         FragmentTree tree = _page.Fragments;
-        Fragment first = tree.FragmentOf(tree.Make(fragment).Box);
+        Fragment first = AnchorFragment(tree.Make(fragment).Box);
         int f = first.IsNull ? fragment : first.Index;
-        Rect abs = _hits.AbsoluteBox(f);
-        Rect ov = tree.OverflowOf(f);
-        return abs.Y + Math.Min(0, ov.Y);
+        return AnchorBounds(f, axis).Y;
+    }
+
+    // The first fragment of an anchor node; text has its fragments in an index of their own.
+    private Fragment AnchorFragment(Box box)
+    {
+        FragmentTree tree = _page.Fragments;
+        if (box.Kind != BoxKind.Text)
+        {
+            return tree.FragmentOf(box);
+        }
+
+        int first = tree.FirstTextOf(box.Index);
+        return first < 0 ? default : tree.Make(first);
+    }
+
+    private Rect AnchorBounds(int fragment, BlockAxis axis)
+    {
+        Rect abs = _hits.AbsoluteBox(fragment);
+        Rect ov = _page.Fragments.OverflowOf(fragment);
+        double x = abs.X + Math.Min(0, ov.X), y = abs.Y + Math.Min(0, ov.Y);
+        double right = abs.X + Math.Max(abs.Width, ov.Right), bottom = abs.Y + Math.Max(abs.Height, ov.Bottom);
+        return InFlowAxis(axis, new Rect(x, y, right - x, bottom - y));
     }
 
     private static int AnchorPathHash(StyledNode from, StyledNode scroller)
@@ -348,7 +413,7 @@ public sealed partial class InteractivePage
     }
 
     // §2.1 candidate examination, in tree order with an explicit stack. Returns the fragment of the anchor node, or -1.
-    private int SelectAnchor(int scroller, double top, double bottom)
+    private int SelectAnchor(int scroller, BlockAxis axis, double top, double bottom)
     {
         FragmentTree tree = _page.Fragments;
         int depth = 0;
@@ -385,7 +450,7 @@ public sealed partial class InteractivePage
 
             if (kind == FragmentKind.Text)
             {
-                if (AnchorVisibility(c, top, bottom) != 2)
+                if (AnchorVisibility(c, axis, top, bottom) != 2)
                 {
                     return c;
                 }
@@ -404,7 +469,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            int vis = AnchorVisibility(c, top, bottom);
+            int vis = AnchorVisibility(c, axis, top, bottom);
             if (vis == 2)
             {
                 continue;
@@ -437,13 +502,10 @@ public sealed partial class InteractivePage
     }
 
     // 0 fully visible, 1 partially visible, 2 fully clipped, in the scroller's optimal viewing region [top, bottom] (layout space).
-    private int AnchorVisibility(int f, double top, double bottom)
+    private int AnchorVisibility(int f, BlockAxis axis, double top, double bottom)
     {
-        FragmentTree tree = _page.Fragments;
-        Rect abs = _hits.AbsoluteBox(f);
-        Rect ov = tree.OverflowOf(f);
-        double t = abs.Y + Math.Min(0, ov.Y);
-        double b = abs.Y + Math.Max(abs.Height, ov.Bottom);
+        Rect bounds = AnchorBounds(f, axis);
+        double t = bounds.Y, b = bounds.Bottom;
         bool empty = b <= t;
         if (b < top || t > bottom || (!empty && (b <= top || t >= bottom)))
         {
@@ -509,26 +571,29 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            Fragment af = tree.FragmentOf(ab), sf = tree.FragmentOf(sb);
+            Fragment af = AnchorFragment(ab), sf = tree.FragmentOf(sb);
             if (af.IsNull || sf.IsNull)
             {
                 continue;
             }
 
-            double origin = 0;
+            BlockAxis axis = BlockAxisOf(in sb.Values);
+            double origin = r.Viewport ? BlockStartOf(axis, new Rect(0, 0, _hits.ViewportWidth, _hits.ViewportHeight)) : 0;
             if (!r.Viewport)
             {
-                origin = _hits.AbsoluteBox(sf.Index).Y + tree.BorderOf(sf.Index).Top;
+                origin = BlockStartOf(axis, PaddingBoxOf(sf.Index));
             }
 
-            double delta = AnchorStart(af.Index) - origin - r.Start;
+            double delta = AnchorStart(af.Index, axis) - origin - r.Start;
             if (delta == 0)
             {
                 continue;
             }
 
             (_anchoring, _anchorFromX, _anchorFromY) = (true, r.OldX, r.OldY);
-            bool moved = r.Viewport ? MoveViewport(r.OldX, r.OldY + delta) : MoveContainer(sf.Index, r.OldX, r.OldY + delta);
+            double x = r.OldX + (axis == BlockAxis.Right ? delta : axis == BlockAxis.Left ? -delta : 0);
+            double y = r.OldY + (axis == BlockAxis.Down ? delta : 0);
+            bool moved = r.Viewport ? MoveViewport(x, y) : MoveContainer(sf.Index, x, y);
             _anchoring = false;
             if (moved)
             {

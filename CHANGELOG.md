@@ -163,6 +163,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Vertical writing: the content of a `vertical-rl`, `sideways-rl` or `sideways-lr` scroll container starts beside its scrollbar instead of under it.
+- Scroll anchoring now holds on to a line of text; a text node chosen as the anchor was dropped before.
+- Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.
+- Vertical writing: `scrollIntoView` aligns block and inline along the axes of the scrolling box; top-layer boxes with `auto` insets sit at the start of their containing block; an orthogonal flow is no longer sized by an ancestor that has a definite height and does not scroll; text that is a child of the root follows the writing mode the body gives it; combined text wider than its cell uses the font's half, third or quarter width forms before being squeezed.
 - Fragmentation: the rows of a `column-wrap` multi-column container inside another one continue in the next outer column; a positioned grid or flex child with a block offset stays where the offset puts it in a multi-column container; gap decorations run beside flex content that cannot be cut, and overlapping multi-column row rule segments paint once.
 - Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
