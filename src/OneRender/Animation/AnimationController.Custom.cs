@@ -539,6 +539,17 @@ internal sealed partial class AnimationController
             node = node.IsElement ? node : default;
         }
 
+        // A registration made after the tracks were built (script registers, animates, then reads) counts from the next sample.
+        if (track.Name[0] == '-')
+        {
+            Registry().TryGetValue(track.Name, out CustomRegistration reg);
+            if (!ReferenceEquals(track.Syntax, reg.Syntax))
+            {
+                track.Syntax = reg.Syntax;
+                Array.Clear(track.Computed);
+            }
+        }
+
         // What the effects below this one left, else the element's own value.
         string? own = null;
         if (e.CustomNow is null || !e.CustomNow.TryGetValue(track.Name, out own))
