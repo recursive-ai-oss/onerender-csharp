@@ -349,6 +349,7 @@ public sealed partial class BlockLayoutEngine
             Cb = fixedBox || topLayer ? -1 : (c.Values.Position == PositionKind.Fixed ? f.TfFrag : f.CbFrag),
             Fixed = fixedBox,
             Tf = topLayer ? -1 : f.TfFrag,
+            CbBoxPlus1 = fixedBox || topLayer || c.Values.Position == PositionKind.Fixed ? 0 : f.CbInlinePlus1,
             ParentRtl = (f.Flags & FrameFlags.Rtl) != 0,
             StaticStart = staticStart,
             StaticEnd = staticEnd,

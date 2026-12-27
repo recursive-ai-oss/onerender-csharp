@@ -189,6 +189,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // Positioning: the fragment of the nearest positioned ancestor (-1: the initial containing block) and the
         // relative-positioning shift applied when the box closes (CSS2 §9.4.3).
         public int CbFrag;
+        public int CbInlinePlus1; // a positioned inline box a block split moves this frame out of, when it is the nearest positioned ancestor (box + 1)
         // The nearest ancestor with a transform or perspective, which is also the containing block of fixed boxes (Transforms 1 §2); -1 for none.
         public int TfFrag;
         public double RelDx;
