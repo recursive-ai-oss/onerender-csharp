@@ -1046,8 +1046,10 @@ internal sealed class HostDom
             parent.InsertBefore(node, before);
         }
 
+        // The caret goes to the end of the inserted text.
         MutableNode last = nodes[^1];
-        return IsText(last) ? new DomPoint(last, last.Data.Length) : Canonical(new DomPoint(parent, IndexOf(last) + 1));
+        return LastTextIn(last) is { IsNull: false } text ? new DomPoint(text, text.Data.Length)
+            : IsText(last) ? new DomPoint(last, last.Data.Length) : Canonical(new DomPoint(parent, IndexOf(last) + 1));
     }
 
     private bool IsFormatting(MutableNode n) =>

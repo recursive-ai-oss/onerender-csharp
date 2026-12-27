@@ -117,12 +117,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (_live is null)
-        {
-            return true;
-        }
-
-        foreach (StyleSheetInfo info in _live.ToSnapshot().Sheets)
+        foreach (StyleSheetInfo info in (_live is null ? _view : _live.ToSnapshot()).Sheets)
         {
             if (info.Origin == StyleOrigin.Author && info.Sheet.Mentions("white-space"))
             {
