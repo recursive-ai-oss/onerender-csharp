@@ -4,10 +4,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
-### Added
-
-- Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.
-
 ### Changed
 
 - An SVG image draws its text with the fonts its own style sheet carries as `data:` addresses.
@@ -359,6 +355,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Pages fire `scrollsnapchanging` and `scrollsnapchange` (`SnapEvent`) when the boxes a scroll container is snapped to change.
 - Custom highlights (CSS Custom Highlight API): `InteractivePage.SetCustomHighlights` paints `::highlight(name)` styles over the given ranges, below the selection.
 - `::selection` rules draw their decorations and shadows and inherit as highlight styles do; a rule that sets neither color keeps the browser's highlight colors; a selection that ends with its block no longer shows a line break; a letter that upper-cases to two is selected whole. An inner box's text decorations are now painted over an outer box's, not under them.
 - `HtmlPageOptions.VisitedLinks` paints visited links as `:visited` from the first layout; `SetVisitedLinks` no longer runs autofocus.
