@@ -66,6 +66,7 @@ internal sealed partial class Fragmenter
     private int[] _utrack = new int[16];
     private readonly double[] _sz = new double[2];
     private double _uReach;
+    private bool _uOpened;
     private int _uColsLeft;
     private double _uL0;
     private double _uH;
@@ -1046,6 +1047,9 @@ internal sealed partial class Fragmenter
         double s = 0;
         double prevEnd = double.NaN, prevLb = 0;
         bool changed = false;
+        // In a grid, cuts that fall where the fragmentainers end anyway move nothing and leave the container to the plain cut.
+        bool grid = _boxes.Make(tree.BoxOf(fFrag)).Context == FormattingContext.Grid;
+        _uOpened = false;
         int i0 = 0;
         int lineNo = 0;
         int prevLo = 0, prevHi = 0;
@@ -1152,7 +1156,7 @@ internal sealed partial class Fragmenter
             {
                 double yi = fs + _ui[k].Top + s;
                 double cs = ApplyCuts(_ui[k].Frag, default, yi, _ui[k].CutStart, _ui[k].CutCount);
-                if (_ui[k].CutCount > 0)
+                if (_ui[k].CutCount > 0 && (!grid || _uOpened))
                 {
                     changed = true;
                 }
@@ -1432,6 +1436,7 @@ internal sealed partial class Fragmenter
             double d = bd - ps;
             if (Math.Abs(d) > Eps)
             {
+                _uOpened = true;
                 cs += OpenGap(parent, only, ye + cs, ys + cs, d);
             }
         }
@@ -1465,6 +1470,11 @@ internal sealed partial class Fragmenter
             {
                 double bottom = f.Level;
                 int node = f.Node;
+                if (sp > 1 || only.Length == 0)
+                {
+                    ShiftGapRules(node, f.Ye, f.Ys, bottom);
+                }
+
                 sp--;
                 if (sp == 0)
                 {
@@ -1524,6 +1534,44 @@ internal sealed partial class Fragmenter
 
             f = ref _gf[sp - 1];
             _gf[sp++] = new GapFrame { Node = c, Next = _t.FirstChildOf(c), Ye = f.Ye - cr.Y, Ys = f.Ys - cr.Y, Level = d };
+        }
+    }
+
+    // CSS Gaps 1 section 3: the decorations of a container follow its content when a break moves it, here the container that lies
+    // inside what was moved. What starts at ys or below moves by d; a gap the cut at ye..ys runs through is recentred on what is left.
+    private void ShiftGapRules(int frag, double ye, double ys, double d)
+    {
+        int n = _t.GapRulesOf(frag, out int first);
+        if (n == 0 || Math.Abs(d) <= Eps)
+        {
+            return;
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            ref GapRuleRecord r = ref _t.GapRuleEdit(first + i);
+            if (r.Axis == 0 != r.Turned)
+            {
+                if (r.End >= ys - Eps)
+                {
+                    r.Start = (float)(r.Start >= ys - Eps ? r.Start + d : r.Start);
+                    r.End = (float)(r.End + d);
+                }
+
+                continue;
+            }
+
+            double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
+            if (g0 >= ys - Eps)
+            {
+                r.Cross = (float)(r.Cross + d);
+            }
+            else if (g1 > ye + Eps)
+            {
+                double end = Math.Max(g0, g1 + d);
+                r.Cross = (float)((g0 + end) / 2);
+                r.Size = (float)(end - g0);
+            }
         }
     }
 

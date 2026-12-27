@@ -25,6 +25,18 @@ public class GapDecorationTests
     private const string Rules = "column-rule:4px solid red;row-rule:4px solid blue;";
 
     [Fact]
+    public void SubgridRowRulesFollowItsRowsAcrossAColumnBreak()
+    {
+        // The break cuts the gap after the first row, so the rows below move up and their rules with them: in the second column the
+        // second row ends at 50 and the rule of the 20px gap after it is centred on 60 (Gaps 1 section 3 with Break 3 section 5.1).
+        RgbaImage img = Render("<div style='width:320px;height:100px;columns:3;column-fill:auto;column-gap:10px'>"
+            + "<div style='display:grid;grid-template-rows:90px 50px 50px;row-gap:20px'>"
+            + "<div style='display:grid;grid-template-rows:subgrid;grid-row:1/-1;row-rule:10px solid blue'><div></div><div></div><div></div></div></div></div>", 320);
+        Assert.Equal(Blue, Px(img, 160, 57));
+        Assert.NotEqual(Blue, Px(img, 160, 67));
+    }
+
+    [Fact]
     public void AFixedHeightFlexContainerKeepsItsRuleLengthAcrossAColumnBreak()
     {
         // A break in the middle of the 20px row gap trims 10px and moves the items up, but the container's fixed height is still used
