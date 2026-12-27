@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
 - The canvas background of a paged document is painted in the page areas only, not in the page margins.
 - The static position of a positioned box in a table cell follows the cell's vertical alignment.
