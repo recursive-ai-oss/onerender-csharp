@@ -625,13 +625,21 @@ internal sealed partial class StyleComputer
 
             case "steps":
             {
-                if (args.Count is < 1 or > 2 || args[0].Length != 1 || args[0][0].Kind != ComponentValueKind.Token || args[0][0].Token.Kind != CssTokenKind.Number
-                    || !args[0][0].Token.IsInteger)
+                if (args.Count is < 1 or > 2 || args[0].Length != 1)
                 {
                     return false;
                 }
 
-                double count = args[0][0].Token.NumberValue;
+                // CSS Values 4 section 10.9: a calculation in an integer's place is rounded to the nearest integer.
+                bool literal = args[0][0].Kind == ComponentValueKind.Token;
+                double written = literal && args[0][0].Token.Kind == CssTokenKind.Number ? args[0][0].Token.NumberValue : double.NaN;
+                if ((literal && (double.IsNaN(written) || !args[0][0].Token.IsInteger))
+                    || (!literal && !MathOf(args[0][0], QuantityKinds.Number, out written)))
+                {
+                    return false;
+                }
+
+                double count = literal ? written : Math.Floor(written + 0.5);
                 if (!double.IsFinite(count) || count < 1 || count > EasingFunction.MaxSteps)
                 {
                     return false;
@@ -668,17 +676,23 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
-                // Each stop is <number> followed by up to two <percentage>s; two percentages make two stops with the same output.
+                // Each stop is a <number> and up to two <percentage>s on one side of it; two percentages make two stops with the same output.
                 var outputs = new List<double>(args.Count);
                 var inputs = new List<double>(args.Count);
                 foreach (ComponentValue[] stop in args)
                 {
-                    if (stop.Length is < 1 or > 3 || stop[0].Kind != ComponentValueKind.Token || stop[0].Token.Kind != CssTokenKind.Number || !double.IsFinite(stop[0].Token.NumberValue))
+                    if (stop.Length is < 1 or > 3)
                     {
                         return false;
                     }
 
-                    double output = stop[0].Token.NumberValue;
+                    int at = stop[0].Kind == ComponentValueKind.Token && stop[0].Token.Kind == CssTokenKind.Percentage ? stop.Length - 1 : 0;
+                    double output = stop[at].Kind == ComponentValueKind.Token && stop[at].Token.Kind == CssTokenKind.Number ? stop[at].Token.NumberValue : double.NaN;
+                    if (!double.IsFinite(output))
+                    {
+                        return false;
+                    }
+
                     if (stop.Length == 1)
                     {
                         outputs.Add(output);
@@ -686,8 +700,13 @@ internal sealed partial class StyleComputer
                         continue;
                     }
 
-                    for (int k = 1; k < stop.Length; k++)
+                    for (int k = 0; k < stop.Length; k++)
                     {
+                        if (k == at)
+                        {
+                            continue;
+                        }
+
                         if (stop[k].Kind != ComponentValueKind.Token || stop[k].Token.Kind != CssTokenKind.Percentage || !double.IsFinite(stop[k].Token.NumberValue))
                         {
                             return false;

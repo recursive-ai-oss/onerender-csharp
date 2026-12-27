@@ -1099,6 +1099,7 @@ public sealed partial class InteractivePage
         _page.Scroll.Remembered.Renumber(oldToNew, left);
         _page.Styled.Frames?.Renumber(oldToNew, left);
         RemapScrollTargets(oldToNew);
+        RemapScrollControls(oldToNew);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
         // Pointer Events 3 §4.2.2 / UI Events: when the element the pointer was last over leaves the document or is moved, the pointer is over the
         // nearest ancestor that stayed; its own ancestors keep the "entered" state they had, so the next boundary run sends no second enter to them.

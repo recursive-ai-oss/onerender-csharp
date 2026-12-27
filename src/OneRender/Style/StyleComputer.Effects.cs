@@ -340,6 +340,19 @@ internal sealed partial class StyleComputer
                 continue;
             }
 
+            if (cv.Kind == ComponentValueKind.Function && haveTag && !haveValue)
+            {
+                if (!TryMathNumber(cv, out double computed))
+                {
+                    return false;
+                }
+
+                tags.Add(tag!);
+                values.Add((float)Math.Clamp(computed, -1e9, 1e9));
+                haveValue = true;
+                continue;
+            }
+
             if (cv.Kind != ComponentValueKind.Token)
             {
                 return false;
@@ -385,7 +398,28 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        _r.FontVariationSettings = new FontVariationSettings(tags.ToArray(), values.ToArray());
+        // CSS Fonts 4 section 6.2: the computed value keeps the last of a repeated tag, in the order of the tags.
+        var last = new SortedDictionary<string, float>(StringComparer.Ordinal);
+        for (int i = 0; i < tags.Count; i++)
+        {
+            last[tags[i]] = values[i];
+        }
+
+        _r.FontVariationSettings = new FontVariationSettings([.. last.Keys], [.. last.Values]);
+        return true;
+    }
+
+    // A math function where a number is wanted, worked out in the element's length context (CSS Values 4 section 10).
+    private bool TryMathNumber(ComponentValue function, out double value)
+    {
+        value = 0;
+        if (!CssQuantity.TryParse(ListOf(function), QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        value = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+        value = double.IsNaN(value) ? 0 : value;
         return true;
     }
 
@@ -929,24 +963,24 @@ internal sealed partial class StyleComputer
             return true;
         }
 
-        int n = SplitParts(v);
-        if (n < 1 || n > 32)
+        if (!SplitCommas(v, out List<ComponentValue[]> items, 33) || items.Count > 32)
         {
             return false;
         }
 
+        int n = items.Count;
         var text = new StringBuilder();
         bool effects = false, group = false, containing = false, filterContaining = false, zIndex = false, position = false;
         for (int i = 0; i < n; i++)
         {
-            ComponentValue p = _parts[i];
-            if (!IsIdent(p))
+            if (items[i].Length != 1 || !IsIdent(items[i][0]))
             {
                 return false;
             }
 
+            ComponentValue p = items[i][0];
             string name = p.Raw.ToString().ToLowerInvariant();
-            if (name is "none" or "all" or "auto" or "scroll-position" or "contents")
+            if (name is "none" or "all" or "auto" or "will-change")
             {
                 return false;
             }
