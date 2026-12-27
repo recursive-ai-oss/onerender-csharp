@@ -582,8 +582,7 @@ public sealed partial class InteractivePage
                                 }
                             }
 
-                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
                                 stopX = cx;
                             }
@@ -608,8 +607,7 @@ public sealed partial class InteractivePage
                                 }
                             }
 
-                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && !(sa.CoverY && y >= sa.CoverLoY - 0.01 && y <= sa.CoverHiY + 0.01) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
                             {
                                 stopY = cy;
                             }

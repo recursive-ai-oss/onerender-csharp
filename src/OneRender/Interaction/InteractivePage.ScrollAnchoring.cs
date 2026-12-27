@@ -23,6 +23,10 @@ public sealed partial class InteractivePage
         public int PathHash;
         public MutableNode AreaY;
         public bool SnapOnly;
+
+        // Where the snapped areas started when the record was taken.
+        public double AreaLeft;
+        public double AreaTop;
     }
 
     // The absolutely positioned boxes of the page before the edits, the document they were in, and the elements that hold one that has since
@@ -172,6 +176,8 @@ public sealed partial class InteractivePage
             AreaY = areaY,
             OldX = x,
             OldY = y,
+            AreaLeft = SnapAreaBounds(AreaFragment(areaX), viewport ? -1 : fragment, out Rect atX) ? atX.X : double.NaN,
+            AreaTop = SnapAreaBounds(AreaFragment(areaY), viewport ? -1 : fragment, out Rect atY) ? atY.Y : double.NaN,
         };
     }
 
@@ -950,7 +956,7 @@ public sealed partial class InteractivePage
             AreaPositions(r.Viewport, fragment, in range, ay, out _, out double cy, out _, out bool alignsY);
             if (alignsY)
             {
-                ty = cy;
+                ty = StaysCovered(r.Viewport, fragment, ay, false, r.AreaTop, oy) ? oy : cy;
                 haveY = true;
             }
         }
@@ -961,7 +967,7 @@ public sealed partial class InteractivePage
             AreaPositions(r.Viewport, fragment, in range, ax, out double cx, out _, out bool alignsX, out _);
             if (alignsX)
             {
-                tx = cx;
+                tx = StaysCovered(r.Viewport, fragment, ax, true, r.AreaLeft, ox) ? ox : cx;
                 haveX = true;
             }
         }
@@ -991,6 +997,25 @@ public sealed partial class InteractivePage
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
         BoxScrollState(r.Viewport, fragment, out double nx, out double ny, out _);
         RememberSnapChoice(r.Viewport, r.Scroller, r.Anchor, r.AreaY, nx, ny, snapped);
+    }
+
+    // CSS Scroll Snap 1 §5.2.2: an area that has not moved and still covers the snapport leaves the scroll where it is, which is a snap
+    // position however its alignment changed.
+    private bool StaysCovered(bool viewport, int fragment, int area, bool horizontal, double before, double offset)
+    {
+        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a) || Math.Abs((horizontal ? a.X : a.Y) - before) > 0.01)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
+        ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
+        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportLayoutOf(fragment);
+        double near = horizontal ? (viewport ? 0 : port.X) + PaddingOf(cv.ScrollPaddingLeft, port.Width) : (viewport ? 0 : port.Y) + PaddingOf(cv.ScrollPaddingTop, port.Height);
+        double far = horizontal ? (viewport ? 0 : port.X) + port.Width - PaddingOf(cv.ScrollPaddingRight, port.Width) : (viewport ? 0 : port.Y) + port.Height - PaddingOf(cv.ScrollPaddingBottom, port.Height);
+        double start = horizontal ? a.X - av.ScrollMarginLeft : a.Y - av.ScrollMarginTop;
+        double end = horizontal ? a.Right + av.ScrollMarginRight : a.Bottom + av.ScrollMarginBottom;
+        return end - start > far - near + 0.01 && start <= near + offset + 0.01 && end >= far + offset - 0.01;
     }
 
     // True when the fragment's element is the focused element or contains it.
