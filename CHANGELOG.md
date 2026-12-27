@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.
+- A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.

@@ -827,24 +827,26 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Position 3 §5.3: a form control is semi-replaced; with both insets given an automatic size fills the space (the
             // widget width only stands in for auto).
-            if (v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
+            // CSS Position 3 §5.3 and Sizing 4 §4.2: a stretch size, minimum or maximum is the room the given insets and margins leave.
+            double stretchW = double.NaN;
+            if (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch
+                || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
             {
                 // With both insets auto the static position stands in for the start inset (or the end inset in a right-to-left parent).
                 double staticInset = 0;
-                if (double.IsNaN(left) && double.IsNaN(right) && v.Width.Kind == LengthKind.Stretch && !a.StaticInArea && !a.HasArea)
+                if (double.IsNaN(left) && double.IsNaN(right) && !a.StaticInArea && !a.HasArea)
                 {
                     staticInset = a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx);
                 }
 
-                sizeW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
-            }
-            else
-            {
-                sizeW = ResolveWidthLength(c, v.Width, cbw, ph, v.BoxSizing, availContent, isMin: false);
+                stretchW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
             }
 
-            minW = ResolveWidthLength(c, v.MinWidth, cbw, ph, v.BoxSizing, availContent, isMin: true);
-            maxW = ResolveWidthLength(c, v.MaxWidth, cbw, ph, v.BoxSizing, availContent, isMin: false);
+            sizeW = v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right))
+                ? stretchW
+                : ResolveWidthLength(c, v.Width, cbw, ph, v.BoxSizing, availContent, isMin: false);
+            minW = v.MinWidth.Kind == LengthKind.Stretch ? stretchW : ResolveWidthLength(c, v.MinWidth, cbw, ph, v.BoxSizing, availContent, isMin: true);
+            maxW = v.MaxWidth.Kind == LengthKind.Stretch ? stretchW : ResolveWidthLength(c, v.MaxWidth, cbw, ph, v.BoxSizing, availContent, isMin: false);
             if (double.IsNaN(minW))
             {
                 minW = 0;

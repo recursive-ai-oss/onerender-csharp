@@ -261,7 +261,9 @@ public sealed partial class BlockLayoutEngine
                         basisH = _atomicStretchBasis;
                     }
 
-                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - (topAdjoinsParent ? 0 : mt) - (f.BottomEdge == 0 && IsLastInFlow(c) ? 0 : mb) - pv);
+                    // A box on a line keeps both margins: it is laid out as a root of its own, where no margin adjoins anything.
+                    bool onLine = _frames[pi].Box < 0;
+                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - (topAdjoinsParent && !onLine ? 0 : mt) - (!onLine && f.BottomEdge == 0 && IsLastInFlow(c) ? 0 : mb) - pv);
                 }
 
                 ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH, stretchH);
@@ -500,12 +502,12 @@ public sealed partial class BlockLayoutEngine
             double smt = mt, smb = mb;
             if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
             {
-                if (topAdjoinsParent)
+                if (topAdjoinsParent && _frames[pi].Box >= 0)
                 {
                     smt = 0;
                 }
 
-                if (f.BottomEdge == 0 && IsLastInFlow(c))
+                if (_frames[pi].Box >= 0 && f.BottomEdge == 0 && IsLastInFlow(c))
                 {
                     smb = 0;
                 }

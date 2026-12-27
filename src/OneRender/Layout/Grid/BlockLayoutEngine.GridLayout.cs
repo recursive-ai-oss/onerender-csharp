@@ -737,7 +737,9 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref readonly ComputedValues av = ref c.Values;
-            if (av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
+            // With the grid as its containing block, a box with no placement has the padding box for its area (Grid 2 §9.4), as the
+            // lines below give it.
+            if (!areaCb && av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
                 && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)
             {
                 // Grid 2 §10.2: with no grid placement the static position is where the box would sit, aligned by its own alignment, in the container's content box.
@@ -898,6 +900,18 @@ public sealed partial class BlockLayoutEngine
     private static double EdgeInset(int rel, int subSpan, double insetStart, double insetEnd) =>
         subSpan < 0 ? 0 : rel == 0 ? insetStart : rel == subSpan ? -insetEnd : 0;
 
+    // Where the last track that takes room before line idx ends; a collapsed track takes none, and its gutters fold into one.
+    private static double HighEdge(GridAxis ax, int idx)
+    {
+        int t = idx - 1;
+        while (t > 0 && ax.Collapsed[t])
+        {
+            t--;
+        }
+
+        return ax.End[t];
+    }
+
     // laneGap: in a grid-lanes container a line past the explicit grid names a lane that exists only implicitly, and its line sits where that
     // lane would start, one gap after the last lane; a plain grid's last line (and an explicit one) is the end edge of the last track.
     private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool mirrored, out double p0, out double p1, double laneGap = 0)
@@ -938,7 +952,7 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
@@ -949,10 +963,11 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : !mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
+        // The high edge of an area is where the track before its line ends, short of the gap after it; the low edge is where the next begins.
         if (mirrored)
         {
             // The box's start line sits at the far end of the shared tracks; hand them back in track order.
