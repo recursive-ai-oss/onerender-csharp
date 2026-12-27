@@ -898,12 +898,14 @@ public sealed partial class HtmlFrontEnd
         bool blocked = form is { ModalCount: > 0, BlockedByModal: { } blocks } && blocks(element);
         // Read in place: most elements need no change, and copying the whole style row for each of them is the larger cost.
         ref readonly ComputedValues current = ref _tree.Styles[style];
-        if (current.InertAttribute == attr && current.Inert == (attr || blocked))
+        // CSS UI 4 §6.3: interactivity: inert adds to what the document makes inert; it never takes away.
+        bool inert = attr || blocked || current.Ext.InteractivityInert;
+        if (current.InertAttribute == attr && current.Inert == inert)
         {
             return style;
         }
 
-        return InertStyle(style, attr, attr || blocked);
+        return InertStyle(style, attr, inert);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

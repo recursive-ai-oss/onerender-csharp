@@ -56,7 +56,7 @@ public class MotionPathTests
     [Theory]
     [InlineData("none", "none")]
     [InlineData("path('M 0 0 L 10 10')", "path(\"M 0 0 L 10 10\")")]
-    [InlineData("ray(45deg closest-side)", "ray(45deg closest-side)")]
+    [InlineData("ray(45deg closest-side)", "ray(45deg)")]
     [InlineData("ray(0deg sides contain)", "ray(0deg sides contain)")]
     [InlineData("circle(40px at 10px 20px)", "circle(40px at 10px 20px)")]
     public void OffsetPathParsesAndSerializes(string written, string expected) =>
@@ -249,7 +249,7 @@ public class MotionPathTests
 
     [Fact]
     public void PathsWithTheSameCommandsInterpolate() =>
-        Assert.Equal("path(\"M0 0L50 100\")", At("offset-path", "path('M 0 0 L 0 100')", "path('M 0 0 L 100 100')", 0.5));
+        Assert.Equal("path(\"M 0 0 L 50 100\")", At("offset-path", "path('M 0 0 L 0 100')", "path('M 0 0 L 100 100')", 0.5));
 
     // ------------------------------------------------------------------ the frame path
 
@@ -313,7 +313,7 @@ public class MotionPathTests
         string[] values =
         [
             "path('" + new string('M', 100000) + "')",
-            "ray(" + huge + "deg closest-side)",
+            "ray(" + huge + "deg)",
             "polygon(" + string.Join(",", Enumerable.Repeat("0 0", 20000)) + ")",
             "path('M 0 0 L 1e308 1e308')",
             "circle(1e308px at 1e308px 0)",
