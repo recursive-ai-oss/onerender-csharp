@@ -11,6 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Filters: math functions in filter arguments are clamped to their range, and a percentage in a primitive of a referenced `userSpaceOnUse` filter refers to the filtered box.
 - A filtered inline box contains fixed boxes, which scroll with it, and a filter referred to by `filter: url()` inherits `color-interpolation-filters`.
 - `::selection` covers the text's own box as well as the line, a transparent selection color hides the selected text, the text's decorations take the selection color, and `display: inline` on `::marker` keeps a bullet a shape.
 - `overscroll-behavior` is supported: `contain` and `none` keep a wheel or key scroll from going on to the boxes around, or out of a framed document.
