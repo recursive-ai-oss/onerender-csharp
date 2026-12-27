@@ -180,23 +180,38 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The nearest ancestor-or-self whose anchor-scope covers the name, or -1.
-    private int NearestScope(int box, string name, bool includeSelf)
+    // The nearest element whose anchor-scope covers the name. Walked over elements, not boxes: a display: contents element scopes too.
+    private StyledNode NearestScope(int box, string name, bool includeSelf)
     {
-        for (int b = includeSelf ? box : _boxes.ParentOf(box); b >= 0; b = _boxes.ParentOf(b))
+        StyledNode n = _boxes.NodeOf(box);
+        if (!n.IsNull && !includeSelf)
         {
-            AnchorStyle? a = _boxes.Make(b).Values.AnchorData;
-            if (a is null || a.ScopeKind == 0)
-            {
-                continue;
-            }
+            n = n.Parent;
+        }
 
-            if (a.ScopeKind == 1 || HasScopeName(a, name))
+        for (; !n.IsNull; n = n.Parent)
+        {
+            AnchorStyle? a = n.Values.AnchorData;
+            if (a is not null && a.ScopeKind != 0 && (a.ScopeKind == 1 || HasScopeName(a, name)))
             {
-                return b;
+                return n;
             }
         }
 
-        return -1;
+        return default;
+    }
+
+    private bool IsInside(int box, StyledNode ancestor)
+    {
+        for (StyledNode n = _boxes.NodeOf(box); !n.IsNull; n = n.Parent)
+        {
+            if (n == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasScopeName(AnchorStyle a, string name)
@@ -296,14 +311,14 @@ public sealed partial class BlockLayoutEngine
         if (name is not null)
         {
             // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
-            int sa = NearestScope(anchor, name, includeSelf: true);
-            if (sa >= 0 && (sa == query || !IsDescendantOrSelf(query, sa)))
+            StyledNode sa = NearestScope(anchor, name, includeSelf: true);
+            if (!sa.IsNull && (sa == _boxes.NodeOf(query) || !IsInside(query, sa)))
             {
                 return false;
             }
 
-            int sq = NearestScope(query, name, includeSelf: false);
-            if (sq >= 0 && !IsDescendantOrSelf(anchor, sq))
+            StyledNode sq = NearestScope(query, name, includeSelf: false);
+            if (!sq.IsNull && !IsInside(anchor, sq))
             {
                 return false;
             }
