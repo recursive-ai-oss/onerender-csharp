@@ -252,9 +252,12 @@ internal static partial class PropertyAnimator
             {
                 // The axis comes from whichever side has a non-zero angle (an identity rotation takes the other's axis).
                 TransformFunction axis = a is not null && a.Angle != 0 ? a : b ?? a!;
-                r.A = axis.A;
-                r.B = axis.B;
-                r.C = axis.C;
+                // The axis of an interpolated rotation is a unit vector, as the slerp of two axes gives it.
+                double length = Math.Sqrt((axis.A * axis.A) + (axis.B * axis.B) + (axis.C * axis.C));
+                double unit = length > 0 ? 1 / length : 0;
+                r.A = axis.A * unit;
+                r.B = axis.B * unit;
+                r.C = axis.C * unit;
                 r.Angle = Lerp(a?.Angle ?? 0, b?.Angle ?? 0, t);
                 break;
             }

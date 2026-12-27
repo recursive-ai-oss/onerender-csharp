@@ -939,13 +939,10 @@ internal sealed partial class StyleComputer
                 Span<double> x = [0, 0, 0];
                 for (int i = 0; i < 3; i++)
                 {
-                    ComponentValue p = _parts[start + i];
-                    if (p.Kind != ComponentValueKind.Token || p.Token.Kind != CssTokenKind.Number)
+                    if (!MathNumberOf([_parts[start + i]], out x[i]))
                     {
                         return false;
                     }
-
-                    x[i] = p.Token.NumberValue;
                 }
 
                 (f.A, f.B, f.C) = (x[0], x[1], x[2]);

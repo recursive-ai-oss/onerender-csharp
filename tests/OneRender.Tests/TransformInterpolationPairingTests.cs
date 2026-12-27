@@ -38,4 +38,30 @@ public class TransformInterpolationPairingTests
         page.Flush();
         Assert.Equal("matrix(1, 0, 0, 1, 30, 0)", page.GetAnimatedValue(d, "transform"));
     }
+
+    [Theory]
+    // `unset` in a keyframe is the initial value here, not the value underneath.
+    [InlineData("transform-origin:30px 40px", "transform-origin", "unset", "20px 20px", "50px 50px")]
+    // Nothing adds to perspective: none, so the pair is discrete and the start stands.
+    [InlineData("perspective:100px", "perspective", "100px", "none", "200px")]
+    [InlineData("", "rotate", "none", "0 0 2 90deg", "0deg")]
+    public void AScriptKeyframeAtItsStart(string style, string property, string from, string to, string expected)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><body><div id=d style='width:100px;height:100px;" + style + "'></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 200 });
+        MutableNode d = doc.GetElementById("d");
+        AnimationComposite add = property == "perspective" ? AnimationComposite.Add : AnimationComposite.Replace;
+        PageAnimation a = page.Animate(d, [new AnimationKeyframe { Composite = add }.Set(property, from), new AnimationKeyframe { Composite = add }.Set(property, to)], new AnimationTiming { Duration = 1000 });
+        a.Pause();
+        a.CurrentTime = 0;
+        Assert.Equal(expected, page.GetAnimatedValue(d, property));
+    }
+
+    [Fact]
+    public void TheAxisOfARotationTakesMathFunctions()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><body><div id=d style='font-size:10px;rotate:calc(sign(1em - 1px) * 2) 0 0 10deg'></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()));
+        Assert.Equal("x 10deg", page.GetResolvedValue(doc.GetElementById("d"), "rotate"));
+    }
 }

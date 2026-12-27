@@ -35,6 +35,13 @@ internal static partial class PropertyAnimator
                 return;
             case Kind.Px:
             {
+                // perspective: none is a keyword, which nothing can be added to (Web Animations 1 section 5.4.2).
+                if (id == PropertyId.Perspective && (underlying.Perspective <= 0 || effect.Perspective <= 0))
+                {
+                    table.CopyProperty(id, ref result, in effect);
+                    return;
+                }
+
                 double v = GetPx(in underlying, id) + GetPx(in effect, id);
                 SetPx(ref result, id, PxNonNegative(id) ? Math.Max(0, v) : v);
                 return;
