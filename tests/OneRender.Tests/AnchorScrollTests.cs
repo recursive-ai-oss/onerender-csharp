@@ -41,6 +41,20 @@ public class AnchorScrollTests
         Assert.Equal(new Rect(100, 250, 10, 10), Box(p, "tip"));
     }
 
+    // §6.5: a shown box keeps its option while the option still fits after the default scroll shift, and takes another once it does not.
+    [Fact]
+    public void AShownBoxFlipsWhenItsShiftNoLongerFits()
+    {
+        InteractivePage p = Page();
+        p.Advance(0);
+        Assert.True(p.ScrollElementTo(Ix.Id(p, "s"), 0, 150));
+        p.Advance(16);
+        Assert.Equal(new Rect(0, 100, 100, 300), Box(p, "flip"));
+        Assert.True(p.ScrollElementTo(Ix.Id(p, "s"), 0, 0));
+        p.Advance(32);
+        Assert.Equal(new Rect(0, 0, 100, 200), Box(p, "flip"));
+    }
+
     [Fact]
     public void ABoxFollowsAStickyAnchorToWhereItSticks()
     {

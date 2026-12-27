@@ -623,10 +623,41 @@ public sealed partial class BlockLayoutEngine
         _anImNegative = false;
     }
 
+    // §6.5: whether the box overflows is asked after its default scroll shift.
     private bool Fits()
     {
         const double eps = 0.01;
-        return !_anImNegative && _anFitL >= _anImL - eps && _anFitR <= _anImR + eps && _anFitT >= _anImT - eps && _anFitB <= _anImB + eps;
+        double l = _anFitL, t = _anFitT, r = _anFitR, b = _anFitB;
+        if (_anDefault >= 0 && (_anShiftX != 0 || _anShiftY != 0))
+        {
+            int axes = CompensatedAxes();
+            ShiftByPageDistance((axes & 1) != 0 ? _anShiftX : 0, (axes & 2) != 0 ? _anShiftY : 0, ref l, ref t, ref r, ref b);
+        }
+
+        return !_anImNegative && l >= _anImL - eps && r <= _anImR + eps && t >= _anImT - eps && b <= _anImB + eps;
+    }
+
+    // §3.3: the page axes (bit 0 horizontal, bit 1 vertical) in which the box follows its default anchor's scrolling: those where it is
+    // aligned to that anchor (a position-area, anchor-center) or an inset refers to something that scrolls with it.
+    private int CompensatedAxes()
+    {
+        int axes = _anRefAxes;
+        if (_anAreaActive)
+        {
+            axes |= 3;
+        }
+
+        if (_anModeX == 2)
+        {
+            axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
+        }
+
+        if (_anModeY == 2)
+        {
+            axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
+        }
+
+        return axes;
     }
 
     /// <summary>Lays the box out with one position option; an option that does not fit is undone when <paramref name="keepIfFit"/> is set (or always, when not).</summary>
@@ -1079,33 +1110,13 @@ public sealed partial class BlockLayoutEngine
             hidden = true;
         }
 
-        // §3.5 default scroll shift: the box follows its default anchor's scrolling in an axis when it is aligned to that anchor in the axis
-        // (a position-area, anchor-center) or one of its insets there is an anchor() on it.
+        // §3.3 default scroll shift.
         if (_anDefault >= 0)
         {
-            int axes = _anRefAxes;
-            if (_anAreaActive)
-            {
-                axes |= 3;
-            }
-
-            if (_anModeX == 2)
-            {
-                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
-            }
-
-            if (_anModeY == 2)
-            {
-                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
-            }
-
+            int axes = CompensatedAxes();
             if (axes != 0 || _anScrolls)
             {
                 _out.SetScrollShift(_abs[e].Frag, _anDefault, axes, _anScrollX, _anScrollY);
-
-                // §6.5: whether the box overflows is asked after its default scroll shift.
-                double sx = (axes & 1) != 0 ? _anShiftX : 0, sy = (axes & 2) != 0 ? _anShiftY : 0;
-                ShiftByPageDistance(sx, sy, ref _anFitL, ref _anFitT, ref _anFitR, ref _anFitB);
             }
         }
 
