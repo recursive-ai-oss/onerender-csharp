@@ -908,7 +908,8 @@ internal static class CustomPropertyValues
                     text.Append(a.List == CustomListKind.Comma ? ", " : " ");
                 }
 
-                AddTransforms(text, a.Transforms![i], b.Transforms![i], accumulate);
+                // A <transform-function> holds one function, so adding it cannot append and accumulates instead.
+                AddTransforms(text, a.Transforms![i], b.Transforms![i], accumulate || a.Kind == CustomKind.TransformFunction);
             }
 
             return text.Length > MaxTextLength ? null : text.ToString();
@@ -1313,7 +1314,22 @@ internal static class CustomPropertyValues
 
     private static void AppendFunction(StringBuilder sb, CustomTransformFunction f)
     {
-        sb.Append(f.Written).Append('(');
+        // Function names as CSSOM spells them; a computed value may hand them over in lower case.
+        sb.Append(f.Written switch
+        {
+            "translatex" => "translateX",
+            "translatey" => "translateY",
+            "translatez" => "translateZ",
+            "scalex" => "scaleX",
+            "scaley" => "scaleY",
+            "scalez" => "scaleZ",
+            "rotatex" => "rotateX",
+            "rotatey" => "rotateY",
+            "rotatez" => "rotateZ",
+            "skewx" => "skewX",
+            "skewy" => "skewY",
+            var written => written,
+        }).Append('(');
         for (int i = 0; i < f.Px.Length; i++)
         {
             if (i > 0)

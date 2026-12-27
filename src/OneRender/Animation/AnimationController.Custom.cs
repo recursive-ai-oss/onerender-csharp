@@ -552,7 +552,7 @@ internal sealed partial class AnimationController
 
         // What the effects below this one left, else the element's own value.
         string? own = null;
-        if (e.CustomNow is null || !e.CustomNow.TryGetValue(track.Name, out own))
+        if (track.Name[0] != '-' || e.CustomNow is null || !e.CustomNow.TryGetValue(track.Name, out own))
         {
             own = _tree is { } t && e.NodeIndex >= 0 ? ValueOf(t.CustomOf(e.NodeIndex), track.Name) : string.Empty;
             if (own.Length == 0 && track.Name[0] == '-' && !node.IsNull && _styles.GetStyle(node).TryGetCustomProperty(track.Name, out string initial))
