@@ -500,6 +500,7 @@ public sealed partial class Painter
 
         bool covered = !g.BorderRadii.IsZero && g.Border.Width > 0 && g.Border.Height > 0 && v.BackgroundColor.A >= 1f && !v.BackgroundColor.IsCurrentColor && !v.BackgroundColor.IsFunctionOfCurrentColor
             && v.Background.Clips[(v.Background.LayerCount - 1) % v.Background.Clips.Length] == BackgroundBoxKind.BorderBox
+            && v.Background.Attachments[(v.Background.LayerCount - 1) % v.Background.Attachments.Length] != BackgroundAttachmentKind.Local
             && v.Control == ControlKind.None && !v.Mask.HasImages && f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground);
 
         // Backgrounds 3 §7.1: the first shadow is on top, so they are drawn last to first.
@@ -604,6 +605,13 @@ public sealed partial class Painter
         {
             // The color is clipped like the bottom (last) layer (Backgrounds 3 §3.10).
             BackgroundBoxKind colorClip = bg.Clips[(bg.LayerCount - 1) % bg.Clips.Length];
+            // CSS Backgrounds 3 section 3.5: a local background is fixed to the scrollable area, which ends at the padding edge.
+            if (colorClip == BackgroundBoxKind.BorderBox && (_flags[f] & FlagClips) != 0
+                && bg.Attachments[(bg.LayerCount - 1) % bg.Attachments.Length] == BackgroundAttachmentKind.Local)
+            {
+                colorClip = BackgroundBoxKind.PaddingBox;
+            }
+
             ClipBoxOf(colorClip, f, in v, in g, out RectF cr, out CornerRadii crad);
             if (v.BackgroundColor.A >= 1f)
             {
