@@ -119,7 +119,7 @@ public sealed partial class HtmlFrontEnd
         _spriteWaiters.Clear();
         _referenceFiles.Clear();
         _spriteChars = 0;
-        _tree.ReferencedSvg = ReferencedSvg;
+        _tree.ReferencedSvg = _referencedSvg ??= ReferencedSvg;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();
@@ -1658,6 +1658,12 @@ public sealed partial class HtmlFrontEnd
         if (fadeSize)
         {
             _tree.SetNatural(child, fadeWidth, fadeHeight);
+        }
+
+        // CSS Images 4 section 2.4: an image-set() candidate's resolution divides the natural size.
+        if (image.Resolution != 1)
+        {
+            _tree.DivideNatural(child, image.Resolution);
         }
 
         _tree.SetReplacedSource(child, src);

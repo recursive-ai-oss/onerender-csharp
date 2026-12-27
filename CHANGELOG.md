@@ -8,6 +8,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - A positioned box with `position-try-fallbacks` keeps its last successful position option when nothing fits, and tries it first (CSS Anchor Positioning 1 section 6.5.1).
 - Anchored boxes follow scrolling inside transformed boxes by the transformed distance, are laid out again when an animated transform moves their anchor, hide under `position-visibility` when a box below the initial containing block clips the anchor, and can be scrolled into view when fixed to an anchor that scrolls with the page.
+- The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.
+- The CSS `mask` and `mask-*` properties work on elements inside an inline `svg` (shapes, groups and images): image and linear-gradient layers with their mode, position, size, repeat, origin, clip and composite, and references to `<mask>` elements.
 - `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
 - `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
 - The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.
@@ -159,6 +161,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Editing, renaming, adding or removing a `filter`, `clipPath` or `mask` of an inline SVG now repaints the boxes that refer to it; the first version of the definition stayed in use.
 - An SVG image is drawn sharp at the size it is shown at also when a host draws through its own `IImageResolver`, not only through `ImageStore`: it was drawn at its own size and then scaled as a bitmap.
 - `clip-path`: the `view-box` reference box of an SVG element with a `viewBox` starts at the origin, margin-box corners of a small radius are rounded as CSS Shapes defines, and an inline box over several lines is clipped by one path.
+- Flex and grid containers align on their own last baseline, and content widths that depend on a height through a preferred aspect ratio or a wrapping column follow it, also when that height changes later.
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.

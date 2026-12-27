@@ -162,7 +162,8 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            if (best < 0 || (it.Baseline && !L.Item[best].Baseline))
+            // Grid 2 section 11.6: items aligned on a baseline give the grid its own, those on their first before those on their last.
+            if (best < 0 || BaselineRank(in it, cx.Off1) > BaselineRank(in L.Item[best], cx.Off1))
             {
                 best = cx.FirstItem + i;
             }
@@ -187,8 +188,9 @@ public sealed partial class BlockLayoutEngine
             return cb.Y + cb.Height;
         }
 
-        double baseline = _out.BaselineOf(bi.Frag);
         Rect bb = _out.BorderBoxOf(bi.Frag);
+        double baseline = BaselineRank(in bi, cx.Off1) == 1 && !double.IsNaN(bi.MeasLastBase) ? bi.MeasLastBase
+            : WithinScroller(_boxes.Make(bi.Box), _out.BaselineOf(bi.Frag), bb.Height);
         if (double.IsNaN(baseline))
         {
             // CSS Align 3 §9.1: an item with no baseline of its own contributes one synthesized from its border box (its bottom edge).
@@ -197,6 +199,9 @@ public sealed partial class BlockLayoutEngine
 
         return bb.Y + baseline;
     }
+
+    // An item aligned on its last baseline shares it with the row it ends in, so it speaks for the first row only when it ends there.
+    private static int BaselineRank(in GItem it, int firstRow) => it.Baseline ? 2 : it.LastB && it.O1 + it.Span1 - 1 == firstRow ? 1 : 0;
 
     private void PlaceGridItem(GridLevel L, int ii)
     {
