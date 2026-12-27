@@ -420,7 +420,7 @@ public sealed partial class InteractivePage
             return -1;
         }
 
-        if (vis == 0 || tree.FirstChildOf(f) < 0)
+        if (vis == 0 || tree.FirstChildOf(f) < 0 || IsTextField(in tree.Make(f).Box.Values))
         {
             return f;
         }
@@ -561,6 +561,9 @@ public sealed partial class InteractivePage
         return InFlowAxis(axis, new Rect(abs.X + left, abs.Y, right - left, bottom));
     }
 
+    // A text field draws its value in boxes of its own, which no document node stands for, so the field is the anchor.
+    private static bool IsTextField(in ComputedValues v) => v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea;
+
     // A box whose scrollable overflow ends at its border box, so nothing outside it shows what it holds.
     private bool ClipsAnchorContent(int f, in ComputedValues v) => _hits.IsScrollContainer(f) || v.HasPaintContainment || v.ClipMarginAppliesY;
 
@@ -660,7 +663,7 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (vis == 0 || tree.FirstChildOf(c) < 0)
+            if (vis == 0 || tree.FirstChildOf(c) < 0 || IsTextField(in box.Values))
             {
                 return c;
             }

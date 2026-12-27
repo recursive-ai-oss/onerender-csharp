@@ -181,4 +181,14 @@ public class ScrollAnchoringTests
         page.Flush();
         Assert.Equal(150, ViewportTop(page, doc));
     }
+
+    [Fact]
+    public void ATextAreaIsItsOwnAnchor()
+    {
+        InteractivePage page = Open("<div id=changer class=f></div><textarea style='display:block;height:600px;padding:0;border:0'>a\nb\nc\nd\ne\nf</textarea>", out MutableDocument doc);
+        page.ScrollViewportTo(0, 150);
+        Find(doc.Root, "changer").SetAttribute("style", "height:200px");
+        page.Flush();
+        Assert.Equal(250, ViewportTop(page, doc));
+    }
 }
