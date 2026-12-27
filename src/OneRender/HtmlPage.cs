@@ -474,7 +474,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // CSS Overflow 5 section 3.1: a scroll marker has the default style of a link. The group is generated whether or not an author rule names it,
     // which the cascade knows from a rule of ours.
     private const string ScrollMarkerDefaults = " ::scroll-marker, ::column::scroll-marker { color: LinkText; text-decoration: underline; cursor: pointer; }"
-        + " ::scroll-marker-group, ::column::scroll-marker-group { display: block; }";
+        + " ::scroll-marker-group, ::column::scroll-marker-group { display: block; }"
+        // A disabled scroll button is greyed as a disabled button is (see the form controls sheet).
+        + " ::scroll-button(*):disabled { color: light-dark(rgba(16,16,16,.35), rgba(255,255,255,.3)); background-color: light-dark(#eee, #363636); border-color: light-dark(rgba(118,118,118,.3), #363636); }";
 
     // HTML §15.3.8 keeps a hidden row, row group or column as a collapsed table part; the reference browser does not render it at all,
     // and one that an author gives another display (or hidden=until-found) is visible.
