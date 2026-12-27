@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `align-content` on a block inside columns applies; `last baseline` falls back to the end; content taller than its box stays at the start unless the alignment is `unsafe`.
 - `stretch` sizes: a box on a line keeps both block margins; `min-width` and `max-width: stretch` of a positioned box respect its insets; a flex item's stretch cross size fills its line.
 - A positioned child of a grid that is its containing block, with no placement, is placed against the padding box; an area ending at a grid line ends before the gap (CSS Grid 2 section 9).
+- The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
+- `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
@@ -161,6 +163,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Fragmentation: the rows of a `column-wrap` multi-column container inside another one continue in the next outer column; a positioned grid or flex child with a block offset stays where the offset puts it in a multi-column container; gap decorations run beside flex content that cannot be cut, and overlapping multi-column row rule segments paint once.
 - Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
 - Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
@@ -328,6 +331,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `HtmlPageOptions.VisitedLinks` paints visited links as `:visited` from the first layout; `SetVisitedLinks` no longer runs autofocus.
 - Editing hosts: `ExecCommand` also runs `styleWithCSS`, the colour, font and link commands, `removeFormat`, `justify*`, `indent`, `outdent`, `insertOrderedList`, `insertUnorderedList`, `formatBlock` and `insertHorizontalRule` (execCommand draft), with `QueryCommandState`, `QueryCommandValue` and the new `QueryCommandIndeterm` answering for them. A format asked for at a caret goes to the text typed next. The format commands and `ApplyFormat` now restructure markup as the draft says, for example `<strike>` for struck text and merged wrappers.
 - `InteractivePage.ModifySelection` moves or extends the document selection by character, word, line, paragraph or their boundaries, as `selection.modify()` does.
 - Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.

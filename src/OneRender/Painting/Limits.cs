@@ -36,6 +36,12 @@ public static class DisplayListLimits
     /// <summary>Strings (alternative texts, link targets, languages) in one list.</summary>
     public const int MaxStrings = 1 << 20;
 
+    /// <summary>The most picture handles one <see cref="ItemKind.SvgImage"/> item carries.</summary>
+    public const int MaxSvgImages = 1024;
+
+    /// <summary>The most picture handles the <see cref="ItemKind.SvgImage"/> items of one list carry together.</summary>
+    public const int MaxSvgImageHandles = 1 << 20;
+
     /// <summary>
     /// Background tiles of gradients and tiles of repeated <c>border-image</c> edges a <see cref="Painter"/> draws one by one in one paint,
     /// over all boxes (the whole document when its pages are painted; a gradient
