@@ -132,6 +132,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
+- Multi-column layout: content that overflows a fixed-height block before a `column-span: all` element is balanced into the columns above it, and positioned boxes after a spanner no longer make the last columns taller than needed.
+- Multi-column layout: a top margin of the first element that is longer than a column is cut at the column break, and the content starts in the next column.
+- Multi-column layout: a column flex item with `flex-basis: content` grows with what a column break pushes down inside it, whatever its `height` says.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
 - A flex container whose writing mode crosses its flex container's, sized from its content, is no longer left out of the page.
 - Flexbox: items in vertical writing modes, and items of a vertical flex container, align on their baselines also in columns and across opposite block directions, sharing a line by the side their baseline is on (CSS Box Alignment 3).
@@ -250,6 +253,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.
 - Editing hosts: `ExecCommand` runs `insertHTML`, `insertImage` and `defaultParagraphSeparator`, and `QueryCommandState` and `QueryCommandValue` answer for the formatting, font and colour commands.
 - `text-fit` (CSS Text 5): `grow` and `shrink`, one factor for the block or one per line, with a percentage limit.
 - Decorations reach ruby base text; `text-autospace` is spaced correctly after `::first-line` and before right-to-left text.

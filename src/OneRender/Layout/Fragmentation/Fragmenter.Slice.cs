@@ -33,6 +33,9 @@ internal sealed partial class Fragmenter
 
     // Where the in-flow content of the row being sliced ends; the row's end may lie beyond it when absolutely positioned boxes reach further.
     private double _inEnd = double.PositiveInfinity;
+
+    // Where the first child of the first row of columns starts: the room above it is its margin.
+    private double _leadTop = double.NegativeInfinity;
     private readonly double[] _one = new double[1];
 
     private void Record(double ys, double ye, double t, double b)
@@ -194,7 +197,7 @@ internal sealed partial class Fragmenter
             }
 
             int cut = -1;
-            bool filler = false;
+            bool filler = false, lead = false;
             double fy = 0, fT = 0, fB = 0;
             bool final = false;
             int f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
@@ -308,6 +311,14 @@ internal sealed partial class Fragmenter
                     fy = limit;
                 }
 
+                if (cut < 0 && !filler && _leadTop > limit + Eps && s < _leadTop - Eps)
+                {
+                    // Fragmentation 3 section 5.2: a leading margin longer than the column is cut by the break and truncated.
+                    filler = true;
+                    fy = limit;
+                    lead = true;
+                }
+
                 if (cut < 0 && !filler && _emptyOk && LaterSizeAbove(sizes, k, h))
                 {
                     // Fragmentation 3 section 4.4 in a nested container: nothing fits this column and the later rows are taller, so the
@@ -370,6 +381,11 @@ internal sealed partial class Fragmenter
                     ys = _fillerEnd;
                     skipForcedAtStart = true;
                 }
+                if (lead)
+                {
+                    ys = _leadTop;
+                }
+
                 nt = fT;
                 nb = fB;
             }
