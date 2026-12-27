@@ -74,6 +74,15 @@ public class EditingCommandTests
         Assert.Equal(after, ed.GetHtml());
     }
 
+    [Fact]
+    public void DeletingEverythingAfterAnUneditableBlockRemovesTheEmptiedParagraph()
+    {
+        (InteractivePage page, MutableNode ed) = Host("<div contenteditable=\"false\">x</div><p>abc</p>");
+        Assert.True(page.ExecCommand("selectAll"));
+        Assert.True(page.ExecCommand("delete"));
+        Assert.Equal("<br>", ed.GetHtml());
+    }
+
     [Theory]
     [InlineData("<span contenteditable></span>", "a[]b", "a<br>b")]
     [InlineData("<p contenteditable></p>", "ab[]", "ab<br><br>")]

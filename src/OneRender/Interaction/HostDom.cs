@@ -1297,7 +1297,7 @@ internal sealed class HostDom
         // A deletion that starts at the start of a line and ends in a block inside the same block removes the lines and leaves
         // that block as it is.
         bool merge = !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
-            && !IsTablePart(blockB) && !(IsInclusiveAncestor(blockA, blockB) && AtLineStart(a));
+            && !IsTablePart(blockB) && !(IsInclusiveAncestor(blockA, blockB) && HasContent(blockB) && AtLineStart(a));
         MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
