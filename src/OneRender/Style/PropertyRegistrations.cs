@@ -44,7 +44,7 @@ internal static class PropertyRegistrations
                     continue;
                 }
 
-                if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports && node.HasBlock && stack.Count < MaxRuleDepth)
+                if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports && node.HasBlock && stack.Count < MaxRuleDepth && (node.AtRuleKind != AtRuleKind.Supports || HtmlPage.SupportsHolds(node)))
                 {
                     stack.Push(node.Rules.GetEnumerator());
                     continue;

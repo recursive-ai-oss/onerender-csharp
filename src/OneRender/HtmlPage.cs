@@ -904,6 +904,9 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     }
 
     private const int MaxFontFaceRules = 1024;
+
+    // CSS Conditional 3 section 6: the rules of an @supports block count only when its condition holds, also those the cascade does not read.
+    internal static bool SupportsHolds(CssNode node) => SupportsCondition.Parse(node.Prelude.Trimmed()).Evaluate();
     private const int MaxRuleDepth = 32;
 
     // CSS Fonts 4 §4.1: @font-face may sit at the top level or inside conditional group rules. Groups whose condition fails are skipped.
@@ -987,7 +990,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
                         break;
                     case AtRuleKind.Supports:
-                        if (node.HasBlock && stack.Count < MaxRuleDepth)
+                        if (node.HasBlock && stack.Count < MaxRuleDepth && SupportsHolds(node))
                         {
                             stack.Push((node.Rules.GetEnumerator(), baseUrl, rank));
                         }
