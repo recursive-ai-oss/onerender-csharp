@@ -56,6 +56,10 @@ public sealed partial class BlockLayoutEngine
     private double _anImL, _anImT, _anImR, _anImB; // inset-modified containing block, document space
     private bool _anImNegative;
 
+    private int[] _anRank = []; // each box's place in tree order
+
+    private bool ComesAfter(int a, int b) => _anRank[a] > _anRank[b];
+
     private void BeginAnchors(int boxCount)
     {
         if (_anDone.Length < boxCount)
@@ -90,20 +94,34 @@ public sealed partial class BlockLayoutEngine
         }
 
         int n = _boxes.Count;
-        for (int i = 0; i < n; i++)
+        if (_anRank.Length < n)
         {
+            _anRank = new int[Math.Max(n, _anRank.Length * 2)];
+        }
+
+        // Tree order, walked: boxes added by an edit take numbers at the end wherever they stand.
+        int rank = 0;
+        for (int i = n > 0 ? 0 : -1; i >= 0;)
+        {
+            _anRank[i] = rank++;
             // anchor-name applies to elements that generate a principal box (Anchor Positioning 1 §2.1), which a ::marker does not.
-            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0 || _boxes.Make(i).Kind == BoxKind.Marker)
+            if (_boxes.Make(i).Values.AnchorData?.Names is not null && (_boxes.Make(i).Flags & BoxTraits.Continuation) == 0 && _boxes.Make(i).Kind != BoxKind.Marker)
             {
-                continue;
+                if (_anNamedCount == _anNamed.Length)
+                {
+                    Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                }
+
+                _anNamed[_anNamedCount++] = i;
             }
 
-            if (_anNamedCount == _anNamed.Length)
+            int next = _boxes.FirstChildOf(i);
+            for (int up = i; next < 0 && up > 0; up = _boxes.ParentOf(up))
             {
-                Array.Resize(ref _anNamed, _anNamed.Length * 2);
+                next = _boxes.NextSiblingOf(up);
             }
 
-            _anNamed[_anNamedCount++] = i;
+            i = next;
         }
     }
 
@@ -338,7 +356,7 @@ public sealed partial class BlockLayoutEngine
             if (acb == qcb)
             {
                 // Tree order counts where the two meet: a box positioned in a block inside the query's own may come after it.
-                return !(IsAbsolutelyPositioned(a) && a > query);
+                return !(IsAbsolutelyPositioned(a) && ComesAfter(a, query));
             }
 
             // An inline box is the containing block of the positioned box, but the blocks inside it that a block-in-inline split gave their own

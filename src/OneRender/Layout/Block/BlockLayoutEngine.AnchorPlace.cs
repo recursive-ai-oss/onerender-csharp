@@ -377,10 +377,12 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnsureAnchorIndex();
+
         for (int o = _pendFrom; o < Math.Min(_absCount, 4096); o++)
         {
             AbsEntry other = _abs[o];
-            if (o == e || other.Resolved || other.Cb == int.MinValue || (other.Box >= box && !ContainedDeeper(o, e)))
+            if (o == e || other.Resolved || other.Cb == int.MinValue || (ComesAfter(other.Box, box) && !ContainedDeeper(o, e)))
             {
                 continue;
             }
