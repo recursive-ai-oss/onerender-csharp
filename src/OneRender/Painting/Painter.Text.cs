@@ -2118,7 +2118,21 @@ public sealed partial class Painter
             _scopes++;
         }
 
+        // The inner contour of concave corners can reach outside the border contour, where the box has nothing to show.
+        bool outer = clip && g.Shape == 1 && g.Ks.AnyConcave && _scopes < MaxScopes;
+        if (outer)
+        {
+            PushShapeClip(f, in g, EdgeKind.Border, Id2(f, 10, 1), ShapeBleedInset(f, in v, in g));
+            _scopes++;
+        }
+
         _list.DrawImage(Id2(f, 11, 0), info.Handle, default, dest, SamplingOf(in v));
+        if (outer)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
         if (clip)
         {
             _list.PopClip();

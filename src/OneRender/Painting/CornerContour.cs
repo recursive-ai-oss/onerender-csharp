@@ -84,7 +84,7 @@ internal static class CornerContour
     }
 
     // Backgrounds 3 §3 "adjusted radius dimension": a small rounded corner with a big outset does not become disproportionately round.
-    private static double AdjustedDimension(double coverage, double radius, double outset)
+    internal static double AdjustedDimension(double coverage, double radius, double outset)
     {
         if (radius > outset || coverage > 1 || !(outset > 0))
         {
@@ -823,8 +823,11 @@ internal static class CornerContour
         int nbr = Hull(br, ks.BottomRight, new V(w, h - radii.BottomRightY), new V(w - radii.BottomRightX, h), new V(w - radii.BottomRightX, h - radii.BottomRightY));
         int ntr = Hull(tr, ks.TopRight, new V(w - radii.TopRightX, 0), new V(w, radii.TopRightY), new V(w - radii.TopRightX, radii.TopRightY));
         int nbl = Hull(bl, ks.BottomLeft, new V(radii.BottomLeftX, h), new V(0, h - radii.BottomLeftY), new V(radii.BottomLeftX, h - radii.BottomLeftY));
-        double a = MaxScale(tl[..ntl], br[..nbr]);
-        double b = MaxScale(tr[..ntr], bl[..nbl]);
+        // A square corner is a single point. Two of them on a diagonal cannot meet, and the separating-axis test has no axis to try.
+        bool tlSquare = radii.TopLeftX == 0 || radii.TopLeftY == 0, brSquare = radii.BottomRightX == 0 || radii.BottomRightY == 0;
+        bool trSquare = radii.TopRightX == 0 || radii.TopRightY == 0, blSquare = radii.BottomLeftX == 0 || radii.BottomLeftY == 0;
+        double a = tlSquare && brSquare ? 1 : MaxScale(tl[..ntl], br[..nbr]);
+        double b = trSquare && blSquare ? 1 : MaxScale(tr[..ntr], bl[..nbl]);
         return Math.Min(1, Math.Min(a, b));
     }
 

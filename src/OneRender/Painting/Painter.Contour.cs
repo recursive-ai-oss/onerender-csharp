@@ -613,13 +613,46 @@ public sealed partial class Painter
         }
     }
 
-    private void PushShapeClip(int f, in BoxGeometry g, EdgeKind kind, ItemId id)
+    private void PushShapeClip(int f, in BoxGeometry g, EdgeKind kind, ItemId id, double extra = 0)
     {
         _shC.Clear();
-        EdgePath(f, in g, kind, 0, 0, 0, _shC);
+        EdgePath(f, in g, kind, extra, 0, 0, _shC);
         // The inset contour of a corner shape can loop over itself where two concave corners' cut-outs overlap; the border ring is filled
         // even-odd, so the content inside it is clipped the same way and the two never overlap or leave a gap.
         _list.PushClipPath(id, _shC, g.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
+    }
+
+    // The ring of a border shape, built in _shC; the result is the rule that fills it.
+    private FillRule ShapedRingPath(int f, in ComputedValues v, in BoxGeometry g, double width)
+    {
+        _shB.Clear();
+        if (v.Ext.BorderShapeInner is null && v.Ext.BorderShapeOuter is not null && FlatShape(f, in v, in g, v.Ext.BorderShapeOuter, _shB) && (ShapePaths.SelfIntersects(_shB) || ShapePaths.HasSharpCorner(_shB, 100)))
+        {
+            // §7.2: a single shape is stroked along its path, so a path that crosses itself is one stroke, not the ring between two offsets (a simple path takes the ring, whose edges are anti-aliased exactly).
+            _shC.Clear();
+            ShapePaths.Stroke(_shB, width, ShapeMiterLimit, _shC);
+            return FillRule.NonZero;
+        }
+
+        _shC.Clear();
+        EdgePath(f, in g, EdgeKind.Border, 0, 0, 0, _shC);
+        EdgePath(f, in g, EdgeKind.Padding, 0, 0, 0, _shC);
+        return FillRule.EvenOdd;
+    }
+
+    // background-clip: border-area of a shaped box: the area its border is drawn in (Backgrounds 4 §3.7, Borders 4 §7).
+    private void PushShapedRingClip(int f, ItemId id, in BoxGeometry g)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        double width = 0;
+        if (g.Shape == 2)
+        {
+            RelevantSide(in v, out width, out _);
+        }
+
+        FillRule rule = ShapedRingPath(f, in v, in g, width);
+        _list.PushClipPath(id, _shC, rule);
+        _scopes++;
     }
 
     // The area between two contours of the box, in one color.
@@ -658,17 +691,8 @@ public sealed partial class Painter
                 return true;
             }
 
-            _shB.Clear();
-            if (v.Ext.BorderShapeInner is null && v.Ext.BorderShapeOuter is not null && FlatShape(f, in v, in g, v.Ext.BorderShapeOuter, _shB) && (ShapePaths.SelfIntersects(_shB) || ShapePaths.HasSharpCorner(_shB, 100)))
-            {
-                // §7.2: a single shape is stroked along its path, so a path that crosses itself is one stroke, not the ring between two offsets (a simple path takes the ring, whose edges are anti-aliased exactly).
-                _shC.Clear();
-                ShapePaths.Stroke(_shB, rw, ShapeMiterLimit, _shC);
-                _list.FillPath(Id2(f, PartShapeRing, 0), _shC, color);
-                return true;
-            }
-
-            FillShapeRing(f, in g, Id2(f, PartShapeRing, 0), 0, 0, color, EdgeKind.Border, EdgeKind.Padding);
+            FillRule rule = ShapedRingPath(f, in v, in g, rw);
+            _list.FillPath(Id2(f, PartShapeRing, 0), _shC, color, rule);
             return true;
         }
 
