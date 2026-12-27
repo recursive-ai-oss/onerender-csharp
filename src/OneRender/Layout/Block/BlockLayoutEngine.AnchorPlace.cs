@@ -54,7 +54,7 @@ public sealed partial class BlockLayoutEngine
         _anScrolls = false;
         int anchoredNode = AnchorScrollState is null ? -1 : _boxes.NodeIndexOf(box);
         _anRemembered = anchoredNode < 0 ? null : AnchorScrollState!.RememberedScroll.Of(anchoredNode, _boxes.Styled.GenerationOf(anchoredNode));
-        _anRemembered?.Begin(_anOption);
+        _anRemembered?.Begin(_anOption, _anRecalculate);
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
         _anShrinkX = _anShrinkY = _anZeroX = _anZeroY = false;
@@ -555,8 +555,10 @@ public sealed partial class BlockLayoutEngine
 
             if (!fit)
             {
-                // Nothing avoids the overflow.
+                // Nothing avoids the overflow. The box keeps its option and is anchored afresh, at where its anchors show now.
+                _anRecalculate = true;
                 RunOption(e, c, an, last, keepIfFit: true, always: true);
+                _anRecalculate = false;
             }
         }
         else if (!fit)
@@ -591,7 +593,9 @@ public sealed partial class BlockLayoutEngine
 
             fit = best != -1 || fits[0];
             used = fit ? best : last;
+            _anRecalculate = !fit;
             RunOption(e, c, an, used, keepIfFit: true, always: true);
+            _anRecalculate = false;
         }
 
         if (choice is not null)

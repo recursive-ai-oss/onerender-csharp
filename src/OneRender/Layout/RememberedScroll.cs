@@ -27,11 +27,14 @@ internal sealed class RememberedScroll
         private Offset[] _used = new Offset[1];
         private int _shownCount, _usedCount;
         private int _shownOption, _usedOption;
-        private bool _isShown;
+        private bool _isShown, _recalculate;
 
         /// <summary>A layout of the box starts, with the position option it tries (-1 for its own styles).</summary>
-        public void Begin(int option)
+        /// <param name="option">The option.</param>
+        /// <param name="recalculate">Whether this layout is an anchor recalculation point, which takes the current offsets.</param>
+        public void Begin(int option, bool recalculate)
         {
+            _recalculate = recalculate;
             _usedOption = option;
             _usedCount = 0;
         }
@@ -42,7 +45,7 @@ internal sealed class RememberedScroll
         /// </summary>
         public void Use(int node, int generation, ref double x, ref double y)
         {
-            for (int i = 0; _isShown && _shownOption == _usedOption && i < _shownCount; i++)
+            for (int i = 0; _isShown && !_recalculate && _shownOption == _usedOption && i < _shownCount; i++)
             {
                 if (_shown[i].Node == node && _shown[i].Generation == generation)
                 {
