@@ -2002,6 +2002,16 @@ public sealed partial class Painter
         for (int i = 0; i < m; i++)
         {
             PaintColor c = ToColor(_stopColor[i], cur);
+            // CSS Color 4 section 12.2: a missing component takes the other stop's in each gap, so a stop with one has a colour of its own
+            // on either side.
+            bool carries = space != 0 && ((i + 1 < m && ((_stopColor[i].Missing | _stopColor[i + 1].Missing) & 7) != 0)
+                || (i + 1 == m && i > 0 && ((_stopColor[i - 1].Missing | _stopColor[i].Missing) & 7) != 0));
+            if (carries)
+            {
+                int from = i + 1 < m ? i : i - 1;
+                c = GradientInterpolation.Mix(_stopColor[from].Resolve(curValue), _stopColor[from + 1].Resolve(curValue), space, g.HueMethod, i - from);
+            }
+
             Put(ref outN, (float)pos[i], c);
             if (i + 1 < m)
             {
@@ -2041,6 +2051,11 @@ public sealed partial class Painter
                             ? Mix(c, c2, w)
                             : GradientInterpolation.Mix(_stopColor[i].Resolve(curValue), _stopColor[i + 1].Resolve(curValue), space, g.HueMethod, w);
                         Put(ref outN, (float)(a + ((b - a) * u)), mixed);
+                    }
+
+                    if (carries)
+                    {
+                        Put(ref outN, (float)b, GradientInterpolation.Mix(_stopColor[i].Resolve(curValue), _stopColor[i + 1].Resolve(curValue), space, g.HueMethod, 1f));
                     }
                 }
             }
