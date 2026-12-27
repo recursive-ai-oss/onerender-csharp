@@ -103,6 +103,15 @@ public enum ScrollSnapAlignKind : byte
     Center,
 }
 
+// overscroll-behavior (CSS Overscroll Behavior 1 §3): whether a scroll a box cannot use goes on to the boxes around it.
+internal enum OverscrollKind : byte
+{
+    Auto,
+    Chain,
+    Contain,
+    None,
+}
+
 /// <summary><c>scroll-snap-stop</c> (CSS Scroll Snap 1 §5.2).</summary>
 public enum ScrollSnapStopKind : byte
 {

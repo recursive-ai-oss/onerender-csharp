@@ -333,12 +333,18 @@ internal enum PropertyId : ushort
 
     /// <summary><c>interactivity</c> (CSS UI 4 §6.3).</summary>
     Interactivity,
+
+    /// <summary><c>overscroll-behavior-x</c> (CSS Overscroll Behavior 1).</summary>
+    OverscrollBehaviorX,
+
+    /// <summary><c>overscroll-behavior-y</c>.</summary>
+    OverscrollBehaviorY,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.Interactivity + 1;
+    public const int Count = (int)PropertyId.OverscrollBehaviorY + 1;
 
     private static readonly string[] Names =
     [
@@ -395,7 +401,7 @@ internal static class Properties
         "user-select", "forced-color-adjust", "app-region", "resize",
         "flex-line-count",
         "-webkit-box-align",
-        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target", "interactivity",
+        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target", "interactivity", "overscroll-behavior-x", "overscroll-behavior-y",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
