@@ -214,4 +214,16 @@ public class VerticalWritingModeTests
         Assert.Equal(142, l["a"].X, 2);
         Assert.Equal(182, l["b"].X, 2);
     }
+
+    [Theory]
+    [InlineData("width:500px", "margin-top:50%", 0, 50)]
+    [InlineData("height:500px;writing-mode:vertical-lr", "margin-left:50%", 50, 0)]
+    public void APercentMarginOfAGridItemIsOfItsAreaWhenTheRowsAreSized(string grid, string margin, int x, int y)
+    {
+        // Grid 2 §6: the column is 100px, so the margin is 50px and the automatic row no larger than it and the item.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div id=g style='display:grid;grid-template-columns:100px;justify-items:start;align-items:start;" + grid + "'><div id=a style='" + margin
+            + "'><div style='width:10px;height:10px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", x, y, 10, 10);
+    }
 }
