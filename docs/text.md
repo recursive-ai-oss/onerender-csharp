@@ -240,8 +240,8 @@ belong to the element that made it) when the line's items (text runs and atomic 
 scalable width, where the scalable width is the text, its percentage spacing and `text-autospace`; atomic inlines, box edges, `text-indent`
 and spacing given as a length keep their size, and so do font-relative lengths, including a percentage `line-height`. `line-height: normal`
 or a number follows the used size, as do the strut and the inline boxes. With `consistent` all lines take the smallest factor of the lines
-that hold something to scale. The specification leaves decorations open: with one factor for the block, a block's underline is placed from
-the used size; with a factor per line it stays where the computed size puts it. A block with a float beside it, or an initial letter, is not
+that hold something to scale. The specification leaves decorations open: a block's underline is placed and sized from the used size of the
+text, except that with a factor per line a line of a given thickness stays where the computed size puts it. A block with a float beside it, or an initial letter, is not
 fitted. The factor is at most 10000.
 
 ## Limits and determinism

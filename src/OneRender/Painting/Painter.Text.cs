@@ -892,9 +892,9 @@ public sealed partial class Painter
                 adjust = 1;
             }
 
-            // text-fit with a factor per line leaves the decorating block's line where its computed size puts it; one factor for the whole
-            // block moves it with the text.
-            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0)
+            // A line of a given thickness under text-fit with a factor per line stays where the decorating block's computed size puts it; otherwise
+            // position and thickness follow the size the text is used at.
+            if (dv.Ext.TextFit >> 2 != 0 && dv.FontSize > 0 && dv.TextDecorationThickness.Kind == LengthKind.Px)
             {
                 adjust = 1;
             }
