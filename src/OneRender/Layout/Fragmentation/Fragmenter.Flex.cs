@@ -493,6 +493,12 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
+        // What a clipping box hides takes no pages (CSS Break 3 section 5.1); moving content down inside one would push it past the clip.
+        if (_kind == FragmentationKind.Page && ClippedBetween(tree, fFrag, rootFrag))
+        {
+            return 0;
+        }
+
         bool painted = !fv.ColumnRules.NeverPaints || !fv.RowRules.NeverPaints;
 
         for (int p = tree.ParentOf(fFrag), n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)

@@ -54,4 +54,4 @@ The items of a row line break independently (CSS Flexbox 1 §12). A monolithic i
 
 ## Pages
 
-Printed pages use the same unfolding of flex and grid containers as columns, when every page has the same size. With pages of different sizes (named or first pages) the containers are cut like any other content.
+Printed pages use the same unfolding of flex and grid containers as columns, when every page has the same size. A container that clips its overflow, or lies in a box that does, is cut like any other content on pages. With pages of different sizes (named or first pages) the containers are cut like any other content.
