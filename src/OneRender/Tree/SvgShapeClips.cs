@@ -72,7 +72,7 @@ internal static class SvgShapeClips
         return true;
     }
 
-    private static double StrokeWidth(Node e)
+    internal static double StrokeWidth(Node e)
     {
         string? stroke = e.GetAttribute("stroke");
         if (stroke is null || stroke.Trim().Equals("none", StringComparison.Ordinal))
@@ -83,7 +83,7 @@ internal static class SvgShapeClips
         return Number(e.GetAttribute("stroke-width"), 1);
     }
 
-    private static double Number(string? s, double fallback)
+    internal static double Number(string? s, double fallback)
     {
         if (s is null)
         {
@@ -100,7 +100,7 @@ internal static class SvgShapeClips
     }
 
     // SVG 2 §8.2: the viewBox of the nearest svg, else its width and height.
-    private static bool ViewBox(Node e, out double x, out double y, out double w, out double h)
+    internal static bool ViewBox(Node e, out double x, out double y, out double w, out double h)
     {
         x = y = w = h = 0;
         for (Node a = e.Parent; !a.IsNull; a = a.Parent)
@@ -132,7 +132,7 @@ internal static class SvgShapeClips
     }
 
     // SVG 2 §8.11: the fill box of the basic shapes; other elements have no box this computes, so their shapes stay unlowered.
-    private static bool BoundingBox(Node e, out double x, out double y, out double w, out double h)
+    internal static bool BoundingBox(Node e, out double x, out double y, out double w, out double h)
     {
         x = y = w = h = 0;
         switch (e.LocalName)
