@@ -1,3 +1,4 @@
+using OneRender.Tree;
 using OneRender.Painting;
 
 namespace OneRender.Forms;
@@ -76,8 +77,8 @@ public sealed class HostEditView
     // any text before, in or after the range. The end is exclusive.
     internal int RangeStartSource, RangeStartOffset, RangeEndSource, RangeEndOffset;
 
-    // The highlight of a text's parent element (by its node index), or null to use the browser defaults; set by the page that owns the view.
-    internal Func<int, SelectionHighlight>? Highlights;
+    // The highlight of a text's parent element, or null to use the browser defaults; set by the page that owns the view.
+    internal Func<StyledNode, SelectionHighlight>? Highlights;
 
     internal void Clear()
     {
@@ -113,4 +114,5 @@ public sealed class HostEditView
 /// <param name="Foreground">The color of the selected glyphs; transparent to keep the text's own color.</param>
 /// <param name="Selectable">False when <c>user-select</c> keeps the text out of the selection.</param>
 /// <param name="Default">True when no <c>::selection</c> rule applies and the colors are the browser's.</param>
-internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false);
+/// <param name="Paint">The decorations and shadows of the rules, with the colors above; null when they give neither.</param>
+internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false, HighlightPaint? Paint = null);

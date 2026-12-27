@@ -47,13 +47,13 @@ public sealed partial class Painter
         return paint;
     }
 
-    // Fills _hlSpans for a text fragment. False when no custom highlight covers any of it, and it paints as usual.
+    // Fills _hlSpans for a text fragment. False when no highlight layer covers any of it, and it paints as usual.
     private bool CollectHighlights(int f)
     {
         _hlSpans.Clear();
         _hlSelection = null;
         HighlightView? view = _highlights;
-        if (view is null || (FragmentKind)_tree.KindOf(f) != FragmentKind.Text)
+        if ((view is null && !_selRange) || (FragmentKind)_tree.KindOf(f) != FragmentKind.Text)
         {
             return false;
         }
@@ -65,10 +65,34 @@ public sealed partial class Painter
         }
 
         StyledNode element = node.Parent;
-        int source = _boxes.Styled.TextSourceOf(node.Index);
-        if (element.IsNull || (uint)source >= (uint)view.Ordinal.Length || view.Ordinal[source] < 0)
+        if (element.IsNull)
         {
             return false;
+        }
+
+        int layers = view?.Layers.Length ?? 0;
+        if (view is not null)
+        {
+            CollectCustomHighlights(f, node, element, view);
+        }
+
+        // The selection alone is painted here when it has decorations or shadows; its colors alone are drawn with the text.
+        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h) && (_hlSpans.Count > 0 || h.Paint is not null))
+        {
+            _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.Foreground.IsTransparent ? null : h.Foreground };
+            _hlSpans.Add((_hlSelection, selFrom, selTo, layers));
+        }
+
+        return _hlSpans.Count > 0;
+    }
+
+    // The stretches of a text fragment the custom highlights cover, bottom layer first.
+    private void CollectCustomHighlights(int f, StyledNode node, StyledNode element, HighlightView view)
+    {
+        int source = _boxes.Styled.TextSourceOf(node.Index);
+        if ((uint)source >= (uint)view.Ordinal.Length || view.Ordinal[source] < 0)
+        {
+            return;
         }
 
         int ordinal = view.Ordinal[source];
@@ -92,20 +116,6 @@ public sealed partial class Painter
                 }
             }
         }
-
-        if (_hlSpans.Count == 0)
-        {
-            return false;
-        }
-
-        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h))
-        {
-            _hlSelection = PaintOfHighlight(element, HighlightView.Selection)
-                ?? new HighlightPaint { Background = h.Background, Color = h.Foreground.IsTransparent ? null : h.Foreground };
-            _hlSpans.Add((_hlSelection, selFrom, selTo, view.Layers.Length));
-        }
-
-        return true;
     }
 
     // Splits the fragment where any stretch starts or ends and finds the text color of each piece.
@@ -178,7 +188,9 @@ public sealed partial class Painter
                 PaintColor fill = span.Paint.BackgroundIsCurrent ? current : span.Paint.Background;
                 if (!fill.IsTransparent)
                 {
-                    _list.FillRect(Id2(f, PartHighlight, _hlItem++), HighlightRect(f, in g, piece.From, piece.To, top, height), fill);
+                    // The selection covers the whole line, a custom highlight the text's own box.
+                    (double y, double tall) = !turned && ReferenceEquals(span.Paint, _hlSelection) && LineOf(f, out Rect line) ? (line.Y, line.Height) : (top, height);
+                    _list.FillRect(Id2(f, PartHighlight, _hlItem++), HighlightRect(f, in g, piece.From, piece.To, y, tall), fill);
                 }
 
                 if (!span.Paint.Shadowed)

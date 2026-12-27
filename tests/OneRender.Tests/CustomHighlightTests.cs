@@ -100,9 +100,9 @@ public class CustomHighlightTests
         string expected = rules + "<body><div>first</div><div><span style='background: yellow; color: green'>second</span></div>";
         Assert.Equal(Draw(expected), screen.Draw());
 
-        // The selection covers the highlighted word and paints over it, keeping the highlight's text color.
+        // The selection covers the highlighted word and paints over it on the whole line, keeping the highlight's text color.
         Assert.True(page.SetBaseAndExtent(text, 0, text, 6));
-        Assert.Equal(Draw(expected.Replace("background: yellow", "background: black", StringComparison.Ordinal)), screen.Draw());
+        Assert.Equal(Draw(expected.Replace("background: yellow", "display: inline-block; background: black", StringComparison.Ordinal)), screen.Draw());
     }
 
     [Fact]
@@ -121,5 +121,64 @@ public class CustomHighlightTests
         ]);
 
         Assert.Equal(Draw(rules + "<body>text"), new Screen(page).Draw());
+    }
+
+    private static byte[] Selected(string html, int from, int to)
+    {
+        (MutableDocument md, InteractivePage page) = Open(html);
+        MutableNode block = Body(md).FirstChild;
+        page.SetBaseAndExtent(block, from, block, to);
+        return new Screen(page).Draw();
+    }
+
+    [Theory]
+    [InlineData("text-decoration: underline; color: blue")]
+    [InlineData("text-shadow: 5px 10px green; color: blue")]
+    public void ASelectionDrawsItsRulesDecorationsAndShadows(string style)
+    {
+        byte[] selected = Selected($"<style>div::selection {{ {style} }}</style><body><div>one two three</div>", 0, 1);
+
+        Assert.Equal(Draw($"<style>span {{ {style} }}</style><body><div><span>one two three</span></div>"), selected);
+    }
+
+    // CSS Pseudo-Elements 4 section 3.5: a rule that gives neither color leaves the browser's pair.
+    [Theory]
+    [InlineData("foo: bar")]
+    [InlineData("background-color: red; background-color: revert")]
+    public void ARuleWithoutColorsKeepsTheBrowsersHighlight(string style)
+    {
+        const string body = "<body><div>one two</div>";
+
+        Assert.Equal(Selected(body, 0, 1), Selected($"<style>div::selection {{ {style} }}</style>" + body, 0, 1));
+    }
+
+    [Fact]
+    public void ASelectionEndingWithItsBlockDoesNotSelectTheLineBreak()
+    {
+        const string body = "<body><div>one two</div>\n<div>after</div>";
+        (MutableDocument md, InteractivePage page) = Open(body);
+        MutableNode text = Body(md).FirstChild.FirstChild;
+        page.SetBaseAndExtent(text, 0, text, 7);
+
+        Assert.Equal(new Screen(page).Draw(), Selected(body, 0, 1));
+    }
+
+    [Theory]
+    [InlineData("background: green")]
+    [InlineData("text-decoration: underline; text-decoration-color: red")]
+    public void AChangedSelectionIsRepaintedAsAFreshPageDrawsIt(string style)
+    {
+        string html = $"<style>::selection {{ {style} }}</style><body><div>one</div>\n<div>two</div><div>three</div>";
+        (MutableDocument md, InteractivePage page) = Open(html);
+        var screen = new Screen(page);
+        MutableNode body = Body(md);
+        foreach ((int from, int to) in new[] { (0, 1), (0, 3), (2, 3), (0, 0), (0, 4) })
+        {
+            page.SetBaseAndExtent(body, from, body, to);
+            (MutableDocument fresh, InteractivePage other) = Open(html);
+            other.SetBaseAndExtent(Body(fresh), from, Body(fresh), to);
+
+            Assert.Equal(new Screen(other).Draw(), screen.Draw());
+        }
     }
 }

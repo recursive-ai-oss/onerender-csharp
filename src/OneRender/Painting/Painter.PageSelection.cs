@@ -19,6 +19,9 @@ public sealed partial class Painter
 
     // What the last paint or patch drew: the range, to find what a changed range touches.
     private bool _jsRange;
+
+    // The last text the range takes in before the node it ends at; looked for once a paint, when a fragment asks.
+    private (int Source, int End) _selLast;
     private int _jsStartSource, _jsStartOffset, _jsEndSource, _jsEndOffset;
 
     private const int PageSelectionPart = 25;
@@ -29,6 +32,7 @@ public sealed partial class Painter
     {
         _selRange = v is { HasSelectionRange: true } && v.Highlights is not null;
         _selHighlights.Clear();
+        _selLast = (-1, 0);
         if (_selRange)
         {
             _selStartSource = v!.RangeStartSource;
@@ -51,7 +55,7 @@ public sealed partial class Painter
     {
         if (!_selHighlights.TryGetValue(element.SourceIndex, out SelectionHighlight h))
         {
-            h = _hostEdit!.Highlights!(element.SourceIndex);
+            h = _hostEdit!.Highlights!(element);
             _selHighlights[element.SourceIndex] = h;
         }
 
@@ -92,8 +96,39 @@ public sealed partial class Painter
         }
 
         highlight = HighlightOf(parent);
-        continues = source < _selEndSource || _selEndOffset > end;
+        continues = source == _selEndSource ? _selEndOffset > end : _selEndOffset > 0 || TextFollows(source, end);
         return highlight.Selectable;
+    }
+
+    // Whether the range, which ends before a node, takes in text after the fragment: a line break is selected only then. A range that ends
+    // after the last text of a block does not run on into the next line.
+    private bool TextFollows(int source, int end)
+    {
+        if (_selLast.Source < 0)
+        {
+            _selLast = (0, 0);
+            for (int f = 0; f < _n; f++)
+            {
+                if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Text)
+                {
+                    continue;
+                }
+
+                int node = _boxes.NodeIndexOf(_tree.BoxOf(f));
+                if (node < 0)
+                {
+                    continue;
+                }
+
+                (int Source, int End) at = (_boxes.Styled.TextSourceOf(node), _tree.TextStartOf(f) + _tree.TextLengthOf(f));
+                if (at.Source < _selEndSource && at.CompareTo(_selLast) > 0)
+                {
+                    _selLast = at;
+                }
+            }
+        }
+
+        return (source, end).CompareTo(_selLast) < 0;
     }
 
     // Paints a text fragment the range touches: the highlight under the glyphs and the glyphs in the highlight's color. False for a fragment it does
@@ -101,7 +136,7 @@ public sealed partial class Painter
     private bool PaintSelectedText(int f)
     {
         // Text a custom highlight also covers is painted by the highlight layers, the selection on top of them.
-        if (!SelectedSpan(f, out int from, out int to, out bool continues, out SelectionHighlight h) || (_highlights is not null && CollectHighlights(f)))
+        if (!SelectedSpan(f, out int from, out int to, out bool continues, out SelectionHighlight h) || CollectHighlights(f))
         {
             return false;
         }
@@ -134,15 +169,10 @@ public sealed partial class Painter
 
         // The highlight covers the whole line, not just the height of the glyphs' box.
         double top = bb.Y, height = bb.Height;
-        for (int a = _tree.ParentOf(f), up = 0; a >= 0 && up < 16; a = _tree.ParentOf(a), up++)
+        if (LineOf(f, out Rect line))
         {
-            if (_tree.KindOf(a) == (byte)FragmentKind.Line)
-            {
-                Rect lb = _tree.AbsoluteBorderBox(_tree.Make(a));
-                top = lb.Y;
-                height = lb.Height;
-                break;
-            }
+            top = line.Y;
+            height = line.Height;
         }
 
         if (!h.Background.IsTransparent)
@@ -160,6 +190,21 @@ public sealed partial class Painter
         PaintTextSpelled(f);
         _selFgFrom = -1;
         return true;
+    }
+
+    private bool LineOf(int f, out Rect line)
+    {
+        for (int a = _tree.ParentOf(f), up = 0; a >= 0 && up < 16; a = _tree.ParentOf(a), up++)
+        {
+            if (_tree.KindOf(a) == (byte)FragmentKind.Line)
+            {
+                line = _tree.AbsoluteBorderBox(_tree.Make(a));
+                return true;
+            }
+        }
+
+        line = default;
+        return false;
     }
 
     // Whether nothing but forced breaks follows the fragment on its line.
@@ -229,6 +274,22 @@ public sealed partial class Painter
         _list.FillRect(ControlId(f, PageSelectionPart + 1), SnapRect(g.Content.X, g.Content.Y, g.Content.Width, g.Content.Height), c with { A = c.A < 1f ? c.A : 0.8f });
     }
 
+    // The last text source before a node, or the node itself when there is none.
+    private int TextBefore(int source)
+    {
+        int last = -1;
+        for (int f = 0; f < _n; f++)
+        {
+            if ((FragmentKind)_tree.KindOf(f) == FragmentKind.Text && _boxes.NodeIndexOf(_tree.BoxOf(f)) is int node and >= 0
+                && _boxes.Styled.TextSourceOf(node) is int text && text < source && text > last)
+            {
+                last = text;
+            }
+        }
+
+        return last < 0 ? source : last;
+    }
+
     // Marks the fragments whose selected state may differ between the last paint and this one: the text and images between the old and the new start
     // and between the old and the new end, or all of the old or the new range when the other is none.
     private bool MarkPageSelection()
@@ -256,6 +317,12 @@ public sealed partial class Painter
         {
             a0 = b0 = had ? _jsStartSource : _selStartSource;
             a1 = b1 = had ? _jsEndSource : _selEndSource;
+        }
+
+        // Where a range ends before a node, the text before it shows its line break or not (TextFollows).
+        if ((had && _jsEndOffset == 0) || (has && _selEndOffset == 0))
+        {
+            b0 = TextBefore(b0);
         }
 
         int marked = 0;

@@ -344,7 +344,7 @@ public sealed partial class Painter
             }
         }
 
-        bool highlighted = !_recolor && !_maskText && _highlights is not null && CollectHighlights(f);
+        bool highlighted = !_recolor && !_maskText && CollectHighlights(f);
         if (highlighted)
         {
             ColorHighlightPieces(f, ToColor(v.Ext.FillColor, color));

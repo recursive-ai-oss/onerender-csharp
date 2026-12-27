@@ -1,3 +1,4 @@
+using OneRender.Tree;
 using OneRender.Forms;
 using OneRender.Painting;
 using OneRender.Style;
@@ -14,7 +15,7 @@ public sealed partial class InteractivePage
     // What a browser draws for text no `::selection` rule reaches: a blue fill with white glyphs.
     private static readonly PaintColor s_defaultHighlight = new(51 / 255f, 103 / 255f, 209 / 255f, 1f);
 
-    private Func<int, SelectionHighlight>? _highlightOf;
+    private Func<StyledNode, SelectionHighlight>? _highlightOf;
     private bool _highlightSelection = true;
 
     /// <summary>
@@ -110,29 +111,44 @@ public sealed partial class InteractivePage
         }
     }
 
-    private SelectionHighlight HighlightOf(int elementSource)
+    private SelectionHighlight HighlightOf(StyledNode styled)
     {
-        Node element = _page.Document.GetNode(elementSource);
+        Node element = _page.Document.GetNode(styled.SourceIndex);
         bool selectable = _queries.GetUsedUserSelect(element) != UserSelectKind.None;
         Node inSnapshot = InSnapshot(element);
-        ComputedStyle? selection = _live is not null ? _live.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection) : _view.GetPseudoStyle(inSnapshot, PseudoElementKind.Selection);
-        if (selection is null)
+        ComputedStyle selection = _live is not null ? _live.GetHighlightStyle(inSnapshot, "::selection") : _view.GetHighlightStyle(inSnapshot, "::selection");
+        HighlightPaint? paint = HighlightPaintOf(styled, "::selection");
+
+        // CSS Pseudo-Elements 4 section 3.5: the browser's two highlight colors go together, and apply unless a rule gives either of them.
+        bool defaults = !SetsColor(selection, "color") && !SetsColor(selection, "background-color");
+        PaintColor background = s_defaultHighlight, foreground = PaintColor.White;
+        if (!defaults)
         {
-            return new SelectionHighlight(s_defaultHighlight, PaintColor.White, selectable, true);
+            foreground = paint?.Color ?? default;
+            background = paint is null ? default : paint.Background;
+            if (paint is { BackgroundIsCurrent: true })
+            {
+                ComputedStyle own = _live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot);
+                (double r, double g, double b, double a) = own.Color.ToSrgb();
+                background = foreground.IsTransparent ? new PaintColor((float)r, (float)g, (float)b, (float)a) : foreground;
+            }
         }
 
-        // A rule exists: only what it sets applies. No background means no fill (the browser's blue belongs to the unstyled case), and the glyphs keep
-        // their own color unless the rule's color differs from it.
-        (double r, double g, double b, double a) = selection.BackgroundColor.Resolve(selection.Color).ToSrgb();
-        PaintColor background = a > 0 ? new PaintColor((float)r, (float)g, (float)b, (float)a) : default;
-        ComputedStyle own = _live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot);
-        PaintColor foreground = default;
-        if (!selection.Color.Equals(own.Color))
+        if (paint is { Decorated: true } or { Shadowed: true })
         {
-            (double fr, double fg, double fb, double fa) = selection.Color.ToSrgb();
-            foreground = new PaintColor((float)fr, (float)fg, (float)fb, (float)fa);
+            paint.Background = background;
+            paint.BackgroundIsCurrent = false;
+            paint.Color = foreground.IsTransparent ? null : foreground;
+        }
+        else
+        {
+            paint = null;
         }
 
-        return new SelectionHighlight(background, foreground, selectable);
+        return new SelectionHighlight(background, foreground, selectable, defaults, paint);
     }
+
+    // Whether a rule gives the property a value: one that rolls back to the browser's own sheet, which has none, does not.
+    private static bool SetsColor(ComputedStyle style, string property) =>
+        style.IsDeclared(property) && style.GetSpecified(property).Keyword is not (CssWideKeyword.Revert or CssWideKeyword.RevertLayer);
 }
