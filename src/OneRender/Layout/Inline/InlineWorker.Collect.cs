@@ -140,6 +140,8 @@ internal sealed partial class InlineWorker
     {
         ReturnBorrowed();
         _besideFloat = false;
+        _fit = 1;
+        _fitN = 0;
         _boxes = container.Tree!;
         _container = container;
         _fonts = fonts;
@@ -778,7 +780,7 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
-            byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
+            byte flags = IsWordSeparator(s, i) ? CfWordSep : (byte)0;
             if (IsOtherSpaceSeparator(c))
             {
                 // CSS Text 4 sections 4.1.2 and 4.1.3: the other space separators hang at the end of a line like preserved spaces, and under

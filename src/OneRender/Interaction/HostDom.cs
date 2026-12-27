@@ -18,21 +18,34 @@ internal sealed class HostDom
 
     private readonly MutableDocument _doc;
     private readonly Func<MutableNode, bool> _isBlock;
-    private readonly Func<MutableNode, bool> _preservesSpaces;
+    private readonly Func<MutableNode, string> _whiteSpace;
 
-    public HostDom(MutableDocument doc, MutableNode host, bool plain, Func<MutableNode, bool> isBlock, Func<MutableNode, bool> preservesSpaces)
+    public HostDom(MutableDocument doc, MutableNode host, bool plain, Func<MutableNode, bool> isBlock, Func<MutableNode, string> whiteSpace)
     {
         _doc = doc;
         Host = host;
         Plain = plain;
         _isBlock = isBlock;
-        _preservesSpaces = preservesSpaces;
+        _whiteSpace = whiteSpace;
     }
 
     public MutableNode Host { get; }
 
     /// <summary><c>contenteditable="plaintext-only"</c>: text only, line breaks are characters.</summary>
     public bool Plain { get; }
+
+    /// <summary>Whether a new paragraph can be made directly in the host; an inline host or one that holds only phrasing gets a line break.</summary>
+    public bool TakesParagraphs { get; init; } = true;
+
+    /// <summary>The element a new paragraph directly in the host is (<c>defaultParagraphSeparator</c>).</summary>
+    public string ParagraphTag { get; init; } = "div";
+
+    /// <summary>Whether the page's own styles, rather than the browser defaults, say how white space is handled around the two elements.</summary>
+    public Func<MutableNode, MutableNode, bool> AuthorWhiteSpace { get; init; } = static (_, _) => true;
+
+    private bool PreservesSpaces(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "break-spaces";
+
+    private bool PreservesBreaks(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "pre-line" or "break-spaces";
 
     // ------------------------------------------------------------------ tree helpers
 
@@ -322,7 +335,7 @@ internal sealed class HostDom
             if (IsText(cur))
             {
                 string d = cur.Data;
-                if (d.Length == 0)
+                if (d.Length == 0 || IsCollapsedAway(cur))
                 {
                     cur = forward ? cur.NextSibling : cur.PreviousSibling;
                     continue;
@@ -331,6 +344,12 @@ internal sealed class HostDom
                 if (forward)
                 {
                     return new DomPoint(cur, crossed ? 0 : GraphemeLength(d, 0));
+                }
+
+                // A preserved line feed that ends a block shows no line, so coming from the next block the caret stands before it.
+                if (crossed && d[^1] == '\n' && PreservesBreaks(cur.Parent))
+                {
+                    return new DomPoint(cur, d.Length - 1);
                 }
 
                 return new DomPoint(cur, crossed ? d.Length : PreviousBoundary(d, d.Length));
@@ -346,7 +365,7 @@ internal sealed class HostDom
             {
                 if (IsTrailingBr(cur))
                 {
-                    if (crossed)
+                    if (crossed && BreakBefore(cur.Parent, cur))
                     {
                         // An empty line: its only content is the break that holds it open.
                         return new DomPoint(container, 0);
@@ -384,6 +403,21 @@ internal sealed class HostDom
         }
 
         return p;
+    }
+
+    // White space between blocks, or alone in one, that collapses to nothing: the caret never stops in it.
+    private bool IsCollapsedAway(MutableNode text)
+    {
+        foreach (char c in text.Data)
+        {
+            if (c is not (' ' or '\t' or '\n' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        MutableNode p = text.PreviousSibling, n = text.NextSibling;
+        return IsBlock(text.Parent) && (p.IsNull || IsBlock(p)) && (n.IsNull || IsBlock(n)) && !(p.IsNull && n.IsNull) && !PreservesBreaks(text.Parent);
     }
 
     /// <summary>A word step (Ctrl+arrow) inside one text node (<see cref="Forms.WordStops"/>); at a node's edge a plain step.</summary>
@@ -514,7 +548,7 @@ internal sealed class HostDom
             }
         }
 
-        if (!raw && !text.AsSpan().ContainsAny(' ', '\u00A0') && offset > 0 && !_preservesSpaces(node.Parent.IsNull ? node : node.Parent))
+        if (!raw && !text.AsSpan().ContainsAny(' ', '\u00A0') && offset > 0 && !PreservesSpaces(node.Parent.IsNull ? node : node.Parent))
         {
             Rebalance(node, offset - 1);
         }
@@ -524,7 +558,7 @@ internal sealed class HostDom
 
     private string Spaced(MutableNode node, int offset, string text)
     {
-        if (_preservesSpaces(node.Parent.IsNull ? node : node.Parent) || text.IndexOf(' ') < 0)
+        if (PreservesSpaces(node.Parent.IsNull ? node : node.Parent) || text.IndexOf(' ') < 0)
         {
             return text;
         }
@@ -783,7 +817,7 @@ internal sealed class HostDom
 
     private void NormalizeRun(MutableNode text, int offset)
     {
-        if (!IsText(text) || _preservesSpaces(text.Parent.IsNull ? text : text.Parent))
+        if (!IsText(text) || PreservesSpaces(text.Parent.IsNull ? text : text.Parent))
         {
             return;
         }
@@ -907,6 +941,11 @@ internal sealed class HostDom
             return !feed.NextSibling.IsNull && IsText(feed.NextSibling) ? new DomPoint(feed.NextSibling, 0) : new DomPoint(split.Node, IndexOf(feed) + 1);
         }
 
+        if (PreservesBreaks(IsText(p.Node) ? p.Node.Parent : p.Node))
+        {
+            return InsertLineFeed(p);
+        }
+
         DomPoint at = SplitText(p);
         MutableNode br = _doc.CreateElement("br");
         MutableNode parent = at.Node;
@@ -919,6 +958,117 @@ internal sealed class HostDom
 
         return Canonical(new DomPoint(parent, IndexOf(br) + 1));
     }
+
+    // Where line feeds are preserved, a line break is one, in the text it stands in.
+    private DomPoint InsertLineFeed(DomPoint p)
+    {
+        MutableNode text = p.Node;
+        int offset = p.Offset;
+        if (!IsText(text))
+        {
+            MutableNode prev = offset > 0 ? ChildAt(p.Node, offset - 1) : default, next = ChildAt(p.Node, offset);
+            if (!prev.IsNull && IsText(prev))
+            {
+                (text, offset) = (prev, prev.Data.Length);
+            }
+            else if (!next.IsNull && IsText(next))
+            {
+                (text, offset) = (next, 0);
+            }
+            else
+            {
+                text = _doc.CreateTextNode(string.Empty);
+                p.Node.InsertBefore(text, next);
+                offset = 0;
+            }
+        }
+
+        text.InsertData(offset, "\n");
+        if (offset + 1 == text.Data.Length && EndsItsBlock(text))
+        {
+            // The line feed that ends a block shows no new line, so a second one holds the line the caret moves to.
+            text.InsertData(offset + 1, "\n");
+        }
+
+        return new DomPoint(text, offset + 1);
+    }
+
+    // Nothing of this block, up to the host's end, shows after the node.
+    private bool EndsItsBlock(MutableNode n)
+    {
+        for (int guard = 0; guard++ < MaxSteps;)
+        {
+            for (MutableNode s = n.NextSibling; !s.IsNull; s = s.NextSibling)
+            {
+                if (IsText(s) ? s.Data.Length > 0 : IsElement(s))
+                {
+                    return IsElement(s) && !IsBr(s) && IsBlock(s);
+                }
+            }
+
+            MutableNode parent = n.Parent;
+            if (parent.IsNull || parent.Equals(Host) || IsBlock(parent))
+            {
+                return true;
+            }
+
+            n = parent;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Inserts parsed content at a point (<c>insertHTML</c>, <c>insertImage</c>) and returns the point after it. Markup goes outside the
+    /// formatting elements around the point; text alone stays inside them.
+    /// </summary>
+    public DomPoint InsertNodes(DomPoint p, List<MutableNode> nodes)
+    {
+        if (nodes.Count == 0)
+        {
+            return p;
+        }
+
+        bool markup = nodes.Exists(IsElement);
+        DomPoint pos = SplitText(p);
+        MutableNode parent = pos.Node;
+        int index = pos.Offset;
+        if (ChildCount(parent) == 1 && IsBr(parent.FirstChild) && IsBlock(parent))
+        {
+            // A placeholder break gives way to the content.
+            parent.RemoveChild(parent.FirstChild);
+            index = 0;
+        }
+
+        if (markup)
+        {
+            MutableNode top = parent;
+            while (!top.IsNull && !top.Equals(Host) && IsFormatting(top))
+            {
+                top = top.Parent;
+            }
+
+            if (!top.IsNull && !top.Equals(parent))
+            {
+                index = SplitUp(new DomPoint(parent, index), top);
+                parent = top;
+            }
+        }
+
+        MutableNode before = ChildAt(parent, index);
+        foreach (MutableNode node in nodes)
+        {
+            parent.InsertBefore(node, before);
+        }
+
+        // The caret goes to the end of the inserted text.
+        MutableNode last = nodes[^1];
+        return LastTextIn(last) is { IsNull: false } text ? new DomPoint(text, text.Data.Length)
+            : IsText(last) ? new DomPoint(last, last.Data.Length) : Canonical(new DomPoint(parent, IndexOf(last) + 1));
+    }
+
+    private bool IsFormatting(MutableNode n) =>
+        IsElement(n) && !IsBlock(n) && n.LocalName is "b" or "strong" or "i" or "em" or "u" or "s" or "strike" or "sub" or "sup" or "font" or "span";
 
     // Splits the text node at a point so that the point is between children.
     private static DomPoint SplitText(DomPoint p)
@@ -951,12 +1101,13 @@ internal sealed class HostDom
     /// </summary>
     public DomPoint InsertParagraph(DomPoint p)
     {
-        if (Plain)
+        // A plaintext-only host takes no new element of its own, but a block already in it splits as any block does.
+        MutableNode block = BlockOf(p.Node);
+        if (block.Equals(Host) && (Plain || !TakesParagraphs))
         {
             return InsertLineBreak(p);
         }
 
-        MutableNode block = BlockOf(p.Node);
         DomPoint pos = SplitText(p);
         // Split the inline elements between the point and the block.
         int guard = 0;
@@ -998,7 +1149,7 @@ internal sealed class HostDom
         if (block.Equals(Host) && pos.Offset == 0 && ChildCount(Host) > 0)
         {
             // Enter before the first line of content puts an empty line above it and leaves the caret with the content, as browsers do.
-            MutableNode blank = _doc.CreateElement("div");
+            MutableNode blank = _doc.CreateElement(ParagraphTag);
             blank.AppendChild(_doc.CreateElement("br"));
             Host.InsertBefore(blank, Host.FirstChild);
             return Canonical(new DomPoint(Host, 1));
@@ -1006,7 +1157,7 @@ internal sealed class HostDom
 
         if (block.Equals(Host))
         {
-            made = _doc.CreateElement("div");
+            made = _doc.CreateElement(ParagraphTag);
         }
         else
         {
@@ -1125,6 +1276,7 @@ internal sealed class HostDom
         }
 
         MutableNode blockA = BlockOf(a.Node), blockB = BlockOf(b.Node);
+        bool hadText = !FirstTextIn(blockA).IsNull;
         MutableNode ta = TopChild(common, a.Node), tb = TopChild(common, b.Node);
         MutableNode first = !ta.IsNull ? ta.NextSibling : ChildAt(common, a.Offset);
         MutableNode stop = !tb.IsNull ? tb : ChildAt(common, b.Offset);
@@ -1154,31 +1306,33 @@ internal sealed class HostDom
             n = next;
         }
 
-        bool merge = !blockA.Equals(blockB) && !blockB.Equals(Host) && !IsInclusiveAncestor(blockB, blockA)
-            && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull;
-        if (merge)
-        {
-            MutableNode move = blockB.FirstChild;
-            while (!move.IsNull)
-            {
-                MutableNode next = move.NextSibling;
-                blockA.AppendChild(move);
-                move = next;
-            }
-
-            MutableNode up = blockB;
-            while (!up.IsNull && !up.Equals(Host) && !up.Equals(blockA) && !HasContentOrChildren(up) && !up.Parent.IsNull)
-            {
-                MutableNode parent = up.Parent;
-                parent.RemoveChild(up);
-                up = parent;
-            }
-        }
+        // A deletion that starts at the start of a line and ends in a block inside the same block removes the lines and leaves
+        // that block as it is.
+        bool keepsBlock = !blockA.Equals(blockB) && IsInclusiveAncestor(blockA, blockB) && HasContent(blockB) && AtLineStart(a);
+        bool merge = !keepsBlock && !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
+            && !IsTablePart(blockB);
+        // A block deleted from its start, with the range going on past every later block, goes with its content.
+        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a) && hadText;
+        MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
-        if (IsText(b.Node) && b.Node.Data.Length == 0 && !b.Node.Parent.IsNull && !b.Node.Equals(a.Node))
+        if (IsText(b.Node) && b.Node.Data.Length == 0 && !b.Node.Parent.IsNull && !b.Node.Equals(a.Node) && !b.Node.Equals(lineStart))
         {
             b.Node.Parent.RemoveChild(b.Node);
+        }
+
+        if (merge)
+        {
+            JoinFirstLine(blockA, blockB, lineStart);
+        }
+
+        if (emptiesBlock && !HasContent(blockA) && !IsTablePart(blockA) && !blockA.Parent.IsNull)
+        {
+            MutableNode parent = blockA.Parent;
+            int index = IndexOf(blockA);
+            parent.RemoveChild(blockA);
+            EnsurePlaceholder(BlockOf(parent));
+            return Canonical(new DomPoint(parent, index));
         }
 
         if (!blockA.IsNull)
@@ -1186,10 +1340,296 @@ internal sealed class HostDom
             EnsurePlaceholder(blockA);
         }
 
-        return Settle(a, blockA);
+        DomPoint caret = Settle(a, blockA);
+
+        // The lines before the block are gone and the block stays: what is typed next goes to its start.
+        return keepsBlock && !blockB.Parent.IsNull ? Canonical(new DomPoint(blockB, 0)) : caret;
     }
 
-    private static bool HasContentOrChildren(MutableNode n) => !n.FirstChild.IsNull;
+    private static bool IsTablePart(MutableNode n) => IsElement(n) && n.LocalName is "td" or "th" or "caption" or "tr" or "tbody" or "thead" or "tfoot" or "table";
+
+    private bool AtLineStart(DomPoint a)
+    {
+        if (IsText(a.Node))
+        {
+            return a.Offset > 0 ? a.Node.Data[a.Offset - 1] == '\n' && PreservesBreaks(a.Node.Parent) : BreakBefore(a.Node.Parent, a.Node);
+        }
+
+        return BreakBefore(a.Node, ChildAt(a.Node, a.Offset));
+    }
+
+    // Whether a line starts before `child` of `container` (the container's end for the null node): nothing but empty inline content lies
+    // between it and a line break or a block edge.
+    private bool BreakBefore(MutableNode container, MutableNode child)
+    {
+        MutableNode s = child.IsNull ? container.LastChild : child.PreviousSibling;
+        for (int guard = 0; guard < MaxSteps; guard++)
+        {
+            if (s.IsNull)
+            {
+                if (container.IsNull || IsBlock(container))
+                {
+                    return true;
+                }
+
+                s = container.PreviousSibling;
+                container = container.Parent;
+                continue;
+            }
+
+            if (IsText(s))
+            {
+                if (s.Data.Length > 0)
+                {
+                    return s.Data[^1] == '\n' && PreservesBreaks(container);
+                }
+            }
+            else if (IsElement(s))
+            {
+                if (IsBr(s) || IsBlock(s))
+                {
+                    return true;
+                }
+
+                if (IsAtomic(s))
+                {
+                    return false;
+                }
+
+                if (!s.LastChild.IsNull)
+                {
+                    container = s;
+                    s = s.LastChild;
+                    continue;
+                }
+            }
+
+            s = s.PreviousSibling;
+        }
+
+        return false;
+    }
+
+    // Moves the first line of `from`, starting at its child `first`, to the end of the line in `to`: up to a line break (which is
+    // removed), a preserved line feed (removed too) or a block. Where the two blocks treat white space differently, the moved
+    // content keeps its own treatment on a span.
+    private void JoinFirstLine(MutableNode to, MutableNode from, MutableNode first)
+    {
+        if (first.IsNull || !first.Parent.Equals(from))
+        {
+            return;
+        }
+
+        string source = _whiteSpace(from), target = _whiteSpace(to);
+        bool keep = !Plain && source != target && AuthorWhiteSpace(from, to);
+
+        // Where the line ends.
+        var stopAt = new DomPoint(from, ChildCount(from));
+        MutableNode n = first;
+        for (int guard = 0; !n.IsNull && guard++ < MaxSteps;)
+        {
+            if (IsElement(n))
+            {
+                if (IsBr(n))
+                {
+                    stopAt = new DomPoint(n.Parent, IndexOf(n));
+                    if (n.Equals(first))
+                    {
+                        first = n.NextSibling;
+                        stopAt = new DomPoint(from, 0);
+                    }
+
+                    n.Parent.RemoveChild(n);
+                    break;
+                }
+
+                if (IsBlock(n))
+                {
+                    stopAt = new DomPoint(n.Parent, IndexOf(n));
+                    break;
+                }
+            }
+            else if (IsText(n) && n.Data.IndexOf('\n', StringComparison.Ordinal) is int feed and >= 0 && PreservesBreaks(n.Parent))
+            {
+                n.DeleteData(feed, 1);
+                MutableNode parent = n.Parent;
+                if (feed == 0)
+                {
+                    stopAt = new DomPoint(parent, IndexOf(n));
+                    if (n.Data.Length == 0)
+                    {
+                        if (n.Equals(first))
+                        {
+                            first = n.NextSibling;
+                        }
+
+                        parent.RemoveChild(n);
+                    }
+                }
+                else
+                {
+                    stopAt = feed >= n.Data.Length ? new DomPoint(parent, IndexOf(n) + 1) : new DomPoint(parent, IndexOf(n.SplitText(feed)));
+                }
+
+                break;
+            }
+
+            n = IsElement(n) && !IsAtomic(n) && !n.FirstChild.IsNull ? n.FirstChild : NextAfterSubtree(n, from);
+        }
+
+        int end = SplitUp(stopAt, from);
+        MutableNode before = !to.Equals(from) && IsInclusiveAncestor(to, from) ? TopChild(to, from) : default;
+        int count = first.IsNull || !first.Parent.Equals(from) ? 0 : end - IndexOf(first);
+        if (count > 0 && before.IsNull && !to.LastChild.IsNull && IsBr(to.LastChild))
+        {
+            // The break that ended the line, or held an empty one, gives way to what joins it.
+            to.RemoveChild(to.LastChild);
+        }
+
+        var run = new List<MutableNode>();
+        for (MutableNode move = first; count-- > 0 && !move.IsNull;)
+        {
+            MutableNode next = move.NextSibling;
+            if (!keep || (IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move))))
+            {
+                MoveKeeping(run, source, to, before);
+                to.InsertBefore(move, before);
+            }
+            else if (IsElement(move) && _whiteSpace(move) != source)
+            {
+                // A class or the element itself says otherwise than the block; that stays with it where the class may not reach.
+                string own = _whiteSpace(move);
+                MoveKeeping(run, source, to, before);
+                run.Add(move);
+                MoveKeeping(run, own, to, before);
+            }
+            else
+            {
+                run.Add(move);
+            }
+
+            move = next;
+        }
+
+        MoveKeeping(run, source, to, before);
+
+        for (MutableNode up = from; !up.IsNull && !up.Equals(Host) && !IsInclusiveAncestor(up, to) && IsLeftOver(up) && !up.Parent.IsNull;)
+        {
+            MutableNode parent = up.Parent;
+            parent.RemoveChild(up);
+            up = parent;
+        }
+    }
+
+    // Moves a run that keeps its white-space: a lone element says so itself, anything else goes into a span. A span that only
+    // carried the white-space of a lone element inside it is dropped for that element.
+    private void MoveKeeping(List<MutableNode> run, string whiteSpace, MutableNode to, MutableNode before)
+    {
+        if (run.Count == 0)
+        {
+            return;
+        }
+
+        string declaration = "white-space: " + whiteSpace + ";";
+        if (run.Count == 1 && IsElement(run[0]) && !IsAtomic(run[0]) && !IsBr(run[0]))
+        {
+            MutableNode element = run[0];
+            if (IsWhiteSpaceSpan(element) && element.FirstChild.Equals(element.LastChild) && IsElement(element.FirstChild) && !IsAtomic(element.FirstChild))
+            {
+                MutableNode span = element;
+                element = element.FirstChild;
+                span.RemoveChild(element);
+                span.Parent.RemoveChild(span);
+            }
+
+            string style = element.GetAttribute("style")?.Trim() ?? string.Empty;
+            element.SetAttribute("style", style.Length == 0 ? declaration : style.TrimEnd(';') + "; " + declaration);
+            to.InsertBefore(element, before);
+        }
+        else
+        {
+            MutableNode span = _doc.CreateElement("span");
+            span.SetAttribute("style", declaration);
+            to.InsertBefore(span, before);
+            foreach (MutableNode node in run)
+            {
+                span.AppendChild(node);
+            }
+        }
+
+        run.Clear();
+    }
+
+    private static bool IsWhiteSpaceSpan(MutableNode element) =>
+        element.LocalName == "span" && element.AttributeCount == 1 && (element.GetAttribute("class") is not null || DeclaresOnlyWhiteSpace(element));
+
+    private static bool DeclaresOnlyWhiteSpace(MutableNode element) =>
+        element.GetAttribute("style") is { } style && style.Trim().TrimEnd(';') is var one && !one.Contains(';', StringComparison.Ordinal)
+        && one.StartsWith("white-space", StringComparison.OrdinalIgnoreCase);
+
+    private static bool DeclaresWhiteSpace(MutableNode element) =>
+        element.GetAttribute("style")?.Contains("white-space", StringComparison.OrdinalIgnoreCase) ?? false;
+
+    // A block the join emptied: nothing but empty text, or white space that collapses away.
+    private bool IsLeftOver(MutableNode block)
+    {
+        for (MutableNode c = block.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (!IsText(c) || (c.Data.Length > 0 && (PreservesBreaks(block) || !string.IsNullOrWhiteSpace(c.Data))))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static MutableNode NextAfterSubtree(MutableNode n, MutableNode root)
+    {
+        for (; !n.IsNull && !n.Equals(root); n = n.Parent)
+        {
+            if (!n.NextSibling.IsNull)
+            {
+                return n.NextSibling;
+            }
+        }
+
+        return default;
+    }
+
+    // Splits the inline elements around a point up to `block`, and returns the child index in the block where the point falls.
+    private static int SplitUp(DomPoint pos, MutableNode block)
+    {
+        for (int guard = 0; !pos.Node.Equals(block) && !pos.Node.Parent.IsNull && guard++ < MaxSteps;)
+        {
+            MutableNode el = pos.Node;
+            MutableNode parent = el.Parent;
+            if (pos.Offset <= 0)
+            {
+                pos = new DomPoint(parent, IndexOf(el));
+            }
+            else if (pos.Offset >= ChildCount(el))
+            {
+                pos = new DomPoint(parent, IndexOf(el) + 1);
+            }
+            else
+            {
+                MutableNode clone = el.CloneNode(false);
+                clone.RemoveAttribute("id");
+                for (MutableNode move = ChildAt(el, pos.Offset); !move.IsNull;)
+                {
+                    MutableNode next = move.NextSibling;
+                    clone.AppendChild(move);
+                    move = next;
+                }
+
+                parent.InsertBefore(clone, el.NextSibling);
+                pos = new DomPoint(parent, IndexOf(clone));
+            }
+        }
+
+        return pos.Offset;
+    }
 
     private static void TrimAfter(DomPoint a)
     {

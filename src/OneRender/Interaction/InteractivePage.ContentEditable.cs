@@ -212,12 +212,6 @@ public sealed partial class InteractivePage
         return IsBlockTag(m.LocalName);
     }
 
-    private bool PreservesSpacesMutable(MutableNode m)
-    {
-        StyledNode s = StyledOfMutable(m);
-        return !s.IsNull && s.Values.WhiteSpaceCollapse is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveSpaces or WhiteSpaceCollapseKind.BreakSpaces;
-    }
-
     private readonly struct HostCtx(HostDom dom, Node hostNode, DomPoint start, DomPoint end, DomPoint focus, bool backward)
     {
         public HostDom Dom { get; } = dom;
@@ -259,7 +253,7 @@ public sealed partial class InteractivePage
         }
 
         MutableNode hm = _snap!.ToMutable(host);
-        var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+        var dom = NewHostDom(host, hm);
         var anchor = new DomPoint(_snap.ToMutable(_selAnchor), _selAnchorOffset);
         var focus = new DomPoint(_snap.ToMutable(_selFocus), _selFocusOffset);
         bool backward = ComparePoints(_selFocus, _selFocusOffset, _selAnchor, _selAnchorOffset) < 0;
@@ -1011,7 +1005,7 @@ public sealed partial class InteractivePage
         {
             // Below the last line of the host's text, inside its box, the caret goes to the end of the text, not to the column of the press.
             MutableNode bm = _snap!.ToMutable(host);
-            var bdom = new HostDom(_mutable, bm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            var bdom = NewHostDom(host, bm);
             DomPoint end = HostDom.Canonical(bdom.End());
             belowText = HostDom.IsText(end.Node) && TryCaretViewportRect(end, out Rect er) && p.Y >= er.Bottom + CaretLineSlack(SnapNode(end.Node).Parent, er);
             onText = !belowText;
@@ -1022,7 +1016,7 @@ public sealed partial class InteractivePage
             // Beside or below the text: the caret goes to the nearest end of the host.
             Rect hb = _queries.GetBoundingClientRect(host);
             MutableNode hm = _snap!.ToMutable(host);
-            var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            var dom = NewHostDom(host, hm);
             DomPoint edge = belowText || p.Y >= hb.Y + (hb.Height / 2) ? dom.End() : dom.Start();
             tn = _snap.ToNode(edge.Node);
             off = edge.Offset;
@@ -1060,7 +1054,7 @@ public sealed partial class InteractivePage
         else if (_hostDragUnit >= 3)
         {
             MutableNode hm = _snap.ToMutable(host);
-            var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+            var dom = NewHostDom(host, hm);
             MutableNode block = dom.BlockOf(mt);
             SelectContents(block);
             _hostDragAnchor = block;
@@ -1345,7 +1339,7 @@ public sealed partial class InteractivePage
         HostEditView v = _hostView;
         v.Clear();
         MutableNode hm = _snap.ToMutable(host);
-        var dom = new HostDom(_mutable, hm, HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+        var dom = NewHostDom(host, hm);
         bool collapsed = _selAnchor.Equals(_selFocus) && _selAnchorOffset == _selFocusOffset;
         if (collapsed)
         {
@@ -1553,7 +1547,7 @@ public sealed partial class InteractivePage
             return;
         }
 
-        var dom = new HostDom(_mutable, _snap!.ToMutable(host), HostIsPlain(host), IsBlockMutable, PreservesSpacesMutable);
+        var dom = NewHostDom(host, _snap!.ToMutable(host));
         DomPoint p = dom.Start();
         Node pn = SnapNode(p.Node);
         if (!pn.IsNull)

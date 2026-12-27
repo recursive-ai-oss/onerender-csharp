@@ -160,15 +160,16 @@ public class ContentEditableHistoryTests
         Assert.True(p.ExecCommand("forwardDelete"));
         Assert.Equal("aXc", ed.TextContent);
         Assert.True(p.ExecCommand("insertLineBreak"));
-        Assert.Contains("<br>", ed.GetHtml(), StringComparison.Ordinal);
+        // The host preserves line feeds, so the break is one.
+        Assert.Contains("\n", ed.GetHtml(), StringComparison.Ordinal);
         Assert.True(p.ExecCommand("insertParagraph"));
         Assert.True(p.ExecCommand("undo"));
         Assert.True(p.ExecCommand("undo"));
         Assert.Equal("aXc", ed.TextContent);
         Assert.True(p.ExecCommand("redo"));
-        Assert.Contains("<br>", ed.GetHtml(), StringComparison.Ordinal);
+        Assert.Contains("\n", ed.GetHtml(), StringComparison.Ordinal);
         Assert.True(p.ExecCommand("selectAll"));
-        Assert.Equal(ed.TextContent, p.GetDocumentSelectionText().Replace("\n", string.Empty, StringComparison.Ordinal));
+        Assert.Equal(ed.TextContent.Replace("\n", string.Empty, StringComparison.Ordinal), p.GetDocumentSelectionText().Replace("\n", string.Empty, StringComparison.Ordinal));
         Assert.False(p.ExecCommand("foreColor"));
         Assert.False(p.ExecCommand("insertText", ""));
     }

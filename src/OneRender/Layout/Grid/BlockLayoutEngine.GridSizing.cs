@@ -585,7 +585,16 @@ public sealed partial class BlockLayoutEngine
                 {
                     // The baseline is the border box's bottom edge: its distance from the start margin edge is the margin box's
                     // max-content extent less the end margin.
-                    Contribution(_boxes.Make(it.Box), out _, out double maxC);
+                    Contribution(_boxes.Make(it.Box), out double minC, out double maxC);
+                    // In columns of a fixed size the box fits its content into its area, and its edge is where that leaves it.
+                    if (FixedColumnsOf(L, it, out double room))
+                    {
+                        ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+                        maxC = iv.Width.Kind == LengthKind.Percent
+                            ? iv.Width.Resolve(room) + MarginPx(iv.MarginLeft, room) + MarginPx(iv.MarginRight, room)
+                            : Math.Min(maxC, Math.Max(minC, room));
+                    }
+
                     d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
                 }
 
@@ -690,22 +699,6 @@ public sealed partial class BlockLayoutEngine
         // A last-baseline group of boxes that flow against the grid's inline direction sits at the start (see ResolveInline), so its
         // distances are measured from there.
         return it.JL && flowsRl == rtl ? mEnd + borderW - fromStart : mStart + fromStart;
-    }
-
-    /// <summary>
-    /// Whether the start-to-end direction of the box's own writing mode along the grid's inline axis is the grid's (Box Alignment 3 §6.1,
-    /// <c>self-start</c> and <c>self-end</c>). A box whose block axis runs along that axis, in an orthogonal flow, has its block direction
-    /// there, not its inline one.
-    /// </summary>
-    private static bool SelfFlowsWithGrid(in ComputedValues v, bool gridRtl)
-    {
-        if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
-        {
-            return (v.Direction == DirectionKind.Rtl) == gridRtl;
-        }
-
-        bool flowsRl = v.OwnFrame == FlowFrame.HorizontalTb ? gridRtl != (v.Frame == FlowFrame.SidewaysLr) : v.OwnFrame != FlowFrame.VerticalLr;
-        return flowsRl == gridRtl;
     }
 
     private static bool RtlOf(GridLevel L, ref GItem it)
@@ -1297,6 +1290,35 @@ public sealed partial class BlockLayoutEngine
         if (it.Span1 > 1 && double.IsFinite(gap) && gap > 0)
         {
             length += gap * (it.Span1 - 1);
+        }
+
+        return true;
+    }
+
+    // The length of the columns an item spans, when all of them are fixed lengths.
+    private static bool FixedColumnsOf(GridLevel L, in GItem it, out double length)
+    {
+        length = 0;
+        GridAxis ax = L.AxisOf(L.Ctx[it.Ctx].Owner0, 0);
+        if (it.Span0 <= 0 || it.O0 < 0 || it.O0 + it.Span0 > ax.Count)
+        {
+            return false;
+        }
+
+        for (int t = it.O0; t < it.O0 + it.Span0; t++)
+        {
+            if (ax.MinKind[t] != TrackKind.Fixed || ax.MaxKind[t] != TrackKind.Fixed)
+            {
+                return false;
+            }
+
+            length += ax.Base[t];
+        }
+
+        double gap = L.Ctx[it.Ctx].Eff0;
+        if (it.Span0 > 1 && double.IsFinite(gap) && gap > 0)
+        {
+            length += gap * (it.Span0 - 1);
         }
 
         return true;
@@ -2065,10 +2087,10 @@ public sealed partial class BlockLayoutEngine
                     shift = free;
                     break;
                 case AlignKind.SelfEnd:
-                    shift = SelfFlowsWithGrid(in v, rtl) ? free : 0;
-                    break;
                 case AlignKind.SelfStart:
-                    shift = SelfFlowsWithGrid(in v, rtl) ? 0 : free;
+                    // The fraction is from the line-left side; the shift runs from the grid's inline start.
+                    double fraction = SelfFraction(eff, in v, v.Frame, rtl, inlineAxis: true);
+                    shift = free * (rtl ? 1 - fraction : fraction);
                     break;
                 case AlignKind.Left:
                     shift = rtl ? free : 0;
@@ -2203,8 +2225,10 @@ public sealed partial class BlockLayoutEngine
         // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
         _trialNesting++;
         _measureNesting++;
+        // A box that lines up on its baseline needs its height now: a percentage of rows of a known length resolves here.
+        double containingH = cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : needBaseline && cx.LaneAxis < 0 && v.Height.IsPercentage ? memoY : double.NaN;
         _measureWithItems = needLast && b.Context == FormattingContext.Flex;
-        Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
+        Fragment f = RunIndependent(b, parent, areaW, containingH, out _);
         _trialNesting--;
         _measureNesting--;
         _measureWithItems = false;

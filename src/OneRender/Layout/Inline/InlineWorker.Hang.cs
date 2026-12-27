@@ -212,7 +212,7 @@ internal sealed partial class InlineWorker
                 }
 
                 double adv = ClusterAdvance(in el, in cl, fl);
-                bool sep = (fl & CfWordSep) != 0;
+                bool sep = Expands(in el, in cl, V(el.Box).TextJustify, MayJustify());
                 if (preserve && condRun)
                 {
                     cond += adv;

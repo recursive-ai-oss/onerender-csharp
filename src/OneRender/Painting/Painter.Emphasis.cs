@@ -74,7 +74,7 @@ public sealed partial class Painter
         // As a ruby annotation row does in browsers, an over row in horizontal text ends 0.8 em above the baseline rather than at the content area.
         double inset = over && horizontal ? a - (Math.Round(v.FontSize * 0.8 * _dpr, MidpointRounding.AwayFromZero) / _dpr) : 0;
         double markBaseline = over ? oy - a - (horizontal ? 0 : halfTop) - rowHeight + inRow + inset : oy + d + (horizontal ? 0 : halfBottom) + inRow;
-        PaintColor color = ToColor(ext.EmphasisColor, textColor);
+        PaintColor color = _maskText ? PaintColor.Black : ToColor(ext.EmphasisColor, textColor);
         if (color.IsTransparent)
         {
             return;
@@ -101,7 +101,7 @@ public sealed partial class Painter
 
             double x0 = xs[k] - penShift;
             double x1 = (k2 < xs.Length ? xs[k2] - penShift : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width) - letterSpacing; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
-            bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r));
+            bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r) || Rune.GetUnicodeCategory(r) is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.OtherNotAssigned);
             if (draw)
             {
                 sink.Verbs.Clear();

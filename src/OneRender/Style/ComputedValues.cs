@@ -542,6 +542,9 @@ public partial struct ComputedValues
     /// <summary>True for <c>align=middle</c> on an image (HTML §15.4.3): the element's vertical middle sits on the parent's baseline. Set by the HTML front end.</summary>
     internal bool VerticalAlignBaselineMiddle { get; set; }
 
+    /// <summary>CSS Images 4 <c>object-view-box</c>: the part of replaced content that stands for the whole of it.</summary>
+    internal ViewBoxSpec ObjectViewBox { get; set; }
+
     /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
     public double ContainIntrinsicWidth { get; internal set; }
 
