@@ -81,10 +81,10 @@ public class PositionAndImageFixTests
         Assert.Equal(Render(a).Pixels, Render(b).Pixels);
     }
 
-    private static byte[] Jpeg()
+    private static byte[] Jpeg(int height = 16, byte orientation = 2)
     {
-        var px = new Rgba32[16 * 16];
-        for (int y = 0; y < 16; y++)
+        var px = new Rgba32[16 * height];
+        for (int y = 0; y < height; y++)
         {
             for (int x = 0; x < 16; x++)
             {
@@ -92,7 +92,7 @@ public class PositionAndImageFixTests
             }
         }
 
-        OneImage.Image img = OneImage.Image.FromPixels<Rgba32>(px, 16, 16);
+        OneImage.Image img = OneImage.Image.FromPixels<Rgba32>(px, 16, height);
         using var ms = new MemoryStream();
         img.Save(ms, OneImage.JpegFormat.Instance);
         byte[] jpeg = ms.ToArray();
@@ -102,7 +102,7 @@ public class PositionAndImageFixTests
         [
             0xFF, 0xE1, 0x00, 0x22, (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0,
             (byte)'M', (byte)'M', 0, 0x2A, 0, 0, 0, 8,
-            0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 2, 0, 0,
+            0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0,
             0, 0, 0, 0,
         ];
         byte[] result = new byte[jpeg.Length + exif.Length];
@@ -163,6 +163,16 @@ public class PositionAndImageFixTests
         }
 
         return ~crc;
+    }
+
+    [Fact]
+    public void AVideoIsAsLargeAsItsPosterStoodUpright()
+    {
+        // Orientation 6 turns the 16 by 8 file a quarter: the video is 8 wide and 16 high.
+        byte[] bytes = Jpeg(8, 6);
+        RgbaImage img = HtmlRender.ToImage(Head + "<video poster=a.jpg style='display:block'></video>", new HtmlRenderOptions { Width = 40, Height = 40, Resources = _ => bytes });
+        Assert.NotEqual((255, 255, 255), Px(img, 4, 12));
+        Assert.Equal((255, 255, 255), Px(img, 12, 4));
     }
 
     [Theory]
