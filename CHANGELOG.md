@@ -247,6 +247,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Text shadows are cast by decorations too; a set decoration thickness is snapped to device pixels and its underline starts half of it below the baseline; `text-underline-position: from-font` uses the font's position; decorations inherited by an inner block take its font.
 - `text-fit` (CSS Text 5): `grow` and `shrink`, one factor for the block or one per line, with a percentage limit.
 - Decorations reach ruby base text; `text-autospace` is spaced correctly after `::first-line` and before right-to-left text.
 - Table cells left in ruby boxes are wrapped in an inline table instead of disappearing.
