@@ -408,10 +408,9 @@ internal sealed partial class StyleComputer
         radians = 0;
         if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))
         {
-            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle. Angles carry
-            // no font or viewport units, so no length context is needed; the result is in degrees.
-            LengthContext none = default;
-            radians = math.Resolve(in none) * Math.PI / 180;
+            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle, and sign() of
+            // relative lengths reads the element's font and viewport. The result is in degrees.
+            radians = math.Resolve(in _ctx) * Math.PI / 180;
             // CSS Values 4 section 10.9: not a number is zero; an infinite angle has no direction left to keep, so it is zero as well.
             radians = double.IsFinite(radians) ? radians : 0;
             return true;
@@ -1263,8 +1262,7 @@ internal sealed partial class StyleComputer
             else if (conic && p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle | QuantityKinds.Percentage, out CssQuantity math))
             {
                 // CSS Images 4 section 3.3: an <angle-percentage>, where 100% is one turn.
-                LengthContext none = default;
-                double degrees = math.Resolve(in none, 360);
+                double degrees = math.Resolve(in _ctx, 360);
                 l = new Length(LengthKind.Number, double.IsFinite(degrees) ? degrees * Math.PI / 180 : 0);
             }
             else if (!TryLengthPart(p, LengthAllow.Percent, out l))

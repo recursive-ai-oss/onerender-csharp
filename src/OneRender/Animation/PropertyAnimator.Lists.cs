@@ -111,6 +111,64 @@ internal static partial class PropertyAnimator
         return r;
     }
 
+    // Repeatable lists add item by item, each list repeated to the length of the other (CSS Values 4 section 3.1).
+    private static void AddLayered(PropertyId id, in ComputedValues under, in ComputedValues effect, ref ComputedValues result)
+    {
+        static PositionAxis[] Axes(PositionAxis[] a, PositionAxis[] b)
+        {
+            var r = new PositionAxis[CommonLength(a.Length, b.Length)];
+            for (int i = 0; i < r.Length; i++)
+            {
+                r[i] = new PositionAxis(AddLengths(a[i % a.Length].Offset, b[i % b.Length].Offset, false), a[i % a.Length].FromEnd);
+            }
+
+            return r;
+        }
+
+        static BackgroundSizeSpec[] Sizes(BackgroundSizeSpec[] a, BackgroundSizeSpec[] b)
+        {
+            var r = new BackgroundSizeSpec[CommonLength(a.Length, b.Length)];
+            for (int i = 0; i < r.Length; i++)
+            {
+                BackgroundSizeSpec x = a[i % a.Length], y = b[i % b.Length];
+                r[i] = new BackgroundSizeSpec(BackgroundSizeKind.Explicit,
+                    x.Width.Kind == LengthKind.Auto ? x.Width : AddLengths(x.Width, y.Width, true),
+                    x.Height.Kind == LengthKind.Auto ? x.Height : AddLengths(x.Height, y.Height, true));
+            }
+
+            return r;
+        }
+
+        switch (id)
+        {
+            case PropertyId.BackgroundPositionX:
+                result.Background = result.Background.With(positionsX: Axes(under.Background.PositionsX, effect.Background.PositionsX));
+                break;
+            case PropertyId.BackgroundPositionY:
+                result.Background = result.Background.With(positionsY: Axes(under.Background.PositionsY, effect.Background.PositionsY));
+                break;
+            case PropertyId.BackgroundSize:
+                result.Background = result.Background.With(sizes: Sizes(under.Background.Sizes, effect.Background.Sizes));
+                break;
+            case PropertyId.MaskPosition:
+            {
+                MaskSpec m = result.Mask.Copy();
+                m.PositionsX = Axes(under.Mask.PositionsX, effect.Mask.PositionsX);
+                m.PositionsY = Axes(under.Mask.PositionsY, effect.Mask.PositionsY);
+                result.Mask = m;
+                break;
+            }
+
+            default:
+            {
+                MaskSpec m = result.Mask.Copy();
+                m.Sizes = Sizes(under.Mask.Sizes, effect.Mask.Sizes);
+                result.Mask = m;
+                break;
+            }
+        }
+    }
+
     private static bool LayeredInterpolable(PropertyId id, in ComputedValues a, in ComputedValues b) => id switch
     {
         PropertyId.BackgroundSize or PropertyId.MaskSize => SizesInterpolable(SizesOf(in a, id), SizesOf(in b, id)),

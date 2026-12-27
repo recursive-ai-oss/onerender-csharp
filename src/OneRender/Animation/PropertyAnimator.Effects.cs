@@ -259,6 +259,78 @@ internal static partial class PropertyAnimator
         return new ShadowList(items);
     }
 
+    // CSS Values 4 section 3.3: accumulation sums shadow by shadow, the shorter list padded with transparent shadows.
+    private static ShadowList AccumulateShadows(ShadowList a, ShadowList b, ColorValue current)
+    {
+        var items = new ShadowSpec[Math.Max(a.Items.Length, b.Items.Length)];
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (i >= a.Items.Length || i >= b.Items.Length)
+            {
+                items[i] = i < a.Items.Length ? a.Items[i] : b.Items[i];
+                continue;
+            }
+
+            ShadowSpec x = a.Items[i], y = b.Items[i];
+            items[i] = new ShadowSpec(AddColors(x.Color.Resolve(current), y.Color.Resolve(current)), x.OffsetX + y.OffsetX, x.OffsetY + y.OffsetY,
+                x.Blur + y.Blur, x.Spread + y.Spread, x.Inset);
+        }
+
+        return new ShadowList(items);
+    }
+
+    // Filter Effects 1 section "Addition" and "Accumulation": add appends the lists; accumulate sums function by function around each
+    // function's identity when the lists agree, and replaces otherwise.
+    private static FilterSpec CombineFilters(FilterSpec a, FilterSpec b, bool accumulate)
+    {
+        if (a.IsNone)
+        {
+            return b;
+        }
+
+        if (b.IsNone)
+        {
+            return a;
+        }
+
+        if (!accumulate)
+        {
+            return a.Functions.Length + b.Functions.Length <= FilterSpec.MaxFunctions
+                ? new FilterSpec([.. a.Functions, .. b.Functions], a.Text + " " + b.Text)
+                : b;
+        }
+
+        if (!FiltersInterpolable(a, b))
+        {
+            return b;
+        }
+
+        var fns = new FilterFunction[Math.Max(a.Functions.Length, b.Functions.Length)];
+        var sb = new StringBuilder();
+        for (int i = 0; i < fns.Length; i++)
+        {
+            FilterKind kind = i < a.Functions.Length ? a.Functions[i].Kind : b.Functions[i].Kind;
+            FilterFunction x = i < a.Functions.Length ? a.Functions[i] : Identity(kind);
+            FilterFunction y = i < b.Functions.Length ? b.Functions[i] : Identity(kind);
+            double amount = x.Amount + y.Amount - NeutralAmount(kind);
+            amount = kind switch
+            {
+                FilterKind.Grayscale or FilterKind.Invert or FilterKind.Opacity or FilterKind.Sepia => Math.Clamp(amount, 0, 1),
+                FilterKind.HueRotate => amount,
+                _ => Math.Max(0, amount),
+            };
+            fns[i] = new FilterFunction(kind, amount, x.OffsetX + y.OffsetX, x.OffsetY + y.OffsetY, x.Color, null);
+            if (i > 0)
+            {
+                sb.Append(' ');
+            }
+
+            sb.Append(FilterText(fns[i]));
+        }
+
+        return new FilterSpec(fns, sb.ToString());
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- filters
 
     private static double NeutralAmount(FilterKind k) => k switch
@@ -335,7 +407,7 @@ internal static partial class PropertyAnimator
     private static string FilterText(FilterFunction f) => f.Kind switch
     {
         FilterKind.Blur => "blur(" + CssText.Px(f.Amount) + ")",
-        FilterKind.HueRotate => "hue-rotate(" + CssText.Number(f.Amount) + "rad)",
+        FilterKind.HueRotate => "hue-rotate(" + CssText.Number(f.Amount * 180 / Math.PI) + "deg)",
         FilterKind.DropShadow => "drop-shadow(" + f.Color.ToCss() + " " + CssText.Px(f.OffsetX) + " " + CssText.Px(f.OffsetY) + " " + CssText.Px(f.Amount) + ")",
         FilterKind.Url => "url(\"" + f.Url + "\")",
         _ => FilterNames[(int)f.Kind] + "(" + CssText.Number(f.Amount) + ")",
