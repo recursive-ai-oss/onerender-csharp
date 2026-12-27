@@ -1263,7 +1263,8 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0, lineW);
+                    // A static position on a line of vertical-lr is turned with the line, over side to the right, so its block shift is mirrored first.
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.VerticalLr ? -sdy : sdy, lineW);
                     break;
                 }
 
