@@ -1140,7 +1140,7 @@ public sealed partial class HtmlFrontEnd
                 {
                     // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
                     // wide as its track.
-                    SetPhysicalHeight(ref v, 129 * v.Zoom, borderBox);
+                    SetInlineHeight(ref v, 129 * v.Zoom, borderBox);
                     if (!v.Width.IsAuto)
                     {
                         SetPhysicalWidth(ref v, 16 * v.Zoom, borderBox);
@@ -1844,7 +1844,7 @@ public sealed partial class HtmlFrontEnd
     {
         if (IsVertical(in v))
         {
-            SetPhysicalHeight(ref v, content, borderBox, stretchable: true);
+            SetInlineHeight(ref v, content, borderBox);
             return;
         }
 
@@ -1862,6 +1862,20 @@ public sealed partial class HtmlFrontEnd
         else
         {
             SetPhysicalHeight(ref v, content, borderBox, stretchable);
+        }
+    }
+
+    // The height of a vertical widget is its size along its lines. A percentage one that does not resolve floors nothing, and these are
+    // compressible: in a flex column they shrink below it (CSS Sizing 3 section 5.2.1).
+    private static void SetInlineHeight(ref ComputedValues v, double content, bool borderBox)
+    {
+        if (v.Height.IsPercentage && v.MinHeight.IsAuto)
+        {
+            v.MinHeight = Length.Zero;
+        }
+        else
+        {
+            SetPhysicalHeight(ref v, content, borderBox, stretchable: true);
         }
     }
 
