@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
+- The canvas background of a paged document is painted in the page areas only, not in the page margins.
 - A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
 - `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
 - A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.

@@ -792,6 +792,12 @@ public sealed partial class PagedDocument
     public void PaintContent(DisplayList list, double originX, double originY, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
+        var areas = new RectF[_pages.Length];
+        for (int i = 0; i < areas.Length; i++)
+        {
+            areas[i] = _pages[i].ContentRegion;
+        }
+
         (painter ?? new Painter()).Paint(
             Content.Fragments,
             list,
@@ -799,6 +805,7 @@ public sealed partial class PagedDocument
             {
                 OriginX = originX,
                 OriginY = originY,
+                PageAreas = areas,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,

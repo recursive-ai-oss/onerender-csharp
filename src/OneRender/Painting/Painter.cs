@@ -30,6 +30,9 @@ public readonly struct PaintOptions
     /// </summary>
     public double OriginY { get; init; }
 
+    // Paged output: the page areas of a list that holds all the pages. The canvas is painted in each of them and not between.
+    internal RectF[]? PageAreas { get; init; }
+
     /// <summary>Viewport width in CSS px; 0 or less means unknown.</summary>
     public double ViewportWidth { get; }
 
@@ -1457,7 +1460,7 @@ public sealed partial class Painter
             bool hostCanvas = _embedderDark is null && HostColors?.TryGetValue("Canvas", rv.DarkScheme, out _) == true;
             if (hostCanvas || (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme))
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme, HostColors), rv.Color));
+                FillCanvas(in options, ToColor(Style.SystemColors.Canvas(rv.DarkScheme, HostColors), rv.Color));
             }
 
             return;
@@ -1466,7 +1469,7 @@ public sealed partial class Painter
         RectF canvas = _canvasRect;
         if (bg.A > 0f)
         {
-            _list.FillRect(ItemId.Of(0, 5, 0), canvas, ToColor(bg, rv.Color));
+            FillCanvas(in options, ToColor(bg, rv.Color));
         }
 
         if (hasImages)
@@ -1534,10 +1537,33 @@ public sealed partial class Painter
             }
             else
             {
-                PaintBackground(root, in bgValues, in g, paint, true, in canvas);
+                // One page, or a flow that was not cut into page fragments: the same layers, shown only inside the page areas.
+                foreach (RectF area in options.PageAreas ?? [canvas])
+                {
+                    RectF shown = options.PageAreas is null ? area : Shifted(area);
+                    PaintBackground(root, in bgValues, in g, paint, true, in shown);
+                }
             }
         }
     }
+
+    // CSS Paged Media 3 §3.1: the document canvas is painted in the page area, not in the page margins around it.
+    private void FillCanvas(in PaintOptions options, PaintColor color)
+    {
+        if (options.PageAreas is not { } areas)
+        {
+            _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, color);
+            return;
+        }
+
+        foreach (RectF area in areas)
+        {
+            _list.FillRect(ItemId.Of(0, 5, 0), Shifted(area), color);
+        }
+    }
+
+    // A page area in the coordinates the boxes are painted in.
+    private RectF Shifted(RectF area) => new(C(area.X - _preShiftX), C(area.Y - _preShiftY), area.Width, area.Height);
 
     // ------------------------------------------------------------------ execution
 
