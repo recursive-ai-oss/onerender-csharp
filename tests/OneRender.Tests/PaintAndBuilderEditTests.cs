@@ -50,6 +50,31 @@ public class PaintAndBuilderEditTests
         Assert.InRange(b, 95, 145);
     }
 
+    // CSS Backgrounds 4 section 2.7: the color is clipped to the text like the images, and decorations are part of the text's shape.
+    [Fact]
+    public void BackgroundClipTextClipsTheColorToTheTextAndItsDecorations()
+    {
+        RgbaImage img = Render(
+            "<div style='font:40px/60px Liberation Sans;color:transparent;background-color:#f00;background-clip:text;text-decoration:underline 6px'>I</div>", 60, 60);
+        int ink = 0;
+        int lowest = 0;
+        for (int y = 0; y < img.Height; y++)
+        {
+            for (int x = 0; x < img.Width; x++)
+            {
+                (int r, int g, int b) = Px(img, x, y);
+                if (g < 128)
+                {
+                    ink++;
+                    lowest = y;
+                }
+            }
+        }
+
+        Assert.InRange(ink, 60, 500);
+        Assert.True(lowest > 45, "the underline, below the baseline, is painted: lowest ink row " + lowest);
+    }
+
     // CSS Backgrounds 4 §3.8: `text` shows the background only inside the glyphs.
     [Fact]
     public void BackgroundClipTextPaintsOnlyInsideTheGlyphs()

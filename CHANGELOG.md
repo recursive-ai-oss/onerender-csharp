@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `background-clip: text` clips the background color as well as the images, and the text's decorations, emphasis marks and ellipsis are part of the clip.
 - Editing hosts: deleting across blocks moves only the first line and keeps its white-space; line breaks are line feeds where those are preserved; Enter in an inline host, or one that cannot hold a paragraph, breaks the line.
 - SVG filters: a displacement map computed from `currentColor`, from the filtered element or from an outside image now passes its input through, as Filter Effects requires.
 - `clip-path: rect()` and `xywh()` animate and transition, as the `inset()` they are equivalent to; they drew nothing while moving.

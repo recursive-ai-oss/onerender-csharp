@@ -591,6 +591,7 @@ public sealed partial class Painter
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
             PaintColor c = ToColor(v.BackgroundColor, cur);
+            bool textMask = colorClip == BackgroundBoxKind.Text && _scopes + 4 < MaxScopes && PushTextMask(f, MaxLayers, in v, in g, false);
             bool ring = colorClip is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && _scopes + 4 < MaxScopes;
             bool ringMask = ring && g.Shape == 0 && v.BorderImage.Source.Kind == ImageSourceKind.None && HasStripedBorder(in v);
             if (ringMask)
@@ -644,6 +645,11 @@ public sealed partial class Painter
             {
                 _list.PopClip();
                 _scopes--;
+            }
+
+            if (textMask)
+            {
+                PopTextMask();
             }
         }
 
@@ -1355,17 +1361,14 @@ public sealed partial class Painter
 
         if (pushedTextMask)
         {
-            if (_textClipIsPath)
-            {
-                _list.PopClip();
-            }
-            else
-            {
-                _list.PopMask();
-            }
-
-            _scopes--;
+            PopTextMask();
         }
+    }
+
+    private void PopTextMask()
+    {
+        _list.PopMask();
+        _scopes--;
     }
 
     private bool _maskText;
@@ -1373,7 +1376,6 @@ public sealed partial class Painter
 
     // The mask of a `background-clip: text` layer: the glyph runs of every text fragment inside the box, drawn opaque in one mask layer.
     // The walk uses its own stack, so a deep tree cannot overflow the call stack.
-    private bool _textClipIsPath;
 
     private static bool HasStripedBorder(in ComputedValues v) =>
         v.BorderTopStyle is BorderStyleKind.DoubleLine or BorderStyleKind.Dashed or BorderStyleKind.Dotted
@@ -1398,12 +1400,6 @@ public sealed partial class Painter
 
     private bool PushTextMask(int f, int layer, in ComputedValues v, in BoxGeometry ringOf, bool ring)
     {
-        _textClipIsPath = !ring && TryPushTextClipPath(f, layer);
-        if (_textClipIsPath)
-        {
-            return true;
-        }
-
         _list.PushMask(Id2(f, PartTextMask, layer));
         _list.PushMaskLayer(Id2(f, PartTextMask, 0x8000 | layer), MaskLayerMode.Alpha, MaskCompositeOp.Add);
         _scopes++;
@@ -1414,6 +1410,9 @@ public sealed partial class Painter
 
         _maskText = true;
         _maskLayer = layer;
+        // The ellipsis of a line is drawn once; drawing it into the mask must not use that up.
+        (int ellipsisLine, bool ellipsisDrawn) = (_elLine, _elDrawn);
+        _elDrawn = false;
         int sp = 0;
         int node = _tree.FirstChildOf(f);
         while (true)
@@ -1452,122 +1451,18 @@ public sealed partial class Painter
         }
 
         _maskText = false;
+        _elDrawn = ellipsisDrawn;
+        if (_elLine != ellipsisLine)
+        {
+            _elLine = -1;
+        }
+
         _list.PopMaskLayer();
         return true;
     }
 
     private int _maskLayer;
     private const int PartTextMask = 37;
-
-    // The usual case of `background-clip: text` is plain horizontal outline text: the clip is then the glyph outlines themselves, a
-    // vector clip every backend draws exactly. Anything else (vertical text, bitmap fonts, outlines beyond the list's path limit) uses the mask.
-    private bool TryPushTextClipPath(int f, int layer)
-    {
-        var sink = new ClipPathSink();
-        int sp = 0;
-        int node = _tree.FirstChildOf(f);
-        while (true)
-        {
-            if (node < 0)
-            {
-                if (sp == 0)
-                {
-                    break;
-                }
-
-                node = _tree.NextSiblingOf(_textWalk[--sp]);
-                continue;
-            }
-
-            if ((_flags[node] & FlagIsText) != 0 && !AddTextOutlines(node, sink))
-            {
-                return false;
-            }
-
-            int child = _tree.FirstChildOf(node);
-            if (child >= 0)
-            {
-                if (sp == _textWalk.Length)
-                {
-                    Array.Resize(ref _textWalk, sp * 2);
-                }
-
-                _textWalk[sp++] = node;
-                node = child;
-            }
-            else
-            {
-                node = _tree.NextSiblingOf(node);
-            }
-        }
-
-        if (sink.Verbs.Count == 0)
-        {
-            return false;
-        }
-
-        try
-        {
-            _list.PushClipPath(Id2(f, PartTextMask, layer), sink.Verbs.ToArray(), sink.Coords.ToArray());
-        }
-        catch (DisplayListLimitException)
-        {
-            return false;
-        }
-
-        _scopes++;
-        return true;
-    }
-
-    private bool AddTextOutlines(int f, ClipPathSink sink)
-    {
-        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
-        if (v.OwnFrame != FlowFrame.HorizontalTb)
-        {
-            return false;
-        }
-
-        if (v.Visibility != VisibilityKind.Visible)
-        {
-            return true;
-        }
-
-        GlyphRun run = _tree.GetGlyphRun(_tree.GlyphRunOf(f));
-        if (run.GlyphCount == 0)
-        {
-            return true;
-        }
-
-        if (OneRender.Text.ColorBitmapGlyphs.HasBitmaps(run.Face))
-        {
-            return false;
-        }
-
-        ReadOnlySpan<double> xs = _tree.GlyphX(in run), ys = _tree.GlyphY(in run);
-        ReadOnlySpan<int> ids = _tree.GlyphIds(in run);
-        float scale = (float)(run.FontSize / Math.Max(1, run.Face.UnitsPerEm));
-        for (int k = 0; k < run.GlyphCount; k++)
-        {
-            if (ids[k] == 0)
-            {
-                continue;
-            }
-
-            OneFont.GlyphOutline outline = run.Face.GetOutline(ids[k]);
-            if (outline.IsEmpty)
-            {
-                continue;
-            }
-
-            outline.Write(sink, new System.Numerics.Matrix3x2(scale, 0, 0, -scale, C(_absX[f] + xs[k]), C(_baseY[f] + ys[k])));
-            if (sink.Verbs.Count > 1_000_000)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     private sealed class ClipPathSink : OneFont.IOutlineSink
     {
