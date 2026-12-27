@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.
 - The CSS `mask` and `mask-*` properties work on elements inside an inline `svg` (shapes, groups and images): image and linear-gradient layers with their mode, position, size, repeat, origin, clip and composite, and references to `<mask>` elements.
 - `RecursiveAI.OneRender.Image` draws the files that `image` and `feImage` elements of an inline `svg` name, asked for through the image store like the files of `img` elements; only `data:` addresses were drawn. A filter in an opacity or isolated group with nothing else in it is drawn too.
 - `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
