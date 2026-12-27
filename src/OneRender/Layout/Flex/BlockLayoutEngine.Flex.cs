@@ -190,9 +190,9 @@ public sealed partial class BlockLayoutEngine
     private FlexLine[] _lines = new FlexLine[16];
     private int _lineTop;
     private int _trialNesting;
-    // Above zero while a box is measured for the last baseline it gives an item: the flex containers in it place their items although
-    // they are only measured, as the baseline is read from where the items are.
-    private int _measuringLast;
+    // Set while opening a flex container measured for the last baseline it gives an item: it places its items although it is only
+    // measured, as the baseline is read from where the items are.
+    private bool _measureWithItems;
     private long _flexWork;
 
     /// <summary>The number of item measurements the last layout ran (memoized repeats are not counted); lets tests show the cost of nesting.</summary>
@@ -231,7 +231,6 @@ public sealed partial class BlockLayoutEngine
         _lineTop = 0;
         _absTop = 0;
         _trialNesting = 0;
-        _measuringLast = 0;
         _flexWork = 0;
         _flexBudget = FlexBudgetBase + FlexBudgetPerBox * boxCount;
         _budgetReported = false;
@@ -285,9 +284,10 @@ public sealed partial class BlockLayoutEngine
             Phase = PhaseInit,
             ForceW = double.NaN,
             ForceH = double.NaN,
-            Trial = _trialNesting > 0 && _measuringLast == 0,
+            Trial = _trialNesting > 0 && !_measureWithItems,
             Baseline = double.NaN,
         };
+        _measureWithItems = false;
     }
 
     private void FlexStep(int top)
@@ -472,12 +472,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         int sp = _sp;
-        if (trial && (_items[idx].Flags & LastBaselineFlag) != 0)
-        {
-            _measuringLast++;
-        }
-
+        _measureWithItems = trial && (_items[idx].Flags & LastBaselineFlag) != 0 && box.Context == FormattingContext.Flex;
         OpenChild(top, box);
+        _measureWithItems = false;
         fx = ref _fx[fi];
         if (!fx.Pending)
         {
@@ -554,10 +551,6 @@ public sealed partial class BlockLayoutEngine
             _frag.DropPlansFrom(fx.Mark.Count);
             _absCount = fx.AbsMark;
             _trialNesting--;
-            if ((it.Flags & LastBaselineFlag) != 0)
-            {
-                _measuringLast--;
-            }
         }
         else
         {
@@ -769,7 +762,8 @@ public sealed partial class BlockLayoutEngine
             bool last = true;
             for (Fragment b = frag.FirstChild; !b.IsNull && last; b = b.NextSibling)
             {
-                if (b.Kind != FragmentKind.Box || b.Index == a.Index)
+                // An item with nothing in it has no baseline, so it does not take the last place from the one above it.
+                if (b.Kind != FragmentKind.Box || b.Index == a.Index || b.FirstChild.IsNull)
                 {
                     continue;
                 }

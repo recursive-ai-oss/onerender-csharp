@@ -2203,11 +2203,11 @@ public sealed partial class BlockLayoutEngine
         // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
         _trialNesting++;
         _measureNesting++;
-        _measuringLast += needLast ? 1 : 0;
+        _measureWithItems = needLast && b.Context == FormattingContext.Flex;
         Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
         _trialNesting--;
         _measureNesting--;
-        _measuringLast -= needLast ? 1 : 0;
+        _measureWithItems = false;
         _absForce = false;
         if (f.IsNull)
         {
