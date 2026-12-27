@@ -412,7 +412,9 @@ internal sealed partial class StyleComputer
             // no font or viewport units, so no length context is needed; the result is in degrees.
             LengthContext none = default;
             radians = math.Resolve(in none) * Math.PI / 180;
-            return double.IsFinite(radians);
+            // CSS Values 4 section 10.9: not a number is zero; an infinite angle has no direction left to keep, so it is zero as well.
+            radians = double.IsFinite(radians) ? radians : 0;
+            return true;
         }
 
         if (p.Kind != ComponentValueKind.Token)
@@ -936,13 +938,14 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
+    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "display-p3-linear", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
     private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
 
     // RecursiveAI.OneHtml.Css.ColorSpace values of InterpolationSpaces, in the same order.
     private static readonly byte[] InterpolationSpaceIds =
     [
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.SrgbLinear, (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3Linear,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.A98Rgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.ProphotoRgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Rec2020,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65,
         (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD50, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hsl,
@@ -1256,6 +1259,13 @@ internal sealed partial class StyleComputer
             if (conic && p.Kind == ComponentValueKind.Token && p.Token.Kind is CssTokenKind.Dimension or CssTokenKind.Number && TryAnglePart(p, out double rad))
             {
                 l = new Length(LengthKind.Number, rad);
+            }
+            else if (conic && p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle | QuantityKinds.Percentage, out CssQuantity math))
+            {
+                // CSS Images 4 section 3.3: an <angle-percentage>, where 100% is one turn.
+                LengthContext none = default;
+                double degrees = math.Resolve(in none, 360);
+                l = new Length(LengthKind.Number, double.IsFinite(degrees) ? degrees * Math.PI / 180 : 0);
             }
             else if (!TryLengthPart(p, LengthAllow.Percent, out l))
             {
