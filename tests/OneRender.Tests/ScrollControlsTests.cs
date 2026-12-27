@@ -387,6 +387,22 @@ public class ScrollControlsTests
         Assert.True(Matches("l2"));
     }
 
+    // Mandatory snapping: the box rests at its first and last snap positions, short of the ends of its scrollable overflow.
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(1000, 1)]
+    public void AButtonTowardsNoFurtherSnapPositionIsDisabled(int left, int disabled)
+    {
+        const string html = "<!DOCTYPE html><style>*{margin:0;padding:0}#s{width:50px;height:50px;overflow:hidden;white-space:nowrap;scroll-snap-type:x mandatory;padding:0 20px}" +
+            "#s div{display:inline-block;width:45px;height:45px;margin:5px;scroll-snap-align:center}#s::scroll-button(inline-start),#s::scroll-button(inline-end){content:' '}</style>" +
+            "<div id=s><div></div><div></div></div>";
+        InteractivePage p = Open(html);
+        p.ScrollElementTo(Ix.Id(p, "s"), left, 0);
+        p.UpdateScrollControls();
+
+        Assert.Equal(disabled, p.ScrollControlState.DisabledButtons);
+    }
+
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
     [Fact]
     public void InPlaceUpdatesAreNotSlowerThanRebuilding()
