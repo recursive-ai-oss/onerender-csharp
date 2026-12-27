@@ -125,6 +125,7 @@ public sealed partial class InteractivePage
         RunAutofocus();
         StartWaitingAnimations();
         outcome |= SyncAnchorScroll(cancellationToken);
+        outcome |= SyncScrollControlsAtFlush(cancellationToken);
         return outcome;
     }
 

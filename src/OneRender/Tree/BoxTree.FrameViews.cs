@@ -312,10 +312,10 @@ public sealed partial class BoxTree
 
     // CSS Position 3 §3: a positioned box, and any box with a transform or a filter, is the containing block of absolutely positioned descendants.
     // A fixed box is contained only by what transforms or filters, not by a positioned ancestor (CSS Position 3 section 2.1).
-    private static bool FormsContainingBlock(in ComputedValues v, bool fixedBox) =>
+    internal static bool FormsContainingBlock(in ComputedValues v, bool fixedBox) =>
         fixedBox ? v.CreatesTransformContext || v.CreatesFilterContainingBlock : FormsAbsoluteContainingBlock(in v);
 
-    private static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
+    internal static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
         v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || v.CreatesFilterContainingBlock;
 
     private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)
