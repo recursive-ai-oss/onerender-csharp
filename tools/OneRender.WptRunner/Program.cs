@@ -69,7 +69,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             Scrollbars = _scrollbars,
         };
         HtmlPage page;
-        if (parse.ContentType is null && parse.ContentLanguage is null && source.Contains("scroll-snap-type", StringComparison.Ordinal))
+        if (wptPath.EndsWith(".svg", StringComparison.Ordinal))
+        {
+            // An SVG test is its own document, parsed as XML: read as HTML, a meta element in it would end the drawing.
+            var drawing = RecursiveAI.OneHtml.Mutation.MutableDocument.ParseXml(source, "image/svg+xml");
+            page = OneRender.Interaction.InteractivePage.Create(drawing, pageOptions).Page;
+        }
+        else if (parse.ContentType is null && parse.ContentLanguage is null && source.Contains("scroll-snap-type", StringComparison.Ordinal))
         {
             // A browser snaps scroll containers after the first layout (CSS Scroll Snap 1 section 4.1.2); only the interactive page does that,
             // so pages that use snapping are made through it. Its first layout leaves the snapped offsets in the page's scroll state.
