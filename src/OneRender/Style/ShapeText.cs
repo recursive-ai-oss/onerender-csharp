@@ -79,7 +79,7 @@ internal static class ShapeText
     }
 
     // The percentage and px parts of a length that is linear in its basis.
-    private static bool TryParts(Length l, out double pct, out double px)
+    internal static bool TryParts(Length l, out double pct, out double px)
     {
         pct = px = 0;
         switch (l.Kind)

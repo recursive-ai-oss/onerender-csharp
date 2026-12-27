@@ -36,6 +36,7 @@ internal static class Program
         ["incremental"] = IncrementalTarget.Run,
         ["pdf"] = PdfTarget.Run,
         ["paged"] = PagedTarget.Run,
+        ["svgref"] = SvgReferenceTarget.Run,
     };
 
     private static int Main(string[] args)
@@ -75,6 +76,11 @@ internal static class Program
             if (args[1] == "table")
             {
                 return TableTarget.WriteSeeds(args[2]);
+            }
+
+            if (args[1] == "svgref")
+            {
+                return SvgReferenceTarget.WriteSeeds(args[2]);
             }
 
             if (args[1] == "paged")

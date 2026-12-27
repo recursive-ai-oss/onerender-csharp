@@ -306,7 +306,8 @@ internal sealed partial class AnimationController
 
                 string text = Counted(v.Value, inst);
                 inst.ContextBound |= !frame.IsImplicit && DependsOnContext(name, v.Value);
-                if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
+                // An added or accumulated value equal to the element's own still changes what it is combined with.
+                if (frame.IsImplicit || (frameComposite[b] == AnimationComposite.Replace && !v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
                 {
                     // The element's own value: read from the base style when sampled.
                     if (PropertyAnimator.IsAnimatable(pid))

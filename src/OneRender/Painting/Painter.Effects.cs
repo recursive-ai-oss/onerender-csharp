@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using OneRender.Layout;
 using OneRender.Style;
@@ -1012,6 +1013,33 @@ public sealed partial class Painter
     // HTML Standard §15.4.4 / SVG 2: the svg element is a replaced element; its content box is the viewport of the document.
     private readonly Dictionary<(string Markup, float Width, float Height), string> _svgOverflowCache = new();
 
+    private readonly Dictionary<(string Markup, float Width, float Height, double Zoom), string> _svgZoomedCache = new();
+
+    // CSS Viewport 1 §4: zoom scales the user units of an svg. A view box does that by itself; without one the viewport is the box divided
+    // by the zoom, which a view box of that size says.
+    private string ZoomedViewport(string markup, float width, float height, double zoom)
+    {
+        int tag = markup.IndexOf('>', StringComparison.Ordinal);
+        if (tag < 0 || !markup.StartsWith("<svg", StringComparison.Ordinal) || markup.AsSpan(0, tag).Contains(" viewBox=", StringComparison.Ordinal))
+        {
+            return markup;
+        }
+
+        var key = (markup, width, height, zoom);
+        if (!_svgZoomedCache.TryGetValue(key, out string? zoomed))
+        {
+            if (_svgZoomedCache.Count >= 64)
+            {
+                _svgZoomedCache.Clear();
+            }
+
+            zoomed = markup.Insert(4, string.Create(CultureInfo.InvariantCulture, $" viewBox=\"0 0 {width / zoom:R} {height / zoom:R}\""));
+            _svgZoomedCache[key] = zoomed;
+        }
+
+        return zoomed;
+    }
+
     // Documents marked for a backend to take the JPEG files they name as stored (image-orientation: none), made once per document.
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string> _svgAsStored = new();
 
@@ -1040,6 +1068,11 @@ public sealed partial class Painter
         {
             Diagnostics.Add(DiagnosticKind.Unsupported, "inline svg: the element could not be serialized (too large or too complex), so it is not drawn");
             return;
+        }
+
+        if (v.Zoom != 1)
+        {
+            markup = ZoomedViewport(markup, cr.Width, cr.Height, v.Zoom);
         }
 
         var cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
@@ -1143,6 +1176,12 @@ public sealed partial class Painter
             return false;
         }
 
+        double zoom = box.Values.Zoom;
+        if (zoom != 1)
+        {
+            markup = ZoomedViewport(markup, (float)e.MarginLeft, (float)e.MarginTop, zoom);
+        }
+
         if (e.LastX > 0)
         {
             markup = SvgOverflow.Wrap(markup, (float)e.MarginLeft, (float)e.MarginTop, e.LastX);
@@ -1181,6 +1220,11 @@ public sealed partial class Painter
         if (hg.Content.IsEmpty || (hv.Visibility != VisibilityKind.Visible && hv.Filter.IsNone && !MayShowWhenHidden(markup)) || !SvgFits(markup))
         {
             return;
+        }
+
+        if (hv.Zoom != 1)
+        {
+            markup = ZoomedViewport(markup, hg.Content.Width, hg.Content.Height, hv.Zoom);
         }
 
         _list.SvgImage(Id2(f, PartSvg, 8), hg.Content, markup, new PaintColor(hv.Color.R, hv.Color.G, hv.Color.B, hv.Color.A), SvgPictures(markup));

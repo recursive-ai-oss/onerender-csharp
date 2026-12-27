@@ -134,9 +134,11 @@ internal static class SvgSerializer
                 bool boxed = n.Index == rootIndex && !referenced && n.LocalName == "svg" && n.Parent.Namespace != ElementNamespace.Svg;
                 string? cssTransform = null;
                 bool cssTransformDeclared = false;
+                // A clipPath serialized as a definition of its own has no box the painter could transform, so its CSS transform goes in the markup.
+                bool cssCarried = n.Index != rootIndex || n.LocalName == "clipPath";
                 bool originApplied = false;
                 List<(string Name, string Value)>? geometry = null;
-                if (cascaded is not null && n.Index != rootIndex)
+                if (cascaded is not null && cssCarried)
                 {
                     cssTransformDeclared = CssTransform(cascaded, n.GetAttribute("transform"), refW, refH, out cssTransform, out originApplied);
                     geometry = CssGeometry(cascaded, n.LocalName);
@@ -180,7 +182,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || (n.Index != rootIndex && cssTransformDeclared), boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides, dropMask: maskUrl is not null);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == rootIndex, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: boxed || cssTransformDeclared, boxed: boxed, dropOwnOrigin: originApplied, lengths: lengths, visited: visitedStyle?.Invoke(n), animated: overrides, dropMask: maskUrl is not null);
                 }
 
                 // Filter Effects 1 §15.1: a displacement map fed a tainted map passes its input through, which is what a scale of 0 does.
@@ -243,7 +245,7 @@ internal static class SvgSerializer
                         continue;
                     }
 
-                    if (!styled && cssTransformDeclared && n.Index != rootIndex && a.QualifiedName == "style")
+                    if (!styled && cssTransformDeclared && a.QualifiedName == "style")
                     {
                         // The attribute written below carries the transform; the renderer would apply the raw declaration on top of it.
                         string rest = WithoutDeclarations(a.Value.ToString(), ["transform"]);
@@ -303,7 +305,7 @@ internal static class SvgSerializer
                     foreach ((string name, string value) in geometry)
                     {
                         sb.Append(' ').Append(name).Append("=\"");
-                        Escape(sb, value, true);
+                        Escape(sb, (cascaded is null ? null : lengths?.Lower(value, cascaded.FontSizePx)) ?? value, true);
                         sb.Append('"');
                     }
                 }
@@ -605,7 +607,9 @@ internal static class SvgSerializer
 
     private static bool GeometryApplies(string name, string tag) => name switch
     {
-        "x" or "y" or "width" or "height" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+        "x" or "y" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+        // The size of a nested svg, and of what a use shows, comes from attributes alone, as browsers have it.
+        "width" or "height" => tag is "rect" or "image" or "foreignObject",
         "rx" or "ry" => tag is "rect" or "ellipse",
         "cx" or "cy" => tag is "circle" or "ellipse",
         _ => tag == "circle", // r

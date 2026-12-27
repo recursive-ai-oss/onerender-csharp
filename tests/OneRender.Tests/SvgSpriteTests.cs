@@ -230,4 +230,14 @@ public class SvgSpriteTests
         Pixel(Head + body, 20, 20);
         Assert.True(UseBox(body, "0/1/1/0").Width <= 40);
     }
+
+    [Theory]
+    [InlineData("<rect width=40 height=40 fill='url(paints.svg#g) red'/>")]
+    [InlineData("<rect width=40 height=40 style='fill:url(\"paints.svg#g\") red'/>")]
+    public void APaintServerOfAnotherFileIsUsed(string shape)
+    {
+        byte[] file = Encoding.UTF8.GetBytes("<svg xmlns='http://www.w3.org/2000/svg'><linearGradient id='g'><stop stop-color='#00f'/></linearGradient></svg>");
+        Func<string, byte[]?> files = address => address.EndsWith("paints.svg", StringComparison.Ordinal) ? file : null;
+        Assert.Equal("0,0,255", Pixel(Head + "<svg width=40 height=40>" + shape + "</svg>", 20, 20, files, "https://example.test/page.html"));
+    }
 }

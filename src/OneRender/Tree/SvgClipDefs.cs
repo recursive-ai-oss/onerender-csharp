@@ -162,6 +162,10 @@ internal static class SvgClipDefs
                 }
             }
 
+            // CSS Transforms 1: a transform the style sheets give the clipPath itself is in the markup only; the flattened path would miss it.
+            int tag = text.IndexOf('>', StringComparison.Ordinal);
+            complex |= tag > 0 && text.AsSpan(0, tag).Contains(" transform=", StringComparison.Ordinal);
+
             return new SvgDef(id, text, 1, complex, string.Equals(Attribute(n, "clipPathUnits"), "objectBoundingBox", StringComparison.Ordinal));
         }
 
