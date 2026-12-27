@@ -251,12 +251,12 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// <c>document.execCommand</c> for the commands editors still call (UI Events execCommand draft): <c>insertText</c> (with
-    /// <paramref name="value"/>), <c>delete</c>, <c>forwardDelete</c>, <c>insertParagraph</c>, <c>insertLineBreak</c>, <c>selectAll</c>,
+    /// <paramref name="value"/>, where a line feed makes a paragraph), <c>insertHTML</c>, <c>insertImage</c> (with the address as <paramref name="value"/>), <c>defaultParagraphSeparator</c> (<c>div</c> or <c>p</c>, anywhere on the page), <c>delete</c>, <c>forwardDelete</c>, <c>insertParagraph</c>, <c>insertLineBreak</c>, <c>selectAll</c>,
     /// <c>undo</c>, <c>redo</c> and the formatting commands <c>bold</c>, <c>italic</c>, <c>underline</c>, <c>strikeThrough</c>, <c>superscript</c> and <c>subscript</c> (see <see cref="ApplyFormat(TextFormat, double, CancellationToken)"/>). Command names compare without regard to case. Editing commands act on the selection of the editing host
     /// the selection is in and run the same <c>beforeinput</c> and <c>input</c> sequence as the keys.
     /// </summary>
     /// <param name="commandId">The command name.</param>
-    /// <param name="value">The argument; the text for <c>insertText</c>, ignored by the others. Null is the empty string.</param>
+    /// <param name="value">The argument: the text, markup, address or element name of the commands above that take one. Null is the empty string.</param>
     /// <param name="outcome">What changed on the page, as for a key.</param>
     /// <param name="cancellationToken">Cancels the relayout.</param>
     /// <returns>False when the command is not supported, the selection is not in an editing host (except <c>selectAll</c>), a listener canceled <c>beforeinput</c>, or the command had nothing to do; true when it ran.</returns>
@@ -283,9 +283,22 @@ public sealed partial class InteractivePage
             return outcome != InputOutcome.None;
         }
 
+        if (commandId.Equals("defaultParagraphSeparator", StringComparison.OrdinalIgnoreCase))
+        {
+            return SetParagraphSeparator(value);
+        }
+
         if (commandId.Equals("insertText", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertText(value, "insertText", t, cancellationToken);
+            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertCommandText(value, t, cancellationToken);
+        }
+        else if (commandId.Equals("insertHTML", StringComparison.OrdinalIgnoreCase))
+        {
+            outcome = HostInsertHtml(value ?? string.Empty, t, cancellationToken);
+        }
+        else if (commandId.Equals("insertImage", StringComparison.OrdinalIgnoreCase))
+        {
+            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertImage(value, t, cancellationToken);
         }
         else if (commandId.Equals("delete", StringComparison.OrdinalIgnoreCase))
         {

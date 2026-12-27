@@ -514,7 +514,7 @@ internal sealed partial class Fragmenter
                 MTop = BlockMargin(iv.MarginTop, cw),
                 MBottom = BlockMargin(iv.MarginBottom, cw),
                 // The rows of a grid with a set height share it out and do not grow with their content.
-                AutoHeight = iv.Height.Kind == LengthKind.Auto && (fb.Context != FormattingContext.Grid || fb.Values.Height.Kind == LengthKind.Auto),
+                AutoHeight = SizedByContent(_boxes.Make(tree.BoxOf(g))) && (fb.Context != FormattingContext.Grid || fb.Values.Height.Kind == LengthKind.Auto),
             };
         }
 
@@ -1473,7 +1473,7 @@ internal sealed partial class Fragmenter
 
                 // node was a box the gap cuts through: it grows by what its content moved, unless its height is fixed.
                 Rect r = _t.BorderBoxOf(node);
-                double grow = _gapForceGrow || _boxes.Make(_t.BoxOf(node)).Values.Height.Kind == LengthKind.Auto ? bottom : 0;
+                double grow = _gapForceGrow || SizedByContent(_boxes.Make(_t.BoxOf(node))) ? bottom : 0;
                 if (Math.Abs(grow) > Eps)
                 {
                     NoteMove(node, grow);
@@ -1581,4 +1581,11 @@ internal sealed partial class Fragmenter
 
     private bool IsOutOfFlowFragment(int s) =>
         (FragmentKind)_t.KindOf(s) == FragmentKind.Box && (_boxes.Make(_t.BoxOf(s)).Flags & BoxTraits.OutOfFlow) != 0;
+
+    // Whether a box grows with what a break pushes down inside it. flex-basis: content sizes a column item by its content whatever
+    // its height says (Flexbox 1 section 7.2.3).
+    private static bool SizedByContent(Box b) =>
+        b.Values.Height.Kind == LengthKind.Auto
+        || (b.Values.FlexBasisContent && !b.Parent.IsNull && b.Parent.Context == FormattingContext.Flex
+            && b.Parent.Values.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
 }

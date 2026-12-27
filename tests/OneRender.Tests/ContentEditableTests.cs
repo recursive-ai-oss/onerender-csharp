@@ -418,8 +418,8 @@ public class ContentEditableTests
         Assert.Equal(["#text"], HostChildNames(line));
         Press(p, "Enter", KeyModifiers.Shift);
         Type(p, "e");
-        Assert.Equal("de", line.TextContent);
-        Assert.Contains(HostChildNames(line), n => n == "br");
+        // The host preserves line feeds: the break is one, and a second one holds the new line while it is empty.
+        Assert.Equal("d\ne\n", line.TextContent);
     }
 
     private static List<string> HostChildNames(MutableNode n)
