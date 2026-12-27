@@ -221,9 +221,9 @@ internal enum RuleVisibilityKind : byte
 
 /// <summary>
 /// An <c>&lt;inset-value&gt;</c>: a length in px plus a percentage of the crossing gap (both at once only from <c>calc()</c>), or
-/// <c>overlap-join</c>.
+/// <c>overlap-join</c>. <paramref name="HasPercent"/> keeps a zero percentage written as one.
 /// </summary>
-internal readonly record struct RuleInset(double Px, double Percent, bool OverlapJoin);
+internal readonly record struct RuleInset(double Px, double Percent, bool OverlapJoin, bool HasPercent = false);
 
 /// <summary>The four inset values of one axis.</summary>
 internal readonly record struct RuleInsets(RuleInset CapStart, RuleInset CapEnd, RuleInset JunctionStart, RuleInset JunctionEnd);

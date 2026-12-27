@@ -117,7 +117,7 @@ internal static partial class ComputedValueText
             return "overlap-join";
         }
 
-        if (i.Percent == 0)
+        if (!i.HasPercent || (i.Percent == 0 && i.Px != 0))
         {
             return CssText.Px(i.Px);
         }

@@ -326,11 +326,11 @@ internal sealed partial class StyleComputer
                 inset = new RuleInset(l.Value, 0, false);
                 return true;
             case LengthKind.Percent:
-                inset = new RuleInset(0, l.Value, false);
+                inset = new RuleInset(0, l.Value, false, true);
                 return true;
             case LengthKind.Calc:
                 double px = l.Resolve(0);
-                inset = new RuleInset(px, l.Resolve(100) - px, false);
+                inset = new RuleInset(px, l.Resolve(100) - px, false, true);
                 return true;
             default:
                 return false;
@@ -375,7 +375,8 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        px = l.Value > 0 && l.Value < 1 ? 1 : Math.Floor(l.Value);
+        // A calc() below the range is clamped to it (CSS Values 4 §10.12).
+        px = l.Value > 0 && l.Value < 1 ? 1 : Math.Floor(Math.Max(0, l.Value));
         return true;
     }
 

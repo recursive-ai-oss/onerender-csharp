@@ -23,6 +23,7 @@ public class GapDecorationValueTests
     [InlineData("column-rule-style", "solid, repeat(2, ridge, dotted)", "solid, repeat(2, ridge, dotted)")]
     [InlineData("row-rule-inset-cap-start", "calc(25% + 10px)", "calc(25% + 10px)")]
     [InlineData("column-rule-inset-junction-end", "0.5em", "8px")]
+    [InlineData("row-rule-width", "calc(10px - 1em)", "0px")]
     [InlineData("row-rule-break", "intersection", "intersection")]
     [InlineData("column-rule-visibility-items", "around", "around")]
     public void ComputedValueKeepsTheNotation(string property, string value, string expected) =>

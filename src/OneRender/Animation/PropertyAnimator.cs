@@ -568,7 +568,7 @@ internal static partial class PropertyAnimator
             case Kind.RuleInset:
             {
                 RuleInset a = GetRuleInset(in from, id), b = GetRuleInset(in to, id);
-                SetRuleInset(ref result, id, new RuleInset(Lerp(a.Px, b.Px, progress), Lerp(a.Percent, b.Percent, progress), a.OverlapJoin));
+                SetRuleInset(ref result, id, new RuleInset(Lerp(a.Px, b.Px, progress), Lerp(a.Percent, b.Percent, progress), a.OverlapJoin, a.HasPercent || b.HasPercent));
                 return true;
             }
 

@@ -47,7 +47,8 @@ internal static partial class PropertyAnimator
     private static double LerpRuleWidth(double a, double b, double t)
     {
         double w = Lerp(a, b, t);
-        return w <= 0 ? 0 : w < 1 ? 1 : Math.Floor(w + 1e-6);
+        // Easing curves reach their progress only approximately, so a whole pixel reached from just below still counts.
+        return w <= 0 ? 0 : w < 1 ? 1 : Math.Floor(w + 0.001);
     }
 
     private static void InterpolateRuleWidths(PropertyId id, in ComputedValues from, in ComputedValues to, double t, ref ComputedValues result)
