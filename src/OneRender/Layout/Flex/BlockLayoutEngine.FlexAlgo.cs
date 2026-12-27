@@ -220,7 +220,13 @@ public sealed partial class BlockLayoutEngine
                 Array.Resize(ref _items, _items.Length * 2);
             }
 
-            FlexPrepItem(ref fx, k, ref _items[start + n], in v);
+            // Sizing an item can lay out a flex container inside it (a box whose lines cross this one's), which takes item slots of its own:
+            // this item's slot is claimed first and filled from a copy, since those layouts may also move the arrays.
+            _itemTop = start + n + 1;
+            FlexItem item = default;
+            FlexPrepItem(ref fx, k, ref item, in v);
+            _items[start + n] = item;
+            fx = ref _fx[fi];
             n++;
         }
 
@@ -403,17 +409,14 @@ public sealed partial class BlockLayoutEngine
             a = AlignKind.Stretch;
         }
 
-        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && cv.WritingMode == WritingModeKind.HorizontalTb && iv.WritingMode == WritingModeKind.HorizontalTb)
+        // Box Alignment 3 §9.1: an item shares its own baseline along the cross axis when its lines run along the main axis. A column of
+        // horizontal text has no baseline to share there, so those items are synthesized from their border boxes and still share it. Any other
+        // column item falls back to the start edge of the writing mode for a first baseline and the end edge for a last one (§9.3).
+        bool crossVertical = (cv.OwnFrame == FlowFrame.HorizontalTb) == row;
+        bool alongMain = (iv.OwnFrame != FlowFrame.HorizontalTb) != crossVertical;
+        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && !alongMain
+            && (cv.WritingMode != WritingModeKind.HorizontalTb || iv.WritingMode != WritingModeKind.HorizontalTb))
         {
-            // A column's cross axis is the inline axis, where horizontal text has no baseline: the item's baseline is synthesized from its left
-            // edge (a last baseline from its right edge), so the items of a line align there as a group that sits at the line's start (end)
-            // edge (Box Alignment 3 §9.1).
-        }
-        else if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline)
-        {
-            // Baselines are only shared along the cross axis of a row container; a column falls back to the start edge of the writing mode
-            // for a first baseline and the end edge for a last one (Box Alignment 3 §9.3: safe start and safe end), whichever way wrap-reverse
-            // turns the lines.
             a = iv.WritingMode != cv.WritingMode ? AlignKind.FlexStart : a == AlignKind.Baseline ? AlignKind.Start : AlignKind.End;
         }
 
@@ -423,13 +426,27 @@ public sealed partial class BlockLayoutEngine
             it.Flags |= CollapsedFlag;
         }
 
-        if (a == AlignKind.Baseline)
+        if (a is AlignKind.Baseline or AlignKind.LastBaseline)
         {
-            it.Flags |= BaselineFlag;
-        }
-        else if (a == AlignKind.LastBaseline)
-        {
-            it.Flags |= BaselineFlag | LastBaselineFlag;
+            bool last = a == AlignKind.LastBaseline;
+            it.Flags |= last ? BaselineFlag | LastBaselineFlag : BaselineFlag;
+            // Items whose baselines lie on the same side share one group (§9.3): an item's first baseline sits at its block-start side, its
+            // last one at the other. An item with a synthesized baseline goes with the container.
+            bool end = last;
+            if (alongMain)
+            {
+                bool lowSide = StartIsLow(iv.OwnFrame, iv.Direction == DirectionKind.Rtl, crossVertical) != last;
+                end = lowSide != StartIsLow(cv.OwnFrame, cv.Direction == DirectionKind.Rtl, crossVertical);
+                if (!row)
+                {
+                    it.Flags |= MeasureBaselineFlag;
+                }
+            }
+
+            if (end)
+            {
+                it.Flags |= BaselineEndFlag;
+            }
         }
 
         bool replaced = k.Kind == BoxKind.Replaced;
