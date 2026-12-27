@@ -455,6 +455,20 @@ public class EditingCommandEdgeTests
         Assert.Equal("a&nbsp; &nbsp;<img src=\"x.png\">&nbsp;&nbsp;&nbsp;b", ed.GetHtml());
     }
 
+    [Theory]
+    [InlineData("<p> a</p>", 0, 2, "Backspace", "<p><br></p>")]
+    [InlineData("<div>a</div><div>&nbsp;&nbsp;&nbsp;b</div>", 1, 0, "Backspace", "<div>a&nbsp; &nbsp;b</div>")]
+    public void SpacesLeftByADeletionReadAsBefore(string html, int block, int offset, string key, string expected)
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable>" + html + "</div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        MutableNode text = block == 0 ? ed.FirstChild.FirstChild : ed.LastChild.FirstChild;
+        p.SetBaseAndExtent(p.NodeOf(text), offset, p.NodeOf(text), offset);
+        p.HandleKey(Ix.Key(key));
+        Assert.Equal(expected, ed.GetHtml());
+    }
+
     [Fact]
     public void CtrlCCopiesASelectionThatIsNotEditable()
     {
