@@ -81,6 +81,9 @@ internal sealed class AnchorExpr
     // anchor() and anchor-size()
     public string? Name;
     public AnchorSideKind Side;
+
+    // In an anchor function: the tree its name was declared in, as DeclarationSource.TreeOf numbers them.
+    public int Tree;
     public AnchorSizeKind Size;
     public AnchorExpr? Fallback;
 
@@ -142,7 +145,7 @@ internal sealed class AnchorExpr
     /// <summary>A copy with the sides and sizes mirrored by a position try tactic (Anchor Positioning 1 §6.5.2): <paramref name="swapX"/> and <paramref name="swapY"/> flip left/right and top/bottom, <paramref name="transpose"/> swaps the axes.</summary>
     public AnchorExpr Flipped(bool swapX, bool swapY, bool transpose)
     {
-        var c = new AnchorExpr { Kind = Kind, Value = Value, Name = Name, Side = Side, Size = Size };
+        var c = new AnchorExpr { Kind = Kind, Value = Value, Name = Name, Side = Side, Size = Size, Tree = Tree };
         if (Kind == K.Anchor)
         {
             c.Side = FlipSide(Side, swapX, swapY, transpose);
@@ -198,6 +201,17 @@ internal sealed class AnchorExpr
             AnchorSideKind.SelfEnd when swapX || swapY => AnchorSideKind.SelfStart,
             _ => s,
         };
+    }
+
+    /// <summary>Gives every function in the expression the tree it was declared in.</summary>
+    public void SetTree(int tree)
+    {
+        Tree = tree;
+        Fallback?.SetTree(tree);
+        foreach (AnchorExpr arg in Args)
+        {
+            arg.SetTree(tree);
+        }
     }
 
     /// <summary>The expression as CSS text; also its identity for equality.</summary>
@@ -393,6 +407,9 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
     /// <summary>In the style of an animated element: by <see cref="AnchorSlot"/> bit, the properties whose value a running transition gives.</summary>
     public ushort Held;
 
+    // The trees anchor-name, anchor-scope and position-anchor were declared in (CSS Anchor Positioning 1 section 2.3); 0 when unknown.
+    public int NameTree, ScopeTree, AnchorTree;
+
     private string? _key;
 
     public AnchorStyle Clone()
@@ -535,12 +552,12 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
             }
         }
 
-        sb.Append('|').Append(Held).Append('|').Append(TryOrder).Append(Visibility).Append(JustifyAnchorCenter ? 'j' : '-').Append(AlignAnchorCenter ? 'a' : '-').Append('|');
+        sb.Append('|').Append(NameTree).Append(',').Append(ScopeTree).Append(',').Append(AnchorTree).Append('|').Append(Held).Append('|').Append(TryOrder).Append(Visibility).Append(JustifyAnchorCenter ? 'j' : '-').Append(AlignAnchorCenter ? 'a' : '-').Append('|');
         if (Exprs is not null)
         {
             foreach (AnchorExpr? e in Exprs)
             {
-                sb.Append(e is null ? "-" : e.ToCss()).Append(';');
+                sb.Append(e is null ? "-" : e.ToCss()).Append(e?.Tree ?? 0).Append(';');
             }
         }
 
