@@ -256,6 +256,7 @@ internal static partial class PropertyAnimator
             case TransformKind.Skew:
                 f.A = x.A + y.A;
                 f.B = x.B + y.B;
+                f.C = x.C;
                 break;
             case TransformKind.Rotate:
                 if (x.Angle == 0 || y.Angle == 0 || SameAxis(x, y))

@@ -841,8 +841,9 @@ internal sealed partial class AnimationController : IStyleHolder
         UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
         foreach (AnimationInstance script in e.Animations)
         {
-            // Container units in script keyframes follow the query container (CSS Conditional 5 section 5).
-            if (script.ScriptFrames.Length > 0 && (script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
+            // Script keyframes are computed values too: font-relative units and var() follow the element (Web Animations 1 section 5.3.3),
+            // container units the query container (CSS Conditional 5 section 5).
+            if (script.ScriptFrames.Length > 0 && (keyframesMayDiffer || script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
             {
                 ResolveScriptTracks(tree, e, i, script);
             }

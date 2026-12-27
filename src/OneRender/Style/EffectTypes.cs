@@ -38,7 +38,7 @@ internal sealed class TransformFunction
     /// <summary>Translate z (px) or the depth of <c>perspective()</c> (0 for none).</summary>
     public double Z;
 
-    /// <summary>Scale factors, rotate axis (x, y, z), or skew angles (x, y in A, B).</summary>
+    /// <summary>Scale factors, rotate axis (x, y, z), or skew angles (x, y in A, B; C is 0 for <c>skew()</c>, 1 for <c>skewX()</c>, 2 for <c>skewY()</c>).</summary>
     public double A = 1, B = 1, C = 1;
 
     /// <summary>Rotate angle in radians.</summary>

@@ -728,6 +728,7 @@ internal sealed partial class StyleComputer
                 return c == 4 && MathNumberOf(a[0], out f.A) && MathNumberOf(a[1], out f.B) && MathNumberOf(a[2], out f.C) && AngleOf(a[3], out f.Angle);
             case "skew":
                 f.Kind = TransformKind.Skew;
+                f.C = 0;
                 f.B = 0;
                 if (c is < 1 or > 2 || !AngleOf(a[0], out f.A))
                 {
@@ -737,10 +738,12 @@ internal sealed partial class StyleComputer
                 return c == 1 || AngleOf(a[1], out f.B);
             case "skewx":
                 f.Kind = TransformKind.Skew;
+                f.C = 1;
                 f.B = 0;
                 return c == 1 && AngleOf(a[0], out f.A);
             case "skewy":
                 f.Kind = TransformKind.Skew;
+                f.C = 2;
                 f.A = 0;
                 return c == 1 && AngleOf(a[0], out f.B);
             case "perspective":
