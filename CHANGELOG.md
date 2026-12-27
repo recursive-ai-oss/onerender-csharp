@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A changed `lang` attribute cases, hyphenates and picks fonts for the text again.
 - SVG images up to 16384 px on an edge are drawn (before, 8192), so a `cover` background of a tall drawing shows; one drawn at its own ratio is no longer letterboxed by a pixel when its box is snapped to whole pixels.
 - In text shaped right to left, a letter that starts a line no longer keeps the kerning of its pair with the space the line broke at.
 - On pages, `break-inside: avoid` boxes too tall for a page no longer stop the content inside them from being kept whole or cut where the page ends (they still start a new page first), floats move to the next page, and an `overflow: hidden` box of automatic height breaks like any block.
