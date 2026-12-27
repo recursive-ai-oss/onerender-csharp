@@ -6,6 +6,7 @@ using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -401,6 +402,25 @@ public class ScrollControlsTests
         p.UpdateScrollControls();
 
         Assert.Equal(disabled, p.ScrollControlState.DisabledButtons);
+    }
+
+    [Theory]
+    [InlineData("#s::scroll-button(left){content:'x';position:absolute;top:0;left:0;width:100px;height:100px}")]
+    [InlineData("#s::scroll-button(right){content:'x';position:absolute;top:0;left:0;width:100px;height:100px}")]
+    public void AButtonWhoseClickRemovesItsScrollerGoesWithIt(string rule)
+    {
+        var document = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><style>#s{width:300px;height:300px;overflow:auto}#f{height:2000px;width:900px}" + rule + "</style><div id=s><div id=f></div></div>");
+        InteractivePage p = InteractivePage.Create(document, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        MutableNode s = document.Root.QuerySelector("#s");
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "s")), "click", _ => s.Remove());
+
+        p.HandlePointer(Ix.Move(15, 15));
+        p.HandlePointer(Ix.Down(15, 15));
+        p.HandlePointer(Ix.Up(15, 15));
+        p.Flush();
+        p.UpdateScrollControls();
+
+        Assert.Empty(p.Page.Styled.ScrollParts);
     }
 
     // Indicative only: the time of 40 scrolls that each flip :disabled or :target-current, restyled in place and built again. Written to the dump folder when set.
