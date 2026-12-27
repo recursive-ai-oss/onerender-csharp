@@ -33,6 +33,25 @@ public class EffectsPixelTests
     private static readonly (int, int, int) Red = (255, 0, 0);
     private static readonly (int, int, int) White = (255, 255, 255);
 
+    // Filter Effects 1 section 10: color-interpolation-filters inherits, also into a filter a style refers to.
+    [Fact]
+    public void AReferencedFilterInheritsItsColorSpace()
+    {
+        RgbaImage img = Render(
+            "<svg width='0' height='0' style='position:absolute' color-interpolation-filters='sRGB'><filter id='f' x='0' y='0' width='1' height='1'><feFlood flood-color='#008000'/></filter></svg>"
+            + "<div style='width:20px;height:20px;filter:url(#f)'></div>");
+        Near((0, 128, 0), img, 10, 10);
+    }
+
+    // Filter Effects 1 section 5: a filter makes an inline box the containing block of fixed boxes, which then scroll with it.
+    [Fact]
+    public void AFixedBoxInAFilteredInlineIsPlacedByIt()
+    {
+        RgbaImage img = Render("<div style='height:20px'></div><span style='filter:blur(0px)'>a<div style='position:fixed;left:30px;top:10px;width:10px;height:10px;background:#f00'></div></span>");
+        Near(Red, img, 35, 35);
+        Near(White, img, 35, 15);
+    }
+
     // ------------------------------------------------------------------ transforms
 
     [Fact]
