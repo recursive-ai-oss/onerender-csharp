@@ -254,6 +254,7 @@ internal sealed partial class Fragmenter
         _collectNested = inp.Nested;
         _repeatLimit = ExpectedColumnHeight(in inp) / 4;
         _floatsBreak = !inp.Balance;
+        _leadTop = double.NegativeInfinity;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -307,6 +308,7 @@ internal sealed partial class Fragmenter
                 // column (it is a block formatting context root: Multicol 1 section 2; the margin is not truncated at the container's
                 // top) and a later column starts at the break (Fragmentation 3 section 5.2: margins at an unforced break are truncated).
                 double rs = r == 0 ? stripPos : cs;
+                _leadTop = r == 0 && !inp.Nested && !wrap ? cs : double.NegativeInfinity;
                 if (!wrap)
                 {
                     cursor += rs - stripPos;
@@ -572,6 +574,7 @@ internal sealed partial class Fragmenter
             _nmUsed = true;
         }
 
+        _leadTop = double.NegativeInfinity;
         _plans[_planN++] = plan;
         return cursor;
     }

@@ -12,6 +12,10 @@ A `column-span: all` box is a spanner when every block between it and the contai
 - **Overflow before a spanner.** Content that overflows a block of a set height before a spanner belongs to the row before it: the row reaches to the spanner's top margin edge, the spanner starts below the overflow, and what comes after moves down by as much as the overflow reaches past the flow.
 - **Rows.** Rows before a spanner are balanced like the last one, but no taller than what is left of the container's height; columns that do not fit make overflow columns beside the row. The container overflows sideways by its widest row, not by all rows together.
 
+## Leading margins
+
+The first child's top margin is inside the first column. A margin longer than that column is cut where the column ends and truncated (CSS Break 3 §5.2): the first column stays empty and the content starts at the top of the second.
+
 ## Floats
 
 A float taller than the column it starts in is cut across columns like a block (it is a filler the cut may use only when it does not fit a column whole); a float that fits is moved whole to the next column when it does not fit the one it starts in. Content that follows a pushed float is still laid out beside the float's strip position, so it does not flow on in the earlier column beside the float (known difference from Chrome; see the css-break `tall-float-pushed-to-next-fragmentainer` tests).

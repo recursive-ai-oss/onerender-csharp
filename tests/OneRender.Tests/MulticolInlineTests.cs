@@ -93,6 +93,15 @@ public sealed class MulticolInlineTests
         Assert.Contains("column 1 [50, 0, 50 x 30]", d, StringComparison.Ordinal);
     }
 
+    // The margin fills the first column and what is left of it is dropped at the break (CSS Break 3 section 5.2).
+    [Fact]
+    public void ALeadingMarginLongerThanTheColumnIsTruncatedAtTheBreak()
+    {
+        string d = Dump("<div style='columns:4;column-gap:0;width:100px;height:100px'><div style='margin-top:200px;height:200px'></div></div>");
+        Assert.Contains("column 1 [25, 0, 25 x 100]", d, StringComparison.Ordinal);
+        Assert.Contains("column 2 [50, 0, 25 x 100]", d, StringComparison.Ordinal);
+    }
+
     // Positioned content of a nested container continues in the outer columns (CSS Break 3 section 5.1), and the uncut strip
     // does not count as overflow of the page.
     [Fact]
