@@ -87,4 +87,19 @@ public sealed class FrameContentSizeTests
         p.SetViewport(320, 400, 1);
         Assert.Equal((300, 150), Size(p, "t"));
     }
+
+    [Fact]
+    public void ALockedPageDropsItsScrollbarWhenTheViewportGrowsToTheContent()
+    {
+        using InteractivePage p = InteractivePage.Create("<!DOCTYPE html><style>body{margin:0}</style><body><div id=t></div>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 150 });
+        p.LockInitialContainingBlock();
+        p.SetViewport(300, 1, 1);
+        p.SetAttribute(Element(p, "t"), "style", "width:100px;height:400px");
+        p.ContentExtent();
+        Assert.NotEqual(0, p.Page.Boxes.ViewportBars);
+        p.SetViewport(300, 400, 1);
+        p.ContentExtent();
+        Assert.Equal(0, p.Page.Boxes.ViewportBars);
+    }
 }
