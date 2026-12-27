@@ -113,6 +113,7 @@ internal sealed partial class InlineWorker
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
+    private bool _spaceWraps; // whether the last collapsible space could be broken after
     // When _cTo is not negative, AddText collects only [_cFrom, _cTo) of its box's text: a window of hard lines laid out alone.
     private int _cFrom;
     private int _cTo = -1;
@@ -714,6 +715,13 @@ internal sealed partial class InlineWorker
                         int sp = Put(spaceChar, i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
                         _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
+                        _spaceWraps = v.TextWrapMode == TextWrapModeKind.Wrap;
+                    }
+                    else if (!_spaceWraps && v.TextWrapMode == TextWrapModeKind.Wrap && _n > 0 && (_cf[_n - 1] & CfCollapsible) != 0)
+                    {
+                        // CSS Text 3 section 4.1.2: a space that collapses away still leaves its break opportunity, also after one that
+                        // may not be broken at.
+                        _cf[_n - 1] |= CfWbr;
                     }
                     else if (segmentBreak && collapse && _n > 0 && _t[_n - 1] == ' ')
                     {

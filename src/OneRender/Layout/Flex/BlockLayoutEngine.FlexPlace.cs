@@ -268,11 +268,13 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        // Where the lines take up all the room, the last one ends exactly at the end: adding the sizes up can miss it by a rounding step.
+        bool linesFill = fx.LineCount > 1 && fx.LineSlack == 0 && Math.Abs(lead + sumCross + (between * (fx.LineCount - 1)) - fx.CrossSize) < 1e-7;
         double linePos = lead;
         for (int l = 0; l < fx.LineCount; l++)
         {
             ref FlexLine line = ref _lines[fx.LineStart + l];
-            line.CrossPos = linePos;
+            line.CrossPos = linesFill && l == fx.LineCount - 1 ? fx.CrossSize - line.Cross : linePos;
             linePos += line.Cross + fx.CrossGap + between;
             FlexPlaceLine(ref fx, in line, in v);
         }
@@ -365,10 +367,11 @@ public sealed partial class BlockLayoutEngine
         }
 
         double pos = lead;
+        bool fills = active > 1 && !fx.Round2 && Math.Abs(lead + used + (between * (active - 1)) - fx.MainSize) < 1e-7;
         for (int i = a; i < b; i++)
         {
             ref FlexItem it = ref _items[i];
-            it.PosMain = pos;
+            it.PosMain = fills && i == b - 1 ? fx.MainSize - (it.Target + it.PBMain + it.MS + it.ME) : pos;
             if (fx.Round2 && (it.Flags & CollapsedFlag) != 0)
             {
                 it.PosCross = line.CrossPos;

@@ -834,6 +834,18 @@ internal sealed partial class Fragmenter
 
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = double.IsNaN(nominalStart) ? cTop - YsV(k, in p) + TV(k, in p) : cTop - nominalStart;
+            double nestedXShift = 0;
+            if (pi > 0 && _kind == FragmentationKind.Column && (FragmentKind)_t.KindOf(c) == FragmentKind.Column
+                && cTop >= YsV(p.KEnd, in p) + _rH - TV(p.KEnd, in p) - Eps && FindK(cTop, _af[0].KStart, _af[0].KEnd, in p) is int later && later > p.KEnd)
+            {
+                // CSS Break 3 section 5.1: rows of a nested container's columns that its positioned content adds past its end continue in
+                // the outer columns that follow.
+                k = later;
+                parentPiece = AncestorPiece(pi, k, out double fromAncestor);
+                nestedXShift = fromAncestor - p.XShift;
+                colY = cTop - YsV(k, in p) + TV(k, in p);
+            }
+
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
             // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
@@ -879,7 +891,7 @@ internal sealed partial class Fragmenter
             }
 
             double newY = colY - _pcTop[parentPiece];
-            double newX = r.X + p.XShift;
+            double newX = r.X + p.XShift + nestedXShift;
             if (physical && HasInlineOffset(box))
             {
                 // The offset is measured from the container's edge, so inside a column it is taken from that column's own left edge.
