@@ -85,6 +85,52 @@ public class PaintPixelTests
 
     // ---------------------------------------------------------------- backgrounds
 
+    [Theory]
+    [InlineData("background:blue content-box local")]
+    [InlineData("background:linear-gradient(blue,blue) content-box local")]
+    public void ALocalContentBoxBackgroundRunsOnWithTheScrollableArea(string background)
+    {
+        // Not scrolled: the content box of the scrollable area ends below the box, so the fill reaches the padding edge; above it
+        // stays the padding.
+        RgbaImage img = Render("<div style='overflow:hidden;width:20px;height:20px;padding:10px;" + background + "'><div style='height:100px'></div></div>");
+        Near(White, img, 20, 5);
+        Near(Blue, img, 20, 38);
+    }
+
+    [Fact]
+    public void ASlicedBoxShadowRunsToTheBreakOnBothSidesOfIt()
+    {
+        // Two columns of a box with an offset shadow: the second piece has shadow from its very top, as one whole box would.
+        RgbaImage img = Render(
+            "<div style='columns:2;column-gap:20px;column-fill:auto;width:60px;height:20px'>"
+            + "<div style='height:40px;box-shadow:5px 5px blue'></div></div>", 80, 40);
+        Near(Blue, img, 62, 1);
+        Near(White, img, 22, 1);
+        Near(White, img, 2, 22);
+    }
+
+    [Fact]
+    public void AnInnerCurveLongerThanItsBoxIsCutByItNotShrunk()
+    {
+        // Outer radius 100, inner 75 in a 50 px box: the point (31,31) lies outside the radius-75 curve, though inside one shrunk to 50.
+        RgbaImage img = Render(
+            "<div style='width:50px;height:50px;border:25px solid transparent;border-radius:100% 0 0 0;background:blue;"
+            + "background-clip:content-box'></div>", 100, 100);
+        Near(Blue, img, 70, 70);
+        Near(White, img, 31, 31);
+    }
+
+    [Fact]
+    public void AFixedBackgroundUnderATransformScrollsWithItsBox()
+    {
+        // CSS Transforms 1 section 3: the image is placed against the box, not the viewport.
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:40px;height:40px;transform:translateX(0px)'><div style='width:40px;height:40px;"
+            + "background:linear-gradient(blue,blue) 0 0/10px 10px no-repeat fixed lime'></div></div>");
+        Near(Blue, img, 25, 25);
+        Near(Lime, img, 35, 35);
+    }
+
     [Fact]
     public void LayersPaintFirstOnTop()
     {
