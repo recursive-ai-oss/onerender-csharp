@@ -89,6 +89,11 @@ internal sealed partial class Fragmenter
 
     // The filler found is a trailing margin: the fragmentainer after the cut starts where the margin ends.
     private bool _fillerTrailMargin;
+
+    // The filler found cuts before a box's bottom padding and border: a last resort, behind any break between the
+    // box's own boxes or lines.
+    private bool _fillerBeforeTail;
+    private double _fillerBoxTop;
     private double _fillerEnd;
 
     private bool FindFiller(double limit, double start, double h, int k, out double y, out double cloneTop, out double cloneBottom, out bool inRow, out double rowBottom)
@@ -98,6 +103,7 @@ internal sealed partial class Fragmenter
         _fillerMonoCut = false;
         _fillerAvoidMono = false;
         _fillerTrailMargin = false;
+        _fillerBeforeTail = false;
         inRow = false;
         rowBottom = 0;
         cloneTop = cloneBottom = 0;
@@ -143,13 +149,24 @@ internal sealed partial class Fragmenter
 
             // A break right after the last child, where the empty room that follows it begins, is as good as one inside the room (class C).
             bool atTop = f.TailGap && !_nestMode && Math.Abs(cut - f.Top) <= Eps;
-            if ((atTop || cut > f.Top + f.EdgeTop + Eps) && (cut < f.Bottom - f.EdgeBottom - Eps || (f.ToCaption && !_nestMode && cut <= f.Bottom - f.EdgeBottom + Eps)) && cut > start + Eps)
+            // A limit among a box's bottom padding and border cuts before them, at the end of its content.
+            double contentEnd = f.Bottom - f.EdgeBottom;
+            bool beforeTail = !f.ToCaption && !f.Mono && !_nestMode && f.EdgeBottom > 0 && (f.TailGap || (f.CloneBottom <= 0 && contentEnd > f.Top + f.EdgeTop + Eps))
+                && cut >= contentEnd - Eps && cut < f.Bottom - Eps;
+            if (beforeTail)
+            {
+                cut = contentEnd;
+            }
+
+            if ((beforeTail || atTop || cut > f.Top + f.EdgeTop + Eps) && (beforeTail || cut < contentEnd - Eps || (f.ToCaption && !_nestMode && cut <= contentEnd + Eps)) && cut > start + Eps)
             {
                 y = cut;
                 inRow = f.InRow;
                 _fillerOverflows = f.Clip > 0 && f.Clip <= cut + Eps;
                 _fillerTrailMargin = f.TrailingMargin;
-                _fillerEnd = f.Bottom;
+                _fillerBeforeTail = beforeTail;
+                _fillerBoxTop = f.TailGap ? f.BoxTop : f.Top;
+                _fillerEnd = f.TailGap && !f.ToCaption ? contentEnd : f.Bottom;
                 rowBottom = f.RowBottom;
                 cloneTop = f.CloneTop;
                 cloneBottom = f.CloneBottom;
@@ -292,13 +309,14 @@ internal sealed partial class Fragmenter
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
                 // the row moves instead of being cut. A row that would not fit even at the top of the next page is cut where the page ends.
                 if (FindFiller(limit, s, h, k, out fy, out fT, out fB, out bool inRow, out double rowBottom)
-                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? _kind == FragmentationKind.Column || rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye))))
+                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || ((!_fillerBeforeTail || _c[cut].Ye <= _fillerBoxTop + Eps) && (inRow ? _kind == FragmentationKind.Column || rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))))
                     && !(_kind == FragmentationKind.Column && _fillerAvoidMono && cut >= 0 && _c[cut].Level == 0 && _c[cut].Ye > s + Eps))
                 {
                     filler = true;
-                    if (_fillerMonoCut && _kind == FragmentationKind.Column)
+                    if ((_fillerMonoCut || _fillerBeforeTail) && _kind == FragmentationKind.Column)
                     {
-                        // Multicol 1 section 7.1: a monolithic box cannot be shortened by balancing, so the columns cannot be that short.
+                        // Multicol 1 section 7.1: a monolithic box cannot be shortened by balancing, so the columns cannot be that short; nor
+                        // is a box cut off from its bottom padding and border to balance them.
                         res.Overflow = true;
                     }
                 }

@@ -663,6 +663,12 @@ public sealed partial class BlockLayoutEngine
 
         if (!opposite)
         {
+            double rows = TableLastBaseline(frag);
+            if (!double.IsNaN(rows))
+            {
+                return rows;
+            }
+
             double items = ItemsLastBaseline(frag, depth);
             if (!double.IsNaN(items))
             {
@@ -697,6 +703,10 @@ public sealed partial class BlockLayoutEngine
             else if (kind == FragmentKind.Box && IsApartFromContent(cur.Box))
             {
                 // A rendered legend (HTML section 15.3.13) and a table's captions are no part of the content that has the baseline.
+            }
+            else if (kind == FragmentKind.Box && !opposite && TableLastBaseline(cur) is var inTable && !double.IsNaN(inTable))
+            {
+                best = off + cur.BorderBox.Y + inTable;
             }
             else if (kind == FragmentKind.Box && !opposite && ItemsLastBaseline(cur, depth) is var inContainer && !double.IsNaN(inContainer))
             {

@@ -8,6 +8,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - The pictures of inline SVG `image` and `feImage` elements are drawn when the rasterizer's image resolver is not an `ImageStore`, such as a host's wrapper of one.
 - `transform-box: fill-box` and `stroke-box` on a CSS box act as `content-box` and `border-box`, and inline SVG text is drawn with `@font-face` files that only the SVG names, also when the host sets no `SvgFontCatalog`.
+- A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
+- `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
+- A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
+- A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
+- The baseline of a multi-column container whose line ends where its column does is read from that column.
 - A snap area counts as visible in the snapport with its `scroll-margin` around it.
 - Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
 - With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.

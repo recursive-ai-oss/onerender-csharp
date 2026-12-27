@@ -3,7 +3,8 @@ namespace OneRender.Layout;
 // The used sizes of a grid container's tracks (CSSOM §7.1: the resolved value of grid-template-columns and -rows is the used track
 // list), kept per container fragment so a style query can read them without laying out again. Per axis the record is: the track
 // count (-1 when the axis was not recorded, as for a subgrid), the implicit tracks before the explicit grid, the explicit track
-// count, then one size per track.
+// count, then one size per track. After both axes comes the inline size of the grid area a grid item sits in (NaN when the
+// fragment is no such item), which the percentages of its margins are of (Grid 2 section 6).
 public sealed partial class FragmentTree
 {
     private const int MaxGridTrackDoubles = 1 << 22;
@@ -32,9 +33,9 @@ public sealed partial class FragmentTree
     }
 
     /// <summary>Records the used track sizes of a grid container: <paramref name="cols"/> and <paramref name="rows"/> are the axes' track sizes, or empty with a negative count to say the axis is not recorded.</summary>
-    internal void SetGridTracks(int fragment, bool hasCols, int colBefore, int colExplicit, ReadOnlySpan<double> cols, bool hasRows, int rowBefore, int rowExplicit, ReadOnlySpan<double> rows)
+    internal void SetGridTracks(int fragment, bool hasCols, int colBefore, int colExplicit, ReadOnlySpan<double> cols, bool hasRows, int rowBefore, int rowExplicit, ReadOnlySpan<double> rows, double areaBasis = double.NaN)
     {
-        int need = 6 + cols.Length + rows.Length;
+        int need = 7 + cols.Length + rows.Length;
         if (_gtTotal + need > MaxGridTrackDoubles)
         {
             return;
@@ -64,6 +65,7 @@ public sealed partial class FragmentTree
         _gt[at++] = rowBefore;
         _gt[at++] = rowExplicit;
         rows.CopyTo(_gt.AsSpan(at));
+        _gt[at + rows.Length] = areaBasis;
         _gtTotal += need;
     }
 
@@ -93,6 +95,22 @@ public sealed partial class FragmentTree
         return true;
     }
 
+    /// <summary>The inline size of the grid area a grid item's fragment was placed in; NaN when none was recorded.</summary>
+    internal double GridAreaBasis(int fragment) =>
+        _gtTotal == 0 || fragment >= _gtCount.Length || _gtCount[fragment] == 0 ? double.NaN : _gt[_gtFirst[fragment] + _gtCount[fragment] - 1];
+
+    /// <summary>Records that size for an item, keeping the tracks it has as a grid container itself.</summary>
+    internal void SetGridAreaBasis(int fragment, double basis)
+    {
+        if (fragment < _gtCount.Length && _gtTotal > 0 && _gtCount[fragment] > 0)
+        {
+            _gt[_gtFirst[fragment] + _gtCount[fragment] - 1] = basis;
+            return;
+        }
+
+        SetGridTracks(fragment, false, 0, 0, default, false, 0, 0, default, basis);
+    }
+
     private void CopyGridTracks(FragmentTree source, int s0, int d0, int n)
     {
         if (source._gtTotal == 0)
@@ -110,7 +128,7 @@ public sealed partial class FragmentTree
 
             bool hasCols = source.TryGridTracks(f, 0, out ReadOnlySpan<double> c, out int cb, out int ce);
             bool hasRows = source.TryGridTracks(f, 1, out ReadOnlySpan<double> r, out int rb, out int re);
-            SetGridTracks(d0 + k, hasCols, cb, ce, c, hasRows, rb, re, r);
+            SetGridTracks(d0 + k, hasCols, cb, ce, c, hasRows, rb, re, r, source.GridAreaBasis(f));
         }
     }
 }

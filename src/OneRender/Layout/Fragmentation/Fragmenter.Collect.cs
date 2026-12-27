@@ -105,6 +105,9 @@ internal sealed partial class Fragmenter
         /// <summary>The filler is the room after the last child of a box (see EndGap): a break may fall at its very top, right after that child.</summary>
         public bool TailGap;
 
+        /// <summary>For a <see cref="TailGap"/> filler, the strip offset of the box's top.</summary>
+        public double BoxTop;
+
         /// <summary>The filler is the room before a table's bottom captions: a break may also fall at its very end, before them.</summary>
         public bool ToCaption;
 
@@ -311,7 +314,12 @@ internal sealed partial class Fragmenter
         Rect bb = _t.BorderBoxOf(w.Frag);
         Insets border = _t.BorderOf(w.Frag), pad = _t.PaddingOf(w.Frag);
         double end = w.Top + bb.Height - border.Bottom - pad.Bottom;
-        if (double.IsNegativeInfinity(last) || end - last <= Eps)
+        ref readonly ComputedValues bv = ref box.Values;
+        // The bottom padding and border stay together: a break that would fall among them falls before them instead, at the content's end,
+        // as shipping browsers do. A cloned decoration repeats them anyway.
+        double tail = !avoidSelf && bv.BoxDecorationBreak != BoxDecorationBreakKind.Clone && box.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Grid
+            ? border.Bottom + pad.Bottom : 0;
+        if (double.IsNegativeInfinity(last) || end - last < -Eps || (end - last <= Eps && tail <= Eps))
         {
             return;
         }
@@ -324,7 +332,6 @@ internal sealed partial class Fragmenter
         // Break 3 section 3.3 as shipping browsers apply it: a break-inside: avoid box whose content fits a column but whose minimum or fixed
         // block size does not is cut only in that empty tail, and as monolithic overflow: it starts the next column when a break before it
         // is available, and carries on in the columns after it.
-        ref readonly ComputedValues bv = ref box.Values;
         bool trailingMargin = _kind == FragmentationKind.Column && !avoidSelf && bv.Height.Kind == LengthKind.Auto && bv.MinHeight.Kind is LengthKind.Auto or LengthKind.Px && (bv.MinHeight.Kind == LengthKind.Auto || bv.MinHeight.Value <= 0)
             && box.Context is FormattingContext.Block or FormattingContext.FlowRoot && w.PrevFrag >= 0 && w.LineNo == 0 && Math.Abs(w.PrevBottom - last) <= Eps;
         if (trailingMargin)
@@ -334,7 +341,7 @@ internal sealed partial class Fragmenter
             trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
         }
 
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true };
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end + tail, EdgeBottom = tail, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true, BoxTop = w.Top };
     }
 
     private void ResetRow(int r)

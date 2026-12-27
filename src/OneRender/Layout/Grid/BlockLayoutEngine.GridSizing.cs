@@ -356,8 +356,10 @@ public sealed partial class BlockLayoutEngine
             // Box Alignment 3 §9.3 and Grid 2 §6.3: an item whose block size is a percentage of an intrinsically sized track depends on that
             // track, and the track on its baseline: the cycle is cut by the item taking its fallback alignment instead.
             bool cyclic = b.Values.Height.IsPercentage && SpansIntrinsicRow(L, k, in it);
-            it.Baseline = al == AlignKind.Baseline && !cyclic;
-            it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0 && !cyclic;
+            // Grid 2 section 10.2: auto margins take the free space before alignment does, so such an item shares no baseline.
+            bool autoMargin = b.Values.MarginTop.IsAuto || b.Values.MarginBottom.IsAuto;
+            it.Baseline = al == AlignKind.Baseline && !cyclic && !autoMargin;
+            it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0 && !cyclic && !autoMargin;
             it.Opp = OppositeBlockFlow(b.Values.Frame, b.Values.OwnFrame);
             it.BEdge = 0;
             it.ContentBaseline = cyclic ? (byte)0 : ContentBaselineOf(b, in b.Values, it.Replaced, it.Child >= 0, L.Ctx[k].LaneAxis);
