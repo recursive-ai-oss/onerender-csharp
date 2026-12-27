@@ -316,6 +316,28 @@ public class AnchorPositioningTests
     }
 
     [Fact]
+    public void AnchorScopeAndPartNamesAreScopedToTheTreeThatDeclaresThem()
+    {
+        // The document's ::part rule scopes the document's names only, so the box inside the shadow tree still finds the tree's own anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#h::part(s){anchor-scope:all}#h::part(named){anchor-name:--p}" +
+            "#t{position:absolute;left:anchor(--p right,37px);top:100px;width:10px;height:10px}</style></head><body><div id=h>" +
+            "<template shadowrootmode=open><style>.a{anchor-name:--n;width:100px;height:20px}.q{position:absolute;top:anchor(--n bottom,1px);height:5px;width:5px}" +
+            "</style><div class=a></div><div part=s><div class=q id=q></div></div><div part=named style='width:60px;height:10px'></div></template></div>" +
+            "<div id=t></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.Equal(60, BorderBoxOfElement(page, "t").X);
+        var q = page.Document.GetElementById("h").ShadowRoot.FirstChild;
+        while (!q.IsElement || q.GetAttribute("part") != "s")
+        {
+            q = q.NextSibling;
+        }
+
+        Assert.True(page.Fragments.TryGetBorderBox(q.FirstChild, out Rect r));
+        Assert.Equal(20, r.Y);
+    }
+
+    [Fact]
     public void AnAnchorNameFromAHigherTreeIsVisibleInAShadowTree()
     {
         HtmlPage page = HtmlPage.Create(

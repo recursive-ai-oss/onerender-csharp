@@ -60,7 +60,7 @@ public sealed partial class InteractivePage
         interaction ??= new InteractionOptions();
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
-        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime, styleSources: o => document.CreateStyleSourceOptions(snap, o));
+        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime, styleSources: o => document.CreateStyleSourceOptions(snap, o), target: snap.ToNode(document.TargetElement));
         var created = new InteractivePage(page, styles, options, interaction, document, snap) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         // Joined from the start, so that an element removed before the first flush still leaves the top layer.
@@ -120,6 +120,7 @@ public sealed partial class InteractivePage
         InputOutcome outcome = _carriedOutcome;
         _carriedOutcome = InputOutcome.None;
         outcome |= HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
+        outcome |= SyncTargetElement(cancellationToken);
         outcome |= DrainDomFormState(cancellationToken);
         RunAutofocus();
         StartWaitingAnimations();
@@ -147,6 +148,8 @@ public sealed partial class InteractivePage
         {
             _carriedOutcome |= FlushMutation(default);
         }
+
+        _carriedOutcome |= SyncTargetElement(default);
 
         _carriedOutcome |= DrainDomFormState(default);
         ShowMovedStates(default);

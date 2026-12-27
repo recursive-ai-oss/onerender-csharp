@@ -318,6 +318,19 @@ public class EditingWordAndJoinTests
         Assert.Equal("<div>abc<span class=\"k\" style=\"white-space: nowrap;\">def</span></div>", ed.GetHtml());
     }
 
+    // A script may give the same caret between elements.
+    [Theory]
+    [InlineData("<a href=x>abc</a><span>def</span>", false)]
+    [InlineData("<a href=x>abc</a><span>def</span>", true)]
+    public void TypingAtACaretBetweenElementsBesideALinkLeavesIt(string html, bool inSpan)
+    {
+        (_, InteractivePage p, MutableNode ed) = Make(html);
+        MutableNode n = inSpan ? ed.LastChild : ed.FirstChild;
+        p.SetBaseAndExtent(p.NodeOf(n), inSpan ? 0 : 1, p.NodeOf(n), inSpan ? 0 : 1);
+        p.HandleKey(Ix.Key("X"));
+        Assert.Equal("<a href=\"x\">abc</a>X<span>def</span>", ed.GetHtml());
+    }
+
     // Typing at a link's start or end goes outside it, typing over its text stays inside, and typing goes on where it just was.
     [Theory]
     [InlineData("<a href=x>abc</a>", 0, 3, 3, "<a href=\"x\">abc</a>XY")]
@@ -396,6 +409,50 @@ public class EditingCommandEdgeTests
         p.Events.AddEventListener(EventTarget.Of(p.NodeOf(t)), during, _ => clip.Text = "two", new EventListenerOptions());
         p.Paste();
         Assert.Equal(string.Empty, t.LocalName == "div" ? t.TextContent : p.GetValue(p.NodeOf(t)));
+    }
+
+    [Fact]
+    public void DeletingASelectionOfTheWholeDocumentKeepsTheBody()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<html contenteditable><head></head><body>abc</body></html>");
+        Node root = p.NodeOf(md.DocumentElement);
+        p.SetBaseAndExtent(root, 0, root, 2);
+        Assert.True(p.ExecCommand("delete"));
+        Assert.Equal("<head></head><body><br></body>", md.DocumentElement.GetHtml());
+    }
+
+    [Fact]
+    public void DeleteRunsWithNothingToDeleteAndAnInlineHostGetsNoBreak()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div><span id=ed contenteditable>D</span></div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.SetBaseAndExtent(p.NodeOf(ed), 1, p.NodeOf(ed), 1);
+        Assert.True(p.ExecCommand("delete"));
+        Assert.Equal(string.Empty, ed.GetHtml());
+        Assert.True(p.ExecCommand("delete"));
+    }
+
+    [Fact]
+    public void FocusPutsTheCaretInsideTheFirstLine()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable><div><br></div></div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        p.ExecCommand("insertText", "a");
+        Assert.Equal("<div>a</div>", ed.GetHtml());
+    }
+
+    [Theory]
+    [InlineData("insertImage", "x.png")]
+    [InlineData("insertHTML", "<img src=\"x.png\">")]
+    public void AnImageInARunOfSpacesLeavesWhatFollowsIt(string command, string value)
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable>a&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;b</div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        p.SetBaseAndExtent(p.NodeOf(ed.FirstChild), 4, p.NodeOf(ed.FirstChild), 4);
+        p.ExecCommand(command, value);
+        Assert.Equal("a&nbsp; &nbsp;<img src=\"x.png\">&nbsp;&nbsp;&nbsp;b", ed.GetHtml());
     }
 
     [Fact]

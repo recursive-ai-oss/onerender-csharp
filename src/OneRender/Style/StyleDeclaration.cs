@@ -185,6 +185,18 @@ public sealed class StyleDeclaration
 /// <summary>Reads the cascaded values of OneHtml's <c>ComputedStyle</c>.</summary>
 internal sealed class OneHtmlSource : DeclarationSource
 {
+    public override int TreeOf(PropertyId id)
+    {
+        // A constructed sheet has no owner element to find its tree by.
+        if (_style?.GetSource(Properties.NameOf(id))?.Owner is not { IsNull: false } owner)
+        {
+            return 0;
+        }
+
+        var root = owner.GetRootNode();
+        return root.IsShadowRoot ? root.Host.Index + 2 : 1;
+    }
+
     private readonly ValueOrigin[] _originOverride = new ValueOrigin[Properties.Count];
     private readonly ComponentValueList[] _valueOverride = new ComponentValueList[Properties.Count];
     private readonly string?[] _urlOverride = new string?[Properties.Count];
