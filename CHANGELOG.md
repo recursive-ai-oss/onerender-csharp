@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Anchor positioning: a box follows the scrolling of anchors that move with its default anchor and can anchor to a box positioned deeper in the tree; `anchor-scope` also works on `display: contents` elements; boxes added by an edit are compared in tree order; scrolling in vertical writing modes is measured along the right axis.
 - A positioned box with `position-try-fallbacks` keeps its last successful position option when nothing fits, and tries it first (CSS Anchor Positioning 1 section 6.5.1).
 - Anchored boxes follow scrolling inside transformed boxes by the transformed distance, are laid out again when an animated transform moves their anchor, hide under `position-visibility` when a box below the initial containing block clips the anchor, and can be scrolled into view when fixed to an anchor that scrolls with the page.
 - The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.

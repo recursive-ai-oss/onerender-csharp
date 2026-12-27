@@ -353,6 +353,8 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // Marked before the others are placed: one of them may look for its own earlier boxes, this one among them.
+            _abs[e].Resolved = true;
             ResolveEarlierBoxes(e, box);
             ResolveAnchored(e, c, an);
         }
@@ -375,10 +377,12 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        EnsureAnchorIndex();
+
         for (int o = _pendFrom; o < Math.Min(_absCount, 4096); o++)
         {
             AbsEntry other = _abs[o];
-            if (o == e || other.Resolved || other.Cb == int.MinValue || other.Box >= box)
+            if (o == e || other.Resolved || other.Cb == int.MinValue || (ComesAfter(other.Box, box) && !ContainedDeeper(o, e)))
             {
                 continue;
             }
@@ -393,6 +397,15 @@ public sealed partial class BlockLayoutEngine
             _anEarlyDepth--;
             _abs[o].Cb = int.MinValue;
         }
+    }
+
+    // Whether one queued box is laid out in a containing block inside the other's: it is then an acceptable anchor wherever it stands in
+    // tree order, and it can never anchor back.
+    private bool ContainedDeeper(int inner, int outer)
+    {
+        int icb = _abs[inner].Cb >= 0 ? _out.BoxOf(_abs[inner].Cb) : -1;
+        int ocb = _abs[outer].Cb >= 0 ? _out.BoxOf(_abs[outer].Cb) : -1;
+        return icb >= 0 && icb != ocb && (ocb < 0 || IsDescendantOrSelf(icb, ocb));
     }
 
     private void ResolveAnchored(int e, Box c, AnchorStyle an)
@@ -1059,10 +1072,12 @@ public sealed partial class BlockLayoutEngine
                     if (anchorFragment >= 0)
                     {
                         // Where scrolling has carried the anchor within this clipper.
-                        AnchorScroll.Of(_out, AnchorScrollState!, anchorFragment, _out.ParentOf(f), false, _vpSource, _icbW, _icbH, out dx, out dy);
+                        AnchorScroll.Of(_out, AnchorScrollState!, anchorFragment, _out.ParentOf(f), false, _vpSource, _icbW, _icbH, out dx, out dy, layingOut: true, turned: _anFrame != FlowFrame.HorizontalTb);
                     }
 
-                    double il = Math.Max(l + dx, cl), it = Math.Max(t + dy, ct), ir = Math.Min(r + dx, cr), ib = Math.Min(b + dy, cb);
+                    double sl = l, st = t, sr = r, sb = b;
+                    ShiftByPageDistance(dx, dy, ref sl, ref st, ref sr, ref sb);
+                    double il = Math.Max(sl, cl), it = Math.Max(st, ct), ir = Math.Min(sr, cr), ib = Math.Min(sb, cb);
                     bool zeroArea = r - l <= 0 || b - t <= 0;
                     if (ir < il || ib < it || (!zeroArea && (ir <= il || ib <= it)))
                     {
