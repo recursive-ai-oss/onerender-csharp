@@ -135,7 +135,11 @@ public sealed partial class HtmlPage
             double h = bb.Height - f.Border.Vertical - f.Padding.Vertical;
             if (ScrollbarBits.Applies(in box.Values))
             {
-                ScrollbarBits.PhysicalGuttersOf(Boxes, box.Index, in box.Values, out double left, out double right, out double bottom);
+                // CSS Conditional 5, size containment: a scrollbar that only appears because of what the container holds does not shrink
+                // what queries and container units see, or the two could chase each other; scrollbars that are always there do.
+                byte bars = (byte)((box.Values.OverflowY == Style.OverflowKind.Scroll ? ScrollbarBits.Vertical : 0)
+                    | (box.Values.OverflowX == Style.OverflowKind.Scroll ? ScrollbarBits.Horizontal : 0));
+                ScrollbarBits.Gutters(in box.Values, bars, out double left, out double right, out double bottom);
                 w -= left + right;
                 h -= bottom;
             }

@@ -686,11 +686,11 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbars(in t, bh);
             }
 
-            if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
+            if (Math.Max(ovR, t.InflowEndX) > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
-                // The end padding follows the in-flow content's margin edge; overflow beyond that edge (a negative margin pulling a box out
-                // past it) keeps its own extent without the padding.
-                ovR = double.IsNegativeInfinity(t.InflowEndX) || ovR <= t.InflowEndX ? ovR + padding.Right : Math.Max(ovR, t.InflowEndX + padding.Right);
+                // The margin boxes of in-flow children belong to the scrollable area, and the end padding follows their edge; overflow beyond
+                // that edge (a descendant, or a negative margin pulling a box out past it) keeps its own extent without the padding.
+                ovR = double.IsNegativeInfinity(t.InflowEndX) ? ovR + padding.Right : Math.Max(ovR, t.InflowEndX + padding.Right);
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);

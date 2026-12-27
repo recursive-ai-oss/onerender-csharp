@@ -47,6 +47,17 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ScrollInitialTarget: // also appended after the range below
+            {
+                if (!Word(v, ScrollInitialTargetWords, out int sit))
+                {
+                    return false;
+                }
+
+                _r.ScrollInitialTarget = sit == 1;
+                return true;
+            }
+
             case PropertyId.ObjectViewBox: // appended after the range below, so it must be matched first
                 return ParseViewBox(v);
             case >= PropertyId.FlowTolerance:
@@ -334,6 +345,7 @@ internal sealed partial class StyleComputer
 
     private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
 
+    private static readonly string[] ScrollInitialTargetWords = ["none", "nearest"];
     private static readonly string[] OverflowAnchorWords = ["auto", "none"];
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
@@ -871,6 +883,7 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollPaddingLeft: d.ScrollPaddingLeft = s.ScrollPaddingLeft; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
             case PropertyId.ObjectViewBox: d.ObjectViewBox = s.ObjectViewBox; break;
+            case PropertyId.ScrollInitialTarget: d.ScrollInitialTarget = s.ScrollInitialTarget; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;
             case PropertyId.CaretColor: d.CaretColor = s.CaretColor; d.CaretColorAuto = s.CaretColorAuto; break;

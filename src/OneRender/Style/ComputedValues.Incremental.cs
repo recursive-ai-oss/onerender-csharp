@@ -42,6 +42,7 @@ public partial struct ComputedValues
         t.TouchAction = b.TouchAction;
         t.ScrollBehavior = b.ScrollBehavior;
         t.OverflowAnchor = b.OverflowAnchor;
+        t.ScrollInitialTarget = b.ScrollInitialTarget;
         t.Ext.UserSelect = b.Ext.UserSelect;
         t.Color = b.Color;
         t.BackgroundColor = b.BackgroundColor;

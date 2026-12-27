@@ -2024,8 +2024,8 @@ public sealed partial class Painter
     // CSS Position 3 §3.4: everything the shift needs is recorded in document space, so a scroll change is arithmetic only. False when the box cannot stick.
     private bool MeasureSticky(int f, in ComputedValues v, ref PatchEntry e)
     {
-        int p = _tree.ParentOf(f);
-        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        int p = StickyPositioning.ContainingBlockOf(_tree, f);
+        if (p < 0)
         {
             return false;
         }
