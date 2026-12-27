@@ -585,7 +585,16 @@ public sealed partial class BlockLayoutEngine
                 {
                     // The baseline is the border box's bottom edge: its distance from the start margin edge is the margin box's
                     // max-content extent less the end margin.
-                    Contribution(_boxes.Make(it.Box), out _, out double maxC);
+                    Contribution(_boxes.Make(it.Box), out double minC, out double maxC);
+                    // In columns of a fixed size the box fits its content into its area, and its edge is where that leaves it.
+                    if (FixedColumnsOf(L, it, out double room))
+                    {
+                        ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+                        maxC = iv.Width.Kind == LengthKind.Percent
+                            ? iv.Width.Resolve(room) + MarginPx(iv.MarginLeft, room) + MarginPx(iv.MarginRight, room)
+                            : Math.Min(maxC, Math.Max(minC, room));
+                    }
+
                     d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
                 }
 
@@ -1281,6 +1290,35 @@ public sealed partial class BlockLayoutEngine
         if (it.Span1 > 1 && double.IsFinite(gap) && gap > 0)
         {
             length += gap * (it.Span1 - 1);
+        }
+
+        return true;
+    }
+
+    // The length of the columns an item spans, when all of them are fixed lengths.
+    private static bool FixedColumnsOf(GridLevel L, in GItem it, out double length)
+    {
+        length = 0;
+        GridAxis ax = L.AxisOf(L.Ctx[it.Ctx].Owner0, 0);
+        if (it.Span0 <= 0 || it.O0 < 0 || it.O0 + it.Span0 > ax.Count)
+        {
+            return false;
+        }
+
+        for (int t = it.O0; t < it.O0 + it.Span0; t++)
+        {
+            if (ax.MinKind[t] != TrackKind.Fixed || ax.MaxKind[t] != TrackKind.Fixed)
+            {
+                return false;
+            }
+
+            length += ax.Base[t];
+        }
+
+        double gap = L.Ctx[it.Ctx].Eff0;
+        if (it.Span0 > 1 && double.IsFinite(gap) && gap > 0)
+        {
+            length += gap * (it.Span0 - 1);
         }
 
         return true;
@@ -2187,7 +2225,9 @@ public sealed partial class BlockLayoutEngine
         // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
         _trialNesting++;
         _measureNesting++;
-        Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
+        // A box that lines up on its baseline needs its height now: a percentage of rows of a known length resolves here.
+        double containingH = cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : needBaseline && cx.LaneAxis < 0 && v.Height.IsPercentage ? memoY : double.NaN;
+        Fragment f = RunIndependent(b, parent, areaW, containingH, out _);
         _trialNesting--;
         _measureNesting--;
         _absForce = false;

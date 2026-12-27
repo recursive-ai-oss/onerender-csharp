@@ -583,7 +583,10 @@ public sealed partial class BlockLayoutEngine
         bool percent = v.Height.IsPercentage || v.MaxHeight.IsPercentage || v.MinHeight.IsPercentage;
         bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
             && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch;
-        if (percent || stretched)
+        // An orthogonal box's height is its inline size: left to itself it fits its content into the area (Grid 2 section 12.3, Writing
+        // Modes 4 section 7.3.1).
+        bool orthogonal = !it.Replaced && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
+        if (percent || stretched || orthogonal)
         {
             double len = double.NaN;
             if (sized)
