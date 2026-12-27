@@ -739,7 +739,7 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues av = ref c.Values;
             // With the grid as its containing block, a box with no placement has the padding box for its area (Grid 2 §9.4), as the
             // lines below give it.
-            if (!areaCb && av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
+            if ((!areaCb || cx.LaneAxis >= 0) && av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
                 && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)
             {
                 // Grid 2 §10.2: with no grid placement the static position is where the box would sit, aligned by its own alignment, in the container's content box.
@@ -963,7 +963,7 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : !mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (mirrored && own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : !mirrored && idx > 0 ? HighEdge(ax, idx) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 

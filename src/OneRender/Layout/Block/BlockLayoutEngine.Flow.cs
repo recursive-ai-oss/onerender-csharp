@@ -1629,11 +1629,24 @@ public sealed partial class BlockLayoutEngine
     /// CSS Box Alignment 3 §7.1: the content of a block container is one alignment subject; <c>align-content</c> moves it within the
     /// content box when that is taller (or, unless <c>safe</c>, shorter) than the content.
     /// </summary>
+    private static bool KeptInOneColumn(Box box)
+    {
+        for (int depth = 0; !box.IsNull && !box.Values.IsMulticol && depth < 64; box = box.Parent, depth++)
+        {
+            if (box.Values.BreakInside is BreakInsideKind.Avoid or BreakInsideKind.AvoidColumn)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
     {
-        // A multi-column container does not align its own content (left undefined by the specification); a block inside its columns aligns
-        // its content like any other, before the columns are cut (observed in Chrome).
-        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0)
+        // Alignment of fragmented content is left undefined by the specification: a multi-column container does not align its own, and a
+        // block inside columns does only when break-inside: avoid keeps it in one of them.
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || (_mcOpen > 0 && !KeptInOneColumn(_boxes.Make(t.Box))))
         {
             return;
         }
