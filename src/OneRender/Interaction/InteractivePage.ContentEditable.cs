@@ -439,8 +439,30 @@ public sealed partial class InteractivePage
 
     private static DomPoint ReplaceSelection(HostDom d, DomPoint s, DomPoint e) => s.Node.Equals(e.Node) && s.Offset == e.Offset ? s : d.DeleteRange(s, e);
 
+    // Where the last typed text ended: typing goes on from there, also at the end of a link.
+    private DomPoint _typedEnd;
+
     private InputOutcome HostInsertText(string text, string inputType, double time, CancellationToken ct) =>
-        HostEdit(inputType, text, time, (d, s, e) => d.InsertText(ReplaceSelection(d, s, e), text), ct);
+        HostEdit(inputType, text, time, (d, s, e) =>
+        {
+            DomPoint after;
+            if (d.Plain)
+            {
+                return d.InsertText(ReplaceSelection(d, s, e), text);
+            }
+
+            if (s.Node.Equals(e.Node) && s.Offset == e.Offset)
+            {
+                after = d.InsertText(s.Node.Equals(_typedEnd.Node) && s.Offset == _typedEnd.Offset ? s : d.OutOfLink(s), text);
+            }
+            else if (!d.TryTypeOverInLink(s, e, text, out after))
+            {
+                after = d.InsertText(ReplaceSelection(d, s, e), text);
+            }
+
+            _typedEnd = after;
+            return after;
+        }, ct);
 
     // A plaintext-only host has no paragraphs: Enter is a line break there, as browsers report it.
     private InputOutcome HostInsertParagraph(double time, CancellationToken ct) =>
@@ -504,6 +526,13 @@ public sealed partial class InteractivePage
         if (_hostComposing)
         {
             return false;
+        }
+
+        // Paste as plain text is Ctrl+Shift+V, with Alt as well where a page follows another platform's chord; all that is pasted here is text.
+        if (ctrl && alt && shift && input.ShortcutKey.Equals("v", StringComparison.OrdinalIgnoreCase))
+        {
+            outcome = HostPaste(t, ct, asPlainText: true);
+            return true;
         }
 
         if (ctrl && !alt)
@@ -623,19 +652,20 @@ public sealed partial class InteractivePage
         return cut ? HostEdit("deleteByCut", null, time, (d, s, e) => d.DeleteRange(s, e), ct) : InputOutcome.None;
     }
 
-    private InputOutcome HostPaste(double time, CancellationToken ct)
+    private InputOutcome HostPaste(double time, CancellationToken ct, bool asPlainText = false)
     {
         if (!TryHostContext(out HostCtx c))
         {
             return InputOutcome.None;
         }
 
+        // What a listener writes to the clipboard while the paste is under way is not pasted, and neither is what it replaced.
+        string? text = Clipboard?.GetText();
         if (!FireHostClipboard("paste", ClipboardTarget(c), time))
         {
             return InputOutcome.DefaultPrevented;
         }
 
-        string? text = Clipboard?.GetText();
         if (string.IsNullOrEmpty(text))
         {
             return InputOutcome.None;
@@ -647,10 +677,15 @@ public sealed partial class InteractivePage
         bool plain = c.Dom.Plain;
         return HostEdit("insertFromPaste", plain ? text : null, time, (d, s, e) =>
         {
-            DomPoint at = ReplaceSelection(d, s, e);
-            if (d.Plain)
+            if (Clipboard?.GetText() != pasted)
             {
-                // The text of a plaintext-only host is one string: the line feeds stay inside the text node.
+                return e;
+            }
+
+            DomPoint at = ReplaceSelection(d, s, e);
+            if (d.Plain || (asPlainText && d.PreservesBreaks(at.Node)))
+            {
+                // Where line feeds show as line breaks the pasted text stays one string, as pages that read it back expect.
                 return d.InsertText(at, text, raw: true);
             }
 
