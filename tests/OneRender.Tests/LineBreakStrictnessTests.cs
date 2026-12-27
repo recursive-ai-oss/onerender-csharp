@@ -78,3 +78,22 @@ public class TabUnitTests
     [InlineData("word-spacing:5px")]
     public void TheInlineBoxAroundTheTabDoesNotChangeTheStop(string span) => Assert.Equal(AfterTab(""), AfterTab(span), 0.5);
 }
+
+/// <summary>Case mappings that depend on the characters before (SpecialCasing.txt).</summary>
+public class ContextualUppercaseTests
+{
+    private static double Width(string lang, string text, string style)
+    {
+        InteractivePage page = InteractivePage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Liberation Mono}</style></head><body><span id=s lang=" + lang + " style='" + style + "'>" + text + "</span></body></html>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 400 });
+        return page.Layout.GetBoundingClientRect(Ix.Id(page, "s")).Width;
+    }
+
+    [Theory]
+    [InlineData("lt", "i&#x307;", "I")]
+    [InlineData("lt", "j&#x328;&#x307;", "J&#x328;")]
+    [InlineData("el", "&#x3B9;&#x308;&#x301;", "&#x399;&#x308;")]
+    public void TheMarkGoesInUppercase(string lang, string text, string upper) =>
+        Assert.Equal(Width(lang, upper, ""), Width(lang, text, "text-transform:uppercase"), 0.5);
+}

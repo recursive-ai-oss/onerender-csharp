@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `text-transform: uppercase` drops the dot above a soft-dotted letter in Lithuanian and a combining tonos in Greek; emphasis marks are not drawn on format or unassigned characters.
 - A tab stop is measured with the space, letter-spacing and word-spacing of the block container, not of the inline box the tab is in.
 - Line breaking between boxes: whether a line may break between two characters of different elements is decided by the box around both (`text-wrap-mode`), so it may now break between two `nowrap` spans of a wrapping block; under `white-space: nowrap` or `pre` a line that does not fit beside a float stays beside it.
 - Justification: `text-justify: inter-character` (and its old name `distribute`) adds space between characters, the default `auto` also does so after Chinese and Japanese characters, `text-justify: none` on an inline box keeps its separators as they are, and the Ethiopic, Aegean, Ugaritic and Phoenician word separators take justification and `word-spacing`.
