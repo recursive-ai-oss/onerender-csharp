@@ -419,10 +419,7 @@ public sealed partial class BlockLayoutEngine
             for (int i = 0; i < L.CellCount; i++)
             {
                 ref TableCell cell = ref L.Cells[i];
-                // CSS Tables 3 section 4.5: in a table with a height of its own, what has a percentage height in a cell is laid out again
-                // against the height the cell ends up with.
-                bool percentContent = !double.IsNaN(specH) && HasPercentHeightChild(_boxes.Make(cell.Box));
-                if (cell.Skip || cell.Frag < 0 || (!percentContent && !IsOrthogonalCell(L, in _boxes.Make(cell.Box).Values)))
+                if (cell.Skip || cell.Frag < 0 || !IsOrthogonalCell(L, in _boxes.Make(cell.Box).Values))
                 {
                     continue;
                 }
@@ -439,7 +436,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 spanH += L.SpacingV * Math.Max(0, spanN - 1);
-                if (spanH > cell.Height + 0.001 || (percentContent && spanH > 0))
+                if (spanH > cell.Height + 0.001)
                 {
                     cell.ForceH = spanH;
                     again = true;
@@ -711,19 +708,6 @@ public sealed partial class BlockLayoutEngine
     private bool IsOrthogonalCell(TableLevel L, in ComputedValues cv) =>
         cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb);
 
-    private static bool HasPercentHeightChild(Box cell)
-    {
-        for (Box child = cell.FirstChild; !child.IsNull; child = child.NextSibling)
-        {
-            if (child.Values.Height.Kind == LengthKind.Percent && (child.Flags & BoxTraits.OutOfFlow) == 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static bool IsBaselineAligned(VerticalAlignKind k) => k is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle);
 
     private double PlaceCaption(int ni, Fragment tableFragment, Box cap, double tableBorderW, double originY, double y)
@@ -793,14 +777,7 @@ public sealed partial class BlockLayoutEngine
         if (cell.ForceH > 0)
         {
             ref readonly ComputedValues fv = ref cb.Values;
-            // A scrollbar along the bottom of a scrolling cell takes its room out of the height.
-            double bar = 0;
-            if (_sbOn)
-            {
-                ScrollbarBits.GuttersOf(_boxes, cell.Box, in fv, out _, out _, out bar);
-            }
-
-            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - bar - BlockPad(fv.PaddingTop, tableContentW) - BlockPad(fv.PaddingBottom, tableContentW));
+            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - BlockPad(fv.PaddingTop, tableContentW) - BlockPad(fv.PaddingBottom, tableContentW));
         }
         else if (!double.IsNaN(L.RowBasisH) && cell.RowSpan == 1 && cb.Values.Height.Kind == LengthKind.Percent)
         {

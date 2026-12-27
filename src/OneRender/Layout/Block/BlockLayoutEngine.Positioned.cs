@@ -874,11 +874,6 @@ public sealed partial class BlockLayoutEngine
                 double gutter = GutterWidth(c.Index, in v);
                 fitMin += gutter;
                 fitMax += gutter;
-                if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table)
-                {
-                    fitMax = Math.Max(fitMin, Math.Min(fitMax, cbw - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph));
-                }
-
                 if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && (!double.IsNaN(left) || !double.IsNaN(right)))
                 {
                     // CSS Tables 3 §3.4: an auto-width table is shrink-to-fit even when both insets are given; it does not stretch like a block.
