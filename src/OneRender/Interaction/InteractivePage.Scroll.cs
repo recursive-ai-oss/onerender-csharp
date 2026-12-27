@@ -62,6 +62,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        SeedSnapTargets(true, -1);
         _snapChoices.Remove(0);
         _page.Scroll.SetViewportOffset(nx, ny);
         FireScroll(_page.Document.Root);
@@ -211,6 +212,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        SeedSnapTargets(false, fragment);
         _page.Scroll.SetOffset(box, nx, ny);
         StyledNode sn = box.Node;
         ForgetSnapChoice(sn);
@@ -244,6 +246,7 @@ public sealed partial class InteractivePage
     // CSSOM View, "scrollend": fired once a scroll has finished, at the document (bubbling to the window) or at the element (not bubbling).
     private void FireScrollEnd(Node target)
     {
+        SnapScrollEnded(target);
         if (DeferScrollEvents && QueueScrollEvent(target, true))
         {
             return;

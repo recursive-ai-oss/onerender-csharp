@@ -953,6 +953,13 @@ public sealed partial class InteractivePage
             Array.Resize(ref _smooth, _smoothCount * 2);
         }
 
+        int fragment = viewport ? -1 : FragmentIndexOf(node);
+        if (MayHaveSnapContainers && (viewport || fragment >= 0))
+        {
+            SeedSnapTargets(viewport, fragment);
+            UpdateSnapTargets(viewport, fragment, SnapScroll(toX), SnapScroll(toY), arrived: false);
+        }
+
         double dx = toX - fromX, dy = toY - fromY;
         double distance = Math.Sqrt((dx * dx) + (dy * dy));
         _smooth[_smoothCount++] = new SmoothScroll

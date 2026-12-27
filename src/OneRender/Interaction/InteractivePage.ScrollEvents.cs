@@ -4,6 +4,14 @@ namespace OneRender.Interaction;
 
 public sealed partial class InteractivePage
 {
+    private enum ScrollEventKind : byte
+    {
+        Scroll,
+        ScrollEnd,
+        SnapChanging,
+        SnapChange,
+    }
+
     private const int MaxPendingScrollEvents = 1024;
 
     private readonly List<PendingScrollEvent> _pendingScroll = new();
@@ -11,10 +19,12 @@ public sealed partial class InteractivePage
 
     private readonly struct PendingScrollEvent
     {
-        public PendingScrollEvent(Node target, bool end, int batch, bool anchored = false, double fromX = 0, double fromY = 0)
+        public PendingScrollEvent(Node target, ScrollEventKind kind, int batch, bool anchored = false, double fromX = 0, double fromY = 0, Node block = default, Node inline = default)
         {
             Target = target;
-            End = end;
+            Kind = kind;
+            Block = block;
+            Inline = inline;
             Batch = batch;
             Anchored = anchored;
             FromX = fromX;
@@ -33,7 +43,14 @@ public sealed partial class InteractivePage
 
         public Node Target { get; }
 
-        public bool End { get; }
+        public ScrollEventKind Kind { get; }
+
+        // The snap targets of a snap event.
+        public Node Block { get; }
+
+        public Node Inline { get; }
+
+        public bool End => Kind is ScrollEventKind.ScrollEnd or ScrollEventKind.SnapChange;
     }
 
     /// <summary>
@@ -50,7 +67,7 @@ public sealed partial class InteractivePage
     /// <summary>Reads one waiting scroll event without dispatching it, so a runtime can see which scroll positions moved during an input call.</summary>
     /// <param name="index">0 to <see cref="PendingScrollEventCount"/> - 1, in queue order.</param>
     /// <param name="target">The document node for the viewport, or the scrolled element.</param>
-    /// <param name="end">True for <c>scrollend</c>, false for <c>scroll</c>.</param>
+    /// <param name="end">True for <c>scrollend</c>, false for <c>scroll</c>. A waiting <c>scrollsnapchange</c> reads as the former, <c>scrollsnapchanging</c> as the latter.</param>
     /// <returns>False when <paramref name="index"/> is out of range.</returns>
     public bool TryGetPendingScrollEvent(int index, out Node target, out bool end)
     {
@@ -67,7 +84,7 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// Dispatches the waiting <c>scroll</c> and <c>scrollend</c> events in the order they were queued, through the shared dispatcher.
+    /// Dispatches the waiting <c>scroll</c>, <c>scrollend</c> and scroll snap events in the order they were queued, through the shared dispatcher.
     /// Events queued by listeners during the drain wait for the next call. Returns how many were dispatched. Allocates nothing once
     /// the list has reached its working size.
     /// </summary>
@@ -94,13 +111,17 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (p.End)
+            switch (p.Kind)
             {
-                DispatchScrollEnd(p.Target);
-            }
-            else
-            {
-                DispatchScroll(p.Target);
+                case ScrollEventKind.Scroll:
+                    DispatchScroll(p.Target);
+                    break;
+                case ScrollEventKind.ScrollEnd:
+                    DispatchScrollEnd(p.Target);
+                    break;
+                default:
+                    DispatchSnap(p.Target, p.Kind, p.Block, p.Inline);
+                    break;
             }
         }
 
@@ -124,7 +145,7 @@ public sealed partial class InteractivePage
             bool duplicate = false;
             for (int j = 0; j < kept; j++)
             {
-                if (_pendingScroll[j].Batch == p.Batch && _pendingScroll[j].End == p.End && _pendingScroll[j].Target.Equals(now))
+                if (_pendingScroll[j].Batch == p.Batch && _pendingScroll[j].Kind == p.Kind && _pendingScroll[j].Target.Equals(now))
                 {
                     duplicate = true;
                     break;
@@ -133,7 +154,8 @@ public sealed partial class InteractivePage
 
             if (!duplicate)
             {
-                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End, p.Batch, p.Anchored, p.FromX, p.FromY);
+                _pendingScroll[kept++] = new PendingScrollEvent(now, p.Kind, p.Batch, p.Anchored, p.FromX, p.FromY,
+                    p.Block.IsNull ? default : remap(p.Block), p.Inline.IsNull ? default : remap(p.Inline));
             }
         }
 
@@ -159,17 +181,51 @@ public sealed partial class InteractivePage
         }
     }
 
+    // One waiting snap event per target and type, with the latest targets, ahead of the scrollend of the same drain.
+    private bool QueueSnapEvent(Node target, ScrollEventKind kind, Node block, Node inline)
+    {
+        int at = _pendingScroll.Count;
+        for (int i = 0; i < _pendingScroll.Count; i++)
+        {
+            PendingScrollEvent p = _pendingScroll[i];
+            if (p.Batch != _scrollBatch || !p.Target.Equals(target))
+            {
+                continue;
+            }
+
+            if (p.Kind == kind)
+            {
+                _pendingScroll[i] = new PendingScrollEvent(target, kind, p.Batch, block: block, inline: inline);
+                return true;
+            }
+
+            if (p.Kind == ScrollEventKind.ScrollEnd)
+            {
+                at = i;
+            }
+        }
+
+        if (_pendingScroll.Count >= MaxPendingScrollEvents)
+        {
+            return false;
+        }
+
+        _pendingScroll.Insert(at, new PendingScrollEvent(target, kind, _scrollBatch, block: block, inline: inline));
+        return true;
+    }
+
     private bool QueueScrollEvent(Node target, bool end)
     {
+        ScrollEventKind kind = end ? ScrollEventKind.ScrollEnd : ScrollEventKind.Scroll;
         for (int i = 0; i < _pendingScroll.Count; i++)
         {
             PendingScrollEvent p = _pendingScroll[i];
             // Only with what waits for the same drain: one still to be dispatched by the running drain stands for the scroll before it.
-            if (p.Batch == _scrollBatch && p.End == end && p.Target.Equals(target))
+            if (p.Batch == _scrollBatch && p.Kind == kind && p.Target.Equals(target))
             {
                 if (p.Anchored && !_anchoring)
                 {
-                    _pendingScroll[i] = new PendingScrollEvent(target, end, p.Batch);
+                    _pendingScroll[i] = new PendingScrollEvent(target, kind, p.Batch);
                 }
 
                 return true;
@@ -181,7 +237,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        _pendingScroll.Add(new PendingScrollEvent(target, end, _scrollBatch, _anchoring, _anchorFromX, _anchorFromY));
+        _pendingScroll.Add(new PendingScrollEvent(target, kind, _scrollBatch, _anchoring, _anchorFromX, _anchorFromY));
         return true;
     }
 }

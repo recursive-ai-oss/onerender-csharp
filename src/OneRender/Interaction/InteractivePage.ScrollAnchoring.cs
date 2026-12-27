@@ -147,6 +147,7 @@ public sealed partial class InteractivePage
             return;
         }
 
+        SeedSnapTargets(viewport, fragment);
         BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
         double tx = x, ty = y;
         SnapDestination(viewport, fragment, in r, true, true, ref tx, ref ty);
