@@ -1031,7 +1031,7 @@ public sealed partial class Painter : IBoxMatrixSource
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _has3D |= v.TransformStyle == TransformStyleKind.Preserve3D;
             bool backface = v.BackfaceHidden && ThreeDimensional.Participates(this, i);
-            if ((box.IsTransformable && (v.CreatesTransformContext || v.WillChangeContainingBlock) || backface) && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
+            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface) && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
             {
                 z = JoinContext(i, z);
             }

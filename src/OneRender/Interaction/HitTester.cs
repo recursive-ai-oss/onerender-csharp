@@ -1299,7 +1299,7 @@ public sealed partial class HitTester
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
-            if (!_lazyVisit && v.TopLayerOrder == 0 && (box.IsTransformable && (v.CreatesTransformContext || v.WillChangeContainingBlock) || v.BackfaceHidden) && ThreeDimensional.Participates(this, i))
+            if (!_lazyVisit && v.TopLayerOrder == 0 && (box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || v.BackfaceHidden) && ThreeDimensional.Participates(this, i))
             {
                 z = JoinContext(i, z);
             }

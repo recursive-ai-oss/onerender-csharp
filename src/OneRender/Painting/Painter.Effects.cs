@@ -47,7 +47,7 @@ public sealed partial class Painter
         }
 
         int parent = ThreeDimensional.ParentOf(this, f);
-        bool participates = ThreeDimensional.Participates(this, f);
+        bool participates = _planeRoot[f] > 0 && _planeRoot[f] != f;
         if (v.CreatesTransformContext || participates || (parent >= 0 && _boxes.Make(_tree.BoxOf(parent)).Values.Perspective > 0))
         {
             bool has = ComputeBoxMatrix(f, in v, out Matrix4x4 m);
@@ -137,7 +137,7 @@ public sealed partial class Painter
     private bool ComputeBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)
     {
         bool has;
-        if (ThreeDimensional.Participates(this, f))
+        if (_planeRoot[f] > 0 && _planeRoot[f] != f)
         {
             has = ThreeDimensional.Accumulated(this, f, out m);
         }
