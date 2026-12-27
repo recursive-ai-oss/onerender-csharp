@@ -58,4 +58,15 @@ public class GridVerticalBaselineTests
             ".g{position:relative;height:100px;width:300px;font:10px/20px monospace}.g>div{position:absolute;top:15px;bottom:45px;writing-mode:vertical-lr}");
         Assert.Equal(40, m["0/1/0/0"].Width, 6);
     }
+
+    // Box Alignment 3 section 9.2: a first baseline in one block direction and a last baseline in the opposite one line up from the
+    // same side of the column, so they share a group.
+    [Fact]
+    public void OppositePreferenceInOppositeDirectionShareAColumnGroup()
+    {
+        var m = Lay("<div class=g><div class=a><b></b></div><div class=z><b></b></div></div>",
+            ".g{display:grid;grid:50px 50px/200px;font-size:0;line-height:0}b{display:inline-block;width:25px;height:25px;vertical-align:top}"
+            + ".a{writing-mode:vertical-lr;justify-self:baseline}.z{writing-mode:vertical-rl;justify-self:last baseline;padding-left:10px}");
+        Assert.Equal(m["0/1/0/1"].X + m["0/1/0/1"].Width, m["0/1/0/0"].X + m["0/1/0/0"].Width, 6);
+    }
 }

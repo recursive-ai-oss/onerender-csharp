@@ -1396,7 +1396,7 @@ public sealed partial class BlockLayoutEngine
         bool first = it.Baseline, opp = it.Opp;
         bool atStart = first != opp;
         it.BEdge = (byte)(atStart ? 1 : 2);
-        slot = (((first ? 0 : 1) + (opp ? 2 : 0)) * stride) + track;
+        slot = ((atStart ? 0 : 1) * stride) + track;
         double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
         double bl = first ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
         return atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
