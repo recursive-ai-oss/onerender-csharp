@@ -76,6 +76,35 @@ public class AnchorTransformTests
     }
 
     [Fact]
+    public void AnAnchorNameThatMovesOrGoesIsFollowed()
+    {
+        var md = MutableDocument.Parse("<!DOCTYPE html><style>.cb{position:relative;width:300px;height:300px}.cell{width:100px;height:100px}#a{position:absolute;top:0;left:0}" +
+            "#b{position:absolute;top:100px;left:0}.anchor{anchor-name:--anchor}#t{position:absolute;top:0;left:0}.p{position:absolute;top:anchor(--anchor bottom)!important;left:anchor(--anchor right)!important}</style><main></main>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        md.Root.QuerySelector("main").SetInnerHtml("<div class=cb><div class=cell id=a></div><div class=cell id=b></div><div class=cell id=t></div></div>");
+        MutableNode a = md.Root.QuerySelector("#a"), b = md.Root.QuerySelector("#b"), t = md.Root.QuerySelector("#t");
+        int Top() => p.Layout.OffsetTop(t);
+        t.SetAttribute("class", "cell p");
+        Assert.Equal(0, Top());
+        a.SetAttribute("class", "cell anchor");
+        Assert.Equal(100, Top());
+        b.SetAttribute("class", "cell anchor");
+        Assert.Equal(200, Top());
+        b.SetAttribute("class", "cell");
+        Assert.Equal(100, Top());
+        a.SetAttribute("class", "cell");
+        Assert.Equal(0, Top());
+
+        // Boxes added by the edit, with the name given and the reference made before the next layout.
+        md.Root.QuerySelector("main").SetInnerHtml("<div class=cb><div class=cell id=a></div><div class=cell id=b></div><div class=cell id=t></div></div>");
+        a = md.Root.QuerySelector("#a");
+        t = md.Root.QuerySelector("#t");
+        a.SetAttribute("class", "cell anchor");
+        t.SetAttribute("class", "cell p");
+        Assert.Equal(100, Top());
+    }
+
+    [Fact]
     public void FocusingInsideAFixedBoxScrollsTheViewportWhenItsAnchorScrollsWithThePage()
     {
         InteractivePage p = Page("#a{anchor-name:--a;position:absolute;top:100%;left:0;width:100px;height:100px}" +
