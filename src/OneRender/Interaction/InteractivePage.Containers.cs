@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Tree;
 using RecursiveAI.OneHtml.Css;
 
@@ -61,6 +62,30 @@ public sealed partial class InteractivePage
         finally
         {
             _page.Motion?.ForgetBeforeContainers();
+        }
+
+        SettleAnchored(ct);
+    }
+
+    // An anchor function and a position option give computed values that only layout knows: their transitions start now, and what they
+    // hold is laid out again. A transition can move an anchor of another box, so this repeats a few times.
+    private void SettleAnchored(CancellationToken ct)
+    {
+        AnchoredValues anchored = _page.Scroll.Anchored;
+        if (anchored.Entries.Count == 0)
+        {
+            return;
+        }
+
+        anchored.Prune(_page.Boxes);
+        if (_page.Motion is not { } motion)
+        {
+            return;
+        }
+
+        for (int pass = 0; pass < 3 && motion.SettleAnchored(_page.Styled, _motionNow); pass++)
+        {
+            RelayoutAnimated(motion, ct);
         }
     }
 

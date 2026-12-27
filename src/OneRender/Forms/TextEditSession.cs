@@ -355,7 +355,7 @@ internal sealed class TextEditSession
     }
 
     /// <summary>Inserts text at the selection (<c>insertText</c>, <c>insertFromPaste</c> and the like).</summary>
-    public bool Insert(EditHost h, ReadOnlySpan<char> text, string inputType, string? data, TextEditor.EditKind kind, double time)
+    public bool Insert(EditHost h, ReadOnlySpan<char> text, string inputType, string? data, TextEditor.EditKind kind, double time, string? clipboardWas = null)
     {
         if (!Editable || Composing)
         {
@@ -374,7 +374,7 @@ internal sealed class TextEditSession
             return true;
         }
 
-        if (!h.BeforeInput(inputType, data, false, time))
+        if (!h.BeforeInput(inputType, data, false, time) || (clipboardWas is not null && h.Clipboard?.GetText() != clipboardWas))
         {
             return true;
         }
@@ -799,15 +799,16 @@ internal sealed class TextEditSession
 
     public void Paste(EditHost h, double time)
     {
+        // What a listener writes to the clipboard while the paste is under way is not pasted, and neither is what it replaced.
+        string? text = h.Clipboard?.GetText();
         if (!Editable || !h.ClipboardEvent("paste", time))
         {
             return;
         }
 
-        string? text = h.Clipboard?.GetText();
         if (!string.IsNullOrEmpty(text))
         {
-            Insert(h, text, "insertFromPaste", text, TextEditor.EditKind.Other, time);
+            Insert(h, text, "insertFromPaste", text, TextEditor.EditKind.Other, time, clipboardWas: text);
         }
     }
 

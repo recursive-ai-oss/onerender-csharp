@@ -976,6 +976,11 @@ public sealed partial class BlockLayoutEngine
             if (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent)
             {
                 NotePercentBasis(b.Index, basisH);
+                if (b.Parent is { IsNull: false, Context: FormattingContext.Grid } grid)
+                {
+                    // A grid item's basis is its row from the layout before, so the grid's own height says whether that still holds.
+                    NotePercentBasis(grid.Index, PercentBasisSignature(grid));
+                }
             }
 
             double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);
@@ -1284,8 +1289,21 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
-    private bool IsPercentSizeStale(int box, int boxCount) =>
-        box < boxCount && BitConverter.DoubleToInt64Bits(PercentBasisSignature(_boxes.Make(box))) != BitConverter.DoubleToInt64Bits(_percentBasis[box]);
+    private bool IsPercentSizeStale(int box, int boxCount)
+    {
+        if (box >= boxCount)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(box);
+        return PercentBasisChanged(b)
+            || (b.Kind == BoxKind.Replaced && b.Parent is { IsNull: false, Context: FormattingContext.Grid } grid
+                && grid.Index < _percentBasis.Length && !double.IsNegativeInfinity(_percentBasis[grid.Index]) && PercentBasisChanged(grid));
+    }
+
+    private bool PercentBasisChanged(Box b) =>
+        BitConverter.DoubleToInt64Bits(PercentBasisSignature(b)) != BitConverter.DoubleToInt64Bits(_percentBasis[b.Index]);
 
     private void ForgetStalePercentSizes(int boxCount)
     {

@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Anchor positioning: what `anchor()`, `anchor-size()` and a position option resolve to is a computed value: transitions run when it changes and `getComputedStyle` reads it; a percentage side of `anchor()` runs from the start of the anchor in either inset; auto insets and margins read `0px` under `position-area` or `anchor-center`; `@position-try` rules can use `var()`.
+- Anchor positioning: a box follows the scrolling of anchors that move with its default anchor and can anchor to a box positioned deeper in the tree; `anchor-scope` also works on `display: contents` elements; boxes added by an edit are compared in tree order; scrolling in vertical writing modes is measured along the right axis.
 - A positioned box with `position-try-fallbacks` keeps its last successful position option when nothing fits, and tries it first (CSS Anchor Positioning 1 section 6.5.1).
 - Anchored boxes follow scrolling inside transformed boxes by the transformed distance, are laid out again when an animated transform moves their anchor, hide under `position-visibility` when a box below the initial containing block clips the anchor, and can be scrolled into view when fixed to an anchor that scrolls with the page.
 - The resolution of an `image-set()` candidate divides the natural size of images in `content` and of list-marker images.
@@ -136,6 +138,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.
+- Editing hosts: typing at the start or end of a link goes outside it, and typing over a link's text stays in it.
+- Editing hosts: deleting by word runs on through inline elements; paste as plain text (Ctrl+Shift+V) keeps line feeds in the text where white-space shows them; an element whose class sets `white-space` keeps it when it joins a line.
+- Row rules of a subgrid follow its rows across a column or page break; a shrinking grid measures a replaced item with a percentage height again; a shrink-to-fit grid-lanes container that lays its lanes along rows no longer throws when an edit relays it out; a grid whose breaks move nothing keeps its bottom border in the columns it had.
 - A grid or block that is given a height after layout, holding a box in a crossing writing mode, takes the width that height gives the box, as a new page does.
 - A fixed box inside a positioned box in a vertical writing mode came out with its width and height swapped.
 - A scroll container in `vertical-rl` or `sideways-rl` reported no scroll width past its own, so it could not be scrolled.

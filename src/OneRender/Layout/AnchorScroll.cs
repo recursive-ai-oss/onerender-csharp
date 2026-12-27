@@ -25,8 +25,9 @@ internal static class AnchorScroll
     /// <param name="dx">The horizontal displacement: sticky offsets less scroll offsets.</param>
     /// <param name="dy">The vertical displacement.</param>
     /// <param name="layingOut">Whether the tree is still being laid out.</param>
+    /// <param name="turned">Whether the tree being laid out holds a vertical writing mode's flow frame, whose axes are not the page's.</param>
     /// <returns>Whether anything that scrolls or sticks lies between the two, so the displacement can change without a layout.</returns>
-    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false)
+    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false, bool turned = false)
     {
         dx = dy = 0;
         bool depends = false;
@@ -64,7 +65,7 @@ internal static class AnchorScroll
 
             if (f != anchor && bi != vpSource && v.IsScrollContainer)
             {
-                Offsets(tree, scroll, f, out double sx, out double sy);
+                Offsets(tree, scroll, f, out double sx, out double sy, turned);
                 depends = true;
                 dx -= sx;
                 dy -= sy;
@@ -153,7 +154,7 @@ internal static class AnchorScroll
         return false;
     }
 
-    private static void Offsets(FragmentTree tree, ScrollState scroll, int f, out double x, out double y)
+    private static void Offsets(FragmentTree tree, ScrollState scroll, int f, out double x, out double y, bool turned = false)
     {
         x = y = 0;
         BoxTree boxes = tree.Boxes;
@@ -161,6 +162,15 @@ internal static class AnchorScroll
         int node = boxes.NodeIndexOf(bi);
         if (node < 0)
         {
+            return;
+        }
+
+        if (turned)
+        {
+            // The ranges of a tree in a flow frame would clamp the page's x against the frame's x; the position was clamped when it was set.
+            int turnedGeneration = boxes.Styled.GenerationOf(node);
+            x = scroll.RequestedX(node, turnedGeneration);
+            y = scroll.RequestedY(node, turnedGeneration);
             return;
         }
 
