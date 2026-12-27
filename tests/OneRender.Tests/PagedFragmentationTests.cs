@@ -36,6 +36,16 @@ public class PagedFragmentationTests
     }
 
     [Fact]
+    public void ASafeInsetLargerThanTheSheetLeavesAPageArea()
+    {
+        // Without a bound the margins take the whole sheet and every px of content becomes a page.
+        PagedDocument doc = PagedDocument.Create("<!DOCTYPE html><style>@page{margin:0;page-margin-safety:clamp}body{margin:0}</style><div style='height:3000px'></div>",
+            new PagedOptions(FontProviders.CreateDefault()) { DefaultPage = Small, SafePrintableInset = 3780 });
+        Assert.InRange(doc.PageCount, 1, 25);
+        Assert.True(doc.GetPage(0).Geometry.ContentHeight >= 150);
+    }
+
+    [Fact]
     public void AFixedBoxRepeatsOnEveryPage()
     {
         // CSS2 section 9.6.1 (paged media): a fixed box is on every page.
