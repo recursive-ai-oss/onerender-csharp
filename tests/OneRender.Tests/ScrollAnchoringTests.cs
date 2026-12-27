@@ -172,6 +172,22 @@ public class ScrollAnchoringTests
     }
 
     [Fact]
+    public void ABoxThatLeavesTheFlowSuppressesOnlyTheScrollersThatHoldIt()
+    {
+        const string Rows = "<div class=c style='height:100px'></div><div class=e style='height:100px'></div><div style='height:400px'></div>";
+        InteractivePage page = Open("<div id=s style='height:100px;overflow:auto'>" + Rows + "</div><div id=t style='height:100px;overflow:auto'>" + Rows + "</div>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "s"), t = Find(doc.Root, "t");
+        page.ScrollTo(s, new ScrollToOptions { Top = 150 });
+        page.ScrollTo(t, new ScrollToOptions { Top = 150 });
+        s.FirstChild.SetAttribute("style", "height:200px");
+        t.FirstChild.SetAttribute("style", "height:200px");
+        t.FirstChild.NextSibling.NextSibling.SetAttribute("style", "position:absolute");
+        page.Flush();
+        Assert.Equal(250, page.Layout.ScrollTop(s));
+        Assert.Equal(150, page.Layout.ScrollTop(t));
+    }
+
+    [Fact]
     public void OverflowAnchorNoneSetWithTheChangeIsHonoured()
     {
         InteractivePage page = Open(Page, out MutableDocument doc);

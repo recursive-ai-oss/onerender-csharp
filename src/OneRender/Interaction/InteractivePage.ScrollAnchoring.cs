@@ -23,13 +23,12 @@ public sealed partial class InteractivePage
         public int PathHash;
         public MutableNode AreaY;
         public bool SnapOnly;
-        public int OutOfFlowStart;
-        public int OutOfFlowCount;
     }
 
-    // The absolutely positioned boxes each anchored scroller held before the edits, as ranges of one list, and the document they were in.
-    private MutableNode[] _outOfFlow = new MutableNode[8];
-    private int _outOfFlowCount;
+    // The absolutely positioned boxes of the page before the edits, the document they were in, and the elements that hold one that has since
+    // left or joined them. All are gathered once a flush, however many scrollers are anchored.
+    private readonly HashSet<MutableNode> _outOfFlowBefore = [];
+    private readonly HashSet<int> _flowChangedIn = [];
     private WorkingSnapshot? _anchoredIn;
 
     // An edit the user or an editing command makes moves content where the caret is; holding the scroll position still is what editing expects.
@@ -50,7 +49,6 @@ public sealed partial class InteractivePage
     private void CaptureAnchors()
     {
         _anchorCount = 0;
-        _outOfFlowCount = 0;
         _anchoredIn = _snap;
         if (_mutable is null || _snap is null)
         {
@@ -323,12 +321,13 @@ public sealed partial class InteractivePage
             Array.Resize(ref _anchors, _anchors.Length * 2);
         }
 
-        int first = _outOfFlowCount;
-        CollectOutOfFlow(root);
+        if (_anchorCount == 0)
+        {
+            CollectOutOfFlow();
+        }
+
         _anchors[_anchorCount++] = new AnchorRecord
         {
-            OutOfFlowStart = first,
-            OutOfFlowCount = _outOfFlowCount - first,
             Viewport = viewport,
             Scroller = _snap!.ToMutable(_page.Document.GetNode(root.SourceIndex)),
             Anchor = _snap.ToMutable(_page.Document.GetNode(source)),
@@ -429,74 +428,64 @@ public sealed partial class InteractivePage
         return inside < 0 ? f : inside;
     }
 
-    private void CollectOutOfFlow(StyledNode scroller)
+    private void CollectOutOfFlow()
     {
-        FragmentTree tree = _page.Fragments;
+        _outOfFlowBefore.Clear();
         for (int i = NextInSubtree(0, 0); i >= 0; i = NextInSubtree(i, 0))
         {
-            MutableNode node = OutOfFlowNode(tree, i, scroller);
-            if (node.IsNull)
+            MutableNode node = OutOfFlowNode(i);
+            if (!node.IsNull)
             {
-                continue;
+                _outOfFlowBefore.Add(node);
             }
-
-            if (_outOfFlowCount == _outOfFlow.Length)
-            {
-                Array.Resize(ref _outOfFlow, _outOfFlow.Length * 2);
-            }
-
-            _outOfFlow[_outOfFlowCount++] = node;
         }
     }
 
-    // The element of an out-of-flow box fragment that is inside the scroller's element. A fixed box's fragment need not be among the scroller's.
-    private MutableNode OutOfFlowNode(FragmentTree tree, int i, StyledNode scroller)
+    // The element of an out-of-flow box fragment.
+    private MutableNode OutOfFlowNode(int i)
     {
+        FragmentTree tree = _page.Fragments;
         if ((FragmentKind)tree.KindOf(i) != FragmentKind.Box)
         {
             return default;
         }
 
         Box box = tree.Make(i).Box;
-        if (box.IsNull || box.IsAnonymous || box.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
-        {
-            return default;
-        }
-
-        StyledNode n = box.Node;
-        for (int guard = 0; !n.IsNull && !n.Equals(scroller) && guard < 100000; guard++)
-        {
-            n = n.Parent;
-        }
-
-        return n.IsNull ? default : AreaNode(i);
+        return box.IsNull || box.IsAnonymous || box.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed) ? default : AreaNode(i);
     }
 
-    // §2.2.2: an element of the scroller that becomes or stops being absolutely positioned suppresses the adjustment.
-    private bool OutOfFlowChanged(in AnchorRecord r, StyledNode scroller)
+    // §2.2.2: an element of a scroller that becomes or stops being absolutely positioned suppresses the adjustment. Marks every element
+    // that holds one.
+    private void FindFlowChanges()
     {
-        ReadOnlySpan<MutableNode> before = _outOfFlow.AsSpan(r.OutOfFlowStart, r.OutOfFlowCount);
-        foreach (MutableNode node in before)
+        _flowChangedIn.Clear();
+        foreach (MutableNode node in _outOfFlowBefore)
         {
             Node n = _snap!.ToNode(node);
             StyledNode sn = n.IsNull ? default : _page.Styled.FindBySource(n.Index);
             if (!sn.IsNull && sn.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
-                return true;
+                MarkFlowChanged(sn);
             }
         }
 
-        FragmentTree tree = _page.Fragments;
         for (int i = NextInSubtree(0, 0); i >= 0; i = NextInSubtree(i, 0))
         {
-            MutableNode node = OutOfFlowNode(tree, i, scroller);
-            if (!node.IsNull && !before.Contains(node) && !_anchoredIn!.ToNode(node).IsNull)
+            MutableNode node = OutOfFlowNode(i);
+            if (!node.IsNull && !_outOfFlowBefore.Contains(node) && !_anchoredIn!.ToNode(node).IsNull)
             {
-                return true;
+                MarkFlowChanged(_page.Fragments.Make(i).Box.Node);
             }
         }
+    }
 
-        return false;
+    // Stops at an element already marked, whose ancestors are marked too.
+    private void MarkFlowChanged(StyledNode n)
+    {
+        while (!n.IsNull && _flowChangedIn.Add(n.SourceIndex))
+        {
+            n = n.Parent;
+        }
     }
 
     // §2.1 "excluded subtree", asked again of the new styles: overflow-anchor: none set together with the change that moves the anchor.
@@ -754,6 +743,11 @@ public sealed partial class InteractivePage
         int count = _anchorCount;
         _anchorCount = 0;
         FragmentTree tree = _page.Fragments;
+        if (count > 0)
+        {
+            FindFlowChanges();
+        }
+
         for (int i = 0; i < count; i++)
         {
             AnchorRecord r = _anchors[i];
@@ -783,7 +777,7 @@ public sealed partial class InteractivePage
             }
 
             // An adjustment would end a smooth scroll that is on its way.
-            if (OutOfFlowChanged(in r, sn) || IsScrollingSmoothly(r.Viewport, sNode))
+            if (_flowChangedIn.Contains(sn.SourceIndex) || IsScrollingSmoothly(r.Viewport, sNode))
             {
                 continue;
             }
