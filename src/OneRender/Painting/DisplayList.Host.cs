@@ -47,7 +47,7 @@ public sealed partial class DisplayList
         for (int i = 0; i < _count; i++)
         {
             ref ItemRecord r = ref _items[i];
-            if (Draws(in r, image.Value))
+            if (Draws(i, image.Value))
             {
                 into?.Add(r.Device);
                 n++;
@@ -79,6 +79,18 @@ public sealed partial class DisplayList
 
             RectF d = r.Device;
             bool seen = d.X < viewWidth && d.Y < viewHeight && d.X + d.Width > 0 && d.Y + d.Height > 0;
+            if (r.Kind is ItemKind.PushFilter or ItemKind.BackdropFilter)
+            {
+                int first = drawn.Count;
+                FilterPictures(i, drawn, 0);
+                if (seen)
+                {
+                    inView.AddRange(drawn.GetRange(first, drawn.Count - first));
+                }
+
+                continue;
+            }
+
             bool svg = r.Kind == ItemKind.SvgImage;
             for (int k = 0; k < (svg ? r.E : 1); k++)
             {

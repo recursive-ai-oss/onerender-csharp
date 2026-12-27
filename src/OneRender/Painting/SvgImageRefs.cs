@@ -80,11 +80,13 @@ public sealed partial class Painter
 
     // What the image source holds for each image and feImage href of a drawing, in order; empty when it holds nothing. The span is good
     // until the next call for the same drawing.
-    private ReadOnlySpan<ImageHandle?> SvgPictures(string markup)
+    private ReadOnlySpan<ImageHandle?> SvgPictures(string markup) => SvgPictureArray(markup);
+
+    private ImageHandle?[]? SvgPictureArray(string markup)
     {
         if (_images is null || !SvgImageRefs.MayName(markup))
         {
-            return default;
+            return null;
         }
 
         if (!_svgImages.TryGetValue(markup, out SvgImages? entry))
@@ -107,6 +109,6 @@ public sealed partial class Painter
             any |= entry.Handles[i] is not null;
         }
 
-        return any ? entry.Handles : default;
+        return any ? entry.Handles : null;
     }
 }

@@ -17,15 +17,15 @@ internal static class SvgResolvedImages
 
     private sealed record Written(RgbaImage?[] Pictures, string Document);
 
-    internal static string Embed(string markup, in DisplayItem item, IImageResolver images)
+    internal static string Embed(string markup, ReadOnlySpan<ImageHandle?> handles, IImageResolver images)
     {
-        int count = item.SvgImageCount;
+        int count = handles.Length;
         if (count == 0)
         {
             return markup;
         }
 
-        if (s_embedded.TryGetValue(markup, out Written? done) && done.Pictures.Length == count && Unchanged(done.Pictures, in item, images))
+        if (s_embedded.TryGetValue(markup, out Written? done) && done.Pictures.Length == count && Unchanged(done.Pictures, handles, images))
         {
             return done.Document;
         }
@@ -37,7 +37,7 @@ internal static class SvgResolvedImages
         for (int i = 0; i < count; i++)
         {
             // A PNG of noise is a little over its pixels, and base64 a third more: what cannot fit is not encoded.
-            if (item.GetSvgImage(i) is not { } handle || (pictures[i] = images.Resolve(handle)) is not { } image || i >= hrefs.Count || image.Pixels.Length > budget)
+            if (handles[i] is not { } handle || (pictures[i] = images.Resolve(handle)) is not { } image || i >= hrefs.Count || image.Pixels.Length > budget)
             {
                 continue;
             }
@@ -59,11 +59,11 @@ internal static class SvgResolvedImages
         return result;
     }
 
-    private static bool Unchanged(RgbaImage?[] pictures, in DisplayItem item, IImageResolver images)
+    private static bool Unchanged(RgbaImage?[] pictures, ReadOnlySpan<ImageHandle?> handles, IImageResolver images)
     {
         for (int i = 0; i < pictures.Length; i++)
         {
-            if (!ReferenceEquals(pictures[i], item.GetSvgImage(i) is { } handle ? images.Resolve(handle) : null))
+            if (!ReferenceEquals(pictures[i], handles[i] is { } handle ? images.Resolve(handle) : null))
             {
                 return false;
             }
