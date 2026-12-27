@@ -7,14 +7,29 @@ public sealed partial class InteractivePage
     private const int MaxPendingScrollEvents = 1024;
 
     private readonly List<PendingScrollEvent> _pendingScroll = new();
+    private int _scrollBatch;
 
     private readonly struct PendingScrollEvent
     {
-        public PendingScrollEvent(Node target, bool end)
+        public PendingScrollEvent(Node target, bool end, int batch, bool anchored = false, double fromX = 0, double fromY = 0)
         {
             Target = target;
             End = end;
+            Batch = batch;
+            Anchored = anchored;
+            FromX = fromX;
+            FromY = fromY;
         }
+
+        // Queued by scroll anchoring alone, from this position.
+        public bool Anchored { get; }
+
+        public double FromX { get; }
+
+        public double FromY { get; }
+
+        // How many drains had begun when the event was queued: a drain takes only what waited before it.
+        public int Batch { get; }
 
         public Node Target { get; }
 
@@ -64,37 +79,32 @@ public sealed partial class InteractivePage
             return 0;
         }
 
-        bool saved = DeferScrollEvents;
-        DeferScrollEvents = false;
-        try
+        // Deferral stays as it is: what a listener scrolls, also from a promise it resolves, is queued for the next call, so a
+        // scrollend listener added right after that scroll still hears it.
+        int batch = ++_scrollBatch;
+        int dispatched = 0;
+        while (_pendingScroll.Count > 0 && _pendingScroll[0].Batch < batch)
         {
-            // Events queued while dispatching would land after index n; none are, because deferral is off during the drain.
-            for (int i = 0; i < n; i++)
+            PendingScrollEvent p = _pendingScroll[0];
+            _pendingScroll.RemoveAt(0);
+            dispatched++;
+            if (!ReferenceEquals(p.Target.Document, _bridge.Document))
             {
-                PendingScrollEvent p = _pendingScroll[i];
-                if (!ReferenceEquals(p.Target.Document, _bridge.Document))
-                {
-                    // Never throw out of the rendering update: a target of an older numbering that no remap reached is dropped.
-                    continue;
-                }
+                // Never throw out of the rendering update: a target of an older numbering that no remap reached is dropped.
+                continue;
+            }
 
-                if (p.End)
-                {
-                    FireScrollEnd(p.Target);
-                }
-                else
-                {
-                    FireScroll(p.Target);
-                }
+            if (p.End)
+            {
+                DispatchScrollEnd(p.Target);
+            }
+            else
+            {
+                DispatchScroll(p.Target);
             }
         }
-        finally
-        {
-            _pendingScroll.RemoveRange(0, n);
-            DeferScrollEvents = saved;
-        }
 
-        return n;
+        return dispatched;
     }
 
     // CSSOM View "run the scroll steps": a pending target is the node itself, so after a commit renumbered the page it is the same node in the
@@ -114,7 +124,7 @@ public sealed partial class InteractivePage
             bool duplicate = false;
             for (int j = 0; j < kept; j++)
             {
-                if (_pendingScroll[j].End == p.End && _pendingScroll[j].Target.Equals(now))
+                if (_pendingScroll[j].Batch == p.Batch && _pendingScroll[j].End == p.End && _pendingScroll[j].Target.Equals(now))
                 {
                     duplicate = true;
                     break;
@@ -123,11 +133,30 @@ public sealed partial class InteractivePage
 
             if (!duplicate)
             {
-                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End);
+                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End, p.Batch, p.Anchored, p.FromX, p.FromY);
             }
         }
 
         _pendingScroll.RemoveRange(kept, _pendingScroll.Count - kept);
+    }
+
+    private bool _anchoring;
+    private double _anchorFromX;
+    private double _anchorFromY;
+
+    // Scroll anchoring that moves a box and moves it back before its scroll event is dispatched has not scrolled it (CSS Scroll
+    // Anchoring 1 section 2.2 adjusts once for all the changes of a frame), so the waiting event goes. Otherwise a scroll listener
+    // that changes the page and changes it back would be called again every frame.
+    private void DropUndoneAnchoring(Node target, double x, double y)
+    {
+        for (int i = _pendingScroll.Count - 1; i >= 0; i--)
+        {
+            PendingScrollEvent p = _pendingScroll[i];
+            if (p.Anchored && p.Target.Equals(target) && p.FromX == x && p.FromY == y)
+            {
+                _pendingScroll.RemoveAt(i);
+            }
+        }
     }
 
     private bool QueueScrollEvent(Node target, bool end)
@@ -135,8 +164,14 @@ public sealed partial class InteractivePage
         for (int i = 0; i < _pendingScroll.Count; i++)
         {
             PendingScrollEvent p = _pendingScroll[i];
-            if (p.End == end && p.Target.Equals(target))
+            // Only with what waits for the same drain: one still to be dispatched by the running drain stands for the scroll before it.
+            if (p.Batch == _scrollBatch && p.End == end && p.Target.Equals(target))
             {
+                if (p.Anchored && !_anchoring)
+                {
+                    _pendingScroll[i] = new PendingScrollEvent(target, end, p.Batch);
+                }
+
                 return true;
             }
         }
@@ -146,7 +181,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        _pendingScroll.Add(new PendingScrollEvent(target, end));
+        _pendingScroll.Add(new PendingScrollEvent(target, end, _scrollBatch, _anchoring, _anchorFromX, _anchorFromY));
         return true;
     }
 }

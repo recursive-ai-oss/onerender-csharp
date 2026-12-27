@@ -11,8 +11,6 @@ public partial struct ComputedValues
         v.Widows = 2;
         v.ColumnWidth = Length.Auto;
         v.ColumnHeight = Length.Auto;
-        v.ColumnRuleWidth = 0;
-        v.ColumnRuleColor = ColorValue.CurrentColor;
     }
 
     /// <summary>
@@ -71,10 +69,7 @@ public partial struct ComputedValues
         a.ColumnFill == b.ColumnFill &&
         a.ColumnHeight.Equals(b.ColumnHeight) &&
         a.ColumnWrap == b.ColumnWrap &&
-        a.ColumnSpan == b.ColumnSpan &&
-        a.ColumnRuleWidth.Equals(b.ColumnRuleWidth) &&
-        a.ColumnRuleStyle == b.ColumnRuleStyle &&
-        a.ColumnRuleColor.Equals(b.ColumnRuleColor);
+        a.ColumnSpan == b.ColumnSpan;
 
     internal static void FragmentationHash(ref HashCode h, in ComputedValues v)
     {
@@ -92,8 +87,5 @@ public partial struct ComputedValues
         h.Add(v.ColumnHeight);
         h.Add(v.ColumnWrap);
         h.Add(v.ColumnSpan);
-        h.Add(v.ColumnRuleWidth);
-        h.Add(v.ColumnRuleStyle);
-        h.Add(v.ColumnRuleColor);
     }
 }

@@ -311,7 +311,7 @@ internal sealed partial class StyleComputer
         inset = default;
         if (IsWord(v, "overlap-join"))
         {
-            inset = new RuleInset(0, false, true);
+            inset = new RuleInset(0, 0, true);
             return true;
         }
 
@@ -320,19 +320,21 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        if (l.Kind == LengthKind.Px)
+        switch (l.Kind)
         {
-            inset = new RuleInset(l.Value, false, false);
-            return true;
+            case LengthKind.Px:
+                inset = new RuleInset(l.Value, 0, false);
+                return true;
+            case LengthKind.Percent:
+                inset = new RuleInset(0, l.Value, false, true);
+                return true;
+            case LengthKind.Calc:
+                double px = l.Resolve(0);
+                inset = new RuleInset(px, l.Resolve(100) - px, false, true);
+                return true;
+            default:
+                return false;
         }
-
-        if (l.Kind == LengthKind.Percent)
-        {
-            inset = new RuleInset(l.Value, true, false);
-            return true;
-        }
-
-        return false;
     }
 
     // <line-width> = <length [0,∞]> | thin | medium | thick, snapped as a border width (a width under 1px is 1px, others round down).
@@ -373,7 +375,8 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        px = l.Value > 0 && l.Value < 1 ? 1 : Math.Floor(l.Value);
+        // A calc() below the range is clamped to it (CSS Values 4 §10.12).
+        px = l.Value > 0 && l.Value < 1 ? 1 : Math.Floor(Math.Max(0, l.Value));
         return true;
     }
 
@@ -411,7 +414,7 @@ internal sealed partial class StyleComputer
     /// Parses a comma-separated list with <c>repeat()</c> notations (CSS Gaps 1 §4.5): integer repeaters expand in place, one
     /// <c>repeat(auto, …)</c> may split the list into leading, repeating and trailing values.
     /// </summary>
-    private static bool ParseRuleList<T>(ComponentValueList v, SegmentParser<T> item, out RuleList<T> result)
+    private bool ParseRuleList<T>(ComponentValueList v, SegmentParser<T> item, out RuleList<T> result)
     {
         result = null!;
         // Gap decoration lists may have more items than the generic comma splitter allows; split here with its own bound.
@@ -452,6 +455,8 @@ internal sealed partial class StyleComputer
         var lead = new List<T>();
         var trail = new List<T>();
         List<T>? auto = null;
+        var runs = new List<RuleRun>();
+        bool repeated = false;
         foreach (ComponentValue[] seg in segments)
         {
             List<T> target = auto is null ? lead : trail;
@@ -497,13 +502,13 @@ internal sealed partial class StyleComputer
                 long times = 1;
                 if (!isAuto)
                 {
-                    if (first.Kind != ComponentValueKind.Token || first.Token.Kind != CssTokenKind.Number || first.Token.NumberValue < 1
-                        || first.Token.NumberValue != Math.Floor(first.Token.NumberValue))
+                    if (!TryInteger(ListOf(first), out int written) || (written < 1 && first.Kind == ComponentValueKind.Token))
                     {
                         return false;
                     }
 
-                    times = (long)Math.Min(first.Token.NumberValue, MaxRuleListItems + 1);
+                    // A calc() outside the range is clamped to it (CSS Values 4 §10.12).
+                    times = Math.Clamp(written, 1, MaxRuleListItems + 1);
                 }
                 else if (auto is not null)
                 {
@@ -524,6 +529,7 @@ internal sealed partial class StyleComputer
                 if (isAuto)
                 {
                     auto = inner;
+                    runs.Add(new RuleRun(RuleRun.Auto, inner.Count));
                     continue;
                 }
 
@@ -536,6 +542,9 @@ internal sealed partial class StyleComputer
                 {
                     target.AddRange(inner);
                 }
+
+                runs.Add(new RuleRun((int)times, inner.Count));
+                repeated = true;
             }
             else
             {
@@ -545,16 +554,18 @@ internal sealed partial class StyleComputer
                 }
 
                 target.Add(one);
+                runs.Add(new RuleRun(0, 1));
             }
         }
 
+        RuleRun[]? notation = repeated ? runs.ToArray() : null;
         if (auto is null)
         {
-            result = new RuleList<T>(lead.ToArray(), [], []);
+            result = new RuleList<T>(lead.ToArray(), [], [], notation);
             return lead.Count > 0;
         }
 
-        result = new RuleList<T>(lead.ToArray(), auto.ToArray(), trail.ToArray());
+        result = new RuleList<T>(lead.ToArray(), auto.ToArray(), trail.ToArray(), notation);
         return true;
     }
 }
