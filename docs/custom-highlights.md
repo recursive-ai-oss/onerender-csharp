@@ -12,7 +12,7 @@ its contents with `InteractivePage.SetCustomHighlights`, again whenever a range 
   its layer. The text's own decorations are redrawn in that color where a highlight changes it.
 - **Area.** A custom highlight's background covers the text's own box (ascent to descent), as an element's background does, not the whole line
   box that `::selection` fills.
-- **Images** in a range show through a wash of the layer's background, or of its text color when it has no background, at alpha 0.8 when opaque.
+- **Images** in a range are painted over with the layer's background, which hides them when it is opaque; a layer with a text color and no background washes them with that color at alpha 0.8.
 - A page with custom highlights is painted in full on each repaint.
 
 Limits: 1024 highlights and 100000 ranges a page; 4096 highlighted stretches in one text fragment.

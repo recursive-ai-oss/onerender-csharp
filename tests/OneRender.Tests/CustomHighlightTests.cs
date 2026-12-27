@@ -191,4 +191,16 @@ public class CustomHighlightTests
             Draw($"<style>span {{ {both} black }}</style><body><div><span>abc</span></div>"),
             Draw($"<style>div {{ {both} green }} span {{ {both} black }}</style><body><div><span>abc</span></div>"));
     }
+
+    [Theory]
+    [InlineData("vertical-rl")]
+    [InlineData("vertical-lr")]
+    public void AHighlightInVerticalTextCoversTheTextsBox(string mode)
+    {
+        string rules = $"<style>body {{ writing-mode: {mode} }} ::highlight(a) {{ background: yellow }} span {{ background: yellow }}</style>";
+        (MutableDocument md, InteractivePage page) = Open(rules + "<body>one two");
+        page.SetCustomHighlights([new CustomHighlight("a", [Range(page, Body(md).FirstChild, 0, 3)])]);
+
+        Assert.Equal(Draw(rules + "<body><span>one</span> two"), new Screen(page).Draw());
+    }
 }

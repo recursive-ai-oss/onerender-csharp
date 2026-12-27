@@ -173,7 +173,7 @@ public sealed partial class Painter
     {
         var g = new TextGeometry(_tree, default, default, 0, false);
         bool turned = _vertWidth >= 0;
-        double top = turned ? 0 : _absY[f], height = turned ? _tree.BorderBoxOf(f).Width : _tree.BorderBoxOf(f).Height;
+        double top = turned ? _turnedTop : _absY[f], height = turned ? _tree.BorderBoxOf(f).Width : _tree.BorderBoxOf(f).Height;
         ReadOnlySpan<int> clusters = _tree.GlyphClusters(in run);
         foreach (var span in _hlSpans)
         {
@@ -363,7 +363,8 @@ public sealed partial class Painter
         _decoW = Math.Abs(x1 - x0);
     }
 
-    // A highlighted image shows through a wash of each layer's background, or of its text color when it has none (section 3.6.4).
+    // A highlighted image is painted over with each layer's background, which hides it when opaque, or with a wash of its text color when
+    // it has none (section 3.6.4).
     private void PaintHighlightedReplaced(int f, Box box, in BoxGeometry g)
     {
         HighlightView? view = _highlights;
@@ -399,10 +400,10 @@ public sealed partial class Painter
                     continue;
                 }
 
-                wash = set;
+                wash = set with { A = set.A < 1f ? set.A : 0.8f };
             }
 
-            _list.FillRect(Id2(f, PartHighlight, item++), SnapRect(g.Content.X, g.Content.Y, g.Content.Width, g.Content.Height), wash with { A = wash.A < 1f ? wash.A : 0.8f });
+            _list.FillRect(Id2(f, PartHighlight, item++), SnapRect(g.Content.X, g.Content.Y, g.Content.Width, g.Content.Height), wash);
         }
     }
 }

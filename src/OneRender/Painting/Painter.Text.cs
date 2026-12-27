@@ -54,6 +54,8 @@ public sealed partial class Painter
         _list.PushTransform(Id2(f, 40, 0), m);
         _scopes++;
         _vertWidth = bb.Height;
+        // Where the box's block-start side is in the turned frame, for what is painted over the box rather than from the baseline.
+        _turnedTop = frame == FlowFrame.SidewaysLr ? savedX - m.M31 : m.M31 - savedX - bb.Width;
         _shadowTurn = frame == FlowFrame.SidewaysLr ? 2 : 1;
         PaintTextHorizontal(f);
         _shadowTurn = 0;
@@ -92,6 +94,7 @@ public sealed partial class Painter
 
     private bool _decoInkRange;
     private double _vertWidth = -1;
+    private double _turnedTop;
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
     // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
