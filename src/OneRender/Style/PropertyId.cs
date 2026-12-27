@@ -327,12 +327,15 @@ internal enum PropertyId : ushort
     TextSpacingTrim,
     TextFit,
     ObjectViewBox,
+
+    /// <summary><c>scroll-initial-target</c> (CSS Scroll Snap 2 §3.1).</summary>
+    ScrollInitialTarget,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ObjectViewBox + 1;
+    public const int Count = (int)PropertyId.ScrollInitialTarget + 1;
 
     private static readonly string[] Names =
     [
@@ -389,7 +392,7 @@ internal static class Properties
         "user-select", "forced-color-adjust", "app-region", "resize",
         "flex-line-count",
         "-webkit-box-align",
-        "text-spacing-trim", "text-fit", "object-view-box",
+        "text-spacing-trim", "text-fit", "object-view-box", "scroll-initial-target",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

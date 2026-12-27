@@ -453,6 +453,8 @@ public partial struct ComputedValues
 
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
+    internal bool ScrollInitialTarget { get; set; }
+
     /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
     public OverflowAnchorKind OverflowAnchor { get; internal set; }
 
