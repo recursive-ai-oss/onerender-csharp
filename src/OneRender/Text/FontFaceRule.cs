@@ -36,6 +36,9 @@ public enum FontSourceKind : byte
 /// <summary>One entry of a <c>src</c> descriptor.</summary>
 public sealed class FontSource
 {
+    // The request modifiers of the url(), or null.
+    internal UrlRequestModifiers? Modifiers { get; init; }
+
     internal FontSource(FontSourceKind kind, string value, string? format, string[] tech)
     {
         Kind = kind;
@@ -407,6 +410,7 @@ public sealed class FontFaceRule
 
         string value;
         FontSourceKind kind;
+        UrlRequestModifiers? modifiers = null;
         if (t[i].Kind == TokKind.Url)
         {
             kind = FontSourceKind.Url;
@@ -415,15 +419,28 @@ public sealed class FontFaceRule
         }
         else if (t[i].Kind == TokKind.Function && t[i].Text.Equals("url", StringComparison.OrdinalIgnoreCase))
         {
-            // url("...") with optional modifiers (url-modifiers are ignored).
-            if (i + 2 >= end || t[i + 1].Kind != TokKind.String || t[i + 2].Kind != TokKind.CloseParen)
+            // url("...") with optional request modifiers (CSS Values 5), each a function of one argument.
+            if (i + 2 >= end || t[i + 1].Kind != TokKind.String)
             {
                 return null;
             }
 
             kind = FontSourceKind.Url;
             value = t[i + 1].Text;
-            i += 3;
+            i += 2;
+            while (i + 2 < end && t[i].Kind == TokKind.Function && t[i + 1].Kind is TokKind.String or TokKind.Ident && t[i + 2].Kind == TokKind.CloseParen
+                && (modifiers ?? default).With(t[i].Text, t[i + 1].Text) is var more && more != (modifiers ?? default))
+            {
+                modifiers = more;
+                i += 3;
+            }
+
+            if (i >= end || t[i].Kind != TokKind.CloseParen)
+            {
+                return null;
+            }
+
+            i++;
         }
         else if (t[i].Kind == TokKind.Function && t[i].Text.Equals("local", StringComparison.OrdinalIgnoreCase))
         {
@@ -498,7 +515,7 @@ public sealed class FontFaceRule
             }
         }
 
-        return new FontSource(kind, value, format, tech.ToArray());
+        return new FontSource(kind, value, format, tech.ToArray()) { Modifiers = modifiers };
     }
 
     private static string? ParseLocalName(List<Tok> t)

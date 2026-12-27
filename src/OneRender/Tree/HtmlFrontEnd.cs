@@ -1368,7 +1368,8 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            if (marker is not null && marker.IsDeclared(name))
+            // A display of inline is what a marker has anyway (CSS Lists 3 section 3.1), and leaves a symbol a shape.
+            if (marker is not null && marker.IsDeclared(name) && !(isSymbol && name == "display" && marker.GetComputedValue(name) == "inline"))
             {
                 rich = true;
                 break;

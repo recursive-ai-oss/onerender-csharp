@@ -55,6 +55,7 @@ internal static class SvgFilterDefs
                     string? markup = SvgSerializer.Serialize(n, sb, styles, color, dark, skipFilterRegion: true);
                     if (markup is not null)
                     {
+                        markup = WithInheritedInterpolation(n, markup);
                         defs[id] = new FilterDef(markup, Attribute(n, "x"), Attribute(n, "y"), Attribute(n, "width"), Attribute(n, "height"),
                             string.Equals(Attribute(n, "filterUnits"), "userSpaceOnUse", StringComparison.Ordinal), FontSizeOf(n));
                     }
@@ -89,6 +90,36 @@ internal static class SvgFilterDefs
                 }
             }
         }
+    }
+
+    private const string Interpolation = "color-interpolation-filters";
+
+    // The filter is drawn apart from the elements around it, so the color space it inherits from them is written on it (Filter Effects 1
+    // section 10).
+    private static string WithInheritedInterpolation(Node filter, string markup)
+    {
+        for (Node e = filter; !e.IsNull && e.Kind == NodeKind.Element; e = e.Parent)
+        {
+            string? value = Attribute(e, Interpolation);
+            if (Attribute(e, "style") is { } style && style.IndexOf(Interpolation, StringComparison.Ordinal) is var at and >= 0)
+            {
+                string rest = style[(at + Interpolation.Length)..];
+                int end = rest.IndexOf(';', StringComparison.Ordinal);
+                value = (end < 0 ? rest : rest[..end]).Trim().TrimStart(':').Trim();
+            }
+
+            if (value is null)
+            {
+                continue;
+            }
+
+            // The filter's own attribute is in the markup already.
+            return e.Index != filter.Index && value.Equals("sRGB", StringComparison.OrdinalIgnoreCase)
+                ? string.Concat("<filter " + Interpolation + "=\"sRGB\"", markup.AsSpan(7))
+                : markup;
+        }
+
+        return markup;
     }
 
     // The font-size presentation attribute (or declaration in style) in px; em and rem in a region attribute resolve against it.

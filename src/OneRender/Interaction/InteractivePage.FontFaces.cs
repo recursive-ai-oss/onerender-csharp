@@ -251,7 +251,7 @@ public sealed partial class InteractivePage
         IFontResourceResolver? saved = catalog.Resolver;
         if (_options.StylesheetBytes is { } bytes)
         {
-            catalog.ScopeResolver(_fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking));
+            catalog.ScopeResolver(_fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl, _options.FontPending, _options.FontBlocking, _options.Replaced));
         }
 
         return saved;
