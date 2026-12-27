@@ -554,7 +554,8 @@ internal sealed partial class Fragmenter
                 {
                     // The spanner follows the row above it; floats in that row reach below the spanner's own offset in the strip, so
                     // the gap is never negative (Multicol 1 section 6.1: the spanner is placed after the columns before it).
-                    cursor += prevSpanner ? sp.Top - stripPos : Math.Max(0, sp.Top - stripPos);
+                    // A rendered legend lies in the fieldset's border, above the content box, where block layout put it.
+                    cursor += prevSpanner || IsColumnedLegend(_boxes.Make(_t.BoxOf(sp.Frag))) ? sp.Top - stripPos : Math.Max(0, sp.Top - stripPos);
                     sp.OutY = cursor;
                     cursor += sp.Bottom - sp.Top;
                 }
