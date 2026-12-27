@@ -1098,12 +1098,22 @@ public sealed partial class Painter
     // HTML Standard §15.4.4 / SVG 2: the svg element is a replaced element; its content box is the viewport of the document.
     private readonly Dictionary<(string Markup, float Width, float Height), string> _svgOverflowCache = new();
 
+    // Documents marked for a backend to take the JPEG files they name as stored (image-orientation: none), made once per document.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, string> _svgAsStored = new();
+
+    internal const string StoredOrientationMark = "<!--image-orientation:none-->";
+
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
         string? markup = box.Node.PaintSource ?? box.Node.ReplacedSource;
         if (markup is not null && _fonts is TextFontProvider { Catalog.HasBlocked: true } text)
         {
             markup = text.Catalog.HideBlockedSvgText(markup);
+        }
+
+        if (markup is not null && v.ImageOrientationNone && markup.Contains("<image ", StringComparison.Ordinal))
+        {
+            markup = _svgAsStored.GetValue(markup, static m => m + StoredOrientationMark);
         }
 
         RectF cr = g.Content;

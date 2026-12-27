@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text;
+using OneRender.Painting;
 
 namespace OneRender.Image;
 
@@ -29,6 +30,7 @@ public sealed partial class ImageStore
         StringBuilder? sb = null;
         int copied = 0, budget = MaxEmbeddedChars;
         bool complete = true;
+        bool stored = markup.EndsWith(Painter.StoredOrientationMark, StringComparison.Ordinal);
         for (int tag = markup.IndexOf('<', StringComparison.Ordinal); tag >= 0; tag = markup.IndexOf('<', tag + 1))
         {
             ReadOnlySpan<char> rest = markup.AsSpan(tag + 1);
@@ -55,7 +57,7 @@ public sealed partial class ImageStore
                 }
 
                 ReadOnlySpan<char> attribute = markup.AsSpan(i, equals - i).Trim();
-                if (attribute is "href" or "xlink:href" && !TryEmbed(markup.AsSpan(equals + 2, close - equals - 2), ref budget, out string? data, ref complete)
+                if (attribute is "href" or "xlink:href" && !TryEmbed(markup.AsSpan(equals + 2, close - equals - 2), stored, ref budget, out string? data, ref complete)
                     && data is not null)
                 {
                     (sb ??= new StringBuilder(markup.Length + data.Length)).Append(markup, copied, equals + 2 - copied).Append(data);
@@ -76,7 +78,7 @@ public sealed partial class ImageStore
     }
 
     // False when the reference is to be replaced by data; true when it stays as written.
-    private bool TryEmbed(ReadOnlySpan<char> value, ref int budget, out string? data, ref bool complete)
+    private bool TryEmbed(ReadOnlySpan<char> value, bool stored, ref int budget, out string? data, ref bool complete)
     {
         data = null;
         value = value.Trim();
@@ -108,8 +110,40 @@ public sealed partial class ImageStore
             return true;
         }
 
+        if (stored && type == "image/jpeg")
+        {
+            bytes = WithoutExif(bytes);
+        }
+
         data = "data:" + type + ";base64," + Convert.ToBase64String(bytes);
         budget -= data.Length;
         return false;
+    }
+
+    // The file without its Exif segments, so that the renderer draws the pixels as stored (ITU-T T.81 section B.1: a segment is FF,
+    // a marker and a length that counts itself; the header ends at the first scan).
+    private static byte[] WithoutExif(byte[] jpeg)
+    {
+        var kept = new System.IO.MemoryStream(jpeg.Length);
+        kept.Write(jpeg, 0, 2);
+        int i = 2;
+        while (i + 4 <= jpeg.Length && jpeg[i] == 0xFF && jpeg[i + 1] != 0xDA)
+        {
+            int end = i + 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
+            if (end < i + 4 || end > jpeg.Length)
+            {
+                break;
+            }
+
+            if (!(jpeg[i + 1] == 0xE1 && jpeg.AsSpan(i + 4, end - i - 4).StartsWith("Exif"u8)))
+            {
+                kept.Write(jpeg, i, end - i);
+            }
+
+            i = end;
+        }
+
+        kept.Write(jpeg, i, jpeg.Length - i);
+        return kept.ToArray();
     }
 }
