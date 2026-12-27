@@ -176,8 +176,8 @@ public sealed partial class InteractivePage
             AreaY = areaY,
             OldX = x,
             OldY = y,
-            AreaLeft = SnapAreaBounds(AreaFragment(areaX), viewport ? -1 : fragment, out Rect atX) ? atX.X : double.NaN,
-            AreaTop = SnapAreaBounds(AreaFragment(areaY), viewport ? -1 : fragment, out Rect atY) ? atY.Y : double.NaN,
+            AreaLeft = AreaFragment(areaX) is >= 0 and int iX && SnapAreaBounds(iX, viewport ? -1 : fragment, out Rect atX) ? atX.X : double.NaN,
+            AreaTop = AreaFragment(areaY) is >= 0 and int iY && SnapAreaBounds(iY, viewport ? -1 : fragment, out Rect atY) ? atY.Y : double.NaN,
         };
     }
 
