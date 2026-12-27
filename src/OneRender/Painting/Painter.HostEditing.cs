@@ -190,6 +190,7 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         // Asked again here: a face that arrived after the caret was placed changes the line.
         double lh = _fonts is not null ? FormMetrics.LineSpacing(_fonts, in v, withGap: false) : e.LineHeight > 0 ? e.LineHeight : v.FontSize * 1.15;
+        (double ascent, double leading) = CaretLook.Placement(_fonts, in v, lh);
         if (e.CaretEdge != 0)
         {
             // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
@@ -200,7 +201,7 @@ public sealed partial class Painter
             {
                 // The caret keeps the font's own height and stands on the line's baseline, as it does beside text, whatever the height of the
                 // element it touches (an inline block or image sits on the baseline and may be taller or shorter than the font).
-                FillHostCaret(f, cx, baseline - e.CaretAscent, lh, in v);
+                FillHostCaret(f, cx, baseline - ascent, lh, in v);
                 return;
             }
 
@@ -211,7 +212,7 @@ public sealed partial class Painter
         var g = new TextGeometry(_tree, _hostEmptyNode, default, lh, true);
         if (g.TryContentRect(out Rect content))
         {
-            FillHostCaret(f, content.X, content.Y + e.CaretLeading, lh, in v);
+            FillHostCaret(f, content.X, content.Y + leading, lh, in v);
         }
     }
 

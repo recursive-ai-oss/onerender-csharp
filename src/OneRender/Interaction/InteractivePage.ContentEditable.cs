@@ -1514,18 +1514,6 @@ public sealed partial class InteractivePage
         Node inSnapshot = InSnapshot(element);
         v.Caret = CaretLook.Read(_live is not null ? _live.GetStyle(inSnapshot) : _view.GetStyle(inSnapshot), in cv);
         v.LineHeight = FormMetrics.LineSpacing(_page.Options.Fonts, in cv, withGap: false);
-        // The caret is as tall as the font's ascent and descent (each rounded) and sits on the baseline of the line, so inside a taller line
-        // it starts after the half-leading, rounded down as line layout does (CSS Inline 3 section 4.2).
-        v.CaretAscent = v.LineHeight * 0.8;
-        v.CaretLeading = 0;
-        if (_page.Options.Fonts is { } fonts && cv.FontSize > 0)
-        {
-            OneRender.Text.FontMetricsInfo m = fonts.GetMetrics(in cv);
-            double a = FormMetrics.Round(m.Ascent), d = FormMetrics.Round(m.Descent);
-            double l = OneRender.Layout.InlineWorker.LineHeightOf(in cv, a, d, FormMetrics.Round(m.LineGap));
-            v.CaretAscent = a;
-            v.CaretLeading = Math.Floor((l - (a + d)) / 2);
-        }
     }
 
     private void AddSelectionSegments(HostEditView v)

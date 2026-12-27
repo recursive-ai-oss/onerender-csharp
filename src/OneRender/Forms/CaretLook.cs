@@ -3,6 +3,7 @@ using RecursiveAI.OneHtml.Css;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
+using OneRender.Text;
 
 namespace OneRender.Forms;
 
@@ -58,6 +59,21 @@ internal readonly record struct CaretLook(CaretShape Shape, bool Manual, bool Hi
 
     /// <summary>A bar, which the painter may rewrite in place.</summary>
     public bool IsPlainBar => Shape == CaretShape.Bar && !Hidden;
+
+    // The caret is as tall as the font's ascent and descent (each rounded) and sits on the baseline of the line, so inside a taller line it
+    // starts after the half-leading, rounded down as line layout does (CSS Inline 3 section 4.2).
+    public static (double Ascent, double Leading) Placement(IFontProvider? fonts, in ComputedValues v, double lineHeight)
+    {
+        if (fonts is null || !(v.FontSize > 0))
+        {
+            return (lineHeight * 0.8, 0);
+        }
+
+        FontMetricsInfo m = fonts.GetMetrics(in v);
+        double a = FormMetrics.Round(m.Ascent), d = FormMetrics.Round(m.Descent);
+        double l = InlineWorker.LineHeightOf(in v, a, d, FormMetrics.Round(m.LineGap));
+        return (a, Math.Floor((l - (a + d)) / 2));
+    }
 
     /// <summary>The color of the caret: <paramref name="declared"/>, or for <c>auto</c> (transparent here) the text color, halved for a block so the glyph under it stays readable.</summary>
     public PaintColor Color(PaintColor declared, in ComputedValues v)
