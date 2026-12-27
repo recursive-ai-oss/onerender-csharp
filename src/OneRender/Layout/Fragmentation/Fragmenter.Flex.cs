@@ -103,8 +103,10 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
+        // A grid's first and last rows count as the first and last lines of a wrapping flex row do (CSS Grid 2 section 13).
+        bool grid = fb.Context == FormattingContext.Grid;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
         var pick = new List<int>();
         if (!column)
         {
@@ -446,7 +448,10 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        if (fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
+        // Grid 2 section 13: a grid breaks between its rows like the lines of a wrapping flex row, each item by its own content, and a
+        // row grows to hold what a break pushed down.
+        bool grid = fb.Context == FormattingContext.Grid;
+        if (!grid && fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
             && fv.JustifyContent is AlignKind.Center or AlignKind.SpaceBetween or AlignKind.SpaceAround or AlignKind.SpaceEvenly)
         {
             // Free space shared out among the items depends on the container's size, which the cut changes per fragmentainer; the
@@ -500,7 +505,17 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
+        if (grid)
+        {
+            SortItems(n2, false);
+            if (painted || RowsOverlap(n2))
+            {
+                return 0;
+            }
+        }
+
         if (painted)
         {
             // The gap decorations were resolved against the unsplit container; they follow the items to where the unfolding puts them.
@@ -511,7 +526,7 @@ internal sealed partial class Fragmenter
             else
             {
                 SortItems(n2, false);
-                if (!ScanRowLines(n2, fv.FlexWrap != FlexWrapKind.NoWrap) || !RowRulesRemappable(tree, fFrag))
+                if (!ScanRowLines(n2, wrap) || !RowRulesRemappable(tree, fFrag))
                 {
                     return 0;
                 }
@@ -525,7 +540,6 @@ internal sealed partial class Fragmenter
         int savedMax = _maxCols;
         _maxCols = _uColsLeft;
         _monoH = h;
-        bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
         double fs = f.Top;
         int outcome;
         double grow;
@@ -919,6 +933,30 @@ internal sealed partial class Fragmenter
         }
 
         return i1;
+    }
+
+    // Whether an item spans grid rows: two items that do not overlap each other then fall in one group of overlapping extents.
+    private bool RowsOverlap(int n)
+    {
+        for (int i0 = 0; i0 < n;)
+        {
+            int i1 = GroupLine(i0, n, true, out _, out _);
+            double lowestTop = double.NegativeInfinity, highestBottom = double.PositiveInfinity;
+            for (int k = i0; k < i1; k++)
+            {
+                lowestTop = Math.Max(lowestTop, _ui[k].Top - _ui[k].MTop);
+                highestBottom = Math.Min(highestBottom, _ui[k].Bottom + _ui[k].MBottom);
+            }
+
+            if (lowestTop > highestBottom + Eps)
+            {
+                return true;
+            }
+
+            i0 = i1;
+        }
+
+        return false;
     }
 
     private bool AvoidBetween(int lo, int mid, int hi)
