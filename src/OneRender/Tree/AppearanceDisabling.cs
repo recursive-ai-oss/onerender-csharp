@@ -61,9 +61,14 @@ internal static class AppearanceDisabling
     }
 
     // background-position-inline and -block cascade onto the physical longhands, but Chrome 156 does not know them, so a page that writes every
-    // property back keeps its native look there.
-    private static bool IsLogicalBackgroundPosition(DeclarationSource source) =>
-        source.Declaration.NameEqualsIgnoreCase("background-position-inline") || source.Declaration.NameEqualsIgnoreCase("background-position-block");
+    // property back keeps its native look there. The declaration's own text is compared: reading its name makes a string, and this runs on
+    // every restyle of a part.
+    private static bool IsLogicalBackgroundPosition(DeclarationSource source)
+    {
+        ReadOnlySpan<char> text = source.Declaration.Raw;
+        return text.StartsWith("background-position-inline", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("background-position-block", StringComparison.OrdinalIgnoreCase);
+    }
 
     // What an author may set on a bar part (meter or progress ::slider-track and ::slider-fill) beyond the appearance-disabling paint
     // properties; the user agent sheet itself styles the meter parts since OneHtml 1.9.1, so a style for the part says nothing about the author.
