@@ -1188,6 +1188,12 @@ public sealed partial class HtmlPage
             return true;
         }
 
+        // Under image-orientation: none a picture has its stored size (CSS Images 3 section 5.2), which the box takes when it is made.
+        if (a.ImageOrientationNone != b.ImageOrientationNone && (st.ReplacedOf(node) == ReplacedKind.Image || b.ContentImage.Kind != ImageSourceKind.None))
+        {
+            return true;
+        }
+
         return a.Content != b.Content || !a.ContentImage.Equals(b.ContentImage);
     }
 

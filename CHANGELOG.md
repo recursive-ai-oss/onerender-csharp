@@ -184,6 +184,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A change of `image-orientation` gives a picture its other size at once.
+- A flex item with an auto margin in the cross axis no longer gives its container a baseline through `align-self: baseline`.
+- A document that is an `svg` element draws inside its own viewport, as in browsers, and not in an area around it.
+- Anchor names stay in their own tree when shadow trees share a style sheet.
 - Vertical writing: the content of a `vertical-rl`, `sideways-rl` or `sideways-lr` scroll container starts beside its scrollbar instead of under it.
 - Scroll anchoring now holds on to a line of text; a text node chosen as the anchor was dropped before.
 - Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.
