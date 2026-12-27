@@ -785,6 +785,11 @@ internal sealed partial class StyleComputer
     private bool ParseFontFeatureText(int kind, ComponentValueList v)
     {
         string text = v.Raw.ToString().Trim();
+        if (kind == FontFeatureSet.Settings && text.Contains('(', StringComparison.Ordinal))
+        {
+            text = FoldMathNumbers(v);
+        }
+
         if (text.Length == 0 || !OneRender.Text.FontVariantParser.IsValid(kind, text))
         {
             return false;
@@ -792,6 +797,26 @@ internal sealed partial class StyleComputer
 
         _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
         return true;
+    }
+
+    // A feature's value may be a calculation (CSS Values 4 section 10.9): an integer, rounded to the nearest one. A function that is not
+    // a number is left in place, so the value stays invalid.
+    private string FoldMathNumbers(ComponentValueList v)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (ComponentValue part in v)
+        {
+            if (part.Kind == ComponentValueKind.Function && TryMathNumber(part, out double n))
+            {
+                text.Append(Math.Floor(Math.Clamp(n, 0, int.MaxValue) + 0.5).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                text.Append(part.Raw);
+            }
+        }
+
+        return text.ToString().Trim();
     }
 
     // CSS Box 4 section 3.3: margin-trim: none | [ block || inline ] | [ block-start || inline-start || block-end || inline-end ].

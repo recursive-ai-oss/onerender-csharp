@@ -265,11 +265,6 @@ internal sealed class EasingFunction : IEquatable<EasingFunction>
             i = j;
         }
 
-        if (n == 2 && x[0] == 0 && x[1] == 1 && o[0] == 0 && o[1] == 1)
-        {
-            return Linear;
-        }
-
         return new EasingFunction(LinearText(o, x), x, o);
     }
 
