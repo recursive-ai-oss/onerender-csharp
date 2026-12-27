@@ -469,6 +469,15 @@ internal sealed partial class Fragmenter
         // Grid 2 section 13: a grid breaks between its rows like the lines of a wrapping flex row, each item by its own content, and a
         // row grows to hold what a break pushed down.
         bool grid = fb.Context == FormattingContext.Grid;
+        // Grid 3, grid lanes: in column lanes each lane stacks its own items down the block axis, so it breaks on its own like a
+        // line of a wrapping column flex container; row lanes break between the lanes, like grid rows.
+        bool lanes = grid && fv.IsGridLanes && fv.GridLanesAxis != LanesAxis.Row
+            && (fv.GridLanesAxis == LanesAxis.Column || !(fv.GridTemplateColumns.IsEmpty && !fv.GridTemplateRows.IsEmpty));
+        if (lanes && fv.GridLanesFillReverse)
+        {
+            return 0;
+        }
+
         if (!grid && fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
             && fv.JustifyContent is AlignKind.Center or AlignKind.SpaceBetween or AlignKind.SpaceAround or AlignKind.SpaceEvenly)
         {
@@ -524,14 +533,19 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        bool column = !grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        bool column = lanes || (!grid && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse);
         bool wrap = grid || fv.FlexWrap != FlexWrapKind.NoWrap;
-        if (grid)
+        if (lanes && (painted || !LanesApart(n2)))
+        {
+            return 0;
+        }
+
+        if (grid && !lanes)
         {
             SortItems(n2, false);
             // Rows are told apart by where their items lie, so a grid whose rows cannot be seen that way, or whose breaks are
             // constrained across rows, keeps the plain cut.
-            if (painted || fv.IsGridLanes || RowsOverlap(n2) || AvoidBetween(0, n2, n2) || HasPositionedChild(tree, fFrag))
+            if (painted || RowsOverlap(n2) || AvoidBetween(0, n2, n2) || HasPositionedChild(tree, fFrag))
             {
                 return 0;
             }
@@ -566,7 +580,7 @@ internal sealed partial class Fragmenter
         double grow;
         try
         {
-            if (grid && !AnyItemGrows(n2, fs))
+            if (grid && !lanes && !AnyItemGrows(n2, fs))
             {
                 return 0;
             }
@@ -1342,6 +1356,21 @@ internal sealed partial class Fragmenter
         }
 
         return 1;
+    }
+
+    // An item spanning lanes lies beside items of several of them, which no lane's own list can express.
+    private bool LanesApart(int n)
+    {
+        SortItems(n, true);
+        for (int i = 1; i < n; i++)
+        {
+            if (_ui[i].Left < _ui[i - 1].Right - Eps && Math.Abs(_ui[i].Left - _ui[i - 1].Left) > Eps)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void PushCut(double ye, double ys)
