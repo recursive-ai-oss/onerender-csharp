@@ -243,7 +243,7 @@ public sealed partial class BlockLayoutEngine
         if (a is AlignKind.SelfStart or AlignKind.SelfEnd)
         {
             // Box Alignment 3 §6.1: self-start is the side where the box's own writing mode starts on this axis.
-            a = SelfFraction(a, in v, false, inlineAxis: false) == 0 ? AlignKind.Start : AlignKind.End;
+            a = SelfFraction(a, in v, v.Frame, false, inlineAxis: false) == 0 ? AlignKind.Start : AlignKind.End;
         }
 
         it.A = a;
@@ -740,8 +740,8 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = SelfFraction(SelfAlign(in av, in cv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
-                s.FracY = SelfFraction(SelfAlign(in av, in cv, cx.Swap, out _), in av, false, cx.Swap);
+                s.FracX = SelfFraction(SelfAlign(in av, in cv, !cx.Swap, out _), in av, cv.OwnFrame, cx.Rtl, !cx.Swap);
+                s.FracY = SelfFraction(SelfAlign(in av, in cv, cx.Swap, out _), in av, cv.OwnFrame, false, cx.Swap);
                 AbsSafety(ref s, in cx, in av, in cv);
                 LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
@@ -766,8 +766,8 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
-                e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, false, cx.Swap);
+                e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, gcv.OwnFrame, cx.Rtl, !cx.Swap);
+                e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, gcv.OwnFrame, false, cx.Swap);
                 AbsSafety(ref e, in cx, in av, in gcv);
                 LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
@@ -775,8 +775,8 @@ public sealed partial class BlockLayoutEngine
 
             e.HasGridArea = true;
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
-            e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, cx.Rtl, !cx.Swap);
-            e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, false, cx.Swap);
+            e.FracX = SelfFraction(SelfAlign(in av, in gcv, !cx.Swap, out _), in av, gcv.OwnFrame, cx.Rtl, !cx.Swap);
+            e.FracY = SelfFraction(SelfAlign(in av, in gcv, cx.Swap, out _), in av, gcv.OwnFrame, false, cx.Swap);
             AbsSafety(ref e, in cx, in av, in gcv);
             LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
@@ -854,15 +854,15 @@ public sealed partial class BlockLayoutEngine
     }
 
     // CSS Box Alignment 3 section 6.1: self-start and self-end are the sides where the box's own writing mode and direction start and end,
-    // on whichever of the container's axes is aligned. The fraction is measured in the container's flow frame (the box's parent frame).
-    private static double SelfFraction(AlignKind k, in ComputedValues box, bool containerRtl, bool inlineAxis)
+    // on whichever of the container's axes is aligned. The fraction is measured in the container's flow frame, which is not the frame the box's
+    // values are in when its containing block flows another way.
+    private static double SelfFraction(AlignKind k, in ComputedValues box, FlowFrame container, bool containerRtl, bool inlineAxis)
     {
         if (k is not (AlignKind.SelfStart or AlignKind.SelfEnd))
         {
             return StaticFraction(k, containerRtl, false, inlineAxis);
         }
 
-        FlowFrame container = box.Frame;
         bool vertical = inlineAxis ? container != FlowFrame.HorizontalTb : container == FlowFrame.HorizontalTb;
         // Whether the low end of the frame's axis is the page's top or left: lines of sideways-lr run up, blocks of vertical-rl run leftwards.
         bool frameLow = inlineAxis ? container != FlowFrame.SidewaysLr : container != FlowFrame.VerticalRl;

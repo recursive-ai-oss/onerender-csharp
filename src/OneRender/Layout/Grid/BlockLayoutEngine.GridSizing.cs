@@ -26,7 +26,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             // A subgrid that shares this axis keeps what the grid above it found for its items' baselines.
-            for (int i = 0; !L.Ctx[k].Sub0 && i < L.Ctx[k].ItemCount; i++)
+            for (int i = 0; !(L.Ctx[k].Sub0 && L.Ctx[0].LaneAxis < 0) && i < L.Ctx[k].ItemCount; i++)
             {
                 ref GItem bi = ref L.Item[L.Ctx[k].FirstItem + i];
                 bi.JB = bi.JL = false;
@@ -377,12 +377,12 @@ public sealed partial class BlockLayoutEngine
         // others, and their first baseline falls back to the end of the track (§9.1), their last to the start. Each item is moved so the
         // baselines of its group line up; the room that takes counts toward the row's size (Grid 2 §11.5).
         int stride = tracks + 1;
-        if (L.GroupRow.Length < 2 * stride)
+        if (L.GroupRow.Length < 4 * stride)
         {
-            L.GroupRow = new double[Math.Max(2 * stride, L.GroupRow.Length * 2)];
+            L.GroupRow = new double[Math.Max(4 * stride, L.GroupRow.Length * 2)];
         }
 
-        Array.Fill(L.GroupRow, double.NegativeInfinity, 0, 2 * stride);
+        Array.Fill(L.GroupRow, double.NegativeInfinity, 0, 4 * stride);
         for (int pass = 0; pass < 2; pass++)
         {
             for (int i = 0; i < leaves; i++)
@@ -403,7 +403,8 @@ public sealed partial class BlockLayoutEngine
                 it.BEdge = (byte)(atStart ? 1 : 2);
                 // Box Alignment 3 §9.2: the same preference in the same block flow direction, or the opposite preference in the opposite
                 // direction, share a group: the boxes that line up from the same side of the track.
-                int slot = (atStart ? 0 : 1) * stride + track;
+                // Grid lanes keep the two preferences and the two directions apart.
+                int slot = (L.Ctx[0].LaneAxis >= 0 ? (first ? 0 : 1) + (opp ? 2 : 0) : atStart ? 0 : 1) * stride + track;
                 double m;
                 double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
                 if (first)
@@ -522,7 +523,7 @@ public sealed partial class BlockLayoutEngine
             it.JL = j == AlignKind.LastBaseline;
             it.CBX = ContentBaselineColumnOf(ib, in ib.Values, it.Replaced, L.Ctx[it.Ctx].LaneAxis);
             any |= it.JB | it.JL | (it.CBX != 0);
-            _centralColumnGroups |= (it.JB | it.JL) && ib.Values.OwnFrame == FlowFrame.VerticalLr && InlineWorker.CentralBaseline(in ib.Values);
+            _centralColumnGroups |= L.Ctx[0].LaneAxis < 0 && (it.JB | it.JL) && ib.Values.OwnFrame == FlowFrame.VerticalLr && InlineWorker.CentralBaseline(in ib.Values);
         }
 
         if (!any)
@@ -593,7 +594,8 @@ public sealed partial class BlockLayoutEngine
                 // its first-baseline group goes to the end, with the last-baseline group of the boxes that flow with the grid.
                 it.GEnd = EndsGroup(it.JB, flowsRl, RtlOf(L, ref it));
                 // The group is keyed by the physical side, which subgrids of another direction agree on.
-                key = key * 2 + (it.GEnd != RtlOf(L, ref it) ? 1 : 0);
+                bool lanes = L.Ctx[0].LaneAxis >= 0;
+                key = key * 2 + ((lanes ? flowsRl : it.GEnd != RtlOf(L, ref it)) ? 1 : 0);
                 it.GKey = key;
                 if (it.JB && IsParallelVerticalLtr(L, ref it))
                 {
@@ -612,7 +614,7 @@ public sealed partial class BlockLayoutEngine
                     d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
                 }
 
-                double[] g = L.GroupBase;
+                double[] g = lanes && !it.JB ? L.GroupBaseLast : L.GroupBase;
                 if (pass == 0)
                 {
                     g[key] = Math.Max(g[key], d);
@@ -651,9 +653,10 @@ public sealed partial class BlockLayoutEngine
         double mL = MarginPx(v.MarginLeft, basis), mR = MarginPx(v.MarginRight, basis);
         double mStart = (rtl ? mR : mL) + it.ES0, mEnd = (rtl ? mL : mR) + it.EE0;
         flowsRl = rtl;
+        bool lanes = L.Ctx[0].LaneAxis >= 0;
         if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
-            return (content ? last : EndsGroup(it.JB, rtl, rtl)) ? mEnd : mStart;
+            return (content || lanes ? last : EndsGroup(it.JB, rtl, rtl)) ? mEnd : mStart;
         }
 
         // A horizontal box in a vertical grid has its block axis along the grid's inline axis, so its ordinary first baseline counts, from its top.
@@ -674,7 +677,7 @@ public sealed partial class BlockLayoutEngine
         double bl = trueLast ? _measuredRootLastBaseline : _measuredRootBaseline;
         if (double.IsNaN(bl) || !double.IsFinite(fw))
         {
-            return (content ? last : EndsGroup(it.JB, flowsRl, rtl)) ? mEnd : mStart;
+            return (content || lanes ? last : EndsGroup(it.JB, flowsRl, rtl)) ? mEnd : mStart;
         }
 
         double borderW = Math.Max(0, fw) + ph;
@@ -708,7 +711,7 @@ public sealed partial class BlockLayoutEngine
         double fromLeft = inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
         // The distance is measured from the side the box's group lines up on.
-        return EndsGroup(it.JB, flowsRl, rtl) ? mEnd + borderW - fromStart : mStart + fromStart;
+        return (lanes ? it.JL && flowsRl == rtl : EndsGroup(it.JB, flowsRl, rtl)) ? mEnd + borderW - fromStart : mStart + fromStart;
     }
 
     // Whether a box's baseline group sits at the end of its track: first baselines of boxes that flow against the grid, last of those with it.
@@ -1913,7 +1916,7 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 j = AlignKind.Start;
-                if (cx.LaneAxis != 1 && it.JB && it.GEnd)
+                if (L.Ctx[0].LaneAxis < 0 && it.JB && it.GEnd)
                 {
                     j = AlignKind.End;
                     jo = AlignOverflowKind.Safe;
@@ -2092,7 +2095,7 @@ public sealed partial class BlockLayoutEngine
                 eff = AlignKind.Start;
             }
 
-            if (mirrored && !(it.JB || it.JL))
+            if (mirrored && !((it.JB || it.JL) && L.Ctx[0].LaneAxis < 0))
             {
                 // Start and end are those of the subgrid, which runs against the tracks' order. A baseline group's side is already
                 // in the tracks' terms.
@@ -2108,7 +2111,7 @@ public sealed partial class BlockLayoutEngine
                 case AlignKind.SelfEnd:
                 case AlignKind.SelfStart:
                     // The fraction is from the line-left side; the shift runs from the grid's inline start.
-                    double fraction = SelfFraction(eff, in v, rtl, inlineAxis: true);
+                    double fraction = SelfFraction(eff, in v, v.Frame, rtl, inlineAxis: true);
                     shift = free * (rtl ? 1 - fraction : fraction);
                     break;
                 case AlignKind.Left:
@@ -2127,7 +2130,7 @@ public sealed partial class BlockLayoutEngine
                 shift = 0;
             }
 
-            offset = ms + shift + (it.JB || it.JL ? (it.GEnd ? -it.ShimX : it.ShimX) : 0);
+            offset = ms + shift + (it.JB || it.JL ? (it.GEnd && (it.JL || L.Ctx[0].LaneAxis < 0) ? -it.ShimX : it.ShimX) : 0);
         }
 
         it.X = areaStart + offset;

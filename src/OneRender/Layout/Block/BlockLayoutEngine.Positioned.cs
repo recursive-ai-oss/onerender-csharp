@@ -185,8 +185,8 @@ public sealed partial class BlockLayoutEngine
             AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
             AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
             bool brtl = bv.Direction == DirectionKind.Rtl;
-            be.FracX = SelfFraction(ja, in kv, brtl, inlineAxis: true);
-            be.FracY = SelfFraction(aa, in kv, false, inlineAxis: false);
+            be.FracX = SelfFraction(ja, in kv, kv.Frame, brtl, inlineAxis: true);
+            be.FracY = SelfFraction(aa, in kv, kv.Frame, false, inlineAxis: false);
             // The start edge is where the box sits anyway; only a different alignment needs the content box.
             be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
             be.BlockAreaY = be.FracY != 0;
@@ -1036,14 +1036,14 @@ public sealed partial class BlockLayoutEngine
             bool scrolls = a.Cb >= 0 && !a.Fixed && _boxes.Make(_out.BoxOf(a.Cb)).Values.IsScrollContainer;
             if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fx = SelfFraction(v.JustifySelf, in v, cbRtl, inlineAxis: true);
+                double fx = SelfFraction(v.JustifySelf, in v, v.Frame, cbRtl, inlineAxis: true);
                 double p = AlignInInsets(left, cbw - left - right, cbw, bb.Width + mlv + mrv, fx, cbRtl, v.JustifySelfOverflow, scrolls, anchored);
                 x = cbx + p + mlv - px;
             }
 
             if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
             {
-                double fy = SelfFraction(v.AlignSelf, in v, false, inlineAxis: false);
+                double fy = SelfFraction(v.AlignSelf, in v, v.Frame, false, inlineAxis: false);
                 double p = AlignInInsets(top, cbh - top - bottom, cbh, bb.Height + mtv + mbv, fy, false, v.AlignSelfOverflow, scrolls, anchored);
                 y = cby + p + mtv - py;
             }

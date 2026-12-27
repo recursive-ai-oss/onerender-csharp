@@ -463,7 +463,7 @@ public sealed partial class BlockLayoutEngine
                 lineCb = lineCb.Parent;
             }
 
-            if (!lineCb.IsNull && lineCb.Context == FormattingContext.Grid && rv.Height.Kind == LengthKind.Auto && double.IsFinite(GridAreaBasis(root)))
+            if (!lineCb.IsNull && lineCb.Context == FormattingContext.Grid && rv.Position is not (PositionKind.Absolute or PositionKind.Fixed) && rv.Height.Kind == LengthKind.Auto && double.IsFinite(GridAreaBasis(root)))
             {
                 // A grid item's containing block is its grid area (Grid 2 section 6), whose rows may be sized already.
                 lineBasis = GridAreaBasis(root);

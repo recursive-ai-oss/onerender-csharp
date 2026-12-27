@@ -585,7 +585,7 @@ public sealed partial class BlockLayoutEngine
             && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch;
         // An orthogonal box's height is its inline size: left to itself it fits its content into the area (Grid 2 section 12.3, Writing
         // Modes 4 section 7.3.1).
-        bool orthogonal = !it.Replaced && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
+        bool orthogonal = L.Ctx[0].LaneAxis < 0 && !it.Replaced && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
         if (percent || stretched || orthogonal)
         {
             double len = double.NaN;
