@@ -368,8 +368,9 @@ internal sealed partial class InlineWorker
                         }
 
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
-                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
+                        // The spaces at the edges of a ruby base or annotation stay in it (CSS Ruby 1 section 3.2: it is not a line of its own).
+                        bool hang = collapsible || ((_container.Flags & BoxTraits.RubyPart) == 0 && (((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
+                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces)));
                         if (hang)
                         {
                             w += adv;

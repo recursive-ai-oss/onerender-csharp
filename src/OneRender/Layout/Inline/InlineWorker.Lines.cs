@@ -1456,7 +1456,7 @@ internal sealed partial class InlineWorker
                 byte removable = _ellW > 0 && V(_el[p.Elem].Box).TextWrapMode == TextWrapModeKind.Wrap ? (byte)(CfCollapsible | CfWbr | CfPreserved) : (byte)(CfCollapsible | CfWbr);
                 // CSS Text 3 section 4.1.3 phase II: a trailing U+1680 OGHAM SPACE MARK is removed along with the collapsible spaces.
                 bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
-                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
+                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680' && (_container.Flags & BoxTraits.RubyPart) == 0)))
                 {
                     wordBreak |= (ClusterFlags(p.Elem, p.Cb - 1) & CfWbr) != 0;
                     p.Cb--;
