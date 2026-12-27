@@ -136,4 +136,43 @@ public class ThreeDimensionalTests
             Assert.True(DisplayListRasterizer.Render(fresh, 100, 100, raster).Pixels.AsSpan().SequenceEqual(DisplayListRasterizer.Render(list.Current, 100, 100, raster).Pixels), "frame " + i);
         }
     }
+
+    // The planes are sorted and the matrices walked on every frame of an animation in a context.
+    [Theory]
+    [InlineData("#c{animation:spin 10s linear infinite}")]
+    [InlineData("#c div{animation:spin 10s linear infinite}")]
+    [InlineData("#c div{animation:fade 10s linear infinite}")]
+    public void AnimatingInAContextAllocatesNothingOnceWarm(string motion)
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>@keyframes spin{to{transform:rotateY(360deg)}}@keyframes fade{to{opacity:.3}}"
+            + "body{margin:0}#c{width:60px;height:60px;transform-style:preserve-3d;perspective:200px}"
+            + "#c div{position:absolute;width:60px;height:60px;background:#f00;transform:translateZ(20px)}#c div+div{background:#00f;transform:translateZ(-20px)}"
+            + motion + "</style></head><body><div id=c><div></div><div></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 100, ViewportHeight = 100 }, new InteractionOptions { AnimationStartTime = 0 });
+        var painter = new Painter();
+        var list = new RetainedDisplayList();
+        var paint = new PaintOptions(100, 100) { Scroll = page.Page.Scroll };
+        page.Repaint(painter, list, paint);
+        void Frame(int t)
+        {
+            page.Advance(t);
+            if (page.PatchAnimations(painter, list) <= 0)
+            {
+                page.Repaint(painter, list, paint);
+            }
+        }
+
+        for (int t = 16; t < 1600; t += 16)
+        {
+            Frame(t);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int t = 1600; t < 2400; t += 16)
+        {
+            Frame(t);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
 }
