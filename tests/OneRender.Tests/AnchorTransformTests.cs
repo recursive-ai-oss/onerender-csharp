@@ -64,6 +64,18 @@ public class AnchorTransformTests
     }
 
     [Fact]
+    public void ABoxAnchoredToAPositionedBoxDeeperInTheTreeWaitsForIt()
+    {
+        InteractivePage p = Page("#s{position:relative;width:200px;height:200px;overflow:hidden}#a{anchor-name:--a;height:20px;width:100px}" +
+            "#one{position:absolute;position-anchor:--a;left:anchor(left);top:anchor(bottom);width:100px;height:50px;anchor-name:--b}" +
+            "#two{position:absolute;position-anchor:--b;left:anchor(left);top:anchor(bottom);width:100px;height:50px}",
+            "<div id=two></div><div id=s><div id=one></div><div style='height:100px'></div><div id=a></div><div style='height:300px'></div></div>");
+        Assert.Equal(170, Box(p, "two").Y);
+        Assert.True(p.ScrollElementTo(Ix.Id(p, "s"), 0, 40));
+        Assert.Equal(130, Box(p, "two").Y);
+    }
+
+    [Fact]
     public void FocusingInsideAFixedBoxScrollsTheViewportWhenItsAnchorScrollsWithThePage()
     {
         InteractivePage p = Page("#a{anchor-name:--a;position:absolute;top:100%;left:0;width:100px;height:100px}" +
