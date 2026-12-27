@@ -117,7 +117,9 @@ public sealed partial class HtmlFrontEnd
         _spriteFiles.Clear();
         _spriteMissing.Clear();
         _spriteWaiters.Clear();
+        _referenceFiles.Clear();
         _spriteChars = 0;
+        _tree.ReferencedSvg = ReferencedSvg;
         _styles = styles;
         _gcConfigured = false;
         _listCounts.Clear();

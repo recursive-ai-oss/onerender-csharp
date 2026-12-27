@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- `clip-path`, `mask-image` and `filter` on a box follow `url(file.svg#id)` to a definition in another SVG file of the page's origin, read through `IResourceResolver.TryGetSvg` as `use` files are.
 - The background and mask images of an inline box broken across lines are those of the box as one long line, under `box-decoration-break: slice` (CSS Break 4 section 5.4); each line used to start them again.
 - `mask-mode: alpha` or `luminance` on a mask that references an inline `svg` `<mask>` no longer drops the mask's picture.
 - A video sized from its poster takes the size of the poster turned upright by its EXIF orientation, as it is drawn.

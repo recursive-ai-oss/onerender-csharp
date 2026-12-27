@@ -109,6 +109,21 @@ public class PaintPixelTests
         Near(((byte)red, (byte)red, 255), img, 20, 20);
     }
 
+    [Theory]
+    [InlineData("clip-path:url(defs.svg#c)")]
+    [InlineData("mask-image:url(defs.svg#m)")]
+    [InlineData("filter:url(defs.svg#f)")]
+    public void AReferenceToADefinitionInAnotherSvgFileIsFollowed(string declaration)
+    {
+        byte[] file = System.Text.Encoding.UTF8.GetBytes(
+            "<svg xmlns='http://www.w3.org/2000/svg'><clipPath id='c'><rect width='20' height='40'/></clipPath>"
+            + "<mask id='m' maskUnits='userSpaceOnUse' width='20' height='40'><rect width='20' height='40' fill='white'/></mask>"
+            + "<filter id='f' x='0' y='0' width='0.5' height='1'><feOffset/></filter></svg>");
+        RgbaImage img = Render("<div style='width:40px;height:40px;background:blue;" + declaration + "'></div>", resources: a => a.EndsWith("defs.svg", StringComparison.Ordinal) ? file : null);
+        Near(Blue, img, 10, 20);
+        Near(White, img, 30, 20);
+    }
+
     [Fact]
     public void TheBackgroundOfAnInlineBrokenAcrossLinesIsThatOfOneLongBox()
     {
