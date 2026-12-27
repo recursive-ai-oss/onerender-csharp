@@ -95,7 +95,13 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues cv = ref container.Values;
         AlignKind a = v.AlignSelf == AlignKind.Auto ? cv.AlignItems : v.AlignSelf;
         if (a is not (AlignKind.Normal or AlignKind.Stretch) || v.MarginTop.IsAuto || v.MarginBottom.IsAuto
-            || cv.WritingMode != WritingModeKind.HorizontalTb || !DefiniteContentHeight(container, 0, out double inner))
+            || cv.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            return;
+        }
+
+        NotePercentBasis(container.Index, PercentBasisSignature(container));
+        if (!DefiniteContentHeight(container, 0, out double inner))
         {
             return;
         }
