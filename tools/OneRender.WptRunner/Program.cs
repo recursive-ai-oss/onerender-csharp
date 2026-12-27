@@ -43,6 +43,10 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         {
             source = XhtmlSource.ToHtml(source);
         }
+        else if (SvgSource.IsSvg(wptPath))
+        {
+            source = SvgSource.ToHtml(source);
+        }
 
         // What HtmlRenderSeam does, but parsing here so the document carries what the server would send: the content type from the file
         // extension and the Content-Language from the test's .headers file (WPT serves those).
@@ -128,6 +132,10 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         if (XhtmlSource.IsXhtml(wptPath))
         {
             source = XhtmlSource.ToHtml(source);
+        }
+        else if (SvgSource.IsSvg(wptPath))
+        {
+            source = SvgSource.ToHtml(source);
         }
 
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
