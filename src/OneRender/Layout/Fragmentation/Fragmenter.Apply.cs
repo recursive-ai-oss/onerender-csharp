@@ -1153,7 +1153,7 @@ internal sealed partial class Fragmenter
             MarkBlockPieces(pbase, count);
         }
 
-        SplitGapRules(c, pbase, count, kS, kE, cTop, cBot, in p);
+        SplitGapRules(c, firstChild, pbase, count, kS, kE, cTop, cBot, in p);
 
         PushFrame(new AFrame
         {
@@ -1313,7 +1313,7 @@ internal sealed partial class Fragmenter
     // is given by `top`, not by its static position.
     private bool PhysicalAbsolute(Box box, int c, int pi)
     {
-        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || ParentIsFlexOrGrid(c) || SplitsHere(c, pi))
+        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || (ParentIsFlexOrGrid(c) && !HasBlockOffset(c)) || SplitsHere(c, pi))
         {
             return false;
         }

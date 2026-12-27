@@ -650,6 +650,26 @@ public class MulticolTests
     }
 
     [Fact]
+    public void TheRowsOfAWrappingContainerContinueInTheNextOuterColumn()
+    {
+        // Fragmentation 3 section 4: 40px rows 20px apart in 120px outer columns: two rows fit, the gap at the break is truncated.
+        Lay l = Run("<div style='columns:2;column-fill:auto;column-gap:0;width:200px;height:120px'><div style='column-count:1;column-height:40px;column-wrap:wrap;row-gap:20px'>"
+            + Block("a", 40) + Block("b", 40) + Block("c", 40) + Block("d", 40) + "</div></div>");
+        Assert.Equal((0, 60), (l["a"].X, l["b"].Y));
+        Assert.Equal((100, 0), (l["c"].X, l["c"].Y));
+        Assert.Equal((100, 60), (l["d"].X, l["d"].Y));
+    }
+
+    [Fact]
+    public void APositionedGridChildStaysWhereItsOffsetPutsItInTheContainer()
+    {
+        // The containing block is the multi-column container itself, so the columns that cut the grid do not move the box.
+        Lay l = Run("<div style='position:relative;columns:2;column-fill:auto;column-gap:0;width:200px;height:100px'><div style='display:grid;grid-template-rows:150px'>"
+            + "<div></div><div id=x style='position:absolute;top:80px;left:0;width:10px;height:10px'></div></div></div>");
+        Assert.Equal((0, 80), (l["x"].X, l["x"].Y));
+    }
+
+    [Fact]
     public void APositionedBoxAfterASpannerSitsInTheRowThatFollowsIt()
     {
         // Position 3 section 4.1: a box with no offsets sits where it would in the flow, which is below the spanner here, not at the container's top.

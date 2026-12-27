@@ -1209,10 +1209,37 @@ internal sealed partial class Fragmenter
         int level = w.AvoidUp || w.RowUp ? 2 : 0;
         double baseY = cTop + np.ContentTop;
         bool first = true;
+        double bottom = baseY;
         BreakBits carry = BreakBits.None;
         for (int i = 0; i < np.RowCount; i++)
         {
             RowRecord row = _rows[np.RowStart + i];
+            if (np.Wrap && np.PerRow > 0)
+            {
+                // Break 3 section 4: each wrapped row of columns is a block the outer columns cut; a break between two rows truncates the
+                // gap. A row stays whole: its column boxes are not cut again.
+                for (int r = 0; r * np.PerRow < row.FkCount && r < MaxFragmentainers; r++)
+                {
+                    double top = baseY + row.OutY + WrapRowOffset(in row, r, np.RowGap);
+                    double h = r == 0 && row.FirstH > 0 ? row.FirstH : row.H;
+                    if (!(h > Eps) || h >= 1e29)
+                    {
+                        continue;
+                    }
+
+                    if (!first)
+                    {
+                        Add(bottom, top, in w, level, false, false, BreakBits.None);
+                    }
+
+                    bottom = top + h;
+                    first = false;
+                    AddPieceFiller(top, top + h, true, in w);
+                }
+
+                continue;
+            }
+
             if (row.FkCount > 0 && row.H > Eps && row.H < 1e29)
             {
                 double top = baseY + row.OutY;

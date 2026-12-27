@@ -34,6 +34,12 @@ internal struct PlanInput
     /// </summary>
     public bool Nested;
 
+    /// <summary>
+    /// A wrapping container inside a column-filling one: it lays out its own rows of columns (Multicol 2 column-wrap), and the outer
+    /// columns cut them between rows.
+    /// </summary>
+    public bool CutRows;
+
     /// <summary>The nested container holds absolutely positioned boxes.</summary>
     public bool NestOof;
 
@@ -563,7 +569,7 @@ internal sealed partial class Fragmenter
 
         plan.OutH = cursor;
         plan.Columns = colBase;
-        if (inp.Nested && spans > 0 && !wrap)
+        if (inp.Nested && spans > 0 && !wrap || inp.CutRows && wrap && spans == 0)
         {
             if (_nm.Length <= inp.Frag)
             {
