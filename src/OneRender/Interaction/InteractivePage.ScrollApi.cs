@@ -582,8 +582,7 @@ public sealed partial class InteractivePage
                                 }
                             }
 
-                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
                                 stopX = cx;
                             }
@@ -608,8 +607,7 @@ public sealed partial class InteractivePage
                                 }
                             }
 
-                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && !(sa.CoverY && y >= sa.CoverLoY - 0.01 && y <= sa.CoverHiY + 0.01) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
                             {
                                 stopY = cy;
                             }
@@ -667,17 +665,21 @@ public sealed partial class InteractivePage
         }
 
         // CSS Scroll Snap 1 §5.2.2: where an area larger than the snapport covers it, every scroll position that keeps it covering is a snap
-        // position, provided the snap positions on either side of it are further apart than the snapport.
-        if (snapX && CoveringPosition(x, true, portW - pl - pr))
+        // position, provided the snap positions on either side of it are further apart than the snapport. Another area showing in part takes the
+        // position away: the scroll then ends where that area has just left the snapport, or has not yet entered it.
+        if (snapX || snapY)
         {
-            bestX = x;
-            distX = 0;
-        }
+            var port = new SnapPort(portX, portY, portW, portH, pl, pr, pt, pb, range);
+            double toX = x, toY = y;
+            if (snapX)
+            {
+                SnapWithinCovering(true, toX, toY, in port, directional, fromX, backX, ref bestX, ref distX);
+            }
 
-        if (snapY && CoveringPosition(y, false, portH - pt - pb))
-        {
-            bestY = y;
-            distY = 0;
+            if (snapY)
+            {
+                SnapWithinCovering(false, toX, toY, in port, directional, fromY, backY, ref bestY, ref distY);
+            }
         }
 
         // Both axes snap independently, but when the nearest position of each axis leaves every area outside the snapport the pair is not a snap
@@ -792,6 +794,78 @@ public sealed partial class InteractivePage
         }
 
         return any;
+    }
+
+    // Past this many areas in one container the positions beside other areas are not looked for: the search compares every area with every other.
+    private const int MaxAreasBesideCovering = 1024;
+
+    private readonly record struct SnapPort(double X, double Y, double Width, double Height, double Left, double Right, double Top, double Bottom, ScrollRange Range);
+
+    // Offers the covering positions of one axis: the destination itself, and else the places next to each area where it is just out of the
+    // snapport.
+    private void SnapWithinCovering(bool horizontal, double toX, double toY, in SnapPort port, bool directional, double from, bool reversed, ref double best, ref double distance)
+    {
+        double to = horizontal ? toX : toY;
+        double start = horizontal ? port.X + port.Left : port.Y + port.Top;
+        double extent = horizontal ? port.Width - port.Left - port.Right : port.Height - port.Top - port.Bottom;
+        bool any = false;
+        for (int k = 0; k < _snapAreaCount && !any; k++)
+        {
+            any = horizontal ? _snapAreas[k].CoverX : _snapAreas[k].CoverY;
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        if (CoveringPosition(to, horizontal, extent) && !AreaShowsInPart(horizontal, toX, toY, in port))
+        {
+            best = to;
+            distance = 0;
+            return;
+        }
+
+        for (int k = 0; k < _snapAreaCount && _snapAreaCount <= MaxAreasBesideCovering; k++)
+        {
+            Rect box = _snapAreas[k].Box;
+            double passed = (horizontal ? box.Right : box.Bottom) - start;
+            double ahead = (horizontal ? box.X : box.Y) - start - extent;
+            for (int side = 0; side < 2; side++)
+            {
+                double edge = side == 0 ? passed : ahead;
+                double d = Math.Abs(edge - to);
+                if (d >= distance || (directional && !(to > from ? edge > from : to < from && edge < from)) || !CoveringPosition(edge, horizontal, extent))
+                {
+                    continue;
+                }
+
+                // An area scrolled past ends the run of positions it took away, whatever follows; one still ahead only if nothing else shows.
+                if (side == (reversed ? 0 : 1) && AreaShowsInPart(horizontal, horizontal ? edge : toX, horizontal ? toY : edge, in port))
+                {
+                    continue;
+                }
+
+                best = edge;
+                distance = d;
+            }
+        }
+    }
+
+    private bool AreaShowsInPart(bool horizontal, double offX, double offY, in SnapPort port)
+    {
+        double pos = horizontal ? offX : offY;
+        for (int k = 0; k < _snapAreaCount; k++)
+        {
+            ref SnapArea a = ref _snapAreas[k];
+            bool covering = horizontal ? a.CoverX && pos >= a.CoverLoX - 0.01 && pos <= a.CoverHiX + 0.01 : a.CoverY && pos >= a.CoverLoY - 0.01 && pos <= a.CoverHiY + 0.01;
+            if (!covering && SnapAreaVisible(in a.Box, offX, offY, port.X, port.Y, port.Width, port.Height, port.Left, port.Right, port.Top, port.Bottom, port.Range))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool CoveringPosition(double pos, bool horizontal, double extent)

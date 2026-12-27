@@ -114,7 +114,11 @@ public sealed partial class InteractivePage
                 motion.ContainerPass = true;
             }
 
-            if (!DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct))
+            BoxTree boxes = _page.Boxes;
+            boxes.HoldScrollbars = pass >= HtmlPage.ScrollbarHoldPass;
+            bool inPlace = !DisableInPlaceRestyle && _page.CanRestyleInPlace && _page.TryRestyleForContainers(styles, firstLoad: false, _motionNow, ct);
+            boxes.HoldScrollbars = false;
+            if (inPlace)
             {
                 _hits.Invalidate();
                 continue;

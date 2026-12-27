@@ -196,6 +196,7 @@ public sealed class HitTester
     private ScrollRange[] _range = new ScrollRange[64];
     private long[] _sortKeys = new long[64];
     private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int _vpSource = -1;
@@ -1026,6 +1027,7 @@ public sealed class HitTester
         }
 
         // Entries a stacking context paints at its z-order steps are ordered by (z-index, tree order) once, then linked in that order.
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
         _escapes.Apply(_tree, _context, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
         for (int k = 0; k < _sortCount; k++)
@@ -2710,44 +2712,20 @@ public sealed class HitTester
             return;
         }
 
-        int s = -1;
-        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        int across = StickyScrollerOf(a, vertical: false), down = StickyScrollerOf(a, vertical: true);
+        if (!StickyPortOf(a, across, out Rect port, out double sx, out double sy))
         {
-            if ((_flags[c] & FlagScroller) != 0)
-            {
-                s = c;
-                break;
-            }
+            return;
         }
 
-        Rect port;
-        double sx = 0, sy = 0;
-        if (s < 0)
+        if (down != across)
         {
-            if (!(_vw > 0) || !(_vh > 0))
+            if (!StickyPortOf(a, down, out Rect other, out _, out sy))
             {
                 return;
             }
 
-            port = new Rect(0, 0, _vw, _vh);
-            if (_vpRange.CanScroll && _scroll is not null && !InFixedChain(a))
-            {
-                sx = _vpRange.ClampX(_scroll.ViewportX);
-                sy = _vpRange.ClampY(_scroll.ViewportY);
-            }
-        }
-        else
-        {
-            Rect sb = _tree.BorderBoxOf(s);
-            Insets si = _tree.BorderOf(s);
-            // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
-            // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
-            Insets sPad = _tree.PaddingOf(s);
-            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
-            if ((_flags[s] & FlagScrollable) != 0)
-            {
-                ScrollOffset(s, out sx, out sy);
-            }
+            port = new Rect(port.X, other.Y, port.Width, other.Height);
         }
 
         ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
@@ -2758,22 +2736,77 @@ public sealed class HitTester
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
-        if (p == s && s >= 0)
+        double fromX = 0, fromY = 0;
+        // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
+        // that scrolls away under it (the content box is only the first screenful).
+        if (p == across && across >= 0)
         {
-            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
-            // that scrolls away under it (the content box is only the first screenful).
-            ScrollRange pr = _range[s];
-            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
-            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            cbRectW = Math.Max(cbW, port.Width + (_range[across].MaxX - _range[across].MinX));
+            fromX = _range[across].MinX;
         }
 
-        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
+        if (p == down && down >= 0)
+        {
+            cbH = Math.Max(cbH, port.Height + (_range[down].MaxY - _range[down].MinY));
+            fromY = _range[down].MinY;
+        }
+
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left + fromX, _absY[p] + pBorder.Top + pPad.Top + fromY, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
         StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
             cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
+    }
+
+    private int StickyScrollerOf(int a, bool vertical)
+    {
+        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        {
+            if ((_flags[c] & FlagScroller) != 0 && StickyPositioning.ScrollsAlong(in _boxes.Make(_tree.BoxOf(c)).Values, vertical))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    // The view a sticky box stays within, and how far it is scrolled: from a scroll container, or the viewport.
+    private bool StickyPortOf(int a, int s, out Rect port, out double sx, out double sy)
+    {
+        sx = sy = 0;
+        if (s < 0)
+        {
+            port = new Rect(0, 0, _vw, _vh);
+            if (!(_vw > 0) || !(_vh > 0))
+            {
+                return false;
+            }
+
+            if (_vpRange.CanScroll && _scroll is not null && !InFixedChain(a))
+            {
+                sx = _vpRange.ClampX(_scroll.ViewportX);
+                sy = _vpRange.ClampY(_scroll.ViewportY);
+            }
+
+            return true;
+        }
+
+        Rect sb = _tree.BorderBoxOf(s);
+        Insets si = _tree.BorderOf(s);
+        // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
+        // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
+        Insets sPad = _tree.PaddingOf(s);
+        ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(s), in _boxes.Make(_tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+        port = new Rect(_absX[s] + si.Left + gl + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sPad.Vertical));
+        if ((_flags[s] & FlagScrollable) != 0)
+        {
+            ScrollOffset(s, out sx, out sy);
+        }
+
+        return true;
     }
 
     private static double MarginOf(Length l, double basis)

@@ -66,7 +66,8 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     // past the edge makes no scrollbar (observed in Chrome: 800.49 in 800 does not scroll, 800.5 does, and so does 100.6 in 100.4).
     internal static bool Overflows(double content, double port) => Math.Floor(content + 0.5 + 1e-6) > Math.Floor(port + 0.5 + 1e-6);
 
-    internal static double Reach(double content, double port) => Overflows(content, port) ? content - port : 0;
+    // To the nearest 1/65536 px, so sums of fractional layout lengths do not leave a whole position a hair short.
+    internal static double Reach(double content, double port) => Overflows(content, port) ? Math.Round((content - port) * 65536) / 65536 : 0;
 
     /// <summary>
     /// Whether a horizontal box's content starts at its right edge, so its scroll positions run negative to the left. A grid lanes container

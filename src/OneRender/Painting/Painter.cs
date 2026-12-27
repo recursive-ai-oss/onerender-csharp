@@ -202,6 +202,7 @@ public sealed partial class Painter
 
     private long[] _sortKeys = new long[64];
     private readonly ClipEscapes _escapes = new();
+    private readonly OutOfFlowOrder _outOfFlowOrder = new();
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int[] _deferOrder = new int[64];
@@ -267,6 +268,7 @@ public sealed partial class Painter
         public ScrollRange Range;
         public int ParentEntry;
         public int ScrollerEntry;
+        public int ScrollerEntryY;
         public Rect BorderBox;
         public Rect Cb;
         public Rect Port;
@@ -1248,6 +1250,7 @@ public sealed partial class Painter
 
     private void LinkSorted()
     {
+        _outOfFlowOrder.Apply(_tree, _boxes, _sortKeys, _sortFrags, _sortCount);
         _escapes.Apply(_tree, _contextFor, _sortKeys, _sortFrags, _sortCount);
         Array.Sort(_sortKeys, _sortFrags, 0, _sortCount);
 
@@ -1941,7 +1944,7 @@ public sealed partial class Painter
         }
 
         int scrollNode = box >= 0 ? _boxes.NodeIndexOf(box) : -1;
-        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, ScrollerEntry = -1 };
+        _patch[_patchCount] = new PatchEntry { Kind = kind, Box = box, Node = scrollNode, Generation = scrollNode >= 0 ? _boxes.Styled.GenerationOf(scrollNode) : -1, Id = id, ParentEntry = -1, ScrollerEntry = -1, ScrollerEntryY = -1 };
         return _patchCount++;
     }
 
@@ -2041,12 +2044,52 @@ public sealed partial class Painter
         MeasureSticky(f, in v, ref e);
         e.Fragment = f;
         // A box inside a fixed box does not move when the viewport scrolls, so it sticks as if the viewport were not scrolled.
-        int s = _scrollerFor[f];
-        e.ScrollerEntry = s >= 0 ? _scrollEntryOf[s] : ScrollUndoneAround(f) ? -1 : _vpEntry;
+        int sx = StickyScrollerOf(f, vertical: false), sy = StickyScrollerOf(f, vertical: true);
+        e.ScrollerEntry = sx >= 0 ? _scrollEntryOf[sx] : ScrollUndoneAround(f) ? -1 : _vpEntry;
+        e.ScrollerEntryY = sy >= 0 ? _scrollEntryOf[sy] : ScrollUndoneAround(f) ? -1 : _vpEntry;
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
         _stickyEntryOf[f] = k;
         return k;
+    }
+
+    // The scroll container a sticky box sticks to on one axis is the nearest one on its containing block chain that scrolls that way: a
+    // fixed or absolutely positioned box around it may leave a scroll container it is written in. -1 for the viewport.
+    private int StickyScrollerOf(int f, bool vertical)
+    {
+        if (_scrollerFor[f] < 0)
+        {
+            return -1;
+        }
+
+        int s = ContainingBlockOf(f);
+        for (int steps = 0; s >= 0 && steps < MaxClipSteps; steps++)
+        {
+            if ((_flags[s] & FlagScroller) != 0 && StickyPositioning.ScrollsAlong(in _boxes.Make(_tree.BoxOf(s)).Values, vertical))
+            {
+                break;
+            }
+
+            s = ContainingBlockOf(s);
+        }
+
+        return s;
+    }
+
+    // The view a box sticks within, from one of its scroll containers, or the viewport.
+    private Rect StickyPortOf(int s)
+    {
+        if (s < 0)
+        {
+            return new Rect(0, 0, _vw, _vh);
+        }
+
+        Rect sb = _tree.BorderBoxOf(s);
+        Insets si = _tree.BorderOf(s);
+        // The insets are measured from the scroll container's content edges, as the hit tester does (CSS Position 3 section 3.4).
+        Insets sPad = _tree.PaddingOf(s);
+        ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(s), in _boxes.Make(_tree.BoxOf(s)).Values, out double gl, out double gr, out double gb);
+        return new Rect(_absX[s] + si.Left + gl + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - gl - gr - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - gb - sPad.Vertical));
     }
 
     // CSS Position 3 §3.4: everything the shift needs is recorded in document space, so a scroll change is arithmetic only. False when the box cannot stick.
@@ -2058,25 +2101,14 @@ public sealed partial class Painter
             return false;
         }
 
-        int s = _scrollerFor[f];
-        Rect port;
-        if (s < 0)
+        int sx = StickyScrollerOf(f, vertical: false), sy = StickyScrollerOf(f, vertical: true);
+        if ((sx < 0 || sy < 0) && (!(_vw > 0) || !(_vh > 0)))
         {
-            if (!(_vw > 0) || !(_vh > 0))
-            {
-                return false;
-            }
+            return false;
+        }
 
-            port = new Rect(0, 0, _vw, _vh);
-        }
-        else
-        {
-            Rect sb = _tree.BorderBoxOf(s);
-            Insets si = _tree.BorderOf(s);
-            // The insets are measured from the scroll container's content edges, as the hit tester does (CSS Position 3 section 3.4).
-            Insets sPad = _tree.PaddingOf(s);
-            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
-        }
+        Rect across = StickyPortOf(sx), down = sy == sx ? across : StickyPortOf(sy);
+        var port = new Rect(across.X, down.Y, across.Width, down.Height);
 
         double top = InsetOf(v.Top, port.Height), bottom = InsetOf(v.Bottom, port.Height);
         double left = InsetOf(v.Left, port.Width), right = InsetOf(v.Right, port.Width);
@@ -2090,18 +2122,27 @@ public sealed partial class Painter
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
         double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
-        if (p == s && s >= 0)
+        double fromX = 0, fromY = 0;
+        // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content
+        // box that scrolls away under it: a header at the top of a fixed-height scroller keeps sticking through all of its content.
+        // The overflow of a reversed scroller lies before its content box.
+        if (p == sx && sx >= 0)
         {
-            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content
-            // box that scrolls away under it: a header at the top of a fixed-height scroller keeps sticking through all of its content.
-            ScrollRange pr = ScrollRange.Of(_tree, s, in _boxes.Make(_tree.BoxOf(s)).Values);
+            ScrollRange pr = ScrollRange.Of(_tree, sx, in _boxes.Make(_tree.BoxOf(sx)).Values);
             cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            fromX = pr.MinX;
+        }
+
+        if (p == sy && sy >= 0)
+        {
+            ScrollRange pr = ScrollRange.Of(_tree, sy, in _boxes.Make(_tree.BoxOf(sy)).Values);
             cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+            fromY = pr.MinY;
         }
 
         var cb = new Rect(
-            _absX[p] + pBorder.Left + pPad.Left,
-            _absY[p] + pBorder.Top + pPad.Top,
+            _absX[p] + pBorder.Left + pPad.Left + fromX,
+            _absY[p] + pBorder.Top + pPad.Top + fromY,
             cbRectW,
             cbH);
         Rect bb = _tree.BorderBoxOf(f);
@@ -2151,6 +2192,9 @@ public sealed partial class Painter
         double m = l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? l.Resolve(basis) : 0;
         return double.IsNaN(m) ? 0 : m;
     }
+
+    private double ShiftSnapped(double from, double shift) =>
+        shift == 0 ? 0 : (Math.Floor(((from + shift) * _dpr) + 0.5) - Math.Floor((from * _dpr) + 0.5)) / _dpr;
 
     private void OffsetOf(int entry, out double x, out double y)
     {
@@ -2282,9 +2326,17 @@ public sealed partial class Painter
                 }
 
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
+                if (e.ScrollerEntryY != e.ScrollerEntry)
+                {
+                    OffsetOf(e.ScrollerEntryY, out _, out sy);
+                }
+
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
                     e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
+                // The box was painted snapped where it stands, so it moves by whole device pixels to land snapped where it sticks.
+                x = ShiftSnapped(e.BorderBox.X + bx, x);
+                y = ShiftSnapped(e.BorderBox.Y + by, y);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
@@ -2507,7 +2559,7 @@ public sealed partial class Painter
             bool cancels = Math.Abs((ctx - ce.LastX) + (ptx0 - _patch[primary].LastX)) < 1e-3f && Math.Abs((cty - ce.LastY) + (pty0 - _patch[primary].LastY)) < 1e-3f;
             bool placed = ce.Kind == PatchFixedKind
                 ? _patch[primary].Kind == PatchViewportKind && !ce.Shifts
-                : ce.ParentEntry < 0 && ce.ScrollerEntry == primary;
+                : ce.ParentEntry < 0 && ce.ScrollerEntry == primary && ce.ScrollerEntryY == primary;
             if (!cancels || !placed)
             {
                 alone = false;
