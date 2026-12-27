@@ -481,7 +481,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
     private const string QuirksSupplement = "input:not([type=image i]), textarea { box-sizing: border-box; }";
 
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css + ScrollMarkerDefaults;
+    internal const string UserAgentSupplement = "@namespace url(http://www.w3.org/1999/xhtml); body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } @media print { thead, tfoot { break-inside: avoid; } } " + HiddenTableParts + RubyDefaults + OneRender.Forms.FormDefaults.Css + ScrollMarkerDefaults;
 
     // CSS Overflow 5 section 3.1: a scroll marker has the default style of a link. The group is generated whether or not an author rule names it,
     // which the cascade knows from a rule of ours.

@@ -59,7 +59,7 @@ internal static class FormDefaults
         "fieldset>legend{width:fit-content;}" +
         // Chrome 156: the focus ring is `outline: -webkit-focus-ring-color auto 1px`; the ring itself is drawn from the palette, but the computed
         // width and color read 1px and rgb(16, 16, 16) (light scheme).
-        ":focus-visible{outline:auto 1px light-dark(#101010,#eeeeee);}" +
+        "*|*:focus-visible{outline:auto 1px light-dark(#101010,#eeeeee);}" +
         "input:is([type=checkbox i],[type=radio i]):focus-visible{outline-offset:2px;}" +
         "button:enabled:hover,input:is([type=button i],[type=submit i],[type=reset i]):enabled:hover{background-color:light-dark(#e5e5e5,#6b6b6b);border-color:light-dark(#4f4f4f,#6b6b6b);}" +
         "button:enabled:active,input:is([type=button i],[type=submit i],[type=reset i]):enabled:active{background-color:light-dark(#f5f5f5,#616161);border-color:light-dark(#464646,#616161);}" +

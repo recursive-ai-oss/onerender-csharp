@@ -130,7 +130,13 @@ public sealed partial class Painter
 
         // CSS UI 4: accent-color takes currentcolor like any color, resolved against this element's own color.
         ColorValue a = v.AccentColor.Resolve(v.Color);
-        return new PaintColor(a.R, a.G, a.B, a.A);
+        if (a.A >= 1)
+        {
+            return new PaintColor(a.R, a.G, a.B, a.A);
+        }
+
+        // CSS UI 4 §6.2: a translucent accent color is composited over the canvas of the light scheme (white).
+        return new PaintColor((a.R * a.A) + (1 - a.A), (a.G * a.A) + (1 - a.A), (a.B * a.A) + (1 - a.A), 1);
     }
 
     // ------------------------------------------------------------------ border and background replaced by the native look

@@ -191,6 +191,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A translucent `accent-color` is composited over white; the control defaults no longer reach elements outside the HTML namespace; `background-position-inline` and `-block` keep a control's native look.
 - `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background and border; a selection a script puts into an editing host shows its caret.
 - A change of `image-orientation` gives a picture its other size at once.
 - A flex item with an auto margin in the cross axis no longer gives its container a baseline through `align-self: baseline`.
