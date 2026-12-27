@@ -107,6 +107,15 @@ public class EditingCommandTests
         Assert.Equal("<br>", ed.GetHtml());
     }
 
+    [Fact]
+    public void DeletingALineBreakAfterAnEmptyParagraphKeepsTheParagraph()
+    {
+        (InteractivePage page, MutableNode ed) = Host("<p><br></p><br>");
+        page.CollapseSelection(ed, 1);
+        Assert.True(page.ExecCommand("delete"));
+        Assert.Equal("<p><br></p>", ed.GetHtml());
+    }
+
     [Theory]
     [InlineData("<p>A[]B</p>", "insertParagraph", "", "<p>A</p><p>B</p>")]
     [InlineData("[]", "insertHTML", "<div>abc</div><div>d<br>e</div>", "abc\nd\ne")]

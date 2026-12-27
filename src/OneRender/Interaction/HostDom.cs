@@ -1311,7 +1311,7 @@ internal sealed class HostDom
         bool merge = !keepsBlock && !blockA.Equals(blockB) && IsInclusiveAncestor(Host, blockB) && !blockB.Parent.IsNull && !IsTablePart(blockA)
             && !IsTablePart(blockB);
         // A block deleted from its start, with the range going on past every later block, goes with its content.
-        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a);
+        bool emptiesBlock = !blockA.Equals(Host) && blockB.Equals(Host) && a.Offset == 0 && AtLineStart(a) && !FirstTextIn(blockA).IsNull;
         MutableNode lineStart = blockB.Equals(common) ? (!tb.IsNull ? tb : stop) : blockB.FirstChild;
 
         // An empty text node left where the range ended goes away.
