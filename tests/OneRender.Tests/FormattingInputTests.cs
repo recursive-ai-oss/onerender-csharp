@@ -89,12 +89,12 @@ public class FormattingInputTests
         p.ApplyFormat(TextFormat.Underline);
         Assert.Equal("<u>abc</u>", ed.GetHtml());
         p.ApplyFormat(TextFormat.StrikeThrough);
-        Assert.Equal("<s><u>abc</u></s>", ed.GetHtml());
+        Assert.Equal("<strike><u>abc</u></strike>", ed.GetHtml());
         p.ApplyFormat(TextFormat.Superscript);
-        Assert.Equal("<sup><s><u>abc</u></s></sup>", ed.GetHtml());
+        Assert.Equal("<sup><strike><u>abc</u></strike></sup>", ed.GetHtml());
         // Superscript and subscript replace each other.
         p.ApplyFormat(TextFormat.Subscript);
-        Assert.Equal("<sub><s><u>abc</u></s></sub>", ed.GetHtml());
+        Assert.Equal("<sub><strike><u>abc</u></strike></sub>", ed.GetHtml());
     }
 
     [Fact]
