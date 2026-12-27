@@ -920,6 +920,7 @@ public sealed partial class BlockLayoutEngine
                 _clearedAt[d] = _askStamp;
                 KeepSizes(d);
                 ForgetIntrinsic(d);
+                ForgetSizesOfHeightTakers(boxes, d, keep: true);
             }
         }
 

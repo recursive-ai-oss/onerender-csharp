@@ -137,6 +137,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Row rules of a subgrid follow its rows across a column or page break; a shrinking grid measures a replaced item with a percentage height again; a shrink-to-fit grid-lanes container that lays its lanes along rows no longer throws when an edit relays it out; a grid whose breaks move nothing keeps its bottom border in the columns it had.
+- A grid or block that is given a height after layout, holding a box in a crossing writing mode, takes the width that height gives the box, as a new page does.
 - The first change to a parsed page that only edits text or attributes no longer restyles the wrong nodes, or makes `Flush` throw, where the parser reordered content (a misplaced element in a table, misnested formatting tags).
 - A positioned box whose writing mode crosses its containing block's, aligned within its insets (`anchor-center`, `center`), no longer runs past the inset given.
 - A box anchored to something that scrolls or sticks is placed by where the anchor shows: its position area, fallback choice and `position-visibility` follow scrolling at the next flush, and it follows a sticky anchor.
@@ -167,6 +169,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Multi-column layout: columns nested inside balanced columns are cut into rows as tall as the balanced outer columns.
 - Multi-column layout: a grid or flex container broken across balanced columns is laid out for the height the columns end up with.
 - Multi-column layout: content that overflows a fixed-height block before a `column-span: all` element is balanced into the columns above it, and positioned boxes after a spanner no longer make the last columns taller than needed.
+- Vertical writing modes: text fields, text areas, date and color inputs, file inputs, drop-down and list boxes are laid out along their lines, and a list box scrolls along its rows.
 - Multi-column layout: a top margin of the first element that is longer than a column is cut at the column break, and the content starts in the next column. Vertical items that share a column baseline use the over and under sides of their lines, share a group by the side they line up on, and a tall bottom-aligned box grows a vertical line toward its over side; items that do not stretch wrap at the height of fixed rows, as do positioned vertical boxes between two insets.
 - Multi-column layout: a column flex item with `flex-basis: content` grows with what a column break pushes down inside it, whatever its `height` says.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
