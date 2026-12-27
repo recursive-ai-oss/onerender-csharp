@@ -13,4 +13,13 @@ public class InheritedColorTests
         Assert.Equal(Color("a"), Color("b"));
         Assert.Equal(Color("a"), Color("c"));
     }
+
+    [Theory]
+    [InlineData("color:inherit")]
+    [InlineData("all:unset")]
+    public void AnExplicitlyInheritedColorFunctionIsNotAppliedAgainEither(string style)
+    {
+        var p = Ix.Page("<div id=a style='color:color-mix(currentColor 50%, transparent)'><span id=b style='" + style + "'>x</span></div>", 200, 100, string.Empty);
+        Assert.Equal(p.GetResolvedValue(Ix.Id(p, "a"), "color"), p.GetResolvedValue(Ix.Id(p, "b"), "color"));
+    }
 }

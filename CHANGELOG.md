@@ -203,6 +203,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Content of a fixed box in the top layer (a popover or modal dialog) is no longer reported and hit as if the viewport scroll moved it.
 - A translucent `accent-color` is composited over white; the control defaults no longer reach elements outside the HTML namespace; `background-position-inline` and `-block` keep a control's native look.
 - `caret-shape` (`block`, `underscore`) and `caret-animation: manual` are drawn; a color input computes Chrome's background and border; a selection a script puts into an editing host shows its caret.
 - Anchored boxes with `position-try-fallbacks` no longer lose the content of flex boxes inside them.
