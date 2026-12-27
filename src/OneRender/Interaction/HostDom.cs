@@ -45,7 +45,7 @@ internal sealed class HostDom
 
     private bool PreservesSpaces(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "break-spaces";
 
-    private bool PreservesBreaks(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "pre-line" or "break-spaces";
+    public bool PreservesBreaks(MutableNode n) => _whiteSpace(n) is "pre" or "pre-wrap" or "pre-line" or "break-spaces";
 
     // ------------------------------------------------------------------ tree helpers
 
@@ -428,14 +428,89 @@ internal sealed class HostDom
             return Step(p, forward);
         }
 
-        string d = p.Node.Data;
-        int i = p.Offset;
-        if (forward)
+        // A word runs on through inline elements, so the stop is sought in the text of the whole run on that side of the caret.
+        var run = new List<MutableNode> { p.Node };
+        for (MutableNode next = p.Node; run.Count < MaxWordNodes && !(next = TextBeside(next, forward)).IsNull;)
         {
-            return i >= d.Length ? Step(p, true) : new DomPoint(p.Node, Forms.WordStops.Next(d, i));
+            run.Add(next);
         }
 
-        return i <= 0 ? Step(p, false) : new DomPoint(p.Node, Forms.WordStops.Previous(d, i));
+        if (!forward)
+        {
+            run.Reverse();
+        }
+
+        var text = new System.Text.StringBuilder();
+        foreach (MutableNode n in run)
+        {
+            text.Append(n.Data);
+        }
+
+        int at = forward ? p.Offset : text.Length - p.Node.Data.Length + p.Offset;
+        if (forward ? at >= text.Length : at <= 0)
+        {
+            return Step(p, forward);
+        }
+
+        int stop = forward ? Forms.WordStops.Next(text.ToString(), at) : Forms.WordStops.Previous(text.ToString(), at);
+        foreach (MutableNode n in run)
+        {
+            // At a seam a forward stop stays at the end of the node before it, a backward one goes to the start of the node after it.
+            int length = n.Data.Length;
+            if (stop < length || (stop == length && (forward || n.Equals(run[^1]))))
+            {
+                return new DomPoint(n, stop);
+            }
+
+            stop -= length;
+        }
+
+        return Step(p, forward);
+    }
+
+    private const int MaxWordNodes = 64;
+
+    // The text node that follows on the same line within inline elements, or none where a block, a break or replaced content comes first.
+    private MutableNode TextBeside(MutableNode from, bool forward)
+    {
+        MutableNode cur = forward ? from.NextSibling : from.PreviousSibling, container = from.Parent;
+        for (int guard = 0; guard < MaxSteps; guard++)
+        {
+            if (cur.IsNull)
+            {
+                if (container.IsNull || container.Equals(Host) || IsBlock(container))
+                {
+                    break;
+                }
+
+                cur = forward ? container.NextSibling : container.PreviousSibling;
+                container = container.Parent;
+            }
+            else if (IsText(cur))
+            {
+                if (cur.Data.Length > 0 && !IsCollapsedAway(cur))
+                {
+                    return cur;
+                }
+
+                cur = forward ? cur.NextSibling : cur.PreviousSibling;
+            }
+            else if (!IsElement(cur))
+            {
+                cur = forward ? cur.NextSibling : cur.PreviousSibling;
+            }
+            else if (IsBr(cur) || IsAtomic(cur) || IsBlock(cur))
+            {
+                break;
+            }
+            else
+            {
+                container = cur;
+                cur = forward ? cur.FirstChild : cur.LastChild;
+            }
+        }
+
+        return default;
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -1421,7 +1496,8 @@ internal sealed class HostDom
         }
 
         string source = _whiteSpace(from), target = _whiteSpace(to);
-        bool keep = !Plain && source != target && AuthorWhiteSpace(from, to);
+        bool authored = !Plain && AuthorWhiteSpace(from, to);
+        bool keep = authored && source != target;
 
         // Where the line ends.
         var stopAt = new DomPoint(from, ChildCount(from));
@@ -1490,18 +1566,20 @@ internal sealed class HostDom
         for (MutableNode move = first; count-- > 0 && !move.IsNull;)
         {
             MutableNode next = move.NextSibling;
-            if (!keep || (IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move))))
+            bool speaksForItself = IsElement(move) && (IsBlock(move) || IsAtomic(move) || IsBr(move) || DeclaresWhiteSpace(move));
+            // A class or the element itself may say otherwise than the block, where its style may not reach: that stays with it,
+            // whether or not the two blocks differ.
+            string? own = authored && IsElement(move) && !speaksForItself && _whiteSpace(move) is var other && other != source ? other : null;
+            if (own is not null)
             {
-                MoveKeeping(run, source, to, before);
-                to.InsertBefore(move, before);
-            }
-            else if (IsElement(move) && _whiteSpace(move) != source)
-            {
-                // A class or the element itself says otherwise than the block; that stays with it where the class may not reach.
-                string own = _whiteSpace(move);
                 MoveKeeping(run, source, to, before);
                 run.Add(move);
                 MoveKeeping(run, own, to, before);
+            }
+            else if (!keep || speaksForItself)
+            {
+                MoveKeeping(run, source, to, before);
+                to.InsertBefore(move, before);
             }
             else
             {

@@ -247,3 +247,64 @@ public class EditingFollowUpTests
         }
     }
 }
+
+/// <summary>Deleting by word, pasting and joining lines in an editing host.</summary>
+public class EditingWordAndJoinTests
+{
+    private static (MutableDocument Doc, InteractivePage Page, MutableNode Host) Make(string html, string style = "")
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><style>.k{white-space:nowrap}</style><div id=ed contenteditable style=\"" + style + "\">" + html + "</div>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        return (md, p, ed);
+    }
+
+    private static void Caret(InteractivePage p, MutableNode n, int offset) => p.SetBaseAndExtent(p.NodeOf(n), offset, p.NodeOf(n), offset);
+
+    // A word deletion takes the same text whether or not an inline element divides it.
+    [Theory]
+    [InlineData("Backspace", 2, 0, "abc  ghi")]
+    [InlineData("Backspace", 2, 3, "abc <span>def</span> i")]
+    [InlineData("Delete", 0, 3, "abc<span></span> ghi")]
+    [InlineData("Delete", 0, 4, "abc <span></span> ghi")]
+    public void AWordRunsOnThroughInlineElements(string key, int text, int offset, string expected)
+    {
+        (_, InteractivePage p, MutableNode ed) = Make("abc <span>def</span> ghi");
+        MutableNode[] texts = [ed.FirstChild, ed.FirstChild.NextSibling.FirstChild, ed.LastChild];
+        Caret(p, texts[text], offset);
+        p.HandleKey(Ix.Key(key, true, KeyModifiers.Control));
+        Assert.Equal(expected, ed.GetHtml());
+    }
+
+    private sealed class Clip : ITextClipboard
+    {
+        public string? GetText() => "abc\ndef";
+
+        public void SetText(string text)
+        {
+        }
+    }
+
+    [Theory]
+    [InlineData("white-space: pre-line", "<p>abc\ndef</p>")]
+    [InlineData("", "<p>abc</p><p>def</p>")]
+    public void LineFeedsPastedAsPlainTextStayInTheTextWhereTheyShow(string style, string expected)
+    {
+        (_, InteractivePage p, MutableNode ed) = Make("<p><br></p>", style);
+        p.Clipboard = new Clip();
+        Caret(p, ed.FirstChild, 0);
+        p.HandleKey(Ix.Key("v", true, KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift));
+        Assert.Equal(expected, ed.GetHtml());
+    }
+
+    // An element whose class sets white-space says so itself once it joins a block that says otherwise (execCommand draft, joining nodes).
+    [Fact]
+    public void AnElementStyledByItsClassKeepsItsWhiteSpaceWhenItJoinsALine()
+    {
+        (_, InteractivePage p, MutableNode ed) = Make("<div>abc</div><span class=k>def</span>");
+        Caret(p, ed.LastChild.FirstChild, 0);
+        p.HandleKey(Ix.Key("Backspace", true));
+        Assert.Equal("<div>abc<span class=\"k\" style=\"white-space: nowrap;\">def</span></div>", ed.GetHtml());
+    }
+}

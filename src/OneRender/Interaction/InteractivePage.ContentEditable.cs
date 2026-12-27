@@ -506,6 +506,13 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        // Paste as plain text is Ctrl+Shift+V, with Alt as well where a page follows another platform's chord; all that is pasted here is text.
+        if (ctrl && alt && shift && input.ShortcutKey.Equals("v", StringComparison.OrdinalIgnoreCase))
+        {
+            outcome = HostPaste(t, ct, asPlainText: true);
+            return true;
+        }
+
         if (ctrl && !alt)
         {
             string shortcut = input.ShortcutKey;
@@ -623,7 +630,7 @@ public sealed partial class InteractivePage
         return cut ? HostEdit("deleteByCut", null, time, (d, s, e) => d.DeleteRange(s, e), ct) : InputOutcome.None;
     }
 
-    private InputOutcome HostPaste(double time, CancellationToken ct)
+    private InputOutcome HostPaste(double time, CancellationToken ct, bool asPlainText = false)
     {
         if (!TryHostContext(out HostCtx c))
         {
@@ -648,9 +655,9 @@ public sealed partial class InteractivePage
         return HostEdit("insertFromPaste", plain ? text : null, time, (d, s, e) =>
         {
             DomPoint at = ReplaceSelection(d, s, e);
-            if (d.Plain)
+            if (d.Plain || (asPlainText && d.PreservesBreaks(at.Node)))
             {
-                // The text of a plaintext-only host is one string: the line feeds stay inside the text node.
+                // Where line feeds show as line breaks the pasted text stays one string, as pages that read it back expect.
                 return d.InsertText(at, text, raw: true);
             }
 
