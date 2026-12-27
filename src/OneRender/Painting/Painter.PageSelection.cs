@@ -175,7 +175,7 @@ public sealed partial class Painter
             _list.FillRect(ControlId(f, PageSelectionPart), SnapRect(left, top, right - left, height), h.Background);
         }
 
-        if (!h.Foreground.IsTransparent)
+        if (h.ForegroundSet)
         {
             _selFgFrom = from - start;
             _selFgTo = to - start;
@@ -187,8 +187,9 @@ public sealed partial class Painter
         return true;
     }
 
-    // Where the selection of a fragment's text begins and how tall it is: the line's, when line-height or a neighbour makes the line another
-    // height than the text's box, else the text's box itself, so that rounding does not set the two apart by a pixel.
+    // Where the selection of a fragment's text begins and how tall it is. It covers at least the text's own box and reaches to the edges of
+    // the line (CSS Pseudo-Elements 4 section 3, highlight bounds): a line-height smaller than the font does not cut it, and a taller line or
+    // neighbour extends it. A line within a pixel of the text's box counts as that box, so that rounding does not set the two apart.
     private (double Top, double Height) SelectionExtent(int f, double top, double height)
     {
         for (int a = _tree.ParentOf(f), up = 0; a >= 0 && up < 16; a = _tree.ParentOf(a), up++)
@@ -196,7 +197,13 @@ public sealed partial class Painter
             if (_tree.KindOf(a) == (byte)FragmentKind.Line)
             {
                 Rect line = _tree.AbsoluteBorderBox(_tree.Make(a));
-                return Math.Abs(line.Height - height) < 1 ? (top, height) : (line.Y, line.Height);
+                if (Math.Abs(line.Height - height) < 1)
+                {
+                    return (top, height);
+                }
+
+                double from = Math.Min(top, line.Y);
+                return (from, Math.Max(top + height, line.Y + line.Height) - from);
             }
         }
 

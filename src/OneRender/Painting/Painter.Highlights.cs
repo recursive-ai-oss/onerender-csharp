@@ -76,10 +76,12 @@ public sealed partial class Painter
             CollectCustomHighlights(f, node, element, view);
         }
 
-        // The selection alone is painted here when it has decorations or shadows; its colors alone are drawn with the text.
-        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h) && (_hlSpans.Count > 0 || h.Paint is { Decorated: true } or { Shadowed: true }))
+        // The selection alone is painted here when it has decorations or shadows, or gives a color to text that has decorations, which take
+        // that color over the selected stretch; else its colors are drawn with the text.
+        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h)
+            && (_hlSpans.Count > 0 || h.Paint is { Decorated: true } or { Shadowed: true } || (h.ForegroundSet && CollectDecorators(f) > 0)))
         {
-            _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.Foreground.IsTransparent ? null : h.Foreground };
+            _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.ForegroundSet ? h.Foreground : null };
             _hlSpans.Add((_hlSelection, selFrom, selTo, layers));
         }
 

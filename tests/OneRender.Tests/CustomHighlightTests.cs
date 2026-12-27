@@ -182,6 +182,78 @@ public class CustomHighlightTests
         }
     }
 
+    // CSS Pseudo-Elements 4 section 3 (highlight bounds): at least the text's own box, and out to the edges of a taller line.
+    [Theory]
+    [InlineData("line-height: 0.5", "line-height: 0.5")]
+    [InlineData("line-height: 3", "display: inline-block; height: 60px; vertical-align: top")]
+    public void ASelectionCoversTheTextsBoxAndTheLine(string line, string marked)
+    {
+        const string colors = "background: green; color: yellow";
+        byte[] selected = Selected($"<style>div {{ {line} }} div::selection {{ {colors} }}</style><body><div>one</div>", 0, 1);
+
+        Assert.Equal(Draw($"<style>div {{ {line} }} span {{ {colors}; {marked} }}</style><body><div><span>one</span></div>"), selected);
+    }
+
+    [Fact]
+    public void ATransparentSelectionColorHidesTheSelectedText()
+    {
+        byte[] selected = Selected("<style>div::selection { background: blue; color: transparent }</style><body><div>one</div>", 0, 1);
+
+        Assert.Equal(Draw("<style>span { display: inline-block; height: 30px; vertical-align: top; background: blue; color: transparent }</style><body><div><span>one</span></div>"), selected);
+    }
+
+    // The text's own decoration takes the highlight's color over the selected stretch.
+    [Fact]
+    public void ASelectionColorsTheTextsDecoration()
+    {
+        const string decorated = "div { text-decoration: line-through black 4px }";
+        (MutableDocument md, InteractivePage page) = Open($"<style>{decorated} div::selection {{ color: green; background: transparent }}</style><body><div>abcde</div>");
+        MutableNode text = Body(md).FirstChild.FirstChild;
+        page.SetBaseAndExtent(text, 1, text, 4);
+
+        (MutableDocument other, InteractivePage same) = Open($"<style>{decorated} div::highlight(a) {{ color: green }}</style><body><div>abcde</div>");
+        same.SetCustomHighlights([new CustomHighlight("a", [Range(same, Body(other).FirstChild.FirstChild, 1, 4)])]);
+        Assert.Equal(new Screen(same).Draw(), new Screen(page).Draw());
+    }
+
+    [Theory]
+    [InlineData("", "background: #e9d2fd; color: black")]
+    [InlineData("::target-text { background: green; color: lime }", "background: green; color: lime")]
+    [InlineData("::target-text { color: blue }", "color: blue")]
+    public void TargetTextLooksLikeTheStyleOnAnElement(string rules, string style)
+    {
+        const string link = "div { color: blue }";
+        (MutableDocument md, InteractivePage page) = Open($"<style>{link} {rules}</style><body><div>one two three</div>");
+        MutableNode text = Body(md).FirstChild.FirstChild;
+        var screen = new Screen(page);
+        byte[] plain = screen.Draw();
+        page.SetTargetText([Range(page, text, 4, 7)]);
+
+        Assert.Equal(Draw($"<style>{link} span {{ {style} }}</style><body><div>one <span>two</span> three</div>"), screen.Draw());
+
+        page.SetTargetText([]);
+        Assert.Equal(plain, screen.Draw());
+    }
+
+    [Fact]
+    public void TargetTextFollowsEditsAndLiesBetweenCustomHighlightsAndTheSelection()
+    {
+        const string rules = "<style>::highlight(a) { background-color: yellow } ::target-text { background-color: orange } ::selection { background-color: black }</style>";
+        (MutableDocument md, InteractivePage page) = Open(rules + "<body><div>abcdefghi</div>");
+        MutableNode body = Body(md);
+        MutableNode text = body.FirstChild.FirstChild;
+        page.SetCustomHighlights([new CustomHighlight("a", [Range(page, text, 0, 6)])]);
+        page.SetTargetText([Range(page, text, 3, 9)]);
+        page.SetBaseAndExtent(text, 6, text, 9);
+        var screen = new Screen(page);
+        screen.Draw();
+        body.InsertBefore(md.CreateElement("hr"), body.FirstChild);
+
+        Assert.Equal(
+            Draw(rules + "<style>.y { background: yellow } .o { background: orange } .s { background: black; color: black }</style><body><hr><div><span class=y>abc</span><span class=o>def</span><span class=s>ghi</span></div>"),
+            screen.Draw());
+    }
+
     [Fact]
     public void AnInnerBoxsDecorationLiesOverAnOuterOnes()
     {
