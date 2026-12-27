@@ -86,7 +86,7 @@ internal sealed partial class Fragmenter
             if ((FragmentKind)tree.KindOf(node) == FragmentKind.Box)
             {
                 Box b = _boxes.Make(tree.BoxOf(node));
-                if (!b.IsNull && b.Values.Position == PositionKind.Relative && b.Level == BoxLevel.Block && b.Values.WritingMode == WritingModeKind.HorizontalTb && b.Values.Floating == FloatKind.None && (b.Flags & BoxTraits.OutOfFlow) == 0
+                if (!b.IsNull && (b.Values.Position == PositionKind.Relative || _boxes.SplitOriginOf(b.Index) >= 0) && b.Level == BoxLevel.Block && b.Values.WritingMode == WritingModeKind.HorizontalTb && b.Values.Floating == FloatKind.None && (b.Flags & BoxTraits.OutOfFlow) == 0
                     && (node >= _relAt.Length || _relAt[node] == 0) && _relN < MaxRelative)
                 {
                     int parent = tree.ParentOf(node);
@@ -102,6 +102,14 @@ internal sealed partial class Fragmenter
 
                     Rect r = tree.BorderBoxOf(node);
                     BlockLayoutEngine.RelativeOffset(in b.Values, w, double.NaN, rtl, out double dx, out double dy, r.Width);
+                    // CSS2 section 9.4.3: the offset of a relatively positioned inline box that a block split moves the block too.
+                    for (int io = _boxes.SplitOriginOf(b.Index), up = 0; io >= 0 && up < 256 && _boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io), up++)
+                    {
+                        BlockLayoutEngine.RelativeOffset(in _boxes.Make(io).Values, w, double.NaN, rtl, out double idx, out double idy);
+                        dx += idx;
+                        dy += idy;
+                    }
+
                     if (dx != 0 || dy != 0)
                     {
                         if (_relN == _rel.Length)
