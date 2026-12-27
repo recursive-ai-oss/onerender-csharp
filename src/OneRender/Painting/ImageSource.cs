@@ -131,4 +131,14 @@ public interface IImageSource
     void NoteImageVisibility(ReadOnlySpan<int> drawn, ReadOnlySpan<int> inView)
     {
     }
+
+    /// <summary>
+    /// The key to ask for a file by when its <c>url()</c> carries request modifiers. The engine calls this only then, and passes what comes back
+    /// to the other members unchanged: it is the host's own key for the address as modified. The default is the address itself, which loads
+    /// the file as if there were no modifiers.
+    /// </summary>
+    /// <param name="address">The address the other members would be asked for without modifiers, its fragment included.</param>
+    /// <param name="modifiers">What the modifiers ask of the request.</param>
+    /// <returns>The host's key. Keep a fragment the address has at its end.</returns>
+    string AddressWithModifiers(string address, in UrlRequestModifiers modifiers) => address;
 }

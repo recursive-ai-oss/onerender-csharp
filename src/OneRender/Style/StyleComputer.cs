@@ -27,6 +27,9 @@ internal abstract class DeclarationSource
     /// <summary>The value of <paramref name="id"/>; <paramref name="value"/> is meaningful only for <see cref="ValueOrigin.Specified"/>.</summary>
     public abstract ValueOrigin Get(PropertyId id, out ComponentValueList value);
 
+    /// <summary>Whether the element's own cascade gives <paramref name="id"/> a value, rather than inheritance.</summary>
+    public virtual bool Declares(PropertyId id) => true;
+
     /// <summary>
     /// The URL of the style sheet that holds the declaration <see cref="Get"/> returned for <paramref name="id"/>, or null when it has none
     /// (inline style, presentational hints, the builder front end): a relative <c>url()</c> in a sheet is relative to that sheet

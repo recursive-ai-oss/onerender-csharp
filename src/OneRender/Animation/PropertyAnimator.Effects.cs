@@ -525,7 +525,7 @@ internal static partial class PropertyAnimator
         FilterKind.Blur => "blur(" + CssText.Px(f.Amount) + ")",
         FilterKind.HueRotate => "hue-rotate(" + CssText.Number(f.Amount * 180 / Math.PI) + "deg)",
         FilterKind.DropShadow => "drop-shadow(" + f.Color.ToCss() + " " + CssText.Px(f.OffsetX) + " " + CssText.Px(f.OffsetY) + " " + CssText.Px(f.Amount) + ")",
-        FilterKind.Url => "url(\"" + f.Url + "\")",
+        FilterKind.Url => f.UrlText,
         _ => FilterNames[(int)f.Kind] + "(" + CssText.Number(f.Amount) + ")",
     };
 

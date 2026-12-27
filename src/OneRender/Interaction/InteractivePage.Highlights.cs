@@ -13,11 +13,16 @@ public sealed partial class InteractivePage
 {
     private const int MaxHighlights = 1024;
     private const int MaxHighlightRanges = 100_000;
+    private const string TargetTextName = "::target-text";
+
+    // Chrome's colors for a text fragment's match: black on #e9d2fd.
+    private static readonly PaintColor s_targetTextBackground = new(233 / 255f, 210 / 255f, 253 / 255f, 1f);
 
     // A boundary pair held across edits: by the mutable document's nodes when the page follows one.
     private readonly record struct HeldRange(MutableNode MutableStart, Node Start, int StartOffset, MutableNode MutableEnd, Node End, int EndOffset);
 
     private (string Name, int Priority, HeldRange[] Ranges)[] _customHighlights = [];
+    private HeldRange[] _targetText = [];
     private Document? _highlightDocument;
     private OneHtmlSource? _highlightSource;
 
@@ -47,21 +52,8 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            var ranges = new HeldRange[Math.Min(h.Ranges.Count, left)];
-            int n = 0;
-            for (int k = 0; k < ranges.Length; k++)
-            {
-                HighlightRange r = h.Ranges[k];
-                if (r.StartContainer.IsNull || r.EndContainer.IsNull || r.StartOffset < 0 || r.EndOffset < 0)
-                {
-                    continue;
-                }
-
-                ranges[n++] = new HeldRange(Held(r.StartContainer), r.StartContainer, r.StartOffset, Held(r.EndContainer), r.EndContainer, r.EndOffset);
-            }
-
-            left -= n;
-            Array.Resize(ref ranges, n);
+            HeldRange[] ranges = HoldRanges(h.Ranges, left);
+            left -= ranges.Length;
             held.Add((h.Name, h.Priority, ranges));
         }
 
@@ -89,6 +81,52 @@ public sealed partial class InteractivePage
         _visualEvents++;
     }
 
+    /// <summary>
+    /// Sets the stretches the address of the page points at with a text fragment (URL Fragment Text Directives), replacing those set before; an
+    /// empty list removes them. They are painted with the <c>::target-text</c> style of the elements that hold them (CSS Pseudo-Elements 4
+    /// section 3), above custom highlights and below the selection; where no rule gives a color or a background, as black text on light purple.
+    /// The host finds the text: the page reads no address, and does not scroll to the ranges. Ranges are followed through later edits as far as
+    /// their nodes, like those of <see cref="SetCustomHighlights"/>.
+    /// </summary>
+    /// <param name="ranges">At most 100000 ranges; the rest is not painted. A range with a null node or a negative offset is skipped.</param>
+    /// <exception cref="ArgumentNullException">The list is null.</exception>
+    /// <remarks>Not thread-safe: call it on the thread that owns the page. The host paints again afterwards.</remarks>
+    public void SetTargetText(IReadOnlyList<HighlightRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        FlushPending();
+        HeldRange[] held = HoldRanges(ranges, MaxHighlightRanges);
+        if (held.Length == 0 && _targetText.Length == 0)
+        {
+            return;
+        }
+
+        _targetText = held;
+        BuildHighlightView();
+        _highlightsChanged = true;
+        _visualEvents++;
+    }
+
+    // The usable ranges among the first ones up to the limit.
+    private HeldRange[] HoldRanges(IReadOnlyList<HighlightRange> ranges, int limit)
+    {
+        var held = new HeldRange[Math.Min(ranges.Count, limit)];
+        int n = 0;
+        for (int k = 0; k < held.Length; k++)
+        {
+            HighlightRange r = ranges[k];
+            if (r.StartContainer.IsNull || r.EndContainer.IsNull || r.StartOffset < 0 || r.EndOffset < 0)
+            {
+                continue;
+            }
+
+            held[n++] = new HeldRange(Held(r.StartContainer), r.StartContainer, r.StartOffset, Held(r.EndContainer), r.EndContainer, r.EndOffset);
+        }
+
+        Array.Resize(ref held, n);
+        return held;
+    }
+
     private MutableNode Held(Node n) => _mutable is not null && _snap is not null && ReferenceEquals(n.Document, _snap.Document) ? _snap.ToMutable(n) : default;
 
     // Set until the next repaint, which then paints in full: a patch only looks at what styles and layout touched.
@@ -96,7 +134,7 @@ public sealed partial class InteractivePage
 
     private void RefreshHighlightsAfterEdit()
     {
-        if (_customHighlights.Length > 0 && !ReferenceEquals(_highlightDocument, _page.Document))
+        if ((_customHighlights.Length > 0 || _targetText.Length > 0) && !ReferenceEquals(_highlightDocument, _page.Document))
         {
             BuildHighlightView();
             _highlightsChanged = true;
@@ -107,7 +145,7 @@ public sealed partial class InteractivePage
     {
         Document document = _page.Document;
         _highlightDocument = document;
-        if (_customHighlights.Length == 0)
+        if (_customHighlights.Length == 0 && _targetText.Length == 0)
         {
             _page.Form.Highlights = null;
             return;
@@ -161,14 +199,17 @@ public sealed partial class InteractivePage
             }
         }
 
-        var layers = new HighlightView.Interval[_customHighlights.Length][];
-        var names = new string[_customHighlights.Length];
+        // The text a fragment points at is a layer over the custom highlights.
+        int count = _customHighlights.Length + (_targetText.Length > 0 ? 1 : 0);
+        var layers = new HighlightView.Interval[count][];
+        var names = new string[count];
         var found = new List<HighlightView.Interval>();
         for (int i = 0; i < layers.Length; i++)
         {
-            names[i] = _customHighlights[i].Name;
+            bool custom = i < _customHighlights.Length;
+            names[i] = custom ? _customHighlights[i].Name : TargetTextName;
             found.Clear();
-            foreach (HeldRange r in _customHighlights[i].Ranges)
+            foreach (HeldRange r in custom ? _customHighlights[i].Ranges : _targetText)
             {
                 Node start = Current(r.MutableStart, r.Start, document), end = Current(r.MutableEnd, r.End, document);
                 if (start.IsNull || end.IsNull || ordinal[start.Index] < 0 || ordinal[end.Index] < 0 || tree[start.Index] != tree[end.Index])
@@ -250,7 +291,10 @@ public sealed partial class InteractivePage
         ComputedStyle style = _live is not null ? _live.GetHighlightStyle(node, name) : _view.GetHighlightStyle(node, name);
         bool color = style.IsDeclared("color"), background = style.IsDeclared("background-color");
         bool decorated = style.IsDeclared("text-decoration-line"), shadowed = style.IsDeclared("text-shadow");
-        if (!(color || background || decorated || shadowed))
+
+        // Text a fragment points at has the browser's own two colors unless a rule gives either of them.
+        bool defaults = name == TargetTextName && !SetsColor(style, "color") && !SetsColor(style, "background-color");
+        if (!(color || background || decorated || shadowed || defaults))
         {
             return null;
         }
@@ -277,6 +321,13 @@ public sealed partial class InteractivePage
             ColorValue b = paint.Values.BackgroundColor;
             paint.BackgroundIsCurrent = b.IsCurrentColor;
             paint.Background = b.IsCurrentColor ? default : new PaintColor(b.R, b.G, b.B, b.A);
+        }
+
+        if (defaults)
+        {
+            paint.Color = new PaintColor(0f, 0f, 0f, 1f);
+            paint.Background = s_targetTextBackground;
+            paint.BackgroundIsCurrent = false;
         }
 
         return paint;

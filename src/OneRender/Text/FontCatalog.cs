@@ -64,6 +64,12 @@ public sealed partial class FontCatalog
 
     private IFontResourceResolver? _resolver;
 
+    // Who names a font source with request modifiers for the page using the catalog. Kept past the page's own scope: a host may put its
+    // own resolver on the catalog for later loads, and the modifiers still have to reach the page's host.
+    private IFontResourceResolver? _keys;
+
+    internal void SetRequestKeys(IFontResourceResolver? keys) => _keys = keys;
+
     // Set by the public members that change how text comes out, so that a shared catalog knows it is no longer as it was made.
     internal volatile bool HostChanged;
 
@@ -1066,14 +1072,17 @@ public sealed partial class FontCatalog
                 continue;
             }
 
-            byte[]? file = src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
-                ? DecodeDataUrl(src.Value, Limits.MaxInputBytes)
-                : Resolver?.LoadFont(src.Value, rule.BaseUrl);
-            if (file is null && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(src.Value, rule.BaseUrl) == true)
+            string address = src.Modifiers is { } m && (_keys ?? Resolver) is { } host && !src.Value.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? host.AddressWithModifiers(rule.BaseUrl is null ? src.Value : ResourceAddress.Resolve(rule.BaseUrl, src.Value), m)
+                : src.Value;
+            byte[]? file = address.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+                ? DecodeDataUrl(address, Limits.MaxInputBytes)
+                : Resolver?.LoadFont(address, rule.BaseUrl);
+            if (file is null && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && Resolver?.IsPending(address, rule.BaseUrl) == true)
             {
                 // The sources are tried in order, so the ones after this one wait with it.
                 entry.Waiting = true;
-                Hold(entry, src.Value, rule.BaseUrl);
+                Hold(entry, address, rule.BaseUrl);
                 return null;
             }
 

@@ -242,7 +242,13 @@ internal enum FilterKind : byte
 }
 
 /// <summary>One filter function with its computed argument.</summary>
-internal readonly record struct FilterFunction(FilterKind Kind, double Amount, double OffsetX, double OffsetY, ColorValue Color, string? Url);
+internal readonly record struct FilterFunction(FilterKind Kind, double Amount, double OffsetX, double OffsetY, ColorValue Color, string? Url)
+{
+    // A url() with request modifiers: the address as written and they, for serialization. Url is then the host's key.
+    internal (string Written, UrlRequestModifiers Modifiers)? Request { get; init; }
+
+    internal string UrlText => "url(\"" + (Request?.Written ?? Url) + "\"" + Request?.Modifiers.CssText() + ")";
+}
 
 /// <summary>A computed <c>filter</c> or <c>backdrop-filter</c>. Immutable.</summary>
 internal sealed class FilterSpec : IEquatable<FilterSpec>
