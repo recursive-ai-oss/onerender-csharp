@@ -50,6 +50,17 @@ public class PaintAndBuilderEditTests
         Assert.InRange(b, 95, 145);
     }
 
+    // CSS Backgrounds 3 section 6.5: the middle of a border image repeats at the scale of the edges, not stretched to the box.
+    [Fact]
+    public void TheMiddleOfABorderImageRepeatsAsItsEdgesDo()
+    {
+        const string picture = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='30' height='30'%3E%3Crect width='30' height='30' fill='red'/%3E%3Crect x='14' y='14' width='2' height='2' fill='blue'/%3E%3C/svg%3E";
+        RgbaImage img = HtmlRender.ToImage("<style>body{margin:0}div{width:20px;height:20px;border:10px solid;border-image:url(\"" + picture + "\") 10 fill repeat}</style><div></div>", new HtmlRenderOptions { Width = 40, Height = 40 });
+        // The 10px tile of the middle, centered in 20px, is whole in the middle; stretched it would cover the point beside the center as well.
+        Assert.Equal((0, 0, 255), Px(img, 20, 20));
+        Assert.Equal((255, 0, 0), Px(img, 17, 17));
+    }
+
     // CSS Images 4 object-view-box: the box's part of the picture is the natural size and is what shows.
     [Fact]
     public void ObjectViewBoxShowsAndSizesThePartOfThePicture()

@@ -127,6 +127,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `image-set()`: a resolution may be `calc()`, and an image of an unsupported `type()` is not chosen.
 - `box-shadow`: a box without area casts the shadow its spread gives it, a sharp shadow under an opaque rounded background no longer lets a light seam through along the curve, and the radii of a shadow with a negative inset spread, and in PDF of any spread, grow by the rule of CSS Borders 4.
 - `object-view-box` (`inset()`, `rect()`, `xywh()`) is supported on images, canvases and video.
+- `border-image`: the `fill` middle is tiled as the edges are, an SVG image without a size of its own is sliced at the size of the border image area, and fractional widths no longer leave seams.
 - `background-clip: text` clips the background color as well as the images, and the text's decorations, emphasis marks and ellipsis are part of the clip.
 - Editing hosts: deleting across blocks moves only the first line and keeps its white-space; line breaks are line feeds where those are preserved; Enter in an inline host, or one that cannot hold a paragraph, breaks the line.
 - SVG filters: a displacement map computed from `currentColor`, from the filtered element or from an outside image now passes its input through, as Filter Effects requires.
