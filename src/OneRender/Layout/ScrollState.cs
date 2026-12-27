@@ -203,6 +203,9 @@ public sealed class ScrollState
     // Carried with the scroll positions: it is the other thing layout reads of what the page showed before.
     internal PositionChoices PositionChoices { get; } = new();
 
+    // And the sizes boxes had, for contain-intrinsic-size: auto.
+    internal RememberedSizes Remembered { get; } = new();
+
     internal AnchoredValues Anchored { get; } = new();
 
     // By node, the axes (1 horizontal, 2 vertical) in which a position area or anchor-center with an anchor is in effect: there auto insets

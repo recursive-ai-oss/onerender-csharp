@@ -94,11 +94,25 @@ public sealed partial class InteractivePage
         // The documents in iframe, object and embed elements run their animations on the same clock.
         own |= SyncAnchorScroll(cancellationToken);
         _page.Scroll.PositionChoices.Record(_page.Boxes);
+        RememberSizes();
         InputOutcome frames = AdvanceFrames(nowMs, cancellationToken);
         LastAdvanceMovedBoxes = _motionMoved || !ReferenceEquals(fragments, _page.Fragments) || laidOut != _page.Fragments.Version
             || scrolled != _page.Scroll.Version || (frames != InputOutcome.None && FramesMovedBoxes());
         _motionMoved = false;
         return own | frames;
+    }
+
+    // The layout and scroll position last looked at, so a frame on which neither moved costs nothing.
+    private (FragmentTree? Tree, int Version, int Scrolled) _rememberedAt;
+
+    private void RememberSizes()
+    {
+        var at = (_page.Fragments, _page.Fragments.Version, _page.Scroll.Version);
+        if (at != _rememberedAt)
+        {
+            _rememberedAt = at;
+            Layout.RememberSizes(_page.Scroll.Remembered);
+        }
     }
 
     private InputOutcome AdvanceSelf(double nowMs, CancellationToken cancellationToken)

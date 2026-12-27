@@ -35,6 +35,12 @@ internal abstract class DeclarationSource
     public virtual string? SheetUrl(PropertyId id) => null;
 
     /// <summary>
+    /// The tree whose style sheets hold the declaration <see cref="Get"/> returned for <paramref name="id"/>, which anchor names are scoped to
+    /// (CSS Scoping 1 section 3.5): 1 the document, the node number of its host plus 2 a shadow tree, 0 when the source cannot tell.
+    /// </summary>
+    public virtual int TreeOf(PropertyId id) => 0;
+
+    /// <summary>
     /// How the winning declaration of <paramref name="id"/> wrote its value (a system color, a CSS-wide keyword, anything else), which CSS Color
     /// Adjust 1 §3.1 needs because a system color the author wrote survives forced colors and the same color arrived at any other way does not.
     /// A source that cannot tell answers <see cref="SpecifiedKind.None"/>, and the computed value alone decides.
