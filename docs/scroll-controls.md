@@ -22,9 +22,13 @@ keeps the state.
 ## State
 
 `InteractivePage` reads the scroll positions before each `Repaint` and tells the cascade: a button is `:disabled` when its container cannot scroll that way (or is
-not a scroll container), and the elements that are the current scroll target of their group match `:target-current`. The current target is the first target, in
-tree order, of which at least half of the smaller of its own size and the scrollport shows along the scrolling axis; failing that the most visible one. Chrome 156
-changes the current marker at offsets 40, 120 and 200 with 80 px targets in a 100 px port, and at 15, 185, 255, 355 and 435 with targets of 30, 200, 50, 120 and 60 px.
+not a scroll container), and the elements that are the current scroll target of their group match `:target-current`. The current target (CSS Overflow 5 section 3.1.8) is:
+
+- The element a scroll was aimed at (a marker's activation, `scrollIntoView`, a fragment), or the nearest target before it in tree order (else the first), while the container stays where that scroll sends it.
+- Else chosen from the scroll offset and each target's scroll-into-view position (its `scroll-snap-align`, else start; with `scroll-margin` and `scroll-padding`), the block axis first and the inline axis among the targets the block axis leaves equal. Positions within an eighth of the scrollport (at most half the scroll range) of either end, or beyond it, are first spread over that margin in proportion. The position chosen is the last at or before the offset, unless the next one is nearer than the last and less than half a scrollport ahead. Of several targets at it, the first in tree order. While a smooth scroll runs, the offset is where it is going.
+
+Chrome 156 changes the current marker at offsets 40, 120 and 200 with 80 px targets in a 100 px port, and at 15, 185, 255, 355 and 435 with targets of 30, 200, 50, 120 and 60 px; the rule gives the same.
+
 A change restyles only the buttons and markers whose state changed, in place (no page rebuild; the page object stays), unless the state changes what a part generates (its `content` or `display`), when the page is built again. The states are brought up to date in the same call as the scroll, whatever scrolled (a key, a click, the wheel, `ScrollTo`, `ScrollIntoView`), and an input call that changed them reports `Relaid`. A `Flush` that built or restyled a live page brings them up to date too.
 
 ## scroll-target-group: auto
@@ -49,9 +53,8 @@ In `tabs` mode a marker that is clicked keeps the focus (the focused element is 
 A multicol scroll container whose `::column::scroll-marker` has content and that has a marker group gets one marker for each column fragment (overflow columns included) in its group, after the markers of the elements inside it; the group role, the markers' role and the tab stops are the same. Only the layout knows how many columns there are, so the page is laid out with the count it last measured (none the first time) and built again when the count differs; a container that is resized, or whose content changes, follows. The markers inherit from `::column` when a rule styles it, else from the container.
 
 - Each marker scrolls its column to the start of the scrollport (a click, Enter or `PerformScrollControl`), and is then the current column until the container is scrolled any other way.
-- The current column follows the scroll position as Chrome 155 does: the column whose scroll-into-view position is nearest the scroll position, after the positions within an eighth of the scrollport (at most half the scroll range) of either end are spread over that margin (CSS Overflow 5 section 3.1.8, "redistribute unreachable target positions"), so the last column is current at the end. Probed at 1 px steps on 18 columns of 93.3 px with a 10 px gap in a 300 px scrollport: the switch from column n to n+1 comes at half a column step (51.67 px), and the last three columns at 1530, 1545 and the end.
+- The current column is chosen from the column positions by the same rule. Probed in Chrome 155 at 1 px steps on 18 columns of 93.3 px with a 10 px gap in a 300 px scrollport: the switch from column n to n+1 comes at half a column step (51.67 px), and the last three columns at 1530, 1545 and the end.
 - `:target-current` per column is made by restyling the marker with the container counted as the current target (the cascade has one `::column::scroll-marker` style per container). A column marker's focus does not make it current (Chrome 155 does not).
-- The markers of elements keep the rule above (first target at least half visible, from Chrome 156's captures), which differs from the nearest-position rule Chrome 155 uses for columns and for elements near the ends of the scroll range.
 
 ## Current scroll target
 

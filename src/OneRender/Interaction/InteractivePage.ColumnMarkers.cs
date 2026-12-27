@@ -39,9 +39,19 @@ public sealed partial class InteractivePage
             return;
         }
 
-        BoxScrollState(viewport, fragment, out double x, out double y, out _);
+        EventualScrollState(viewport, fragment, out double x, out double y, out _);
         _scrollTargets[container.Index] = (target, column, x, y);
         _controlsVersion = -1;
+    }
+
+    // A scroll with a target makes it the current scroll target of the containers it moves (CSS Overflow 5 section 2.1). Kept only where markers
+    // will ask for it.
+    private void NoteScrollTarget(Node container, Node element)
+    {
+        if (!container.IsNull && (_page.Styled.ScrollParts.Count > 0 || TargetGroupAnchors().Length > 0))
+        {
+            SetCurrentScrollTarget(container, element.Index, -1);
+        }
     }
 
     // The target a marker made current, while the container still stands where that left it; otherwise the memory is dropped.
@@ -54,6 +64,7 @@ public sealed partial class InteractivePage
         }
 
         BoxScrollState(viewport, fragment, out double x, out double y, out _);
+        EventualScrollState(viewport, fragment, out x, out y, out _);
         if (Math.Abs(x - t.X) > ScrollEdgeTolerance || Math.Abs(y - t.Y) > ScrollEdgeTolerance)
         {
             _scrollTargets.Remove(container.Index);
@@ -102,9 +113,7 @@ public sealed partial class InteractivePage
         return true;
     }
 
-    // The container's current column. Chrome 155 picks the column whose position is nearest to the scroll position, after moving the positions that
-    // cannot be reached (those within an eighth of the scrollport, at most half the range, of either end) into that margin in proportion, so the
-    // first column is current at the start and the last at the end (CSS Overflow 5 section 3.1.8, "redistribute unreachable target positions").
+    // The container's current column: chosen from the column positions as a target is (CSS Overflow 5 section 3.1.8).
     private int CurrentColumn(Node scroller)
     {
         if (!ScrollTarget(scroller, out bool viewport, out int fragment))
@@ -122,50 +131,9 @@ public sealed partial class InteractivePage
             return -1;
         }
 
-        double[] p = [.. raw];
-        if (range > 0)
-        {
-            double d = Math.Min(port / 8, range / 2);
-            double min = double.MaxValue, max = double.MinValue;
-            foreach (double v in raw)
-            {
-                if (v < d)
-                {
-                    min = Math.Min(min, v);
-                }
-
-                if (v > range - d)
-                {
-                    max = Math.Max(max, v);
-                }
-            }
-
-            for (int i = 0; i < p.Length; i++)
-            {
-                if (raw[i] < d && d - min > 0)
-                {
-                    p[i] = (raw[i] - min) / (d - min) * d;
-                }
-                else if (raw[i] > range - d && max - (range - d) > 0)
-                {
-                    p[i] = ((raw[i] - (range - d)) / (max - (range - d)) * d) + (range - d);
-                }
-            }
-        }
-
-        int best = 0;
-        double bestDistance = double.MaxValue;
-        for (int i = 0; i < p.Length; i++)
-        {
-            double dist = Math.Abs(p[i] - offset);
-            if (dist < bestDistance - 1e-9)
-            {
-                bestDistance = dist;
-                best = i;
-            }
-        }
-
-        return best;
+        double[] positions = [.. raw];
+        double chosen = range > 0 ? ChoosePosition(positions, offset, port, range) : positions[0];
+        return Array.IndexOf(positions, chosen);
     }
 
     // The current column of every container with column markers, as sorted (container, column) pairs.
