@@ -42,6 +42,12 @@ public sealed partial class BlockLayoutEngine
 
         Rect r = item.BorderBox;
         double inner = LastBaselineFromFragment(item, r.Height, false, false, depth + 1);
+        if (double.IsNaN(inner) && item.FirstChild.IsNull && !item.Box.FirstChild.IsNull)
+        {
+            // A flex container inside a box that is only measured has not placed its items: the line walk of the caller answers.
+            return double.NaN;
+        }
+
         return r.Y + (double.IsNaN(inner) ? r.Height : WithinScroller(item.Box, inner, r.Height));
     }
 
