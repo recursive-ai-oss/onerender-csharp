@@ -69,4 +69,26 @@ public class GridVerticalBaselineTests
             + ".a{writing-mode:vertical-lr;justify-self:baseline}.z{writing-mode:vertical-rl;justify-self:last baseline;padding-left:10px}");
         Assert.Equal(m["0/1/0/1"].X + m["0/1/0/1"].Width, m["0/1/0/0"].X + m["0/1/0/0"].Width, 6);
     }
+
+    // Box Alignment 3 section 9.1: empty vertical boxes in a horizontal grid take their line-under (left) edges as baselines, and the group
+    // of vertical-rl boxes sits at the end of the column.
+    [Fact]
+    public void EmptyVerticalItemsShareAColumnBaselineOnTheirLeftEdges()
+    {
+        var m = Lay("<div class=g><div style=width:20px></div><div style='width:50px;margin:0 10px'></div><div style=width:30px></div></div>",
+            ".g{display:grid;grid:50px 50px 50px/100px;justify-items:baseline}.g>div{writing-mode:vertical-rl}");
+        Assert.Equal(40, m["0/1/0/0"].X, 6);
+        Assert.Equal(40, m["0/1/0/1"].X, 6);
+        Assert.Equal(40, m["0/1/0/2"].X, 6);
+    }
+
+    // An empty box aligned on its last baseline keeps its block-start margin (here the right one) as its distance from the group's edge,
+    // which is what the subgrid-baseline-009 test expects of such boxes.
+    [Fact]
+    public void AnEmptyLastBaselineVerticalItemIsOffsetByItsBlockStartMargin()
+    {
+        var m = Lay("<div class=g><div class=t><b></b></div><div class=e></div></div>",
+            ".g{display:grid;grid:50px 50px/200px;font-size:0;line-height:0}.g>div{writing-mode:vertical-rl;justify-self:last baseline;margin:0 10px 0 15px}b{display:inline-block;width:25px;height:25px;vertical-align:top}.e{width:20px}");
+        Assert.Equal(45, m["0/1/0/1"].X, 6);
+    }
 }
