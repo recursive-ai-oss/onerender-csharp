@@ -221,6 +221,11 @@ public sealed partial class BlockLayoutEngine
             return had;
         }
 
+        if (_boxes.HoldScrollbars)
+        {
+            return (byte)(had | want);
+        }
+
         bool since = _sbClimbRun[box] == _sbRun;
         if (!since && had != _sbBase[box])
         {

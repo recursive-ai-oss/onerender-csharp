@@ -200,6 +200,7 @@ internal sealed class GeneratedContent
     private static readonly CascadeProperty ContentProperty = new("content");
     private static readonly CascadeProperty PositionProperty = new("position");
     private static readonly CascadeProperty ContainProperty = new("contain");
+    private static readonly CascadeProperty ContainerTypeProperty = new("container-type");
     private static readonly CascadeProperty DisplayProperty = new("display");
 
     /// <summary>The name of <c>position: running(name)</c> on a style, or null when the position is anything else.</summary>
@@ -886,7 +887,12 @@ internal sealed class GeneratedContent
     private static bool ContainsStyle(ComputedStyle cs)
     {
         StyleValue? v = ContainProperty.ValueIn(cs);
-        if (v is null || v.IsInitial)
+        bool contain = v is not null && !v.IsInitial;
+
+        // CSS Conditional 5 section 4: a size query container has style containment too.
+        StyleValue? type = ContainerTypeProperty.ValueIn(cs);
+        bool container = type is not null && !type.IsInitial && type.Text.Contains("size", StringComparison.OrdinalIgnoreCase);
+        if (!contain && !container)
         {
             return false;
         }
@@ -898,7 +904,12 @@ internal sealed class GeneratedContent
             return false;
         }
 
-        string t = v.Text;
+        if (container)
+        {
+            return true;
+        }
+
+        string t = v!.Text;
         return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
     }
 

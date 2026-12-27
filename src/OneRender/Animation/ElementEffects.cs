@@ -147,6 +147,10 @@ internal sealed class AnimationInstance : TimedAnimation
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
 
+    /// <summary>The query container size the keyframe values were computed against (-1 for none): container units in them follow it.</summary>
+    public double ContainerW = -1;
+    public double ContainerH = -1;
+
     /// <summary>What this animation counts towards <see cref="AnimationController.MaxKeyframeBlocksHeld"/>.</summary>
     public int KeyframeBlocks;
 
