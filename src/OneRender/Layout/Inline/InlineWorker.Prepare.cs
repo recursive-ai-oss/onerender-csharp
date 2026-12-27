@@ -728,6 +728,7 @@ internal sealed partial class InlineWorker
 
     private void BuildElements()
     {
+        PlaceAutospaceInBidi();
         for (int r = 0; r < _rawN; r++)
         {
             if ((r & 255) == 0)

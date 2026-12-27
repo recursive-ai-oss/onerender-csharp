@@ -808,6 +808,18 @@ public sealed partial class Painter
             }
 
             Box b = _boxes.Make(_tree.BoxOf(p));
+            // CSS Ruby 1 section 3 and Text Decoration 4 section 2.1: a ruby column is part of the text around it, so decorations reach
+            // its base text; its annotations take none from outside.
+            if ((b.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                continue;
+            }
+
+            if (b.Context == FormattingContext.TableRow && (b.Flags & (BoxTraits.RubyPart | BoxTraits.RubyBaseRow)) == BoxTraits.RubyPart)
+            {
+                break;
+            }
+
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
                 _decoratorBoxes[n] = b.Index;
@@ -816,7 +828,7 @@ public sealed partial class Painter
 
             // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
             // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
-            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && (b.Flags & BoxTraits.RubyPart) == 0 && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
                 // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
                 StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
