@@ -935,8 +935,13 @@ public sealed partial class BlockLayoutEngine
             // contain-intrinsic-width, or 0 for none.
             double cw = ContainIntrinsic(b, in b.Values, width: true);
             double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
-            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
-            MulticolIntrinsic(b, ref cmin, ref cmax);
+            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3). An explicit intrinsic size is that
+            // of the whole content box, columns included (CSS Sizing 4 §5.2).
+            if (double.IsNaN(cw))
+            {
+                MulticolIntrinsic(b, ref cmin, ref cmax);
+            }
+
             if (b.Values.Frame == FlowFrame.HorizontalTb && double.IsNaN(cw) && ContainedGridExtent(b, columns: true) is var gw && !double.IsNaN(gw))
             {
                 cmin = cmax = gw;

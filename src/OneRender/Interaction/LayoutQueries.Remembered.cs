@@ -61,7 +61,22 @@ public sealed partial class LayoutQueries
 
             Rect bb = f.BorderBox;
             entry.Width = Math.Max(0, bb.Width - f.Border.Horizontal - f.Padding.Horizontal - gl - gr);
-            entry.Height = Math.Max(0, bb.Height - f.Border.Vertical - f.Padding.Vertical - gb);
+            double height = bb.Height - f.Border.Vertical - f.Padding.Vertical - gb;
+            // A box broken across columns or pages is as high as its pieces together.
+            for (int piece = _fragments.NextFragmentOfBox(f.Index), n = 0; piece >= 0 && n < _fragments.Count; piece = _fragments.NextFragmentOfBox(piece), n++)
+            {
+                Fragment next = new(_fragments, piece);
+                height += Math.Max(0, next.BorderBox.Height - next.Border.Vertical - next.Padding.Vertical);
+            }
+
+            // Axes are those of the page, so a turned box's auto width is the one along its height.
+            bool turned = v.Frame != FlowFrame.HorizontalTb;
+            if ((remembers & (turned ? 2 : 1)) == 0)
+            {
+                entry.Width = double.NaN;
+            }
+
+            entry.Height = (remembers & (turned ? 1 : 2)) == 0 ? double.NaN : Math.Max(0, height);
             sizes.Set(element, entry);
         }
     }

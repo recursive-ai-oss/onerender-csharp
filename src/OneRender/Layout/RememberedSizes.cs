@@ -13,6 +13,7 @@ internal sealed class RememberedSizes
 
     internal struct Entry
     {
+        /// <summary>NaN for an axis that did not have <c>auto</c> when recorded.</summary>
         public double Width, Height;
 
         /// <summary>Whether the box lay outside the viewport then, which is when content-visibility: auto skips it.</summary>
@@ -72,6 +73,7 @@ internal sealed class RememberedSizes
         }
 
         // The sizes are kept as they lie on the page; a box in a turned frame reads them the other way round.
-        return width == (v.Frame == FlowFrame.HorizontalTb) ? e.Width : e.Height;
+        double kept = width == (v.Frame == FlowFrame.HorizontalTb) ? e.Width : e.Height;
+        return double.IsNaN(kept) ? length : kept;
     }
 }
