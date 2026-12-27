@@ -941,11 +941,17 @@ public sealed partial class Painter
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
-        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && v.OwnFrame == FlowFrame.HorizontalTb && !double.IsNaN(_tree.BaselineOf(i)))
+        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && !double.IsNaN(_tree.BaselineOf(i)))
         {
             // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with its content, and the glyphs stand on that box's own
-            // baseline (the fragment's top plus its baseline offset), not on the line's, which stays where it was.
-            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            // baseline (the fragment's line-over side plus its baseline offset), not on the line's, which stays where it was. In a
+            // vertical line that is a physical x, as for the line itself.
+            _baseY[i] = v.OwnFrame switch
+            {
+                FlowFrame.HorizontalTb => _absY[i] + _tree.BaselineOf(i),
+                FlowFrame.SidewaysLr => _absX[i] + _tree.BaselineOf(i),
+                _ => _absX[i] + bb.Width - _tree.BaselineOf(i),
+            };
         }
 
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.

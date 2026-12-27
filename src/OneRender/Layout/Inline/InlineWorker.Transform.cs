@@ -32,7 +32,12 @@ internal sealed partial class InlineWorker
         switch (v.TextTransform)
         {
             case TextTransformKind.Uppercase:
-                n = UpperOf(cp, next, tailoring, buf);
+                // SpecialCasing.txt (lt; After_Soft_Dotted): the dot written above an i or j goes when the letter becomes a capital. Greek
+                // capitals lose a combining tonos as they lose a precomposed one.
+                n = tailoring == CaseMapping.Tailoring.Lithuanian && cp == 0x307 && AfterSoftDotted(s, src)
+                    || tailoring == CaseMapping.Tailoring.Greek && cp is 0x300 or 0x301 or 0x342 && AfterGreek(s, src)
+                    ? 0
+                    : UpperOf(cp, next, tailoring, buf);
                 break;
             case TextTransformKind.Lowercase:
                 // SpecialCasing.txt (tr, az; After_I): a dot above that follows a capital I is removed, as the I became a plain i.
@@ -128,6 +133,36 @@ internal sealed partial class InlineWorker
         }
 
         return 0;
+    }
+
+    private static bool AfterSoftDotted(ReadOnlySpan<char> s, int at)
+    {
+        for (int i = at - 1; i >= 0; i--)
+        {
+            if (s[i] is 'i' or 'j' or '\u012F' or '\u0268' or '\u0456' or '\u0458' or '\u1E2D' or '\u1ECB')
+            {
+                return true;
+            }
+
+            // Only marks that do not sit above may stand between.
+            if (CharUnicodeInfo.GetUnicodeCategory(s[i]) != UnicodeCategory.NonSpacingMark || IsMoreAbove(s[i]))
+            {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool AfterGreek(ReadOnlySpan<char> s, int at)
+    {
+        int i = at - 1;
+        while (i >= 0 && s[i] is >= '\u0300' and <= '\u036F')
+        {
+            i--;
+        }
+
+        return i >= 0 && s[i] is >= '\u0370' and <= '\u03FF' or >= '\u1F00' and <= '\u1FFF';
     }
 
     // Combining marks of class 230 (above), the condition SpecialCasing.txt calls More_Above.
