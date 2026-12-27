@@ -137,7 +137,7 @@ public sealed partial class InteractivePage
         BoxScrollState(viewport, fragment, out _, out _, out ScrollRange r);
         double tx = x, ty = y;
         SnapDestination(viewport, fragment, in r, true, true, ref tx, ref ty);
-        if (Math.Abs(tx - x) >= 0.01 || Math.Abs(ty - y) >= 0.01)
+        if ((Math.Abs(tx - x) >= 0.01 && Math.Abs(SnapScroll(tx) - x) >= 0.01) || (Math.Abs(ty - y) >= 0.01 && Math.Abs(SnapScroll(ty) - y) >= 0.01))
         {
             return; // not resting on a snap position (a scroll in flight, or a proximity container away from its areas)
         }
@@ -609,6 +609,9 @@ public sealed partial class InteractivePage
 
     private void MoveSnapped(bool viewport, int fragment, double ox, double oy, double tx, double ty)
     {
+        // The same whole device pixels a script's scroll comes to rest on.
+        tx = SnapScroll(tx);
+        ty = SnapScroll(ty);
         if (tx == ox && ty == oy)
         {
             return;

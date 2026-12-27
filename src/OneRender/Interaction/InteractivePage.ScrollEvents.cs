@@ -7,14 +7,19 @@ public sealed partial class InteractivePage
     private const int MaxPendingScrollEvents = 1024;
 
     private readonly List<PendingScrollEvent> _pendingScroll = new();
+    private int _scrollBatch;
 
     private readonly struct PendingScrollEvent
     {
-        public PendingScrollEvent(Node target, bool end)
+        public PendingScrollEvent(Node target, bool end, int batch)
         {
             Target = target;
             End = end;
+            Batch = batch;
         }
+
+        // How many drains had begun when the event was queued: a drain takes only what waited before it.
+        public int Batch { get; }
 
         public Node Target { get; }
 
@@ -64,37 +69,32 @@ public sealed partial class InteractivePage
             return 0;
         }
 
-        bool saved = DeferScrollEvents;
-        DeferScrollEvents = false;
-        try
+        // Deferral stays as it is: what a listener scrolls, also from a promise it resolves, is queued for the next call, so a
+        // scrollend listener added right after that scroll still hears it.
+        int batch = ++_scrollBatch;
+        int dispatched = 0;
+        while (_pendingScroll.Count > 0 && _pendingScroll[0].Batch < batch)
         {
-            // Events queued while dispatching would land after index n; none are, because deferral is off during the drain.
-            for (int i = 0; i < n; i++)
+            PendingScrollEvent p = _pendingScroll[0];
+            _pendingScroll.RemoveAt(0);
+            dispatched++;
+            if (!ReferenceEquals(p.Target.Document, _bridge.Document))
             {
-                PendingScrollEvent p = _pendingScroll[i];
-                if (!ReferenceEquals(p.Target.Document, _bridge.Document))
-                {
-                    // Never throw out of the rendering update: a target of an older numbering that no remap reached is dropped.
-                    continue;
-                }
+                // Never throw out of the rendering update: a target of an older numbering that no remap reached is dropped.
+                continue;
+            }
 
-                if (p.End)
-                {
-                    FireScrollEnd(p.Target);
-                }
-                else
-                {
-                    FireScroll(p.Target);
-                }
+            if (p.End)
+            {
+                DispatchScrollEnd(p.Target);
+            }
+            else
+            {
+                DispatchScroll(p.Target);
             }
         }
-        finally
-        {
-            _pendingScroll.RemoveRange(0, n);
-            DeferScrollEvents = saved;
-        }
 
-        return n;
+        return dispatched;
     }
 
     // CSSOM View "run the scroll steps": a pending target is the node itself, so after a commit renumbered the page it is the same node in the
@@ -123,7 +123,7 @@ public sealed partial class InteractivePage
 
             if (!duplicate)
             {
-                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End);
+                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End, p.Batch);
             }
         }
 
@@ -146,7 +146,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
-        _pendingScroll.Add(new PendingScrollEvent(target, end));
+        _pendingScroll.Add(new PendingScrollEvent(target, end, _scrollBatch));
         return true;
     }
 }
