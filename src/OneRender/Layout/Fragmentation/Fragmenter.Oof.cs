@@ -262,6 +262,21 @@ internal sealed partial class Fragmenter
         return bottom > parentTop + _t.BorderBoxOf(parent).Height + Eps;
     }
 
+    // An inline box makes no fragment, so a positioned one that contains an abspos box is found in the box tree (CSS Position 3 section 2.1).
+    private static bool InPositionedInline(Box box)
+    {
+        Box p = box.Parent;
+        for (int depth = 0; depth < 64 && !p.IsNull && p.Level == BoxLevel.Inline; depth++, p = p.Parent)
+        {
+            if (p.Values.Position != PositionKind.Static)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Walks every fragment once, in tree order with an explicit stack, tracking whether a positioned (or transformed) box is open.
     private void ComputeOofExtent(int root, double rootTop)
     {
@@ -311,7 +326,7 @@ internal sealed partial class Fragmenter
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && (!IsMono(node, b) || (_kind == FragmentationKind.Page && v.Position == PositionKind.Absolute && v.Contain != 0 && v.OverflowY == OverflowKind.Visible)) && !ParentUnfolded(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && (cb || InPositionedInline(b)) && v.Position != PositionKind.Fixed && (!IsMono(node, b) || (_kind == FragmentationKind.Page && v.Position == PositionKind.Absolute && v.Contain != 0 && v.OverflowY == OverflowKind.Visible)) && !ParentUnfolded(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;
@@ -332,7 +347,7 @@ internal sealed partial class Fragmenter
                     }
                 }
 
-                if (ClipsBlockOverflow(b) || (_kind == FragmentationKind.Column && IsMono(node, b)))
+                if (ClipsBlockOverflow(b) || (_kind == FragmentationKind.Column && IsMono(node, b) && !b.Values.IsMulticol))
                 {
                     // What a monolithic box holds is part of it: it never makes fragmentainers of its own.
                     childClip = true;

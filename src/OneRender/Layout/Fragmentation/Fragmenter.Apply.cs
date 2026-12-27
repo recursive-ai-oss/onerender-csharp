@@ -909,6 +909,18 @@ internal sealed partial class Fragmenter
             }
 
             var nr = new Rect(newX, newY, r.Width, r.Height);
+            if (_rNest && pi == 0 && IsAbsolute(box) && !SplitsHere(c, pi))
+            {
+                // A nested container that is itself the containing block: its columns do not cut the box, the outer columns do
+                // (CSS Multicol 1 section 2 and Break 3 section 5.1), so it stays a child of the container, where the outer cut finds it.
+                Rect piece = _t.BorderBoxOf(parentPiece);
+                var onRoot = new Rect(piece.X + nr.X, piece.Y + nr.Y, nr.Width, nr.Height);
+                _t.SetBorderBox(new Fragment(_t, c), onRoot);
+                _t.AppendChild(_t.ParentOf(parentPiece), c);
+                SetIndexSubtree(c, _rColBase + k);
+                return;
+            }
+
             _t.SetBorderBox(new Fragment(_t, c), nr);
             _t.AppendChild(parentPiece, c);
             bool nestedColumn = (FragmentKind)_t.KindOf(c) == FragmentKind.Column;
