@@ -784,13 +784,21 @@ public sealed partial class InteractivePage
         InputOutcome outcome = InputOutcome.None;
         bool touch = IsTouch(in p);
         // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
-        bool mayDrag = BeginDragCandidate(target, in p, out _);
+        // A scroll marker is not text: a press on one selects nothing and clears what was selected.
+        bool onMarker = TryPressedMarker(in p, out Node markerOwner, out Node markerContainer, out long markerKey);
+        bool mayDrag = !onMarker && BeginDragCandidate(target, in p, out _);
         target = Renode(target);
-        Node focusable = FocusableAncestorOrSelf(target);
-        _navigationStart = target;
+        bool markerFocus = onMarker && IsTabsMode(markerContainer);
+        Node focusable = !onMarker ? FocusableAncestorOrSelf(target) : markerFocus ? markerContainer : default;
+        _navigationStart = onMarker ? markerOwner : target;
         _pressMayBeCancelled = !mayDrag && BeforeSelectionStart is not null;
         outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
         _pressMayBeCancelled = false;
+        if (markerFocus)
+        {
+            FocusMarker(markerKey, visible: false);
+        }
+
         target = Renode(target);
         _navigationStart = Renode(_navigationStart);
         focusable = Renode(focusable);
@@ -801,7 +809,11 @@ public sealed partial class InteractivePage
             target = Renode(target);
         }
 
-        if (!mayDrag)
+        if (onMarker)
+        {
+            RemoveSelection();
+        }
+        else if (!mayDrag)
         {
             outcome |= EditPointerDown(target, in p, default);
             outcome |= HostPointerDown(target, in p);
