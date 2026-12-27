@@ -463,7 +463,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested)))
+        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && (!plan.Wrap || plan.Nested)))
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -579,6 +579,16 @@ internal sealed partial class Fragmenter
         }
 
         int extra = (int)Math.Min(1000, Math.Ceiling((_oofEnd - limit - Eps) / h));
+        if (plan.Balanced && !plan.Nested)
+        {
+            // Balancing made the columns tall enough for what it was told of; it opens columns up to the count, none beyond it.
+            extra = Math.Min(extra, plan.PerRow - _rCount);
+            if (extra <= 0)
+            {
+                return;
+            }
+        }
+
         int n = _rCount + extra;
         int baseIdx = Math.Max(_pN, _pYs.Length - 0);
         int need = _pN + n;
@@ -1233,7 +1243,9 @@ internal sealed partial class Fragmenter
     // coordinates mean nothing there.
     private bool SplitsHere(int c, int pi)
     {
-        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c))
+        // Under a flex or grid parent the strip cut does not know which column breaks the items' own flow made, so a box placed by its
+        // static position is cut only when no column can hold it whole (a positioned box is a flow of its own, CSS Break 3 section 5.1).
+        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c) && (ParentUnfolded(c) || !(_rH >= 1) || _t.BorderBoxOf(c).Height <= _rH + Eps))
         {
             return false;
         }
@@ -1302,6 +1314,10 @@ internal sealed partial class Fragmenter
         Box b = _boxes.Make(_t.BoxOf(c));
         return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && HasTopOffset(b);
     }
+
+    // A flex or grid container the cut left as it was laid out has its positioned children where the strip has them, so they are cut like
+    // any others; only in an unfolded one do they stay whole. (The block flow's static-position rules never apply in either.)
+    private bool ParentUnfolded(int c) => ParentIsFlexOrGrid(c) && FlexUnfolded(_t.ParentOf(c), out _);
 
     // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
     // model; those boxes stay whole in the fragmentainer where they start.

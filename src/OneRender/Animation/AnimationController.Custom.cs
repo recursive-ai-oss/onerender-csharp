@@ -368,7 +368,7 @@ internal sealed partial class AnimationController
         return blocks;
     }
 
-    private void ResolveCustomKeyframes(AnimationInstance inst, ResolvedKeyframes resolved)
+    private void ResolveCustomKeyframes(StyledTree tree, int node, AnimationInstance inst, ResolvedKeyframes resolved)
     {
         if (_styles.IsNull)
         {
@@ -381,15 +381,33 @@ internal sealed partial class AnimationController
             return;
         }
 
+        // A registered property's value is computed before it gets here, so the raw blocks are what say that they count.
+        if (!inst.CountsTree && blocks.Exists(static b => b.Values.Exists(static v => CountsTree(v.Value))))
+        {
+            inst.CountsTree = _anyCounts = true;
+            Recount(tree, node, inst);
+        }
+
         var frames = new List<CustomFrame>(blocks.Count);
         foreach (KeyframeCustomProperties.Block block in blocks)
         {
             // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
             AnimationComposite composite = ParseComposite(block.Composition ?? resolved.Composition);
-            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), composite, block.Values));
+            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), composite, inst.CountsTree ? CountedValues(block.Values, inst) : block.Values));
         }
 
         inst.CustomTracks = CustomTracksOf(frames);
+    }
+
+    private static List<KeyValuePair<string, string>> CountedValues(IEnumerable<KeyValuePair<string, string>> values, AnimationInstance inst)
+    {
+        var counted = new List<KeyValuePair<string, string>>();
+        foreach (KeyValuePair<string, string> v in values)
+        {
+            counted.Add(new(v.Key, Counted(v.Value, inst)));
+        }
+
+        return counted;
     }
 
     // One keyframe's custom properties, from a @keyframes block or from a script keyframe.
@@ -458,7 +476,7 @@ internal sealed partial class AnimationController
 
     // The computed value of a keyframe's text on the element (CSS Properties and Values API 1 section 5.3: var() is substituted, relative
     // units and colours are made absolute). Kept unless it reads another property, whose value can change while the animation runs.
-    private string ComputedKeyframeValue(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node)
+    private string ComputedKeyframeValue(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, bool attributes)
     {
         string raw = track.Values[index]!;
         if (track.Computed[index] is { } kept)
@@ -466,7 +484,7 @@ internal sealed partial class AnimationController
             return kept;
         }
 
-        bool reads = raw.Contains("var(", StringComparison.OrdinalIgnoreCase);
+        bool reads = attributes || raw.Contains("var(", StringComparison.OrdinalIgnoreCase);
         bool typed = track.Syntax is { IsUniversal: false };
         if (node.IsNull || !(reads || typed))
         {
@@ -497,7 +515,7 @@ internal sealed partial class AnimationController
 
     // The value one keyframe stands for: the underlying value for an implicit keyframe, else the keyframe's own, added to or accumulated
     // on the underlying value as its composite operation says (Web Animations 1 section 5.4.4).
-    private string KeyframeText(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, string underlying)
+    private string KeyframeText(ElementEffects e, CustomTrack track, int index, RecursiveAI.OneHtml.Node node, string underlying, bool script)
     {
         if (track.Values[index] is not { } text)
         {
@@ -509,12 +527,13 @@ internal sealed partial class AnimationController
             return text; // an SVG property: the drawing computes and interpolates it
         }
 
-        if (text.Contains("attr(", StringComparison.OrdinalIgnoreCase))
+        bool attributes = text.Contains("attr(", StringComparison.OrdinalIgnoreCase);
+        if (attributes && script)
         {
             return underlying; // attr() is substituted by the cascade, which keyframe values set by script do not go through
         }
 
-        string value = ComputedKeyframeValue(e, track, index, node);
+        string value = ComputedKeyframeValue(e, track, index, node, attributes);
         AnimationComposite op = track.Composites[index];
         if (op == AnimationComposite.Replace || track.Syntax is null)
         {
@@ -568,7 +587,7 @@ internal sealed partial class AnimationController
             }
         }
 
-        string from = KeyframeText(e, track, i, node, own), to = KeyframeText(e, track, i + 1, node, own);
+        string from = KeyframeText(e, track, i, node, own, a.IsScript), to = KeyframeText(e, track, i + 1, node, own, a.IsScript);
         string result;
         CustomValue? fv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, from);
         CustomValue? tv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, to);

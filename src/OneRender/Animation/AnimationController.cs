@@ -602,6 +602,7 @@ internal sealed partial class AnimationController : IStyleHolder
             RecalcNode(tree, node, null, true, tree.OldStyleOf(node), now);
         }
 
+        RecountSiblings(tree, now);
         RecalcSvg(tree, now, true);
         RefollowChanged(tree);
         _preserveRows = false;
@@ -838,6 +839,15 @@ internal sealed partial class AnimationController : IStyleHolder
         // A page built again may have new rules, which nothing on the element shows.
         bool keyframesMayDiffer = KeyframesMayHaveChanged || previous is not null || (hasBefore && (before.FontSize != baseValues.FontSize || before.Zoom != baseValues.Zoom || !ReferenceEquals(beforeCustom, tree.CustomOf(i))));
         UpdateAnimations(tree, e, i, in baseValues, now, keyframesMayDiffer);
+        foreach (AnimationInstance script in e.Animations)
+        {
+            // Container units in script keyframes follow the query container (CSS Conditional 5 section 5).
+            if (script.ScriptFrames.Length > 0 && (script.ContainerW != baseValues.ContainerW || script.ContainerH != baseValues.ContainerH))
+            {
+                ResolveScriptTracks(tree, e, i, script);
+            }
+        }
+
         _skipSlots = KeepForLayout(tree, i, in before, hasBefore, in baseValues, wantsTransitions);
         UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         _skipSlots = false;

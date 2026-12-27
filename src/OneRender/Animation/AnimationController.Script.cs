@@ -645,6 +645,8 @@ internal sealed partial class AnimationController
         }
 
         inst.KeyframeValues = values;
+        inst.ContainerW = e.Base.ContainerW;
+        inst.ContainerH = e.Base.ContainerH;
         var tracks = new List<PropertyTrack>();
         var offsets = new List<double>(count + 2);
         var idx = new List<int>(count + 2);
