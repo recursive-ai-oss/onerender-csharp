@@ -124,6 +124,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - SVG filters: a displacement map computed from `currentColor`, from the filtered element or from an outside image now passes its input through, as Filter Effects requires.
+- Editing, renaming, adding or removing a `filter`, `clipPath` or `mask` of an inline SVG now repaints the boxes that refer to it; the first version of the definition stayed in use.
 - An SVG image is drawn sharp at the size it is shown at also when a host draws through its own `IImageResolver`, not only through `ImageStore`: it was drawn at its own size and then scaled as a bitmap.
 - `clip-path`: the `view-box` reference box of an SVG element with a `viewBox` starts at the origin, margin-box corners of a small radius are rounded as CSS Shapes defines, and an inline box over several lines is clipped by one path.
 - An `input` of type `submit` or `reset` with an empty `value` attribute has no label; the words "Submit" and "Reset" show only where the attribute is missing.

@@ -211,9 +211,15 @@ public sealed partial class HtmlFrontEnd
     {
         StyleSource styles = _current;
         tree.MarkRecolouredSvgs();
+        bool reread = _svgDefsStale;
+        if (reread)
+        {
+            RereadSvgDefs(tree);
+        }
+
         if (tree.SvgDirty.Count == 0)
         {
-            return false;
+            return reread;
         }
 
         foreach (int node in tree.SvgDirty)

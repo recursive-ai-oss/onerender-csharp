@@ -182,6 +182,9 @@ public sealed partial class StyledTree
     /// <summary>How often the markup of a drawing was made again outside a restyle.</summary>
     internal int SvgRemakes { get; set; }
 
+    /// <summary>How often the filters, clip paths and masks of the drawings were read again: what refers to them is then painted anew.</summary>
+    internal int SvgDefsVersion { get; set; }
+
     /// <summary>Records what a drawing's markup was made with; only one that says currentColor depends on it.</summary>
     internal void NoteSvgInk(int node, string? markup, ColorValue color)
     {
