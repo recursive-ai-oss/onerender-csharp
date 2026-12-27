@@ -700,7 +700,9 @@ internal sealed class OneHtmlSource : DeclarationSource
         return false;
     }
 
-    public override bool Declares(PropertyId id) => _style is null || Declared(id).IsDeclaredIn(_style);
+    public override bool Declares(PropertyId id) =>
+        _style is null || (Declared(id).IsDeclaredIn(_style)
+            && Declared(id).SpecifiedIn(_style).Keyword is not (CssWideKeyword.Inherit or CssWideKeyword.Unset));
 
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
     {
