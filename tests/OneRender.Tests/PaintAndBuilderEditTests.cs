@@ -50,6 +50,18 @@ public class PaintAndBuilderEditTests
         Assert.InRange(b, 95, 145);
     }
 
+    // CSS Color 5 section 10: a function of currentcolor is kept until it is used, so where it is inherited it follows the heir's color.
+    [Theory]
+    [InlineData("rgb(from currentcolor r g b)")]
+    [InlineData("color-mix(in srgb, currentcolor, currentcolor)")]
+    public void ColorFunctionsOfCurrentColorFollowTheColorOfTheElementThatPaints(string color)
+    {
+        RgbaImage img = Render(
+            "<div style='color:#f00;width:40px;height:10px;padding-top:10px;background-color:" + color + "'><div style='color:#00f;width:40px;height:10px;background-color:inherit'></div></div>", 40, 20);
+        Assert.Equal((255, 0, 0), Px(img, 20, 5));
+        Assert.Equal((0, 0, 255), Px(img, 20, 15));
+    }
+
     // CSS Backgrounds 4 section 2.7: the color is clipped to the text like the images, and decorations are part of the text's shape.
     [Fact]
     public void BackgroundClipTextClipsTheColorToTheTextAndItsDecorations()

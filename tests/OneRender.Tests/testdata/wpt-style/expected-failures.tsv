@@ -113,7 +113,6 @@ css/css-color/parsing/color-computed-contrast-color-function.html	computed	backg
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	contrast-color(color(srgb 10 10 10))	contrast-color() is not supported
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	contrast-color(color(srgb -10 -10 -10))	contrast-color() is not supported
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	contrast-color(contrast-color(pink))	contrast-color() is not supported
-css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	contrast-color(currentcolor)	contrast-color() is not supported
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	contrast-color(color(srgb calc(1 + 1 / 1) calc(1 + 1 / 1) calc(1 + 1 / 1)))	contrast-color() is not supported
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	color-mix(in srgb, contrast-color(blue) 100%, purple)	contrast-color() is not supported
 css/css-color/parsing/color-computed-contrast-color-function.html	computed	background-color	rgb(from contrast-color(blue) r g b)	contrast-color() is not supported

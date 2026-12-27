@@ -352,6 +352,11 @@ internal sealed partial class StyleComputer
     // A parsed color as a computed one. A system color keyword takes its value under the element's used scheme (CSS Color Adjust 1 §2.2).
     private ColorValue ToColorValue(in CssColor c)
     {
+        if (c.Kind == ColorKind.CurrentColorFunction)
+        {
+            return new ColorValue(c);
+        }
+
         if (c.SystemName is { } system && SystemColors.TryResolve(system, _r.DarkScheme, _env.Palette, out ColorValue resolved))
         {
             return resolved;
@@ -761,19 +766,17 @@ internal sealed partial class StyleComputer
             for (int j = 1; j < c.Length; j++)
             {
                 ComponentValue part = c[j];
-                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Dimension && !haveResolution)
+                if (part.Kind is ComponentValueKind.Token or ComponentValueKind.Function && !haveResolution && !part.IsFunctionNamed("type")
+                    && CssQuantity.TryParse(ListOf(part), QuantityKinds.Resolution, out CssQuantity quantity))
                 {
-                    string unit = part.Token.Value;
-                    double n = part.Token.NumberValue;
-                    double scale = unit.Equals("x", StringComparison.OrdinalIgnoreCase) || unit.Equals("dppx", StringComparison.OrdinalIgnoreCase) ? 1
-                        : unit.Equals("dpi", StringComparison.OrdinalIgnoreCase) ? 1.0 / 96
-                        : unit.Equals("dpcm", StringComparison.OrdinalIgnoreCase) ? 2.54 / 96 : 0;
-                    if (scale == 0 || !(n > 0) || !double.IsFinite(n))
+                    // calc() is allowed and clamps to the range; a literal must be positive (CSS Images 4 section 2.4).
+                    LengthContext none = default;
+                    resolution = quantity.Resolve(in none);
+                    if (!(resolution > 0) || !double.IsFinite(resolution))
                     {
                         return false;
                     }
 
-                    resolution = n * scale;
                     haveResolution = true;
                 }
                 else if (part.IsFunctionNamed("type") && type is null && SinglePart(part.Children, out ComponentValue t) && t.Kind == ComponentValueKind.Token && t.Token.Kind == CssTokenKind.QuotedString)
@@ -787,15 +790,21 @@ internal sealed partial class StyleComputer
             }
 
             items[i] = new ImageSetItem(spec, resolution, type);
-            if (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution))
+            if ((type is null || IsSupportedImageType(type))
+                && (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution)))
             {
                 best = i;
             }
         }
 
-        image = ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
+        // With no option of a supported type the declaration stays valid and the image is empty (CSS Images 4 section 2.4).
+        image = best < 0 ? ImageSpec.FromSet(ImageSpec.None, 1, items) : ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
         return true;
     }
+
+    private static readonly string[] ImageTypes = ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml"];
+
+    private static bool IsSupportedImageType(string type) => Array.Exists(ImageTypes, t => t.Equals(type, StringComparison.OrdinalIgnoreCase));
 
     private bool ParseGradient(ComponentValueList args, GradientKind kind, bool repeating, out GradientSpec? gradient)
     {

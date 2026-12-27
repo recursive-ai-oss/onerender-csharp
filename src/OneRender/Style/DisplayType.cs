@@ -193,6 +193,15 @@ public readonly struct ColorValue : IEquatable<ColorValue>
         C3 = c3;
     }
 
+    // A color-mix() or relative color that uses currentcolor stays a function until it is used (CSS Color 5 section 10): it is evaluated
+    // against the `color` of the element that paints it, also where it was inherited from another.
+    private readonly DeferredColor? _deferred;
+
+    internal ColorValue(RecursiveAI.OneHtml.Css.CssColor function)
+        : this(0, 0, 0, 1) => _deferred = new DeferredColor(function);
+
+    internal bool IsFunctionOfCurrentColor => _deferred is not null;
+
     /// <summary>Red, 0 to 1.</summary>
     public float R { get; }
 
@@ -236,9 +245,12 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     /// <summary>The keyword <c>currentcolor</c>.</summary>
     public static ColorValue CurrentColor => new(0, 0, 0, 1, true);
 
-    /// <summary>The color with <c>currentcolor</c> replaced by <paramref name="current"/>.</summary>
+    /// <summary>
+    /// The color with <c>currentcolor</c> replaced by <paramref name="current"/>: the keyword becomes that color, and a <c>color-mix()</c> or
+    /// relative color that uses it is computed with it.
+    /// </summary>
     /// <param name="current">The element's <c>color</c>.</param>
-    public ColorValue Resolve(ColorValue current) => IsCurrentColor ? current : this;
+    public ColorValue Resolve(ColorValue current) => IsCurrentColor ? current : _deferred is { } d ? d.Resolve(current) : this;
 
     /// <summary>
     /// The color in the form <c>getComputedStyle</c> serializes: <c>rgb(r, g, b)</c> or <c>rgba(r, g, b, a)</c> (alpha to three decimals,
@@ -250,6 +262,11 @@ public readonly struct ColorValue : IEquatable<ColorValue>
         if (IsCurrentColor)
         {
             return "currentcolor";
+        }
+
+        if (_deferred is { } deferred)
+        {
+            return deferred.Function.ToCss();
         }
 
         if (SpaceCode != 0)
@@ -285,13 +302,13 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     /// <inheritdoc />
     public bool Equals(ColorValue other) => R.Equals(other.R) && G.Equals(other.G) && B.Equals(other.B) && A.Equals(other.A) && IsCurrentColor == other.IsCurrentColor
         && SpaceCode == other.SpaceCode && Missing == other.Missing && C1.Equals(other.C1) && C2.Equals(other.C2) && C3.Equals(other.C3)
-        && IsButtonBorder == other.IsButtonBorder;
+        && IsButtonBorder == other.IsButtonBorder && (_deferred is null ? other._deferred is null : other._deferred is { } o && _deferred.Function.Equals(o.Function));
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ColorValue c && Equals(c);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor, IsButtonBorder);
+    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor, IsButtonBorder, _deferred?.Function);
 
     /// <summary>Equality.</summary>
     public static bool operator ==(ColorValue left, ColorValue right) => left.Equals(right);
@@ -319,4 +336,40 @@ public readonly struct CornerRadius
 
     /// <summary>The vertical radius.</summary>
     public Length Vertical { get; }
+}
+
+// The unresolved function of a color that depends on currentcolor, with the last value computed from it, so painting the same page again
+// does not compute it again.
+internal sealed class DeferredColor(RecursiveAI.OneHtml.Css.CssColor function)
+{
+    private Evaluated? _last;
+
+    public RecursiveAI.OneHtml.Css.CssColor Function { get; } = function;
+
+    public ColorValue Resolve(ColorValue current)
+    {
+        // A function cannot be evaluated against another function; `color` never is one.
+        if (current.IsFunctionOfCurrentColor)
+        {
+            return current;
+        }
+
+        Evaluated? last = _last;
+        if (last is not null && last.Current == current)
+        {
+            return last.Result;
+        }
+
+        var from = current.SpaceCode != 0
+            ? RecursiveAI.OneHtml.Css.CssColor.Create((RecursiveAI.OneHtml.Css.ColorSpace)(current.SpaceCode - 1), current.C1, current.C2, current.C3, current.A)
+            : RecursiveAI.OneHtml.Css.CssColor.Create(RecursiveAI.OneHtml.Css.ColorSpace.Srgb, current.R, current.G, current.B, current.A);
+        RecursiveAI.OneHtml.Css.CssColor c = Function.Resolve(from);
+        (double r, double g, double b, double a) = c.ToSrgb();
+        ColorValue result = c.IsLegacy ? new ColorValue((float)r, (float)g, (float)b, (float)a)
+            : new ColorValue((float)r, (float)g, (float)b, (float)a, (byte)((int)c.Space + 1), (float)c.C1, (float)c.C2, (float)c.C3, c.MissingMask);
+        _last = new Evaluated(current, result);
+        return result;
+    }
+
+    private sealed record Evaluated(ColorValue Current, ColorValue Result);
 }

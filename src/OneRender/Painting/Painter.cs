@@ -3143,8 +3143,20 @@ public sealed partial class Painter
         return new PaintColor(r.R, r.G, r.B, r.A);
     }
 
-    private static PaintColor ToColor(ColorValue c, PaintColor current) =>
-        c.IsCurrentColor ? current : new PaintColor(c.R, c.G, c.B, c.A);
+    private static PaintColor ToColor(ColorValue c, PaintColor current)
+    {
+        if (c.IsCurrentColor)
+        {
+            return current;
+        }
+
+        if (c.IsFunctionOfCurrentColor)
+        {
+            c = c.Resolve(new ColorValue(current.R, current.G, current.B, current.A));
+        }
+
+        return new PaintColor(c.R, c.G, c.B, c.A);
+    }
 
     // ------------------------------------------------------------------ ids
 
