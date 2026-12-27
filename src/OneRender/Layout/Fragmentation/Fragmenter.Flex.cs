@@ -496,7 +496,8 @@ internal sealed partial class Fragmenter
                 Right = r.Right + MarginPx(iv.MarginRight, cw),
                 MTop = BlockMargin(iv.MarginTop, cw),
                 MBottom = BlockMargin(iv.MarginBottom, cw),
-                AutoHeight = iv.Height.Kind == LengthKind.Auto,
+                // The rows of a grid with a set height share it out and do not grow with their content.
+                AutoHeight = iv.Height.Kind == LengthKind.Auto && (fb.Context != FormattingContext.Grid || fb.Values.Height.Kind == LengthKind.Auto),
             };
         }
 
