@@ -93,6 +93,7 @@ public sealed partial class InteractivePage
         TrimWhenIdle(double.IsNaN(nowMs) ? _motionNow : nowMs);
         // The documents in iframe, object and embed elements run their animations on the same clock.
         own |= SyncAnchorScroll(cancellationToken);
+        _page.Scroll.PositionChoices.Record(_page.Boxes);
         InputOutcome frames = AdvanceFrames(nowMs, cancellationToken);
         LastAdvanceMovedBoxes = _motionMoved || !ReferenceEquals(fragments, _page.Fragments) || laidOut != _page.Fragments.Version
             || scrolled != _page.Scroll.Version || (frames != InputOutcome.None && FramesMovedBoxes());
@@ -164,6 +165,22 @@ public sealed partial class InteractivePage
             _hits.StylesMoved();
         }
 
+        // A transform that moves an anchor moves or resizes what is anchored to it (CSS Anchor Positioning 1 §2.2), which only layout does.
+        bool movesAnchor = level is MotionLevel.Compositor or MotionLevel.Paint
+            && MovesAnchor(level == MotionLevel.Compositor ? motion.ChangedNodes : motion.CompositorNodes);
+        if (movesAnchor)
+        {
+            if (level == MotionLevel.Paint)
+            {
+                _page.Boxes.ApplyAnimatedRows(motion.CompositorNodes, true);
+            }
+
+            level = MotionLevel.Layout;
+            _lastMotion = level;
+            _motionMoved = true;
+            _hits.StylesMoved();
+        }
+
         switch (level)
         {
             case MotionLevel.Compositor:
@@ -184,6 +201,21 @@ public sealed partial class InteractivePage
             default:
                 return InputOutcome.None;
         }
+    }
+
+    private bool MovesAnchor(ReadOnlySpan<int> nodes)
+    {
+        BoxTree boxes = _page.Boxes;
+        foreach (int node in nodes)
+        {
+            Box b = boxes.PrincipalBox(_page.Styled.Make(node));
+            if (!b.IsNull && boxes.HoldsAnchor(b.Index) && b.Values.HasTransform)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Rows of the animated elements (and the descendants that follow them) were rewritten under their ids. Those elements' boxes are marked

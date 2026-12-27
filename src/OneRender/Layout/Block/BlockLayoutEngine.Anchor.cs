@@ -523,7 +523,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY);
+        _anScrolls = AnchorScroll.Of(_out, AnchorScrollState!, f, _anCbFrag, _anIsFixed && _anCbFrag < 0, _vpSource, _icbW, _icbH, out _anScrollX, out _anScrollY, layingOut: true);
         for (int pageAxis = 0; pageAxis < 2; pageAxis++)
         {
             double d = pageAxis == 0 ? _anScrollX : _anScrollY;
@@ -574,6 +574,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
     private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
     {
+        _boxes.NoteAnchor(box);
         if (_anQuery >= 0 && _anCbFrag != -2)
         {
             int m = MulticolOfBox(box);

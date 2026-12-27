@@ -295,7 +295,7 @@ public sealed partial class InteractivePage
         }
 
         // Scrolling the viewport cannot move what a fixed box holds (CSSOM View, "scroll a target into view").
-        if (!done && _hits.ViewportRange.CanScroll && !_hits.IsFixedToViewport(f))
+        if (!done && _hits.ViewportRange.CanScroll && _hits.ViewportScrollMoves(f))
         {
             any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
         }

@@ -1,3 +1,4 @@
+using OneRender.Painting;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -23,8 +24,9 @@ internal static class AnchorScroll
     /// <param name="vh">The viewport height.</param>
     /// <param name="dx">The horizontal displacement: sticky offsets less scroll offsets.</param>
     /// <param name="dy">The vertical displacement.</param>
+    /// <param name="layingOut">Whether the tree is still being laid out.</param>
     /// <returns>Whether anything that scrolls or sticks lies between the two, so the displacement can change without a layout.</returns>
-    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy)
+    public static bool Of(FragmentTree tree, ScrollState scroll, int anchor, int containing, bool fixedBox, int vpSource, double vw, double vh, out double dx, out double dy, bool layingOut = false)
     {
         dx = dy = 0;
         bool depends = false;
@@ -67,6 +69,18 @@ internal static class AnchorScroll
                 dx -= sx;
                 dy -= sy;
             }
+
+            // Transforms 1 §2: what moved inside a transformed box moves on screen by the same distance carried through its transform
+            // (its linear part; the translation and origin move both ends alike). The anchor's own transform does not apply to where it sits.
+            if (f != anchor && v.HasTransform && (dx != 0 || dy != 0))
+            {
+                Rect own = tree.BorderBoxOf(f);
+                var area = new RectF(0, 0, (float)own.Width, (float)own.Height);
+                if (TransformGeometry.Compute(in v, in area, in area, out System.Numerics.Matrix4x4 m))
+                {
+                    (dx, dy) = ((m.M11 * dx) + (m.M21 * dy), (m.M12 * dx) + (m.M22 * dy));
+                }
+            }
         }
 
         depends |= stickies > 0;
@@ -82,9 +96,11 @@ internal static class AnchorScroll
         dy += by;
         if (fixedBox && !underFixed)
         {
-            ScrollRange page = ScrollState.GetViewportRange(tree, vw, vh);
-            dx -= page.ClampX(scroll.ViewportX);
-            dy -= page.ClampY(scroll.ViewportY);
+            // While the tree is being laid out its overflow is not known yet, and clamping to it would cut the scroll short; the position was
+            // clamped when it was set, and a layout that shrinks the page clamps it again, which lays out anew.
+            ScrollRange page = layingOut ? default : ScrollState.GetViewportRange(tree, vw, vh);
+            dx -= layingOut ? scroll.ViewportX : page.ClampX(scroll.ViewportX);
+            dy -= layingOut ? scroll.ViewportY : page.ClampY(scroll.ViewportY);
             depends = true;
         }
 
