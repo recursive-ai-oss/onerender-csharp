@@ -47,7 +47,7 @@ internal sealed partial class Rasterizer
     private static readonly OneImage.LoadOptions s_svgTextless = new()
     {
         Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = DisplayListRasterizer.MaxDimension },
     };
 
     // Handing the fonts to the SVG engine reads and parses every packaged file (tens of megabytes with the opt-in packages), and most
@@ -68,7 +68,7 @@ internal sealed partial class Rasterizer
     private static OneImage.LoadOptions TextLoadOptions(SvgFormat format) => new()
     {
         Configuration = new OneImage.ImageConfiguration().Add(format),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = DisplayListRasterizer.MaxDimension },
     };
 
     // XML element names are written out, so a text element shows as "<text" or "<prefix:text". A compressed or UTF-16 document, or one
@@ -506,7 +506,7 @@ internal static class SvgRaster
     internal static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale, SvgWork work, DiagnosticBag? diagnostics, CancellationToken ct, ImageStore? store = null, ISystemFontProvider? systemFonts = null)
     {
         long pw = (long)Math.Ceiling((width * scale) - 1e-3), ph = (long)Math.Ceiling((height * scale) - 1e-3);
-        if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
+        if (pw < 1 || ph < 1 || pw > DisplayListRasterizer.MaxDimension || ph > DisplayListRasterizer.MaxDimension || pw * ph > (1L << 24))
         {
             return null;
         }
@@ -1049,9 +1049,9 @@ internal static class SvgMarkup
         }
 
         if (pixel > 0 && hasViewBox && !hasAspect && viewBox is not null && TryViewBoxRatio(viewBox, out double vbr)
-            && Math.Abs(exactWidth - (exactHeight * vbr)) <= pixel)
+            && (Math.Abs(exactWidth - (exactHeight * vbr)) <= pixel || Math.Abs(exactHeight - (exactWidth / vbr)) <= pixel))
         {
-            // The bitmap is the drawn size rounded up to whole pixels, less than a pixel larger than the viewport. Fitting a drawing whose
+            // The bitmap is the drawn size snapped or rounded up to whole pixels, less than a pixel off the viewport in its shorter direction. Fitting a drawing whose
             // ratio is the viewport's into it with letterboxing would leave a partly covered edge row and column, so it fills the bitmap.
             sb.Append(" preserveAspectRatio=\"none\"");
         }
