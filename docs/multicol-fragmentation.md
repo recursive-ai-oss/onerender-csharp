@@ -9,7 +9,12 @@ A `column-span: all` box is a spanner when every block between it and the contai
 - **Width.** A spanner is laid out as wide as the container's content box and starts at its edge, whatever margins, borders and padding the blocks around it have.
 - **Lifting.** Before the columns are planned, each such spanner becomes a child of the container, between two pieces of every block that held it: the part before it, which ends at the spanner's top margin edge, and a continuation that starts below its bottom margin edge and takes what followed the spanner. The pieces are fragments of one box (`NextOfBox` chain), the first keeps the block's top border and padding, the continuation its bottom border and padding (both keep them with `box-decoration-break: clone`). A part with no height, border or padding is dropped.
 - **Given heights.** A block with a `height` shares it among its pieces; the spanner takes none of it. What follows the outermost block with a given height moves down by the spanner's room (its height and margins), and the container's strip grows by the same amount. An auto block is as tall as the content the strip counted around the spanner.
+- **Overflow before a spanner.** Content that overflows a block of a set height before a spanner belongs to the row before it: the row reaches to the spanner's top margin edge, the spanner starts below the overflow, and what comes after moves down by as much as the overflow reaches past the flow.
 - **Rows.** Rows before a spanner are balanced like the last one, but no taller than what is left of the container's height; columns that do not fit make overflow columns beside the row. The container overflows sideways by its widest row, not by all rows together.
+
+## Leading margins
+
+The first child's top margin is inside the first column. A margin longer than that column is cut where the column ends and truncated (CSS Break 3 §5.2): the first column stays empty and the content starts at the top of the second.
 
 ## Floats
 
