@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A soft hyphen that is the whole text of an inline box draws its hyphen when the line breaks there.
 - `text-transform: uppercase` drops the dot above a soft-dotted letter in Lithuanian and a combining tonos in Greek; emphasis marks are not drawn on format or unassigned characters.
 - A tab stop is measured with the space, letter-spacing and word-spacing of the block container, not of the inline box the tab is in.
 - Line breaking between boxes: whether a line may break between two characters of different elements is decided by the box around both (`text-wrap-mode`), so it may now break between two `nowrap` spans of a wrapping block; under `white-space: nowrap` or `pre` a line that does not fit beside a float stays beside it.

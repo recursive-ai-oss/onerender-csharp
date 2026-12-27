@@ -97,3 +97,17 @@ public class ContextualUppercaseTests
     public void TheMarkGoesInUppercase(string lang, string text, string upper) =>
         Assert.Equal(Width(lang, upper, ""), Width(lang, text, "text-transform:uppercase"), 0.5);
 }
+
+/// <summary>A soft hyphen that is alone in an inline box still hyphenates the word around it.</summary>
+public class SoftHyphenInItsOwnBoxTests
+{
+    [Fact]
+    public void TheHyphenIsDrawnAtTheBreak()
+    {
+        InteractivePage page = InteractivePage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Liberation Mono}div{width:0}</style></head><body><div id=d>ex<span id=s>&shy;</span>ample</div></body></html>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 400 });
+        Assert.Equal(40, page.Layout.GetBoundingClientRect(Ix.Id(page, "d")).Height);
+        Assert.True(page.Layout.GetBoundingClientRect(Ix.Id(page, "s")).Width > 5);
+    }
+}
