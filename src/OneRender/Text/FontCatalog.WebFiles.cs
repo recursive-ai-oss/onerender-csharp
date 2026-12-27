@@ -39,4 +39,21 @@ public sealed partial class FontCatalog
 
         return list;
     }
+
+    // Whether GetLoadedWebFonts has a family the markup names, without making the list: asked each time a drawing with text is drawn.
+    internal bool NamesLoadedWebFont(string markup)
+    {
+        foreach (List<FaceEntry> entries in _web.Values)
+        {
+            foreach (FaceEntry e in entries)
+            {
+                if (e.Source is not null && e.Face is not null && markup.Contains(e.Family, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 }
