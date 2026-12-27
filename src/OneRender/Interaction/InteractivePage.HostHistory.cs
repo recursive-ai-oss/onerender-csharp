@@ -325,13 +325,12 @@ public sealed partial class InteractivePage
         {
             outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertImage(value, t, cancellationToken);
         }
-        else if (commandId.Equals("delete", StringComparison.OrdinalIgnoreCase))
+        else if (commandId.Equals("delete", StringComparison.OrdinalIgnoreCase) || commandId.Equals("forwardDelete", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = HostDelete(false, false, t, cancellationToken);
-        }
-        else if (commandId.Equals("forwardDelete", StringComparison.OrdinalIgnoreCase))
-        {
-            outcome = HostDelete(true, false, t, cancellationToken);
+            // The command runs, as browsers report it, also where nothing lies in its direction.
+            bool host = TryHostContext(out _);
+            outcome = HostDelete(commandId.Length > "delete".Length, false, t, cancellationToken);
+            return host && (outcome & InputOutcome.DefaultPrevented) == 0;
         }
         else if (commandId.Equals("insertParagraph", StringComparison.OrdinalIgnoreCase))
         {

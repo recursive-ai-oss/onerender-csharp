@@ -2682,8 +2682,8 @@ public sealed class HitTester
     private void StickyShift(int a, double bx, double by, out double dx, out double dy)
     {
         dx = dy = 0;
-        int p = _tree.ParentOf(a);
-        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        int p = StickyPositioning.ContainingBlockOf(_tree, a);
+        if (p < 0)
         {
             return;
         }

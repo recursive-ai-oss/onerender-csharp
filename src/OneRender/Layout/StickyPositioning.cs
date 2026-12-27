@@ -131,6 +131,34 @@ public static class StickyPositioning
         return Clamp(d, start, end, marginStart, marginEnd, cbStart, cbEnd);
     }
 
+    // CSS Position 3 §3.4: a sticky box is held to its containing block, the nearest block container or table ancestor. An atomic or inline box on a line has the
+    // line box and any inline boxes between it and that block. -1 when there is none, or the box is a piece of a column.
+    internal static int ContainingBlockOf(FragmentTree tree, int fragment)
+    {
+        for (int p = tree.ParentOf(fragment); p >= 0; p = tree.ParentOf(p))
+        {
+            var kind = (FragmentKind)tree.KindOf(p);
+            if (kind == FragmentKind.Box)
+            {
+                var box = tree.Boxes.Make(tree.BoxOf(p));
+                // A cell or row is held to its table, not to the row or row group around it, which is no taller than what it holds.
+                if (box.Kind != OneRender.Tree.BoxKind.Inline
+                    && box.Context is not (OneRender.Tree.FormattingContext.TableRow or OneRender.Tree.FormattingContext.TableRowGroup
+                        or OneRender.Tree.FormattingContext.TableHeaderGroup or OneRender.Tree.FormattingContext.TableFooterGroup))
+                {
+                    return p;
+                }
+            }
+
+            if (kind is not (FragmentKind.Box or FragmentKind.Line))
+            {
+                break;
+            }
+        }
+
+        return -1;
+    }
+
     // The margin box stays inside the containing block (the "position box" of §3.4).
     private static double Clamp(double d, double start, double end, double marginStart, double marginEnd, double cbStart, double cbEnd)
     {

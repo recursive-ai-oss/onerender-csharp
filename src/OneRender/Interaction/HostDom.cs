@@ -687,6 +687,13 @@ internal sealed class HostDom
             return;
         }
 
+        if (ImageBefore(p) is { IsNull: false } image)
+        {
+            // An image put into a run of spaces keeps what follows it as it was; only the run it now ends is written afresh.
+            SpacesEndingAt(image.PreviousSibling);
+            return;
+        }
+
         MutableNode here = IsText(p.Node) ? p.Node : default;
         if (here.IsNull)
         {
@@ -889,6 +896,60 @@ internal sealed class HostDom
         }
     }
 
+    // Spaces that open a line never showed; a deletion that leaves only them before the caret takes them too, rather than
+    // turning them into spaces that do.
+    public DomPoint DropCollapsedLead(DomPoint caret)
+    {
+        MutableNode text = caret.Node;
+        if (!IsText(text) || caret.Offset == 0 || caret.Offset != text.Data.Length || text.Data.AsSpan().ContainsAnyExcept(' ') || PreservesSpaces(text.Parent)
+            || !TouchesBlockEdge(text, atEnd: false) || !TouchesBlockEdge(text, atEnd: true))
+        {
+            return caret;
+        }
+
+        text.DeleteData(0, caret.Offset);
+        return Settle(new DomPoint(text, 0), default);
+    }
+
+    private static MutableNode ImageBefore(DomPoint p)
+    {
+        MutableNode before = !IsText(p.Node) ? (p.Offset > 0 ? ChildAt(p.Node, p.Offset - 1) : default) : p.Offset == 0 ? p.Node.PreviousSibling : default;
+        return !before.IsNull && IsElement(before) && before.LocalName == "img" ? before : default;
+    }
+
+    // Alternates no-break space and space in the run that ends a text, ending in a no-break space.
+    private void SpacesEndingAt(MutableNode text)
+    {
+        if (text.IsNull || !IsText(text) || PreservesSpaces(text.Parent))
+        {
+            return;
+        }
+
+        string d = text.Data;
+        int s = d.Length;
+        while (s > 0 && IsSpace(d[s - 1]))
+        {
+            s--;
+        }
+
+        int n = d.Length - s;
+        if (n == 0 || d.AsSpan(s).IndexOf('\u00A0') < 0)
+        {
+            return;
+        }
+
+        var run = new char[n];
+        for (int k = 0; k < n; k++)
+        {
+            run[k] = k % 2 == 0 || k == n - 1 ? '\u00A0' : ' ';
+        }
+
+        if (!d.AsSpan(s).SequenceEqual(run))
+        {
+            text.ReplaceData(s, n, new string(run));
+        }
+    }
+
     // A run of spaces can be split between two text nodes at the point, each with one space that looks like a word gap on its own.
     private void NormalizeSeam(DomPoint p)
     {
@@ -912,6 +973,11 @@ internal sealed class HostDom
         }
 
         after = after.IsNull ? TextBeside(before, forward: true) : after;
+        if (!after.IsNull && after.Equals(before.NextSibling) && after.Data.StartsWith("\u00A0\u00A0", StringComparison.Ordinal) && !before.Data.EndsWith(' ') && !before.Data.EndsWith('\u00A0'))
+        {
+            NormalizeRun(after, 0);
+        }
+
         if (!after.IsNull && before.Data.EndsWith(' ') && after.Data.StartsWith(' ') && !PreservesSpaces(before.Parent) && !PreservesSpaces(after.Parent))
         {
             after.ReplaceData(0, 1, "\u00A0");
@@ -1207,9 +1273,12 @@ internal sealed class HostDom
     // Where typing at a caret goes: before or after a link whose start or end the caret is at, not into it, as browsers do.
     public DomPoint OutOfLink(DomPoint p)
     {
+        // The same caret may be given between elements, which the text beside it settles.
+        DomPoint given = p;
+        p = Canonical(p);
         if (!IsText(p.Node))
         {
-            return p;
+            return given;
         }
 
         MutableNode link = LinkAround(p.Node);
@@ -1221,11 +1290,11 @@ internal sealed class HostDom
                 MutableNode before = n.PreviousSibling;
                 if (!before.IsNull)
                 {
-                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : p;
+                    return IsElement(before) && !LinkAround(before).IsNull ? new DomPoint(n.Parent, IndexOf(n)) : given;
                 }
             }
 
-            return p;
+            return given;
         }
 
         bool start = p.Offset == 0, end = p.Offset >= p.Node.Data.Length;
@@ -1242,7 +1311,7 @@ internal sealed class HostDom
             }
         }
 
-        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : p;
+        return start ? new DomPoint(link.Parent, IndexOf(link)) : end ? new DomPoint(link.Parent, IndexOf(link) + 1) : given;
     }
 
     // Types over characters of one text node inside a link: the new text goes in before the old comes out, so the link is never
@@ -1365,7 +1434,8 @@ internal sealed class HostDom
     // A block with nothing in it shows no line; a break keeps one open.
     private void EnsurePlaceholder(MutableNode block)
     {
-        if (block.IsNull || !IsElement(block) || HasContent(block))
+        // An inline host is part of a line of its parent, which a break inside it would end.
+        if (block.IsNull || !IsElement(block) || HasContent(block) || (block.Equals(Host) && !_isBlock(block)))
         {
             return;
         }
@@ -1421,6 +1491,7 @@ internal sealed class HostDom
     /// </summary>
     public DomPoint DeleteRange(DomPoint a, DomPoint b)
     {
+        WithinBody(ref a, ref b);
         if (a.Node.Equals(b.Node))
         {
             if (IsText(a.Node))
@@ -1519,6 +1590,37 @@ internal sealed class HostDom
 
         // The lines before the block are gone and the block stays: what is typed next goes to its start.
         return keepsBlock && !blockB.Parent.IsNull ? Canonical(new DomPoint(blockB, 0)) : caret;
+    }
+
+    // Where the whole document is the host, a selection of it takes what the body holds: the head and the body stay.
+    private void WithinBody(ref DomPoint a, ref DomPoint b)
+    {
+        if (!IsElement(Host) || Host.LocalName != "html")
+        {
+            return;
+        }
+
+        MutableNode body = Host.LastChild;
+        for (int guard = 0; !body.IsNull && !(IsElement(body) && body.LocalName == "body") && guard++ < MaxSteps;)
+        {
+            body = body.PreviousSibling;
+        }
+
+        if (body.IsNull)
+        {
+            return;
+        }
+
+        int at = IndexOf(body);
+        if (a.Node.Equals(Host) && a.Offset <= at && (!b.Node.Equals(Host) || b.Offset > at))
+        {
+            a = new DomPoint(body, 0);
+        }
+
+        if (b.Node.Equals(Host) && b.Offset > at && (IsInclusiveAncestor(body, a.Node)))
+        {
+            b = new DomPoint(body, ChildCount(body));
+        }
     }
 
     private static bool IsTablePart(MutableNode n) => IsElement(n) && n.LocalName is "td" or "th" or "caption" or "tr" or "tbody" or "thead" or "tfoot" or "table";

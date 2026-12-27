@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor` and `anchor()` names are scoped to the tree whose style sheet declares them, so `::part()`, `::slotted()` and `:host` rules name anchors of the right shadow tree.
+- A live page over a mutable document applies `:target` and `:target-within` from `MutableDocument.TargetElement`, when it is made and whenever the target changes.
+- The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
+- The CSS `scroll-initial-target` property: a scroll container starts scrolled to its first `nearest` target and follows it until something else scrolls it.
+- An inline-block takes the baseline of a flex or grid container inside it that scrolls, held within that container's border box.
+- Container queries and container units no longer lose the room of a scrollbar that `overflow: auto` adds to the query container; `overflow: scroll` bars and stable gutters still count.
+- `position: sticky` works on inline-block and other boxes on a line, and on table cells and rows, which stick through their table.
 - Anchor positioning: what `anchor()`, `anchor-size()` and a position option resolve to is a computed value: transitions run when it changes and `getComputedStyle` reads it; a percentage side of `anchor()` runs from the start of the anchor in either inset; auto insets and margins read `0px` under `position-area` or `anchor-center`; `@position-try` rules can use `var()`.
 - Anchor positioning: a box follows the scrolling of anchors that move with its default anchor and can anchor to a box positioned deeper in the tree; `anchor-scope` also works on `display: contents` elements; boxes added by an edit are compared in tree order; scrolling in vertical writing modes is measured along the right axis.
 - A positioned box with `position-try-fallbacks` keeps its last successful position option when nothing fits, and tries it first (CSS Anchor Positioning 1 section 6.5.1).
@@ -140,6 +147,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Vertical writing: scrollable overflow leaves out positioned boxes that lie wholly before a start edge; scroll anchoring adjusts along the block axis of vertical scrollers; a stable `scrollbar-gutter` of a vertical scroller or root is at its top and bottom edges.
 - Vertical writing: `scrollIntoView` aligns block and inline along the axes of the scrolling box; top-layer boxes with `auto` insets sit at the start of their containing block; an orthogonal flow is no longer sized by an ancestor that has a definite height and does not scroll; text that is a child of the root follows the writing mode the body gives it; combined text wider than its cell uses the font's half, third or quarter width forms before being squeezed.
+- Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
+- Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
+- Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
+- `contain-intrinsic-size: auto` uses the last remembered size while a box skips its contents (CSS Sizing 4 section 5.2.1), recorded when the host runs a frame with `InteractivePage.Advance`; computed values keep the `auto`.
 - Editing hosts: two spaces a deletion brings together from different text nodes both stay visible.
 - Ctrl+C copies a selection of text that is not editable.
 - `execCommand` run by a listener of another command does nothing; `insertText` edits a focused text control; what a listener writes to the clipboard during a paste is not pasted.

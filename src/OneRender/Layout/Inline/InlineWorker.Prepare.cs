@@ -2291,9 +2291,10 @@ internal sealed partial class InlineWorker
                 // Box Alignment 3 §9.1: a flex or grid container has the baseline it computed from its items, with or without a line in them.
                 // Browsers give an enclosing inline-block its first baseline, not that of the lines inside, so the walk goes no deeper.
                 if (!inColumnsDone && !v.IsOutOfFlow && cur.Box.Level == BoxLevel.Block && cur.Box.Context is FormattingContext.Flex or FormattingContext.Grid
-                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.IsScrollContainer && !v.HidesBaseline && !double.IsNaN(cur.Baseline))
+                    && v.OwnFrame == FlowFrame.HorizontalTb && !v.HidesBaseline && !double.IsNaN(cur.Baseline))
                 {
-                    best = off + r.Y + cur.Baseline;
+                    // CSS Align 3 §9.1: a scroll container's baseline is that of its content, held inside its border box.
+                    best = off + r.Y + (v.IsScrollContainer ? Math.Clamp(cur.Baseline, 0, Math.Max(0, r.Height)) : cur.Baseline);
                     if (first)
                     {
                         return best;

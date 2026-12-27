@@ -74,6 +74,9 @@ public sealed partial class BoxTree : IStyleHolder
     /// <summary>The styled tree the boxes were generated from.</summary>
     public StyledTree Styled { get; }
 
+    // The sizes boxes had, for contain-intrinsic-size: auto; set by the page that lays these boxes out.
+    internal OneRender.Layout.RememberedSizes? Remembered { get; set; }
+
     /// <summary>The number of boxes, including boxes that were removed again (collapsed white space) and are no longer reachable.</summary>
     public int Count => _count;
 

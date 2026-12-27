@@ -82,6 +82,7 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        e.SetTree(DeclaringTree(id));
         EditAnchor().SetExpr(slot, e);
         Assign(ref _r, id, slot is AnchorSlot.MaxWidth or AnchorSlot.MaxHeight ? Length.None : slot >= AnchorSlot.MarginTop ? Length.Zero : Length.Auto);
         valid = true;
@@ -385,6 +386,9 @@ internal sealed partial class StyleComputer
         "left", "right", "top", "bottom", "x-start", "x-end", "y-start", "y-end", "block-start", "block-end", "inline-start", "inline-end", "start", "end",
     ];
 
+    // There is no source while a declaration is only being validated.
+    private int DeclaringTree(PropertyId id) => _source is { } source ? source.TreeOf(id) : 0;
+
     private bool ApplyAnchor(PropertyId id, ComponentValueList v)
     {
         switch (id)
@@ -403,7 +407,9 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
-                EditAnchor().Names = names;
+                AnchorStyle named = EditAnchor();
+                named.Names = names;
+                named.NameTree = DeclaringTree(id);
                 return true;
             }
 
@@ -423,6 +429,7 @@ internal sealed partial class StyleComputer
                     AnchorStyle a1 = EditAnchor();
                     a1.ScopeKind = 1;
                     a1.ScopeNames = null;
+                    a1.ScopeTree = DeclaringTree(id);
                     return true;
                 }
 
@@ -434,6 +441,7 @@ internal sealed partial class StyleComputer
                 AnchorStyle a2 = EditAnchor();
                 a2.ScopeKind = 2;
                 a2.ScopeNames = names;
+                a2.ScopeTree = DeclaringTree(id);
                 return true;
             }
 
@@ -476,6 +484,7 @@ internal sealed partial class StyleComputer
                 AnchorStyle a = EditAnchor();
                 a.AnchorKind = kind;
                 a.AnchorName = aname;
+                a.AnchorTree = kind == 3 ? DeclaringTree(id) : 0;
                 FinishAnchor();
                 return true;
             }
@@ -893,9 +902,9 @@ internal sealed partial class StyleComputer
         {
             switch (id)
             {
-                case PropertyId.AnchorName: to.Names = from.Names; break;
-                case PropertyId.AnchorScope: to.ScopeKind = from.ScopeKind; to.ScopeNames = from.ScopeNames; break;
-                case PropertyId.PositionAnchor: to.AnchorKind = from.AnchorKind; to.AnchorName = from.AnchorName; break;
+                case PropertyId.AnchorName: to.Names = from.Names; to.NameTree = from.NameTree; break;
+                case PropertyId.AnchorScope: to.ScopeKind = from.ScopeKind; to.ScopeNames = from.ScopeNames; to.ScopeTree = from.ScopeTree; break;
+                case PropertyId.PositionAnchor: to.AnchorKind = from.AnchorKind; to.AnchorName = from.AnchorName; to.AnchorTree = from.AnchorTree; break;
                 case PropertyId.PositionArea: to.Area = from.Area; break;
                 case PropertyId.PositionTryFallbacks: to.Fallbacks = from.Fallbacks; break;
                 case PropertyId.PositionTryOrder: to.TryOrder = from.TryOrder; break;
