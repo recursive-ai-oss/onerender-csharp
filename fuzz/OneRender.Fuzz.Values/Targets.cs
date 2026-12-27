@@ -53,6 +53,7 @@ internal static class Targets
         "rule-break", "column-rule-break", "rule-visibility-items", "rule-overlap", "rule-inset", "column-rule-inset-cap-start",
         "row-rule-inset-junction", "flow-tolerance", "grid-lanes-direction", "grid-lanes-pack",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin", "scroll-padding-top", "scroll-padding",
+        "text-fit",
     ];
 
     private static readonly string[] Displays =
