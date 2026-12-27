@@ -50,7 +50,15 @@ public enum FilterOpKind : byte
 /// <param name="OriginY">Y of the user-space origin, in root space.</param>
 /// <param name="BoxWidth">Width of the filtered border box, the bounding box of <c>objectBoundingBox</c> units.</param>
 /// <param name="BoxHeight">Height of the filtered border box.</param>
-public readonly record struct FilterReference(string Markup, RectF Region, float OriginX, float OriginY, float BoxWidth, float BoxHeight);
+public readonly record struct FilterReference(string Markup, RectF Region, float OriginX, float OriginY, float BoxWidth, float BoxHeight)
+{
+    /// <summary>
+    /// The pictures of the filter's <c>feImage</c> elements (format 1.7): one entry for each <c>href</c> of its <c>image</c> and
+    /// <c>feImage</c> elements in document order, null where there is no picture. Empty, the default, when none has one. At most
+    /// <see cref="DisplayListLimits.MaxSvgImages"/> entries, none with the handle value <see cref="int.MinValue"/>. A list copies them.
+    /// </summary>
+    public ReadOnlyMemory<ImageHandle?> Pictures { get; init; }
+}
 
 /// <summary>One step of a filter chain.</summary>
 /// <param name="Kind">The function.</param>
@@ -108,7 +116,8 @@ public sealed partial class DisplayList
     public const int MaxSvgChars = 1 << 23;
 
     private const int FilterStride = 8;
-    private const int UrlTrailer = 8;
+    // A url step's geometry and its picture count; each picture entry follows as the two halves of its handle, which a float holds exactly.
+    internal const int UrlTrailer = 9;
 
     // ---------------------------------------------------------------- bounds helpers used by the core
 
@@ -181,85 +190,14 @@ public sealed partial class DisplayList
     public void PushFilter(ItemId id, ReadOnlySpan<FilterOp> ops, ReadOnlySpan<FilterReference> references)
     {
         CheckOps(ops);
-        int urls = 0;
-        foreach (FilterOp op in ops)
-        {
-            if (op.Kind != FilterOpKind.Url)
-            {
-                continue;
-            }
-
-            urls++;
-            if ((uint)(int)op.A >= (uint)references.Length)
-            {
-                throw new ArgumentOutOfRangeException(nameof(ops), "A url step names a filter reference that was not passed.");
-            }
-
-            FilterReference r = references[(int)op.A];
-            ArgumentNullException.ThrowIfNull(r.Markup);
-            CheckRect(r.Region);
-            Coord(r.OriginX);
-            Coord(r.OriginY);
-            Coord(r.BoxWidth);
-            Coord(r.BoxHeight);
-            if (r.Markup.Length > MaxSvgChars)
-            {
-                throw new DisplayListLimitException("SVG markup is limited to " + MaxSvgChars + " characters.");
-            }
-
-            if (_stringCount + urls > DisplayListLimits.MaxStrings)
-            {
-                throw new DisplayListLimitException("Too many strings in one list.");
-            }
-        }
-
+        int trailer = CheckReferences(ops, references, out int urls, out bool pictured);
         float outset = OutsetOf(ops);
-        Begin(ItemKind.PushFilter, id, RectF.Empty, 0, 2 + (ops.Length * FilterStride) + (urls * UrlTrailer));
+        Begin(ItemKind.PushFilter, id, RectF.Empty, 0, 2 + (ops.Length * FilterStride) + trailer);
         PutF(outset);
         PutF(ops.Length);
-        if (urls == 0)
-        {
-            PutOps(ops);
-        }
-        else
-        {
-            // A url step stores the markup's string handle in place of the reference index; its geometry follows the chain.
-            foreach (FilterOp op in ops)
-            {
-                if (op.Kind == FilterOpKind.Url)
-                {
-                    PutF((float)FilterOpKind.Url);
-                    PutF(StoreString(references[(int)op.A].Markup));
-                    PutF(0f);
-                    PutF(0f);
-                    PutColor(default);
-                }
-                else
-                {
-                    PutOps(new ReadOnlySpan<FilterOp>(in op));
-                }
-            }
-
-            foreach (FilterOp op in ops)
-            {
-                if (op.Kind != FilterOpKind.Url)
-                {
-                    continue;
-                }
-
-                FilterReference r = references[(int)op.A];
-                PutF(r.Region.X);
-                PutF(r.Region.Y);
-                PutF(r.Region.Width);
-                PutF(r.Region.Height);
-                PutF(r.OriginX);
-                PutF(r.OriginY);
-                PutF(r.BoxWidth);
-                PutF(r.BoxHeight);
-            }
-        }
-
-        _requiredMinor = Math.Max(_requiredMinor, urls > 0 ? 4 : 2);
+        PutChain(ops, references, urls);
+        PutTrailers(ops, references, urls);
+        _requiredMinor = Math.Max(_requiredMinor, pictured ? 7 : urls > 0 ? 4 : 2);
         FinishPush(_count - 1);
     }
 
@@ -287,21 +225,145 @@ public sealed partial class DisplayList
     /// <param name="radii">Corner radii of the area.</param>
     /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
     /// <param name="through">How many enclosing group, filter and mask layers to look through for the backdrop (0 to 8).</param>
-    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops, int through)
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops, int through) =>
+        BackdropFilter(id, rect, radii, ops, through, default);
+
+    /// <summary>
+    /// <see cref="BackdropFilter(ItemId, in RectF, in CornerRadii, ReadOnlySpan{FilterOp}, int)"/> for a chain that may hold
+    /// <see cref="FilterOpKind.Url"/> steps, as <see cref="PushFilter(ItemId, ReadOnlySpan{FilterOp}, ReadOnlySpan{FilterReference})"/>
+    /// does. A list with such a step is of format 1.7.
+    /// </summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="rect">The area, usually the border box.</param>
+    /// <param name="radii">Corner radii of the area.</param>
+    /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
+    /// <param name="through">How many enclosing group, filter and mask layers to look through for the backdrop (0 to 8).</param>
+    /// <param name="references">The filters the <see cref="FilterOpKind.Url"/> steps name by <see cref="FilterOp.A"/>.</param>
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops, int through, ReadOnlySpan<FilterReference> references)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(through);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(through, 8);
         CheckRect(rect);
         CheckOps(ops);
         CornerRadii r = ConstrainRadii(rect, radii);
-        Begin(ItemKind.BackdropFilter, id, rect, 0, 15 + (ops.Length * FilterStride));
+        int trailer = CheckReferences(ops, references, out int urls, out _);
+        Begin(ItemKind.BackdropFilter, id, rect, 0, 15 + (ops.Length * FilterStride) + trailer);
         PutRect(rect);
         PutRadii(r);
         PutF(ops.Length);
-        PutOps(ops);
+        PutChain(ops, references, urls);
         PutF(through);
-        _requiredMinor = Math.Max(_requiredMinor, through > 0 ? 4 : 2);
+        PutTrailers(ops, references, urls);
+
+        // A reader before 1.7 knows no url step in a backdrop filter.
+        _requiredMinor = Math.Max(_requiredMinor, urls > 0 ? 7 : through > 0 ? 4 : 2);
         Finish(_count - 1);
+    }
+
+    // The room the url steps of a chain take after it, after checking what they refer to.
+    private int CheckReferences(ReadOnlySpan<FilterOp> ops, ReadOnlySpan<FilterReference> references, out int urls, out bool pictured)
+    {
+        urls = 0;
+        pictured = false;
+        int room = 0;
+        foreach (FilterOp op in ops)
+        {
+            if (op.Kind != FilterOpKind.Url)
+            {
+                continue;
+            }
+
+            urls++;
+            if ((uint)(int)op.A >= (uint)references.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(ops), "A url step names a filter reference that was not passed.");
+            }
+
+            FilterReference r = references[(int)op.A];
+            ArgumentNullException.ThrowIfNull(r.Markup);
+            CheckRect(r.Region);
+            Coord(r.OriginX);
+            Coord(r.OriginY);
+            Coord(r.BoxWidth);
+            Coord(r.BoxHeight);
+            CheckSvgImages(r.Pictures.Span);
+            if (r.Markup.Length > MaxSvgChars)
+            {
+                throw new DisplayListLimitException("SVG markup is limited to " + MaxSvgChars + " characters.");
+            }
+
+            if (_stringCount + urls > DisplayListLimits.MaxStrings)
+            {
+                throw new DisplayListLimitException("Too many strings in one list.");
+            }
+
+            bool any = AnyPicture(r.Pictures.Span);
+            pictured |= any;
+            room += UrlTrailer + (any ? 2 * r.Pictures.Length : 0);
+        }
+
+        return room;
+    }
+
+    // A url step stores the markup's string handle in place of the reference index; its geometry follows the chain.
+    private void PutChain(ReadOnlySpan<FilterOp> ops, ReadOnlySpan<FilterReference> references, int urls)
+    {
+        if (urls == 0)
+        {
+            PutOps(ops);
+            return;
+        }
+
+        foreach (FilterOp op in ops)
+        {
+            if (op.Kind == FilterOpKind.Url)
+            {
+                PutF((float)FilterOpKind.Url);
+                PutF(StoreString(references[(int)op.A].Markup));
+                PutF(0f);
+                PutF(0f);
+                PutColor(default);
+            }
+            else
+            {
+                PutOps(new ReadOnlySpan<FilterOp>(in op));
+            }
+        }
+    }
+
+    private void PutTrailers(ReadOnlySpan<FilterOp> ops, ReadOnlySpan<FilterReference> references, int urls)
+    {
+        if (urls == 0)
+        {
+            return;
+        }
+
+        foreach (FilterOp op in ops)
+        {
+            if (op.Kind != FilterOpKind.Url)
+            {
+                continue;
+            }
+
+            FilterReference r = references[(int)op.A];
+            PutF(r.Region.X);
+            PutF(r.Region.Y);
+            PutF(r.Region.Width);
+            PutF(r.Region.Height);
+            PutF(r.OriginX);
+            PutF(r.OriginY);
+            PutF(r.BoxWidth);
+            PutF(r.BoxHeight);
+            ReadOnlySpan<ImageHandle?> pictures = r.Pictures.Span;
+            int count = AnyPicture(pictures) ? pictures.Length : 0;
+            PutF(count);
+            for (int i = 0; i < count; i++)
+            {
+                int value = pictures[i]?.Value ?? NoPicture;
+                PutF((uint)value >> 16);
+                PutF(value & 0xFFFF);
+            }
+        }
     }
 
     private static void CheckOps(ReadOnlySpan<FilterOp> ops)
@@ -729,29 +791,64 @@ public readonly partial struct DisplayItem
     {
         region = RectF.Empty;
         originX = originY = boxWidth = boxHeight = 0f;
-        FilterOp op = GetFilterOp(index);
-        if (op.Kind != FilterOpKind.Url || Rec.Kind != ItemKind.PushFilter)
+        int at = UrlTrailerOf(index);
+        if (at < 0)
         {
             return null;
         }
 
-        int n = FilterOpCount, urlsBefore = 0;
-        for (int i = 0; i < index; i++)
-        {
-            if (GetFilterOp(i).Kind == FilterOpKind.Url)
-            {
-                urlsBefore++;
-            }
-        }
-
         ReadOnlySpan<float> num = Num;
-        int at = 2 + (n * 8) + (urlsBefore * 8);
         region = new RectF(num[at], num[at + 1], num[at + 2], num[at + 3]);
         originX = num[at + 4];
         originY = num[at + 5];
         boxWidth = num[at + 6];
         boxHeight = num[at + 7];
-        return _list.StringAt((int)op.A);
+        return _list.StringAt((int)GetFilterOp(index).A);
+    }
+
+    /// <summary>
+    /// The number of picture entries of the <see cref="FilterOpKind.Url"/> step at <paramref name="index"/> (format 1.7): one for each
+    /// <c>href</c> of the filter's <c>image</c> and <c>feImage</c> elements in document order, or 0 when none of them has a picture or the
+    /// step is not a url step.
+    /// </summary>
+    /// <param name="index">0 to <see cref="FilterOpCount"/> - 1.</param>
+    public int GetFilterImageCount(int index)
+    {
+        int at = UrlTrailerOf(index);
+        return at < 0 ? 0 : (int)Num[at + 8];
+    }
+
+    /// <summary>The picture of one entry of a <see cref="FilterOpKind.Url"/> step.</summary>
+    /// <param name="index">The step, 0 to <see cref="FilterOpCount"/> - 1.</param>
+    /// <param name="picture">The entry, from 0 to <see cref="GetFilterImageCount"/> - 1.</param>
+    /// <returns>The handle, or null when that <c>href</c> has no picture.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such step or entry.</exception>
+    public ImageHandle? GetFilterImage(int index, int picture)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)picture, (uint)GetFilterImageCount(index), nameof(picture));
+        int at = UrlTrailerOf(index) + DisplayList.UrlTrailer + (2 * picture);
+        return DisplayList.PictureOf(Num[at], Num[at + 1]);
+    }
+
+    // Where in the item's numbers the trailer of the url step at index starts, or -1 when that step is not a url step.
+    private int UrlTrailerOf(int index)
+    {
+        if (GetFilterOp(index).Kind != FilterOpKind.Url)
+        {
+            return -1;
+        }
+
+        // The trailers follow the chain, and in a backdrop filter the number of layers looked through.
+        int at = Rec.Kind == ItemKind.PushFilter ? 2 + (FilterOpCount * 8) : 14 + (FilterOpCount * 8);
+        for (int i = 0; i < index; i++)
+        {
+            if (GetFilterOp(i).Kind == FilterOpKind.Url)
+            {
+                at += DisplayList.UrlTrailer + (2 * (int)Num[at + 8]);
+            }
+        }
+
+        return at;
     }
 
     /// <summary>

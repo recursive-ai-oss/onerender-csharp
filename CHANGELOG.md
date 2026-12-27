@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `backdrop-filter: url()` runs the SVG filter it names, and the `feImage` elements of a filter show pictures with any image source (display list 1.7: `FilterReference.Pictures`, `DisplayItem.GetFilterImageCount` and `GetFilterImage`, a `BackdropFilter` overload with references).
 - `InteractivePage.SetTargetText` paints the text a text fragment points at with its `::target-text` style.
 
 ### Changed

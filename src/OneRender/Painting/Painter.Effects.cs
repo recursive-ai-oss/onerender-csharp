@@ -477,7 +477,7 @@ public sealed partial class Painter
         }
 
         var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
-        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
+        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height)) { Pictures = SvgPictureArray(markup) };
         return true;
 
         static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
@@ -699,7 +699,7 @@ public sealed partial class Painter
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.
     private void PaintBackdropFilter(int f, in ComputedValues v, int through)
     {
-        int n = FillOps(in v, v.BackdropFilter, out _);
+        int n = FillOps(in v, v.BackdropFilter, out _, f);
         if (n == 0)
         {
             return;
@@ -712,12 +712,12 @@ public sealed partial class Painter
             {
                 // The backdrop is clipped to the shaped border box.
                 PushShapeClip(f, in g, EdgeKind.Border, Id2(f, PartShapeClip, 0x20));
-                _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, CornerRadii.Zero, _ops.AsSpan(0, n), through);
+                _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, CornerRadii.Zero, _ops.AsSpan(0, n), through, CollectionsMarshalSpan(_filterRefs));
                 _list.PopClip();
                 return;
             }
 
-            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through);
+            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through, CollectionsMarshalSpan(_filterRefs));
         }
     }
 
