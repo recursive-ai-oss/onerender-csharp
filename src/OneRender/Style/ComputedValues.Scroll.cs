@@ -9,6 +9,7 @@ public partial struct ComputedValues
         v.ScrollBehavior = ScrollBehaviorKind.Auto;
         v.TouchAction = TouchActionKinds.Auto;
         v.OverflowAnchor = OverflowAnchorKind.Auto;
+        v.ScrollInitialTarget = false;
         v.ContentVisibility = ContentVisibilityKind.Visible;
         v.ContainerW = v.ContainerH = v.OwnContainerW = v.OwnContainerH = -1;
         v.ScrollSnapType = ScrollSnapAxis.None;
@@ -21,7 +22,7 @@ public partial struct ComputedValues
     }
 
     internal static bool ScrollEquals(in ComputedValues a, in ComputedValues b) =>
-        a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.OverflowAnchor == b.OverflowAnchor && a.ContentVisibility == b.ContentVisibility && a.InSkippedSubtree == b.InSkippedSubtree && a.DetailsClosed == b.DetailsClosed && a.ContainerW == b.ContainerW && a.ContainerH == b.ContainerH && a.OwnContainerW == b.OwnContainerW && a.OwnContainerH == b.OwnContainerH && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
+        a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.OverflowAnchor == b.OverflowAnchor && a.ScrollInitialTarget == b.ScrollInitialTarget && a.ContentVisibility == b.ContentVisibility && a.InSkippedSubtree == b.InSkippedSubtree && a.DetailsClosed == b.DetailsClosed && a.ContainerW == b.ContainerW && a.ContainerH == b.ContainerH && a.OwnContainerW == b.OwnContainerW && a.OwnContainerH == b.OwnContainerH && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
         && a.ScrollSnapAlignBlock == b.ScrollSnapAlignBlock && a.ScrollSnapAlignInline == b.ScrollSnapAlignInline && a.ScrollSnapStop == b.ScrollSnapStop
         && a.ScrollMarginTop.Equals(b.ScrollMarginTop) && a.ScrollMarginRight.Equals(b.ScrollMarginRight) && a.ScrollMarginBottom.Equals(b.ScrollMarginBottom) && a.ScrollMarginLeft.Equals(b.ScrollMarginLeft)
         && a.ScrollPaddingTop.Equals(b.ScrollPaddingTop) && a.ScrollPaddingRight.Equals(b.ScrollPaddingRight) && a.ScrollPaddingBottom.Equals(b.ScrollPaddingBottom) && a.ScrollPaddingLeft.Equals(b.ScrollPaddingLeft);
@@ -31,6 +32,7 @@ public partial struct ComputedValues
         h.Add(v.ScrollBehavior);
         h.Add(v.TouchAction);
         h.Add(v.OverflowAnchor);
+        h.Add(v.ScrollInitialTarget);
         h.Add(v.ContentVisibility);
         h.Add(v.InSkippedSubtree);
         h.Add(v.DetailsClosed);

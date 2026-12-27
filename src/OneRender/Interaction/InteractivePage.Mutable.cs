@@ -68,6 +68,7 @@ public sealed partial class InteractivePage
         // The document's own edits fire events too (blur and focusout when the focused element is taken out of it), so the page's hooks are
         // in place from the start and not only once a host asks for the event document.
         document.EventHooks ??= created._bridge;
+        created.ApplyInitialScrollTargets();
         return created;
     }
 
@@ -806,6 +807,7 @@ public sealed partial class InteractivePage
         }
 
         ApplyAnchors();
+        ApplyInitialScrollTargets();
         outcome |= ClampScrollPositions();
         SettleDetachedHover();
         outcome |= RefreshHover();

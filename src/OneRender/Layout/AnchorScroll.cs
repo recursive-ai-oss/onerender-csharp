@@ -197,8 +197,8 @@ internal static class AnchorScroll
     // The sticky offset of fragment f (CSS Position 3 §3.4), added to what the sticky boxes around it have moved (bx, by).
     private static void Sticky(FragmentTree tree, ScrollState scroll, int f, int vpSource, double vw, double vh, ref double bx, ref double by)
     {
-        int p = tree.ParentOf(f);
-        if (p < 0 || (FragmentKind)tree.KindOf(p) != FragmentKind.Box)
+        int p = StickyPositioning.ContainingBlockOf(tree, f);
+        if (p < 0)
         {
             return;
         }
