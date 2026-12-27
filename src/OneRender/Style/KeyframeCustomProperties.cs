@@ -48,7 +48,7 @@ internal static class KeyframeCustomProperties
                     continue;
                 }
 
-                if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports or AtRuleKind.Media && node.HasBlock && stack.Count < MaxRuleDepth)
+                if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports or AtRuleKind.Media && node.HasBlock && stack.Count < MaxRuleDepth && (node.AtRuleKind != AtRuleKind.Supports || HtmlPage.SupportsHolds(node)))
                 {
                     stack.Push(node.Rules.GetEnumerator());
                     continue;

@@ -245,7 +245,7 @@ internal sealed class PositionTryRules
 
                 if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports)
                 {
-                    if (node.HasBlock && stack.Count < MaxRuleDepth)
+                    if (node.HasBlock && stack.Count < MaxRuleDepth && (node.AtRuleKind == AtRuleKind.Layer || HtmlPage.SupportsHolds(node)))
                     {
                         stack.Push(node.Rules.GetEnumerator());
                     }

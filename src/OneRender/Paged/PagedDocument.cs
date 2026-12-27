@@ -850,7 +850,7 @@ public sealed partial class PagedDocument
                 {
                     sb.Append(node.Raw).Append('\n');
                 }
-                else if (node.AtRuleKind is AtRuleKind.Layer or AtRuleKind.Supports && node.HasBlock && stack.Count < 8)
+                else if (node.HasBlock && stack.Count < 8 && (node.AtRuleKind == AtRuleKind.Layer || (node.AtRuleKind == AtRuleKind.Supports && HtmlPage.SupportsHolds(node))))
                 {
                     stack.Push(node.Rules.GetEnumerator());
                 }
