@@ -1118,12 +1118,14 @@ internal sealed partial class StyleComputer
                         return true;
                     }
 
-                    if (parts.Count != 1 || !TryLengthPart(parts[0], LengthAllow.Length | LengthAllow.NonNegative, out Length l) || l.Kind != LengthKind.Px)
+                    // CSS Values 4 section 10.12: a math function out of range is clamped, where a written value is invalid.
+                    LengthAllow range = parts[0].Kind == ComponentValueKind.Function ? LengthAllow.Length : LengthAllow.Length | LengthAllow.NonNegative;
+                    if (parts.Count != 1 || !TryLengthPart(parts[0], range, out Length l) || l.Kind != LengthKind.Px)
                     {
                         return false;
                     }
 
-                    f = new FilterFunction(fk, l.Value, 0, 0, default, null);
+                    f = new FilterFunction(fk, Math.Max(0, l.Value), 0, 0, default, null);
                     return true;
                 }
 
@@ -1181,12 +1183,28 @@ internal sealed partial class StyleComputer
 
                     if (parts.Count == 1)
                     {
-                        if (!TryLengthPart(parts[0], LengthAllow.Percent | LengthAllow.Number | LengthAllow.NonNegative, out Length l) || l.Kind is not (LengthKind.Number or LengthKind.Percent))
+                        bool math = parts[0].Kind == ComponentValueKind.Function;
+                        if (math && TryMathNumber(parts[0], out double number))
+                        {
+                            amount = number;
+                        }
+                        else if (math && CssQuantity.TryParse(ListOf(parts[0]), QuantityKinds.Percentage, out CssQuantity percent))
+                        {
+                            amount = (percent.Calc is not null ? percent.Calc.Resolve(in _ctx, 100) : percent.Value) / 100;
+                            amount = double.IsNaN(amount) ? 0 : amount;
+                        }
+                        else if (TryLengthPart(parts[0], LengthAllow.Percent | LengthAllow.Number | (math ? default : LengthAllow.NonNegative), out Length l)
+                            && l.Kind is LengthKind.Number or LengthKind.Percent)
+                        {
+                            amount = l.Kind == LengthKind.Percent ? l.Value / 100 : l.Value;
+                        }
+                        else
                         {
                             return false;
                         }
 
-                        amount = l.Kind == LengthKind.Percent ? l.Value / 100 : l.Value;
+                        // CSS Values 4 section 10.12: a math function out of range is clamped to it.
+                        amount = Math.Clamp(amount, 0, 1e9);
                     }
 
                     if (fk is FilterKind.Grayscale or FilterKind.Invert or FilterKind.Opacity or FilterKind.Sepia)
