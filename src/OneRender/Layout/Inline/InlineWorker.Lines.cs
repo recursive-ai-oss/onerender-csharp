@@ -40,6 +40,7 @@ internal sealed partial class InlineWorker
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
         public bool InkBefore; // abs: something that draws comes before it in logical order on the line
         public int HangFrom1;  // text: separators from this logical cluster on (plus one; 0 for none) hang and take no justification
+        public int NoExpand1;  // text: the logical cluster (plus one; 0 for none) that ends the line and takes no justification
         public int HyBox1;     // hyphen: the box whose style the hyphen takes, plus one; 0 for the text's own
     }
 
@@ -1274,12 +1275,14 @@ internal sealed partial class InlineWorker
         bool rtl = (el.Flags & EF.Rtl) != 0;
         double w = 0;
         seps = 0;
+        bool between = MayJustify();
+        TextJustifyKind justify = V(el.Box).TextJustify;
         for (int i = ca; i < cb; i++)
         {
             GlyphCluster cl = cls[rtl ? k - 1 - i : i];
             byte fl = _cf[el.Start + cl.TextStart];
             w += ClusterAdvance(in el, in cl, fl);
-            if ((fl & CfWordSep) != 0)
+            if (Expands(in el, in cl, justify, between))
             {
                 seps++;
             }
@@ -1379,6 +1382,7 @@ internal sealed partial class InlineWorker
                     break;
                 case EK.Atomic:
                     AddPiece(PK.Atomic, e, 0, 0, el.W, el.Owner, el.Level);
+                    _pc[_pn - 1].Seps = V(el.Box).TextJustify == TextJustifyKind.InterCharacter && MayJustify() ? 1 : 0;
                     x += el.W;
                     ink = true;
                     break;

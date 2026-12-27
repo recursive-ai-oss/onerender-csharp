@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Justification: `text-justify: inter-character` (and its old name `distribute`) adds space between characters, the default `auto` also does so after Chinese and Japanese characters, `text-justify: none` on an inline box keeps its separators as they are, and the Ethiopic, Aegean, Ugaritic and Phoenician word separators take justification and `word-spacing`.
 - `line-break: loose` and `normal` break before the wave dash, centered punctuation and wide postfixes, and after wide prefixes, only in Chinese and Japanese text; `loose` also knows the postfixes U+2035, U+2109 and U+FE6A, and breaks before a hyphen after a letter under `word-break: break-all`.
 - SVG filters: a displacement map computed from `currentColor`, from the filtered element or from an outside image now passes its input through, as Filter Effects requires.
 - `clip-path: rect()` and `xywh()` animate and transition, as the `inset()` they are equivalent to; they drew nothing while moving.
