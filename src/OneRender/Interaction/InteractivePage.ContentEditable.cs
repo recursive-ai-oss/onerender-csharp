@@ -659,12 +659,13 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        // What a listener writes to the clipboard while the paste is under way is not pasted, and neither is what it replaced.
+        string? text = Clipboard?.GetText();
         if (!FireHostClipboard("paste", ClipboardTarget(c), time))
         {
             return InputOutcome.DefaultPrevented;
         }
 
-        string? text = Clipboard?.GetText();
         if (string.IsNullOrEmpty(text))
         {
             return InputOutcome.None;
@@ -676,6 +677,11 @@ public sealed partial class InteractivePage
         bool plain = c.Dom.Plain;
         return HostEdit("insertFromPaste", plain ? text : null, time, (d, s, e) =>
         {
+            if (Clipboard?.GetText() != pasted)
+            {
+                return e;
+            }
+
             DomPoint at = ReplaceSelection(d, s, e);
             if (d.Plain || (asPlainText && d.PreservesBreaks(at.Node)))
             {

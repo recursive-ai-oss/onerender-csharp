@@ -1,3 +1,4 @@
+using OneRender.Forms;
 using OneRender.Layout;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
@@ -264,6 +265,13 @@ public sealed partial class InteractivePage
     public bool ExecCommand(string commandId, string? value, out InputOutcome outcome, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(commandId);
+        // A command run by a listener of another command's events does nothing.
+        if (_scriptCommand > 0)
+        {
+            outcome = InputOutcome.None;
+            return false;
+        }
+
         _scriptCommand++;
         try
         {
@@ -304,7 +312,10 @@ public sealed partial class InteractivePage
 
         if (commandId.Equals("insertText", StringComparison.OrdinalIgnoreCase))
         {
-            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None : HostInsertCommandText(value, t, cancellationToken);
+            // A focused text control is what the command is about, also where it is marked as an editing host.
+            outcome = string.IsNullOrEmpty(value) ? InputOutcome.None
+                : Active() is not null ? RunEdit(s => s.Insert(_editHost!, value, "insertText", value, TextEditor.EditKind.Typing, t), t, cancellationToken)
+                : HostInsertCommandText(value, t, cancellationToken);
         }
         else if (commandId.Equals("insertHTML", StringComparison.OrdinalIgnoreCase))
         {

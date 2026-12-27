@@ -325,3 +325,66 @@ public class EditingWordAndJoinTests
         Assert.Equal(expected, ed.GetHtml());
     }
 }
+
+/// <summary>Commands and pastes that meet a focused text control or a listener of their own events.</summary>
+public class EditingCommandEdgeTests
+{
+    private static (MutableDocument Doc, InteractivePage Page) Make(string html)
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html>" + html);
+        return (md, InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 }));
+    }
+
+    [Fact]
+    public void InsertTextEditsAFocusedTextControlMarkedEditable()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<textarea id=t contenteditable></textarea>");
+        p.Focus(md.GetElementById("t"), FocusReason.Script);
+        Assert.True(p.ExecCommand("insertText", "abc"));
+        Assert.Equal("abc", p.GetValue(p.NodeOf(md.GetElementById("t"))));
+    }
+
+    [Fact]
+    public void ACommandRunByAListenerOfACommandDoesNothing()
+    {
+        (MutableDocument md, InteractivePage p) = Make("<div id=ed contenteditable></div>");
+        MutableNode ed = md.GetElementById("ed");
+        p.Focus(ed, FocusReason.Script);
+        p.SetBaseAndExtent(p.NodeOf(ed), 0, p.NodeOf(ed), 0);
+        bool? nested = null;
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(ed)), "input", _ => nested ??= p.ExecCommand("insertText", "1"), new EventListenerOptions());
+        Assert.True(p.ExecCommand("insertText", "0"));
+        Assert.False(nested);
+        Assert.Equal("0", ed.TextContent);
+    }
+
+    private sealed class Clip : ITextClipboard
+    {
+        public string Text = "one";
+
+        public string? GetText() => Text;
+
+        public void SetText(string text) => Text = text;
+    }
+
+    [Theory]
+    [InlineData("<div id=t contenteditable></div>", "paste")]
+    [InlineData("<div id=t contenteditable></div>", "beforeinput")]
+    [InlineData("<textarea id=t></textarea>", "paste")]
+    public void AClipboardChangedDuringAPasteIsNotPasted(string html, string during)
+    {
+        (MutableDocument md, InteractivePage p) = Make(html);
+        MutableNode t = md.GetElementById("t");
+        var clip = new Clip();
+        p.Clipboard = clip;
+        p.Focus(t, FocusReason.Script);
+        if (t.LocalName == "div")
+        {
+            p.SetBaseAndExtent(p.NodeOf(t), 0, p.NodeOf(t), 0);
+        }
+
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(t)), during, _ => clip.Text = "two", new EventListenerOptions());
+        p.Paste();
+        Assert.Equal(string.Empty, t.LocalName == "div" ? t.TextContent : p.GetValue(p.NodeOf(t)));
+    }
+}
