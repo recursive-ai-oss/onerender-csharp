@@ -142,7 +142,8 @@ public static class StickyPositioning
             {
                 var box = tree.Boxes.Make(tree.BoxOf(p));
                 // A cell or row is held to its table, not to the row or row group around it, which is no taller than what it holds.
-                if (box.Kind != OneRender.Tree.BoxKind.Inline
+                // An anonymous block around a run of inline content is no containing block (CSS2 §9.2.1.1).
+                if (box.Kind != OneRender.Tree.BoxKind.Inline && !(box.IsAnonymous && box.Context == OneRender.Tree.FormattingContext.Block)
                     && box.Context is not (OneRender.Tree.FormattingContext.TableRow or OneRender.Tree.FormattingContext.TableRowGroup
                         or OneRender.Tree.FormattingContext.TableHeaderGroup or OneRender.Tree.FormattingContext.TableFooterGroup))
                 {
