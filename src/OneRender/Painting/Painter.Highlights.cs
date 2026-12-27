@@ -77,7 +77,7 @@ public sealed partial class Painter
         }
 
         // The selection alone is painted here when it has decorations or shadows; its colors alone are drawn with the text.
-        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h) && (_hlSpans.Count > 0 || h.Paint is not null))
+        if (_selRange && SelectedSpan(f, out int selFrom, out int selTo, out _, out SelectionHighlight h) && (_hlSpans.Count > 0 || h.Paint is { Decorated: true } or { Shadowed: true }))
         {
             _hlSelection = h.Paint ?? new HighlightPaint { Background = h.Background, Color = h.Foreground.IsTransparent ? null : h.Foreground };
             _hlSpans.Add((_hlSelection, selFrom, selTo, layers));

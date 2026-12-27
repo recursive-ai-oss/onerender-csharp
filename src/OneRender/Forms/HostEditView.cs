@@ -114,5 +114,5 @@ public sealed class HostEditView
 /// <param name="Foreground">The color of the selected glyphs; transparent to keep the text's own color.</param>
 /// <param name="Selectable">False when <c>user-select</c> keeps the text out of the selection.</param>
 /// <param name="Default">True when no <c>::selection</c> rule applies and the colors are the browser's.</param>
-/// <param name="Paint">The decorations and shadows of the rules, with the colors above; null when they give neither.</param>
+/// <param name="Paint">The rules as a highlight layer, with their decorations and shadows; null when they give nothing to paint.</param>
 internal readonly record struct SelectionHighlight(PaintColor Background, PaintColor Foreground, bool Selectable, bool Default = false, HighlightPaint? Paint = null);

@@ -134,15 +134,12 @@ public sealed partial class InteractivePage
             }
         }
 
-        if (paint is { Decorated: true } or { Shadowed: true })
+        // Custom highlights under the selection are painted by layers, which take the rules as they are: currentcolor is the color beneath.
+        if (defaults && paint is not null)
         {
             paint.Background = background;
             paint.BackgroundIsCurrent = false;
-            paint.Color = foreground.IsTransparent ? null : foreground;
-        }
-        else
-        {
-            paint = null;
+            paint.Color = foreground;
         }
 
         return new SelectionHighlight(background, foreground, selectable, defaults, paint);
