@@ -126,6 +126,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Multi-column layout: grid containers grow rows that a column break pushes content down in, and positioned content of nested columns continues in the outer columns.
 - Layout faults against the CSS specifications: margins of a cleared box and of a box with a taller minimum height, tables and formatting contexts beside floats, floats with negative margin widths, absolute and empty collapsing tables, percentage-sized images after an ancestor gets a height, lines holding only box edges, collapsed spaces after text that cannot wrap, and flex lines that end at the container edge.
 - A flex container whose writing mode crosses its flex container's, sized from its content, is no longer left out of the page.
+- A positioned root element with a vertical writing mode threw an `ArgumentException` from layout.
 - Vertical text: glyphs of relatively positioned inline boxes move with them along the block axis, `text-box-trim` measures cap, ex and alphabetic edges from the alphabetic baseline and trims the right side of inline boxes in `vertical-lr`, and `text-spacing-trim` leaves upright colons and quotation marks untrimmed.
 - Flexbox: items in vertical writing modes, and items of a vertical flex container, align on their baselines also in columns and across opposite block directions, sharing a line by the side their baseline is on (CSS Box Alignment 3).
 - Grid: percentage margins and padding of an item are of its grid area when the automatic rows are sized, not of the grid's width.
