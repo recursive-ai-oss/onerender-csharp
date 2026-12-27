@@ -195,6 +195,9 @@ internal struct TextExt
     /// <summary>text-autospace (CSS Text 4 section 8.4) as the spacings that are switched off: 1 ideograph-alpha, 2 ideograph-numeric. 0 is normal, the initial value.</summary>
     public byte Autospace;
 
+    /// <summary>text-spacing-trim (CSS Text 4 section 8.6): 0 normal, the initial value, then in the order of <see cref="SpacingTrims"/>.</summary>
+    public byte SpacingTrim;
+
     /// <summary><c>hanging-punctuation</c> (CSS Text 4 section 9.2.1) as flags: 1 first, 2 last, 4 force-end, 8 allow-end; 0 is none, the initial value.</summary>
     public byte HangPunct;
     /// <summary><c>math-depth</c> (CSS Fonts 4 section 2.6, MathML Core): the script nesting depth, 0 initially. Inherited.</summary>
@@ -300,6 +303,7 @@ internal struct TextExt
         t.FontPalette = parent.FontPalette;
         t.HyphenString = parent.HyphenString;
         t.Autospace = parent.Autospace;
+        t.SpacingTrim = parent.SpacingTrim;
         t.HangPunct = parent.HangPunct;
         t.MathDepth = parent.MathDepth;
         t.MathCompact = parent.MathCompact;
@@ -314,7 +318,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && SpacingTrim == o.SpacingTrim && HangPunct == o.HangPunct && FlexLineCountM1 == o.FlexLineCountM1 && BoxAlign == o.BoxAlign && LegacyBox == o.LegacyBox
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim && UserSelect == o.UserSelect && ForcedColorAdjust == o.ForcedColorAdjust && AppRegion == o.AppRegion && Resize == o.Resize;
 
@@ -360,6 +364,7 @@ internal struct TextExt
         h.Add(NoPositionSynthesis);
         h.Add(TextWrapStyle);
         h.Add(Autospace);
+        h.Add(SpacingTrim);
         h.Add(HangPunct);
         h.Add(TextBoxTrim);
         h.Add(TextBoxOver);
@@ -442,6 +447,7 @@ internal struct TextExt
             case PropertyId.FontPalette: d.FontPalette = s.FontPalette; break;
             case PropertyId.HyphenateCharacter: d.HyphenString = s.HyphenString; break;
             case PropertyId.TextAutospace: d.Autospace = s.Autospace; break;
+            case PropertyId.TextSpacingTrim: d.SpacingTrim = s.SpacingTrim; break;
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
             case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
             case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
@@ -613,6 +619,8 @@ internal struct TextExt
                 return (v.Ext.FlexLineCountM1 + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.FontLanguageOverride:
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
+            case PropertyId.TextSpacingTrim:
+                return SpacingTrims.Names[v.Ext.SpacingTrim];
             case PropertyId.TextAutospace:
             {
                 int off = v.Ext.Autospace;
@@ -747,4 +755,12 @@ internal enum ReadingFlowKind : byte
 
     /// <summary>The <c>order</c>-modified document order.</summary>
     GridOrder,
+}
+
+// CSS Text 4 section 8.6: the values of text-spacing-trim, indexed by the computed byte.
+internal static class SpacingTrims
+{
+    public const byte Normal = 0, SpaceAll = 1, TrimStart = 2, SpaceFirst = 3, TrimBoth = 4, TrimAll = 5, Auto = 6;
+
+    public static readonly string[] Names = ["normal", "space-all", "trim-start", "space-first", "trim-both", "trim-all", "auto"];
 }

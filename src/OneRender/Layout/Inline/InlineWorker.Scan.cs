@@ -73,6 +73,11 @@ internal sealed partial class InlineWorker
     private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
     {
         double adv = cl.Advance + SpacingAfter(in e, flags) + AutoAfter(in e, in cl);
+        if (_hasTrim)
+        {
+            adv -= TrimOf(in e, in cl);
+        }
+
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
@@ -314,8 +319,19 @@ internal sealed partial class InlineWorker
                             }
                         }
 
+                        if (_hasTrim && placed == 0)
+                        {
+                            StartTrimLine(e, pos);
+                        }
+
                         double adv = ClusterAdvance(in el, in cl, fl);
                         double ownAuto = AutoAfter(in el, in cl); // the space text-autospace adds is not part of a line that ends at it
+                        if (_hasTrim)
+                        {
+                            // Nor is the blank half of a closing mark that a line ending here is allowed to give up.
+                            ownAuto += EndTrimOf(e, in cl, w + adv - ownAuto, avail);
+                        }
+
                         byte hp = V(el.Box).Ext.HangPunct;
                         if (hp != 0 && !collapsible)
                         {
@@ -352,8 +368,9 @@ internal sealed partial class InlineWorker
                         }
 
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
-                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
+                        // The spaces at the edges of a ruby base or annotation stay in it (CSS Ruby 1 section 3.2: it is not a line of its own).
+                        bool hang = collapsible || ((_container.Flags & BoxTraits.RubyPart) == 0 && (((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
+                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces)));
                         if (hang)
                         {
                             w += adv;
