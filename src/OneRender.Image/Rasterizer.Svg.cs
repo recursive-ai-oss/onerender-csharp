@@ -373,6 +373,10 @@ internal sealed partial class Rasterizer
         {
             markup = store.EmbedSvgImages(markup);
         }
+        else if (_options.Images is { } pictures)
+        {
+            markup = SvgResolvedImages.Embed(markup, pictures);
+        }
 
         float s = ScaleOf(_ctm);
         long pw = (long)Math.Ceiling(dst.Width * s), ph = (long)Math.Ceiling(dst.Height * s);

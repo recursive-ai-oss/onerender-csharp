@@ -1152,6 +1152,7 @@ public sealed partial class Painter
             }
 
             float m = (float)margin;
+            wrapped = WithSvgImages(wrapped);
             if (SvgFits(wrapped))
             {
                 ItemId drawing = Id2(f, PartSvg, 0);
@@ -1159,7 +1160,7 @@ public sealed partial class Painter
                 NoteMovingSvg(f, box, drawing, cr, m);
             }
         }
-        else if (SvgFits(markup))
+        else if (SvgFits(markup = WithSvgImages(markup)))
         {
             ItemId drawing = Id2(f, PartSvg, 0);
             _list.SvgImage(drawing, cr, markup, cur);
@@ -1233,6 +1234,7 @@ public sealed partial class Painter
             markup = SvgOverflow.Wrap(markup, (float)e.MarginLeft, (float)e.MarginTop, e.LastX);
         }
 
+        markup = WithSvgImages(markup);
         if (!SvgFits(markup))
         {
             return false;
