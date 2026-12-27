@@ -155,6 +155,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Fragmentation: the rows of a `column-wrap` multi-column container inside another one continue in the next outer column; a positioned grid or flex child with a block offset stays where the offset puts it in a multi-column container; gap decorations run beside flex content that cannot be cut, and overlapping multi-column row rule segments paint once.
 - Editing hosts: a deletion that leaves only the spaces that opened a line removes them; a run of no-break spaces joined to text reads as before.
 - Editing hosts: `delete` and `forwardDelete` report that they ran where nothing lies that way; deleting a selection of a whole editable document keeps its body; an inline host gets no placeholder break; focus puts the caret inside an opening line block.
 - Editing hosts: an image inserted into a run of spaces leaves the spaces after it as they were.
