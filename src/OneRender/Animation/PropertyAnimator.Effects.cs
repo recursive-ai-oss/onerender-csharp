@@ -536,6 +536,7 @@ internal static partial class PropertyAnimator
     {
         a = AsInset(a);
         b = AsInset(b);
+        AsOneFunction(ref a, ref b);
         if (a.Kind != ClipPathKind.Shape || b.Kind != ClipPathKind.Shape || a.Shape != b.Shape || a.Box != b.Box)
         {
             return false;
@@ -553,6 +554,8 @@ internal static partial class PropertyAnimator
                 return a.Points.Length == b.Points.Length && a.EvenOdd == b.EvenOdd && AllLengths(a.Points) && AllLengths(b.Points);
             case ShapeKind.Path:
                 return a.EvenOdd == b.EvenOdd && a.PathZoom == b.PathZoom && PathsHaveSameStructure(a.PathData, b.PathData);
+            case ShapeKind.ShapeFunction:
+                return a.EvenOdd == b.EvenOdd && a.From.X.FromEnd == b.From.X.FromEnd && a.From.Y.FromEnd == b.From.Y.FromEnd && CommandsMatch(a.Commands, b.Commands);
             default:
                 return false;
         }
@@ -597,6 +600,29 @@ internal static partial class PropertyAnimator
         return r;
     }
 
+    // A path() beside a shape() takes the form of a shape() with the same commands.
+    private static void AsOneFunction(ref ClipPathSpec a, ref ClipPathSpec b)
+    {
+        if (a.Shape == ShapeKind.Path && b.Shape == ShapeKind.ShapeFunction)
+        {
+            a = AsShapeFunction(a, b);
+        }
+        else if (b.Shape == ShapeKind.Path && a.Shape == ShapeKind.ShapeFunction)
+        {
+            b = AsShapeFunction(b, a);
+        }
+    }
+
+    private static ClipPathSpec AsShapeFunction(ClipPathSpec path, ClipPathSpec other)
+    {
+        if (path.Kind != ClipPathKind.Shape || path.PathData is null || PathInterpolation.ToShape(path.PathData, path.PathZoom, ClipPathSpec.MaxPoints, out PositionSpec from) is not { } commands)
+        {
+            return path;
+        }
+
+        return new ClipPathSpec(ClipPathKind.Shape, path.Text) { Shape = ShapeKind.ShapeFunction, Box = path.Box, From = from, Commands = commands, EvenOdd = path.EvenOdd };
+    }
+
     // CSS Shapes 1 §4: rect() and xywh() interpolate as the inset() they are equivalent to.
     private static ClipPathSpec AsInset(ClipPathSpec s)
     {
@@ -627,10 +653,17 @@ internal static partial class PropertyAnimator
             : Length.Zero;
     }
 
-    private static ClipPathSpec LerpClipPaths(ClipPathSpec a, ClipPathSpec b, double t)
+    private static ClipPathSpec LerpClipPaths(ClipPathSpec a, ClipPathSpec b, double t) => MixClipPaths(a, b, t, add: false);
+
+    // Web Animations 1 "add" and "accumulate": the values of two shapes that could be interpolated are summed, one by one. Two path()s are not summed.
+    private static bool ClipPathsAddable(ClipPathSpec a, ClipPathSpec b) =>
+        ClipPathsInterpolable(a, b) && a.Shape is not (ShapeKind.Path or ShapeKind.ShapeFunction);
+
+    private static ClipPathSpec MixClipPaths(ClipPathSpec a, ClipPathSpec b, double t, bool add)
     {
         a = AsInset(a);
         b = AsInset(b);
+        AsOneFunction(ref a, ref b);
         if (a.Shape == ShapeKind.Inset && a.Radii.Length != b.Radii.Length)
         {
             (a, b) = (Rounded(a), Rounded(b));
@@ -649,18 +682,18 @@ internal static partial class PropertyAnimator
 
             case ShapeKind.Inset:
             {
-                Length[] l = LerpAll(a.Lengths, b.Lengths, t, false);
-                Length[] r = LerpAll(a.Radii, b.Radii, t, true);
+                Length[] l = MixAll(a.Lengths, b.Lengths, t, false, add);
+                Length[] r = MixAll(a.Radii, b.Radii, t, true, add);
                 return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset(l, r)) { Shape = ShapeKind.Inset, Box = a.Box, Lengths = l, Radii = r };
             }
 
             case ShapeKind.Circle:
             case ShapeKind.Ellipse:
             {
-                Length[] radii = LerpAll(a.Lengths, b.Lengths, t, true);
+                Length[] radii = MixAll(a.Lengths, b.Lengths, t, true, add);
                 var center = new PositionSpec(
-                    new PositionAxis(LerpLength(a.Center.X.Offset, b.Center.X.Offset, t, false), a.Center.X.FromEnd),
-                    new PositionAxis(LerpLength(a.Center.Y.Offset, b.Center.Y.Offset, t, false), a.Center.Y.FromEnd));
+                    new PositionAxis(MixOne(a.Center.X.Offset, b.Center.X.Offset, t, false, add), a.Center.X.FromEnd),
+                    new PositionAxis(MixOne(a.Center.Y.Offset, b.Center.Y.Offset, t, false, add), a.Center.Y.FromEnd));
                 for (int k = 0; k < radii.Length; k++)
                 {
                     sb.Append(k > 0 ? " " : string.Empty).Append(radii[k].ToCss());
@@ -670,9 +703,19 @@ internal static partial class PropertyAnimator
                 return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Round(a.Shape == ShapeKind.Circle, sb.ToString(), center, given)) { Shape = a.Shape, Box = a.Box, Lengths = radii, Center = center, CenterGiven = given };
             }
 
+            case ShapeKind.ShapeFunction:
+            {
+                var from = new PositionSpec(
+                    new PositionAxis(LerpLength(a.From.X.Offset, b.From.X.Offset, t, false), a.From.X.FromEnd),
+                    new PositionAxis(LerpLength(a.From.Y.Offset, b.From.Y.Offset, t, false), a.From.Y.FromEnd));
+                ShapeCommand[] commands = LerpCommands(a.Commands, b.Commands, t);
+                string box = a.Box == GeometryBox.BorderBox ? string.Empty : " " + OffsetPathSpec.CoordBoxName(a.Box);
+                return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Function(a.EvenOdd, from, commands) + box) { Shape = ShapeKind.ShapeFunction, Box = a.Box, From = from, Commands = commands, EvenOdd = a.EvenOdd };
+            }
+
             default:
             {
-                Length[] pts = LerpAll(a.Points, b.Points, t, false);
+                Length[] pts = MixAll(a.Points, b.Points, t, false, add);
                 sb.Append("polygon(").Append(a.EvenOdd ? "evenodd, " : string.Empty);
                 for (int k = 0; k < pts.Length / 2; k++)
                 {
@@ -683,5 +726,72 @@ internal static partial class PropertyAnimator
                 return new ClipPathSpec(ClipPathKind.Shape, sb.ToString()) { Shape = ShapeKind.Polygon, Box = a.Box, Points = pts, EvenOdd = a.EvenOdd };
             }
         }
+    }
+
+    private static Length MixOne(Length a, Length b, double t, bool nonNegative, bool add) => add ? AddLengths(a, b, nonNegative) : LerpLength(a, b, t, nonNegative);
+
+    private static Length[] MixAll(Length[] a, Length[] b, double t, bool nonNegative, bool add)
+    {
+        var r = new Length[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = MixOne(a[i], b[i], t, nonNegative, add);
+        }
+
+        return r;
+    }
+
+    // CSS Shapes 2 "Interpolating the shape() Function": the same command keywords and by/to in the same order, with as many control points.
+    private static bool CommandsMatch(ShapeCommand[] a, ShapeCommand[] b)
+    {
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            ShapeCommand x = a[i], y = b[i];
+            if (x.Op != y.Op || x.By != y.By || x.HasC2 != y.HasC2 || x.Ends != y.Ends || x.C1From != y.C1From || x.C2From != y.C2From)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static ShapeCommand[] LerpCommands(ShapeCommand[] a, ShapeCommand[] b, double t)
+    {
+        var r = new ShapeCommand[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            ShapeCommand x = a[i], y = b[i];
+            r[i] = new ShapeCommand
+            {
+                Op = x.Op,
+                By = x.By,
+                HasC2 = x.HasC2,
+
+                // Arc sweep and size that differ are cw and large all the way between the ends.
+                Clockwise = t <= 0 ? x.Clockwise : t >= 1 ? y.Clockwise : x.Clockwise || y.Clockwise,
+                Large = t <= 0 ? x.Large : t >= 1 ? y.Large : x.Large || y.Large,
+                X = LerpLength(x.X, y.X, t, false),
+                Y = LerpLength(x.Y, y.Y, t, false),
+                C1X = LerpLength(x.C1X, y.C1X, t, false),
+                C1Y = LerpLength(x.C1Y, y.C1Y, t, false),
+                C2X = LerpLength(x.C2X, y.C2X, t, false),
+                C2Y = LerpLength(x.C2Y, y.C2Y, t, false),
+                RadiusX = LerpLength(x.RadiusX, y.RadiusX, t, true),
+                RadiusY = LerpLength(x.RadiusY, y.RadiusY, t, true),
+                RotateDegrees = Lerp(x.RotateDegrees, y.RotateDegrees, t),
+                Ends = x.Ends,
+                C1From = x.C1From,
+                C2From = x.C2From,
+                RadiusPair = x.RadiusPair || y.RadiusPair,
+            };
+        }
+
+        return r;
     }
 }

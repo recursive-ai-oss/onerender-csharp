@@ -123,4 +123,70 @@ internal static class ShapeText
 
         sb.Append(' ').Append(l.ToCss());
     }
+
+    /// <summary>The computed value of a <c>shape()</c> without its reference box, written as the parser writes a declared one.</summary>
+    public static string Function(bool evenOdd, PositionSpec from, ShapeCommand[] commands)
+    {
+        var sb = new StringBuilder("shape(").Append(evenOdd ? "evenodd " : string.Empty).Append("from ").Append(Position(from));
+        foreach (ShapeCommand c in commands)
+        {
+            sb.Append(", ").Append(StyleComputer.ShapeCommandName(c.Op));
+            if (c.Op == ShapeOp.Close)
+            {
+                continue;
+            }
+
+            sb.Append(c.By ? " by " : " to ");
+            if (c.Op is ShapeOp.HLine or ShapeOp.VLine)
+            {
+                sb.Append((c.Op == ShapeOp.HLine ? c.X : c.Y).ToCss());
+                continue;
+            }
+
+            sb.Append(Position(Point(c.X, c.Y, c.Ends, ShapeEnds.X, ShapeEnds.Y)));
+            if (c.Op == ShapeOp.Arc)
+            {
+                sb.Append(" of ").Append(c.RadiusX.ToCss());
+                if (c.RadiusPair && !c.RadiusX.Equals(c.RadiusY))
+                {
+                    sb.Append(' ').Append(c.RadiusY.ToCss());
+                }
+
+                sb.Append(c.Clockwise ? " cw" : string.Empty).Append(c.Large ? " large" : string.Empty);
+                if (c.RotateDegrees != 0)
+                {
+                    sb.Append(" rotate ").Append(CssText.Number(c.RotateDegrees)).Append("deg");
+                }
+            }
+            else if (c.Op == ShapeOp.Curve)
+            {
+                sb.Append(" with");
+                Control(sb, Point(c.C1X, c.C1Y, c.Ends, ShapeEnds.C1X, ShapeEnds.C1Y), c.C1From, c.By);
+                if (c.HasC2)
+                {
+                    sb.Append(" /");
+                    Control(sb, Point(c.C2X, c.C2Y, c.Ends, ShapeEnds.C2X, ShapeEnds.C2Y), c.C2From, c.By);
+                }
+            }
+            else if (c.Op == ShapeOp.Smooth && c.HasC2)
+            {
+                sb.Append(" with");
+                Control(sb, Point(c.C2X, c.C2Y, c.Ends, ShapeEnds.C2X, ShapeEnds.C2Y), c.C2From, c.By);
+            }
+        }
+
+        return sb.Append(')').ToString();
+
+        static PositionSpec Point(Length x, Length y, ShapeEnds ends, ShapeEnds endX, ShapeEnds endY) =>
+            new(new PositionAxis(x, (ends & endX) != 0), new PositionAxis(y, (ends & endY) != 0));
+
+        static void Control(StringBuilder sb, PositionSpec p, byte origin, bool by)
+        {
+            sb.Append(' ').Append(Position(p));
+            if (origin != (by ? 1 : 0))
+            {
+                sb.Append(origin == 1 ? " from start" : origin == 2 ? " from end" : " from origin");
+            }
+        }
+    }
 }
