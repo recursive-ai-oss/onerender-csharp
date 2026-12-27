@@ -11,7 +11,8 @@ public sealed partial class InteractivePage
 {
     private const int MaxSnappedContainers = 256;
 
-    private readonly record struct SnapChoice(MutableNode X, MutableNode Y, double OffsetX, double OffsetY);
+    // Snapped holds every area that was aligned when the choice was made.
+    private readonly record struct SnapChoice(MutableNode X, MutableNode Y, double OffsetX, double OffsetY, MutableNode[] Snapped);
 
     // By the scroll container's node; the viewport's is under 0. An entry goes when something other than a re-snap moves its container.
     private readonly Dictionary<ulong, SnapChoice> _snapChoices = [];
@@ -27,14 +28,14 @@ public sealed partial class InteractivePage
         }
     }
 
-    private void RememberSnapChoice(bool viewport, MutableNode scroller, MutableNode x, MutableNode y, double offsetX, double offsetY)
+    private void RememberSnapChoice(bool viewport, MutableNode scroller, MutableNode x, MutableNode y, double offsetX, double offsetY, MutableNode[] snapped)
     {
         if (_snapChoices.Count >= MaxSnappedContainers)
         {
             _snapChoices.Clear();
         }
 
-        _snapChoices[viewport ? 0 : scroller.Key] = new SnapChoice(x, y, offsetX, offsetY);
+        _snapChoices[viewport ? 0 : scroller.Key] = new SnapChoice(x, y, offsetX, offsetY, snapped);
     }
 
     // The areas the container rests on at (x, y): the ones already chosen there, or else chosen now.
@@ -43,8 +44,25 @@ public sealed partial class InteractivePage
         FindSnappedAreas(viewport, fragment, in range, x, y);
         bool kept = _snapChoices.TryGetValue(viewport ? 0 : scroller.Key, out SnapChoice before)
             && Math.Abs(before.OffsetX - x) < 0.5 && Math.Abs(before.OffsetY - y) < 0.5;
-        areaX = kept && Holds(_alignedX, before.X) ? before.X : default;
-        areaY = kept && Holds(_alignedY, before.Y) ? before.Y : default;
+        MutableNode[] snapped;
+        if (kept)
+        {
+            // What only layout brought into line afterwards was not snapped to, so focus on it does not count.
+            snapped = before.Snapped;
+            Narrow(_alignedX, snapped);
+            Narrow(_alignedY, snapped);
+        }
+        else
+        {
+            snapped = new MutableNode[_alignedX.Count + _alignedY.Count];
+            for (int i = 0; i < snapped.Length; i++)
+            {
+                snapped[i] = AreaNode(i < _alignedX.Count ? _alignedX[i] : _alignedY[i - _alignedX.Count]);
+            }
+        }
+
+        areaX = kept && StillChosen(_alignedX, before.X) ? before.X : default;
+        areaY = kept && StillChosen(_alignedY, before.Y) ? before.Y : default;
         bool chooseX = areaX.IsNull, chooseY = areaY.IsNull;
         if (chooseX)
         {
@@ -83,13 +101,22 @@ public sealed partial class InteractivePage
             areaY = AreaNode(FirstInTreeOrder(viewport, fragment, _alignedY));
         }
 
-        RememberSnapChoice(viewport, scroller, areaX, areaY, x, y);
+        RememberSnapChoice(viewport, scroller, areaX, areaY, x, y, snapped);
     }
 
-    private bool Holds(List<int> aligned, MutableNode node)
+    private void Narrow(List<int> aligned, MutableNode[] snapped)
+    {
+        if (aligned.Exists(f => Array.IndexOf(snapped, AreaNode(f)) >= 0))
+        {
+            aligned.RemoveAll(f => Array.IndexOf(snapped, AreaNode(f)) < 0);
+        }
+    }
+
+    // The box chosen before stays, unless focus has since come to another of those snapped to.
+    private bool StillChosen(List<int> aligned, MutableNode node)
     {
         int f = AreaFragment(node);
-        return f >= 0 && aligned.Contains(f);
+        return f >= 0 && aligned.Contains(f) && (IsFocusedArea(f) || !aligned.Exists(IsFocusedArea));
     }
 
     // Focused boxes, or else targeted ones, narrow the choice; then a box gives way to one inside it.

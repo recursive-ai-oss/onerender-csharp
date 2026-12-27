@@ -527,13 +527,13 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            if (r.Viewport)
+            (_anchoring, _anchorFromX, _anchorFromY) = (true, r.OldX, r.OldY);
+            bool moved = r.Viewport ? MoveViewport(r.OldX, r.OldY + delta) : MoveContainer(sf.Index, r.OldX, r.OldY + delta);
+            _anchoring = false;
+            if (moved)
             {
-                MoveViewport(r.OldX, r.OldY + delta);
-            }
-            else
-            {
-                MoveContainer(sf.Index, r.OldX, r.OldY + delta);
+                BoxScrollState(r.Viewport, r.Viewport ? -1 : sf.Index, out double nx, out double ny, out _);
+                DropUndoneAnchoring(r.Viewport ? _page.Document.Root : sNode, nx, ny);
             }
         }
 
@@ -701,9 +701,11 @@ public sealed partial class InteractivePage
             SnapDestination(r.Viewport, fragment, in range, !haveX, !haveY, ref tx, ref ty);
         }
 
+        ulong key = r.Viewport ? 0 : r.Scroller.Key;
+        MutableNode[] snapped = _snapChoices.TryGetValue(key, out SnapChoice choice) ? choice.Snapped : [];
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
         BoxScrollState(r.Viewport, fragment, out double nx, out double ny, out _);
-        RememberSnapChoice(r.Viewport, r.Scroller, r.Anchor, r.AreaY, nx, ny);
+        RememberSnapChoice(r.Viewport, r.Scroller, r.Anchor, r.AreaY, nx, ny, snapped);
     }
 
     // True when the fragment's element is the focused element or contains it.
