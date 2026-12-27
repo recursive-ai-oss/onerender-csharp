@@ -73,10 +73,14 @@ A box aligned to its default anchor in an axis (a `position-area`, `anchor-cente
 
 A descendant that sets a property to `inherit` takes the value of its parent (Cascade 5 §7.3), which under a fallback option is the option's value. While an option is tried, boxes below the anchored box that say `inherit` for a property the option's `@position-try` rule sets get styles carrying the option's value; the styles are put back when the trial ends.
 
+## Animation
+
+A length with `anchor()` or `anchor-size()` has no value before layout, so an animation between two such values (or one and a length or percentage) keeps both sides as one expression, (1 - p) of the first plus p of the second, which layout evaluates against the anchors. A side nested more than 32 deep by repeated interruptions changes discretely.
+
 ## Known gaps
 
 - A positioned box whose anchor sits inside an orthogonal flow root between them is measured in the wrong frame; such boxes are not anchored.
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
 - Anchors inside multi-column content (§2): a box whose containing block is inside the container sees the anchor unfragmented, in the stacked layout the columns are cut from. A box whose containing block is the container itself or lies outside it sees the bounding rectangle of the anchor's fragments in the cut tree. The columns are only cut after the whole layout, so when such a reference is found the pass is repeated once with the anchors measured in the cut tree; a transformed anchor is transformed fragment by fragment about each fragment's own box. Nested containers are not handled: only the nearest container is considered. `anchor-name` on `::marker` is ignored.
-- Animation of anchor-dependent lengths is not done. The tree of a name comes from its element, not from the style sheet that declared it.
+- A transition starts when the written value changes; a change in what an unchanged `anchor()` resolves to (another anchor under the same name) starts none. The tree of a name comes from its element, not from the style sheet that declared it.
 - Only the properties a `@position-try` rule sets are re-inherited; a position-area or flip option changes no such property.

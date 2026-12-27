@@ -123,6 +123,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- CSS animations and transitions of lengths written with `anchor()` or `anchor-size()` are interpolated against the anchors instead of having no effect.
 - The computed value of `position-area` is written in its shortest form, horizontal or block keyword first (`bottom left` reads back as `left bottom`, `span-right span-all` as `span-right`).
 - A soft hyphen that is the whole text of an inline box draws its hyphen when the line breaks there.
 - `text-transform: uppercase` drops the dot above a soft-dotted letter in Lithuanian and a combining tonos in Greek; emphasis marks are not drawn on format or unassigned characters.
