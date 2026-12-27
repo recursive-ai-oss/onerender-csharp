@@ -384,7 +384,9 @@ internal sealed partial class AnimationController
         var frames = new List<CustomFrame>(blocks.Count);
         foreach (KeyframeCustomProperties.Block block in blocks)
         {
-            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), inst.Composite, block.Values));
+            // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
+            AnimationComposite composite = ParseComposite(block.Composition ?? resolved.Composition);
+            frames.Add(new CustomFrame(block.Offset, block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing), composite, block.Values));
         }
 
         inst.CustomTracks = CustomTracksOf(frames);
