@@ -187,6 +187,8 @@ public sealed partial class BlockLayoutEngine
     private FlexLine[] _lines = new FlexLine[16];
     private int _lineTop;
     private int _trialNesting;
+    // Set while opening a container measured for the last baseline it gives an item: it places its items even though it is only measured.
+    private bool _measureWithItems;
     private long _flexWork;
 
     /// <summary>The number of item measurements the last layout ran (memoized repeats are not counted); lets tests show the cost of nesting.</summary>
@@ -278,9 +280,10 @@ public sealed partial class BlockLayoutEngine
             Phase = PhaseInit,
             ForceW = double.NaN,
             ForceH = double.NaN,
-            Trial = _trialNesting > 0,
+            Trial = _trialNesting > 0 && !_measureWithItems,
             Baseline = double.NaN,
         };
+        _measureWithItems = false;
     }
 
     private void FlexStep(int top)
@@ -465,7 +468,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         int sp = _sp;
+        _measureWithItems = trial && (_items[idx].Flags & LastBaselineFlag) != 0 && box.Context == FormattingContext.Flex;
         OpenChild(top, box);
+        _measureWithItems = false;
         fx = ref _fx[fi];
         if (!fx.Pending)
         {
@@ -502,6 +507,7 @@ public sealed partial class BlockLayoutEngine
             baseline = double.NaN;
         }
 
+        baseline = WithinScroller(_boxes.Make(it.Box), baseline, h);
         if (fx.Mode == ModeTrial)
         {
             it.TrialH = h;
@@ -511,7 +517,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
                 Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
-                it.TrialBaseLast = measured.IsNull ? double.NaN : LastBaselineFromFragment(measured, h);
+                it.TrialBaseLast = measured.IsNull ? double.NaN : WithinScroller(_boxes.Make(it.Box), LastBaselineFromFragment(measured, h), h);
             }
 
             if ((it.Flags & TableCapFlag) != 0)
@@ -587,7 +593,7 @@ public sealed partial class BlockLayoutEngine
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {
                     // Walking down the last children costs the item's depth, so it is only done for items that align on it.
-                    it.FinalLastBase = LastBaselineFromFragment(frag, h);
+                    it.FinalLastBase = WithinScroller(_boxes.Make(it.Box), LastBaselineFromFragment(frag, h), h);
                 }
             }
         }
@@ -600,6 +606,13 @@ public sealed partial class BlockLayoutEngine
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
+    private static bool IsApartFromContent(Box b) =>
+        !b.IsNull && (b.Values.Control == OneRender.Forms.ControlKind.Legend || b.Context == FormattingContext.TableCaption);
+
+    // Box Alignment 3 section 9.1: a scroll container's baseline comes from its content but is kept within its border box.
+    private static double WithinScroller(Box b, double baseline, double height) =>
+        b.Values.IsScrollContainer && !double.IsNaN(baseline) ? Math.Clamp(baseline, 0, Math.Max(0, height)) : baseline;
+
     private double LastBaselineFromFragment(Fragment frag, double height) => LastBaselineFromFragment(frag, height, false);
 
     /// <summary>As above; with <paramref name="ownFrame"/> the lines are read in the writing mode of the box that holds them, not of the box that contains that one (a flow root laid out inside an orthogonal grid).</summary>
@@ -611,7 +624,7 @@ public sealed partial class BlockLayoutEngine
         return ownFrame && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) ? v.OwnFrame : v.Frame;
     }
 
-    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false)
+    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false, int depth = 0)
     {
         int plan = _frag.PlanOf(frag.Index);
         if (plan >= 0)
@@ -634,6 +647,15 @@ public sealed partial class BlockLayoutEngine
                 {
                     return lastSet;
                 }
+            }
+        }
+
+        if (!opposite)
+        {
+            double items = ItemsLastBaseline(frag, depth);
+            if (!double.IsNaN(items))
+            {
+                return items;
             }
         }
 
@@ -660,6 +682,14 @@ public sealed partial class BlockLayoutEngine
                 {
                     best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
                 }
+            }
+            else if (kind == FragmentKind.Box && IsApartFromContent(cur.Box))
+            {
+                // A rendered legend (HTML section 15.3.13) and a table's captions are no part of the content that has the baseline.
+            }
+            else if (kind == FragmentKind.Box && !opposite && ItemsLastBaseline(cur, depth) is var inContainer && !double.IsNaN(inContainer))
+            {
+                best = off + cur.BorderBox.Y + inContainer;
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {

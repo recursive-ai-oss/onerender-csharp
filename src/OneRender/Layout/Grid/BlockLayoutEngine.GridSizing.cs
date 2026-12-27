@@ -2200,9 +2200,11 @@ public sealed partial class BlockLayoutEngine
         // A measurement is a trial: it is undone, and the bars it would give or take are not those of the item as it is placed.
         _trialNesting++;
         _measureNesting++;
+        _measureWithItems = needLast && b.Context == FormattingContext.Flex;
         Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
         _trialNesting--;
         _measureNesting--;
+        _measureWithItems = false;
         _absForce = false;
         if (f.IsNull)
         {
@@ -2213,10 +2215,10 @@ public sealed partial class BlockLayoutEngine
         {
             Rect r = _out.BorderBoxOf(f.Index);
             it.MeasH = r.Height;
-            it.MeasBase = _out.BaselineOf(f.Index);
+            it.MeasBase = WithinScroller(b, _out.BaselineOf(f.Index), r.Height);
             if (needLast)
             {
-                it.MeasLastBase = LastBaselineFromFragment(f, r.Height, true, it.Opp);
+                it.MeasLastBase = WithinScroller(b, LastBaselineFromFragment(f, r.Height, true, it.Opp), r.Height);
             }
 
             MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);
