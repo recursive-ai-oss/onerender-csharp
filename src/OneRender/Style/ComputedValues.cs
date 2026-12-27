@@ -476,6 +476,10 @@ public partial struct ComputedValues
     /// <summary>The inline-axis value of <c>scroll-snap-align</c>; equal to the block value when one value was written.</summary>
     public ScrollSnapAlignKind ScrollSnapAlignInline { get; internal set; }
 
+    internal OverscrollKind OverscrollX { get; set; }
+
+    internal OverscrollKind OverscrollY { get; set; }
+
     /// <summary><c>scroll-snap-stop</c>.</summary>
     public ScrollSnapStopKind ScrollSnapStop { get; internal set; }
 
