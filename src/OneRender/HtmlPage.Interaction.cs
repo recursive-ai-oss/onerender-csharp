@@ -486,6 +486,12 @@ public sealed partial class HtmlPage
                 return true;
             }
 
+            // A media() condition of an if() is answered inside the cascade, where no rule shows that its answer changed.
+            if (text.Contains("media(", StringComparison.OrdinalIgnoreCase) && text.Contains("if(", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
             int mentions = CountOrdinalIgnoreCase(text, "@media");
             if (mentions == 0)
             {
