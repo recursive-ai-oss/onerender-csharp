@@ -62,6 +62,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        _snapChoices.Remove(0);
         _page.Scroll.SetViewportOffset(nx, ny);
         FireScroll(_page.Document.Root);
         return true;
@@ -212,6 +213,7 @@ public sealed partial class InteractivePage
 
         _page.Scroll.SetOffset(box, nx, ny);
         StyledNode sn = box.Node;
+        ForgetSnapChoice(sn);
         if (sn.SourceIndex >= 0)
         {
             FireScroll(_page.Document.GetNode(sn.SourceIndex));
@@ -228,6 +230,11 @@ public sealed partial class InteractivePage
             return;
         }
 
+        DispatchScroll(target);
+    }
+
+    private void DispatchScroll(Node target)
+    {
         DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
@@ -242,6 +249,11 @@ public sealed partial class InteractivePage
             return;
         }
 
+        DispatchScrollEnd(target);
+    }
+
+    private void DispatchScrollEnd(Node target)
+    {
         DomEvent e = _se.IsDispatching ? new DomEvent("scrollend") : _se;
         e.Reset("scrollend", target.Kind == NodeKind.Document, false, _lastTime);
         _events.Dispatch(e, TargetOf(target));

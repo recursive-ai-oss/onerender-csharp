@@ -6,6 +6,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A column break that would fall among a box's bottom padding and border falls before them, at the end of its content.
+- `getComputedStyle` resolves a grid item's percentage margins against its grid area, as layout does.
+- A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
+- A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
+- The baseline of a multi-column container whose line ends where its column does is read from that column.
+- A snap area counts as visible in the snapport with its `scroll-margin` around it.
+- Scroll snap chooses among aligned snap areas as CSS Scroll Snap 1 section 6.2.1 says (focused, then targeted, inner before outer, both axes before one, tree order), keeps that choice while only layout changes, and ends a re-snap with `scrollend`.
+- With deferred scroll events, a scroll made while the waiting events are dispatched (from a listener or a promise it resolves) waits for the next dispatch instead of firing at once.
+- A scroll container that follows its snap area after a layout rests on whole device pixels.
 - Gap decorations: the rule width, style, color, inset, break, visibility and overlap properties have computed values (`getComputedStyle` keeps their `repeat()` notations); rule widths, colors and insets animate and transition, lists item by item (CSS Gaps 1 section 4.7); insets take `calc()` with percentages.
 - Anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor` and `anchor()` names are scoped to the tree whose style sheet declares them, so `::part()`, `::slotted()` and `:host` rules name anchors of the right shadow tree.
 - A live page over a mutable document applies `:target` and `:target-within` from `MutableDocument.TargetElement`, when it is made and whenever the target changes.

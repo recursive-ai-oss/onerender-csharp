@@ -356,3 +356,15 @@ CSS Sizing 4 section 5.2.1, with these choices:
   ([csswg-drafts 7807](https://github.com/w3c/csswg-drafts/issues/7807), WPT `contain-intrinsic-size/auto-007`).
 - A box skips its contents under `content-visibility: hidden`, and under `auto` when it lay outside the viewport at its last recording.
   Contents under `auto` are still laid out, so this only decides the size of a box that also has size containment.
+
+## Table baselines (CSS2 section 17.5.3)
+
+- A row's baseline is that of its baseline-aligned cells' content. With none, it is the lowest content box edge of its cells, so the text of
+  middle-aligned cells does not give it (observed in Chrome 156, as is a row with no cell having it at its top).
+- A table gives its first row's baseline, and as a flex or grid item its last row's as its last baseline.
+
+## A column break at the end of a box (CSS Fragmentation 3 section 4.1)
+
+- A limit that falls among a box's bottom padding and border moves both to the next column, and the piece before ends at the content's end
+  (observed in Chrome 156, for block and grid containers and empty boxes).
+- A break between the box's own lines or children is preferred to this one.

@@ -191,6 +191,9 @@ public readonly struct Fragment : IEquatable<Fragment>
     /// </summary>
     public Rect ScrollableOverflow => Tree!.OverflowOf(Index);
 
+    // The inline size of the grid area a grid item sits in; NaN when not recorded.
+    internal double GridAreaBasis => Tree!.GridAreaBasis(Index);
+
     /// <summary>For line fragments, the baseline's distance from the top of the line in px; 0 for other kinds.</summary>
     public double Baseline => Tree!.BaselineOf(Index);
 
