@@ -589,10 +589,6 @@ internal sealed partial class Fragmenter
         if (w.Overlapping)
         {
             OrderChildren(ref w, firstChild);
-            if (!isRoot && box.Context is FormattingContext.Flex or FormattingContext.Grid)
-            {
-                StartGap(in w, firstChild);
-            }
         }
 
         if (!isRoot)
@@ -619,6 +615,11 @@ internal sealed partial class Fragmenter
             {
                 _pageTables.Add(box.Index);
             }
+        }
+
+        if (!isRoot && box.Context is FormattingContext.Flex or FormattingContext.Grid)
+        {
+            StartGap(in w, firstChild);
         }
 
         _walk[_wsp++] = w;
@@ -654,6 +655,7 @@ internal sealed partial class Fragmenter
         }
 
         _fillers[_fn++] = new Filler { Top = w.Top + edge, Bottom = w.Top + first, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom };
+        Add(w.Top + first, w.Top + first, in w, AvoidLevel(in w), false, false, BreakBits.None);
     }
 
     // Items of a reversed flex container (column-reverse, wrap-reverse) come after one another in the tree but not in block order, and
