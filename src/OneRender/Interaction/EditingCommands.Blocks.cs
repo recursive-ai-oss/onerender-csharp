@@ -6,7 +6,8 @@ namespace OneRender.Interaction;
 // Execcommand draft, "Block formatting commands".
 internal sealed partial class EditingCommands
 {
-    private const string FormatNames = "address dd div dt h1 h2 h3 h4 h5 h6 p pre";
+    // The draft's formattable block names, with the sectioning elements the run/formatblock tests and browsers also format.
+    private const string FormatNames = "address article aside blockquote dd div dt footer h1 h2 h3 h4 h5 h6 header hgroup nav p pre section";
     private const string SingleLine = "address div h1 h2 h3 h4 h5 h6 listing p pre xmp li dt dd";
     private const string NonListSingleLine = "address div h1 h2 h3 h4 h5 h6 listing p pre xmp";
 
@@ -429,7 +430,8 @@ internal sealed partial class EditingCommands
 
         for (; IsElement(node); node = node.Parent)
         {
-            string? own = Declared(node, "text-align") ?? node.GetAttribute("align")?.ToLowerInvariant() ?? (Is(node, "center") ? "center" : null);
+            // The align attribute aligns the content of these elements only (HTML rendering, "align descendants").
+            string? own = Declared(node, "text-align") ?? (IsAny(node, "caption col colgroup div h1 h2 h3 h4 h5 h6 p tbody td tfoot th thead tr") ? node.GetAttribute("align")?.ToLowerInvariant() : null) ?? (Is(node, "center") ? "center" : null);
             if (own is null && _styled(node, "text-align") is { } styled && styled.Own != styled.Parent)
             {
                 own = styled.Own;
@@ -533,16 +535,8 @@ internal sealed partial class EditingCommands
             return;
         }
 
-        MutableNode parent = Wrap(list, IsSimpleIndentation, () =>
-        {
-            MutableNode box = Create(_overrides.StyleWithCss ? "div" : "blockquote");
-            if (_overrides.StyleWithCss)
-            {
-                SetProperty(box, "margin", "0 0 0 40px");
-            }
-
-            return box;
-        }) ?? default;
+        // The draft makes a blockquote whatever the styling flag says.
+        MutableNode parent = Wrap(list, IsSimpleIndentation, () => Create("blockquote")) ?? default;
         FixDisallowedAncestors(parent);
     }
 

@@ -423,7 +423,7 @@ internal sealed partial class EditingCommands
         }
 
         string? propagated = SpecifiedValue(command, ancestors[^1]);
-        if ((propagated is null && value is not null) || (value is not null && !Loosely(command, EffectiveValue(command, ancestors[^1].Parent), value)))
+        if ((propagated is null && value is not null) || (value is not null && command != "fontname" && !Loosely(command, EffectiveValue(command, ancestors[^1].Parent), value)))
         {
             return;
         }
@@ -520,7 +520,7 @@ internal sealed partial class EditingCommands
         MutableNode parent = default;
         if (!_overrides.StyleWithCss)
         {
-            if (command == "bold" && value == "bold")
+            if (command == "bold" && Canonical(command, value) == "700")
             {
                 parent = Create("b");
             }
@@ -530,7 +530,7 @@ internal sealed partial class EditingCommands
             }
             else if (command == "strikethrough" && value == "line-through")
             {
-                parent = Create("s");
+                parent = Create("strike");
             }
             else if (command == "underline" && value == "underline")
             {
