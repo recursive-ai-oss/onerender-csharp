@@ -30,6 +30,12 @@ public sealed partial class BoxTree : IStyleHolder
     private int[] _nodeBox = [];
     // Which scrollbars layout gave each scroll container (see Layout/Scrollbars.cs); written by layout, read by paint, hit testing and scroll ranges.
     private byte[] _bars = new byte[64];
+
+    /// <summary>
+    /// Set while container queries have not settled after several layouts: an automatic scrollbar that was shown stays. A query that hides what
+    /// made a bar appear, so that the bar leaves and the query answers back, has no other consistent result (CSS Containment 3, size containment).
+    /// </summary>
+    internal bool HoldScrollbars { get; set; }
     private int[] _oldStamp = new int[64];
     private byte[] _fresh = new byte[64];
     private int[] _freeBox = new int[64];

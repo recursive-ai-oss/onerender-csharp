@@ -29,7 +29,10 @@ public sealed partial class HtmlPage
     internal const int MaxContainerPasses = 4;
 
     /// <summary>The most times it is laid out again while each pass settles the containers of one more level of nesting.</summary>
-    internal const int MaxNestedContainerPasses = 32;
+    internal const int MaxNestedContainerPasses = 64;
+
+    /// <summary>The pass from which the layouts of a settle loop keep the automatic scrollbars they have shown (<see cref="Tree.BoxTree.HoldScrollbars"/>).</summary>
+    internal const int ScrollbarHoldPass = 2;
 
     /// <summary>
     /// Whether pass <paramref name="pass"/> (from 0) may give the cascade the measured sizes. Sizes settle from the outermost container inwards,

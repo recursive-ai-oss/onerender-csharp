@@ -774,7 +774,10 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             cancellationToken.ThrowIfCancellationRequested();
             page.AddUnmatchedContainers(styles.Context.ContainerSizes);
             styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
-            if (!options.BuildAgainForContainers && page.CanSettleContainersInPlace(motion, previous) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken))
+            page.Boxes.HoldScrollbars = pass >= ScrollbarHoldPass;
+            bool inPlace = !options.BuildAgainForContainers && page.CanSettleContainersInPlace(motion, previous) && page.TryRestyleForContainers(styles, firstLoad: true, now, cancellationToken);
+            page.Boxes.HoldScrollbars = false;
+            if (inPlace)
             {
                 page.ContainerStyles = styles;
                 continue;

@@ -209,7 +209,6 @@ internal sealed partial class StyleComputer
                 HasContainer = true,
                 ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : _parentCtx.ViewportWidth,
                 ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : _parentCtx.ViewportHeight,
-                VerticalWritingMode = hasParent && _parent.WritingMode != WritingModeKind.HorizontalTb,
             };
         }
 
@@ -233,10 +232,8 @@ internal sealed partial class StyleComputer
         // included, and ch and ic depend on it and on the text orientation (section 5.1.1).
         Step(PropertyId.WritingMode, hasParent);
         Step(PropertyId.TextOrientation, hasParent);
-        if (_r.ContainerW < 0 && _r.ContainerH < 0 && _r.WritingMode != WritingModeKind.HorizontalTb)
-        {
-            _parentCtx = _parentCtx with { VerticalWritingMode = true };
-        }
+        // cqi and cqb follow the element's own writing mode too (CSS Conditional 5, container query length units).
+        _parentCtx = _parentCtx with { VerticalWritingMode = _r.WritingMode != WritingModeKind.HorizontalTb };
 
         _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).

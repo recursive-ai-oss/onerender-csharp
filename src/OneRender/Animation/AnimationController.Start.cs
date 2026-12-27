@@ -89,7 +89,8 @@ internal sealed partial class AnimationController
 
                 e.Animations.Add(inst);
             }
-            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer) && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
+            else if (((inst.CountsTree && Recount(tree, node, inst)) || keyframesMayDiffer || inst.ContainerW != after.ContainerW || inst.ContainerH != after.ContainerH)
+                && inst.ScriptFrames.Length == 0 && CascadeStyleOf(tree, node) is { } current
                 && _styles.GetAnimationKeyframes(current) is { } again && i < again.Count && again[i] is { Keyframes.Count: > 0 } substituted)
             {
                 // The values the keyframes were computed from may have changed; times and play state are the animation's own and stay.
@@ -231,6 +232,8 @@ internal sealed partial class AnimationController
     private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after, CancellationToken cancellationToken)
     {
         StyleTable table = tree.Styles;
+        inst.ContainerW = after.ContainerW;
+        inst.ContainerH = after.ContainerH;
         int parentNode = tree.ParentOf(node);
         StyleId parent = parentNode >= 0 ? tree.StyleOf(parentNode) : default;
         bool hasParent = parentNode >= 0;
