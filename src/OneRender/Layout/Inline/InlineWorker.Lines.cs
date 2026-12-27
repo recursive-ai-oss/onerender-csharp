@@ -422,6 +422,8 @@ internal sealed partial class InlineWorker
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);
+        int fit = FitApplies(in request) ? cv.Ext.TextFit : 0;
+        double consistentFit = fit != 0 && fit >> 2 == 0 ? ConsistentFit(indentBase, in cv) : 1;
         bool clamped = false;
         // A -webkit-line-clamp container goes on laying lines out past its clamp point; these are what it had there.
         double clampY = double.NaN, clampBaseline = double.NaN;
@@ -602,7 +604,21 @@ internal sealed partial class InlineWorker
             double lineHeight = 0;
             if (hasContent)
             {
+                // CSS Text 5 section 1.1: fitting follows wrapping, so the line keeps what it holds and only its size changes. Per line,
+                // the last line and lines ending in a forced break keep theirs unless per-line-all says otherwise.
+                double factor = fit >> 2 == 0 ? consistentFit : fit >> 2 == 1 && (_endForced || ee >= _elN) ? 1 : LineFit(indent, avail, out double own) ? own : 1;
+                if (factor != 1)
+                {
+                    ScaleLine(factor, e, ec > 0 ? ee : ee - 1);
+                    BuildPieces(e, c, ee, ec, _endHyphen, indent);
+                    if (_hasTrim)
+                    {
+                        TrimLineEnd(indent, avail);
+                    }
+                }
+
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                UnscaleLine();
                 if (lines == 0 && cv.Ext.InitialLetterOwner && cv.Frame == FlowFrame.HorizontalTb && ex is IFloatMover mover)
                 {
                     top += FitInitialLetterToFirstLine(mover, in cv, baseline);

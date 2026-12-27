@@ -680,7 +680,7 @@ internal sealed partial class StyleComputer
             case PropertyId.TextWrapMode: d.TextWrapMode = s.TextWrapMode; break;
             case PropertyId.TextAlign: d.TextAlign = s.TextAlign; d.TextAlignBlocks = s.TextAlignBlocks; break;
             case PropertyId.TextIndent: d.TextIndent = s.TextIndent; d.TextIndentHanging = s.TextIndentHanging; d.TextIndentEachLine = s.TextIndentEachLine; break;
-            case PropertyId.LetterSpacing: d.LetterSpacing = s.LetterSpacing; break;
+            case PropertyId.LetterSpacing: d.LetterSpacing = s.LetterSpacing; d.Ext.LetterSpacingRelative = s.Ext.LetterSpacingRelative; break;
             case PropertyId.WordSpacing: d.WordSpacing = s.WordSpacing; break;
             case PropertyId.Direction: d.Direction = s.Direction; break;
             case PropertyId.UnicodeBidi: d.UnicodeBidi = s.UnicodeBidi; break;

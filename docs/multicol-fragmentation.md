@@ -17,7 +17,11 @@ A float taller than the column it starts in is cut across columns like a block (
 
 ## Nested containers
 
-A container inside a column-filling container of a definite column height, reached through plain in-flow blocks, is cut by the outer columns into rows of its own columns. The first row is as tall as the room left in the outer column where the container starts (estimated from the strip offsets, so earlier early breaks in the outer container are not seen), later rows as tall as the outer columns. A column that would only hold content that cannot be cut where it stands stays empty so that content starts the next, taller row; a container whose first row cannot be cut without breaking an avoid rule moves to the next outer column when the next full column can. With a definite height, rows past it become overflow columns beside the last row. Nested containers with spanners are not cut this way yet.
+A container inside another multi-column container whose column height is known, reached through plain in-flow blocks, is cut by the outer columns into rows of its own columns. The first row is as tall as the room left in the outer column where the container starts (estimated from the strip offsets, so earlier early breaks in the outer container are not seen), later rows as tall as the outer columns. A column that would only hold content that cannot be cut where it stands stays empty so that content starts the next, taller row; a container whose first row cannot be cut without breaking an avoid rule moves to the next outer column when the next full column can. With a definite height, rows past it become overflow columns beside the last row. Nested containers with spanners are not cut this way yet.
+
+**Balanced outer columns.** Their height is known only when the outer container is planned, after the nested one was laid out, so the layout is repeated (at most three times, from scratch). The first pass leaves the nested container uncut; the second cuts it into rows of an even share of the outer content per column (no more than a set height); later passes use the height that balancing then chose. When content that cannot break does not fit the share, the height the first pass found is used instead. An outer container with spanners has no single column height and is not cut this way.
+
+A nested container whose content overflows its own definite height is not balanced in its last row: its columns keep the row height and the rest goes into overflow columns.
 
 ## Overflow of fixed-height parents
 
@@ -34,3 +38,5 @@ Absolutely positioned content of a nested container may need more rows of inner 
 ## Grid containers
 
 A grid breaks between its rows. When a break pushes down content inside an item, the row grows to hold it, unless the grid has a set height (Grid 2 §13). This is done only for grids whose rows can be told apart by where their items lie: not with an item spanning rows, a positioned child, `break-before` or `break-after: avoid` on an item, gap decorations, `display: grid-lanes`, or content too tall for any column. Those keep the plain cut.
+
+In balanced columns the unfolding starts from the column height of the plan before it. Content it pushes down can make balancing choose taller columns. When the result then has more columns than the container asks for, a later layout pass (the same repeat as for nested containers) unfolds for the height balancing ended with, and the columns are not balanced lower than that. When an item holds content taller than the first balanced height, the container's set height is used.
