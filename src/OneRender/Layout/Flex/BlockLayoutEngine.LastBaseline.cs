@@ -218,7 +218,7 @@ public sealed partial class BlockLayoutEngine
 
     /// <summary>
     /// The item of a grid's last row that gives the grid its last baseline: one aligned on its last baseline, else one aligned on its first,
-    /// else the last in order. The items of the last row are those reaching below the lowest item top.
+    /// else the last in row-major order. The items of the last row are those reaching below the lowest item top.
     /// </summary>
     private Fragment LastGridBaselineItem(Fragment frag, in ComputedValues v)
     {
@@ -241,7 +241,12 @@ public sealed partial class BlockLayoutEngine
                 firstAligned = c;
             }
 
-            last = c;
+            // The later column wins whatever the document order; items of one column follow that order.
+            double along = c.BorderBox.X + (c.BorderBox.Width / 2), best = last.IsNull ? along : last.BorderBox.X + (last.BorderBox.Width / 2);
+            if (last.IsNull || (v.Direction == DirectionKind.Rtl ? along <= best + 0.5 : along >= best - 0.5))
+            {
+                last = c;
+            }
         }
 
         return !lastAligned.IsNull ? lastAligned : !firstAligned.IsNull ? firstAligned : last;

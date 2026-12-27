@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A grid without a baseline-aligned item takes its first baseline from the first item in row-major grid order, and its last from the last, not by document order; a grid item with an auto block margin takes no part in baseline alignment.
 - A table takes its first baseline from its first row and, as a flex or grid item, its last from its last row: the baseline of baseline-aligned cells, else the lowest content edge of the cells; a row with no cell has it at its top.
 - The baseline of a multi-column container whose line ends where its column does is read from that column.
 - The end margin of an in-flow child that reaches past a scroll container can be scrolled to, with the end padding after it.
