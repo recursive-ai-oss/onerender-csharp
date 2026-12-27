@@ -111,7 +111,7 @@ public readonly struct PaintOptions
 /// of clips and opacity groups beyond 240 levels is not applied, since the list allows 256 open scopes.
 /// </para>
 /// </remarks>
-public sealed partial class Painter
+public sealed partial class Painter : IBoxMatrixSource
 {
     // Phases of one stacking context (or one atomic unit), in paint order. CSS2 Appendix E §E.2 steps 3 to 10.
     private const int PhaseNegative = 0; // step 3: child stacking contexts with negative z-index
@@ -206,6 +206,13 @@ public sealed partial class Painter
     private int[] _sortFrags = new int[64];
     private int _sortCount;
     private int[] _deferOrder = new int[64];
+    // 3D rendering contexts (Transforms 2 §4): for a participant and for the establishing element, the fragment of the latter, else 0;
+    // and the depth of the fragment's plane.
+    private int[] _planeRoot = new int[64];
+    private int[] _planeDepth = new int[64];
+    private bool _has3D;
+    // Matrices under a scroll container with a perspective follow its scroll position, which patching the scroll items would miss.
+    private bool _scrollingPerspective;
 
     private Frame[] _stack = new Frame[32];
     private readonly int[] _clipChain = new int[MaxDeferredClips];
@@ -501,6 +508,8 @@ public sealed partial class Painter
             Array.Clear(_boxOrdinal, 0, boxCount);
             _sortCount = 0;
             _escapes.Clear();
+            _has3D = false;
+            _scrollingPerspective = false;
         }
         else
         {
@@ -669,6 +678,8 @@ public sealed partial class Painter
         _jflags = new byte[size];
         _phaseOf = new long[size];
         _deferOrder = new int[size];
+        _planeRoot = new int[size];
+        _planeDepth = new int[size];
         _rMark = new int[size];
         _rDone = new int[size];
         _rList = new int[size];
@@ -855,6 +866,12 @@ public sealed partial class Painter
         _blendInside[i] = false;
         _phaseOf[i] = 0;
         _deferOrder[i] = -1;
+        _planeRoot[i] = 0;
+        if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(i)).Values is { Perspective: > 0, IsScrollContainer: true })
+        {
+            _scrollingPerspective = true;
+        }
+
         if (link)
         {
             _nextEntry[i] = -1;
@@ -1009,9 +1026,14 @@ public sealed partial class Painter
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || (box.IsTransformable ? v.CreatesEffectContext : v.CreatesEffectContextOnInline || v.HasHostScope || v.WillChangePosition)
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
             || v.TopLayerOrder > 0
+            // Transforms 2 §4.1.5: hiding the back face gives a participant in a 3D rendering context a plane of its own.
+            || (v.BackfaceHidden && ThreeDimensional.Participates(this, i))
+            // Transforms 2 §4.1.2: a positioned box of a 3D rendering context that no transform above it moves sorts among the planes, so it
+            // keeps painting order with the coplanar ones; it is flat, and takes what it positions with it.
+            || (_has3D && positioned && box.IsTransformable && ThreeDimensional.Participates(this, i) && ThreeDimensional.Unmoved(this, i))
             // The resize handle of a scroll container lies above its content, positioned and composited descendants included, as browsers
             // draw it: such a box paints them inside its own context.
             || (v.Ext.Resize != 0 && v.Control != Forms.ControlKind.TextArea && (_flags[i] & FlagScroller) != 0 && !_noResizeHandle);
@@ -1019,9 +1041,11 @@ public sealed partial class Painter
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
-            if (v.ZIndexAuto && InPreserve3DContext(i))
+            _has3D |= v.TransformStyle == TransformStyleKind.Preserve3D;
+            bool backface = v.BackfaceHidden && ThreeDimensional.Participates(this, i);
+            if ((box.IsTransformable && (v.HasTransform || v.WillChangeContainingBlock) || backface || (positioned && _has3D && ThreeDimensional.Unmoved(this, i))) && box.IsTransformable && v.TopLayerOrder == 0 && ThreeDimensional.Participates(this, i))
             {
-                z = Depth3D(i, in v);
+                z = JoinContext(i, z);
             }
 
             _flags[i] |= FlagAtomic | FlagStackingContext;
@@ -1163,7 +1187,12 @@ public sealed partial class Painter
         // Block-level boxes cut by a column or page break are not such pieces: each paints in its own fragmentainer, in tree order there
         // (CSS Break 3 §5), so a positioned block's later fragment must not sort before a sibling that first appears in an earlier column.
         int first = box >= 0 && _boxes.Make(box).Level == BoxLevel.Inline ? _tree.FirstFragmentOfBox(box) : -1;
-        if (first >= 0 && first != fragment && first < _deferOrder.Length && _deferOrder[first] >= 0)
+        if (_planeRoot[fragment] > 0 && _deferOrder[_planeRoot[fragment]] >= 0)
+        {
+            // The planes of one context paint together where the establishing element does, ordered among themselves by depth.
+            order = _deferOrder[_planeRoot[fragment]];
+        }
+        else if (first >= 0 && first != fragment && first < _deferOrder.Length && _deferOrder[first] >= 0)
         {
             order = _deferOrder[first];
         }
@@ -1266,10 +1295,15 @@ public sealed partial class Painter
             }
         }
 
+        if (_has3D)
+        {
+            SortPlanes();
+        }
+
         for (int k = 1; k < _sortCount; k++)
         {
             // Pieces of one split box share a key; keep them in the order they were made (insertion sort over each tiny run).
-            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && PrecedesInTree(_sortFrags[m], _sortFrags[m - 1]); m--)
+            for (int m = k; m > 0 && _sortKeys[m] == _sortKeys[m - 1] && _planeRoot[_sortFrags[m]] == 0 && PrecedesInTree(_sortFrags[m], _sortFrags[m - 1]); m--)
             {
                 (_sortFrags[m], _sortFrags[m - 1]) = (_sortFrags[m - 1], _sortFrags[m]);
             }
@@ -1280,11 +1314,66 @@ public sealed partial class Painter
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
             int escape = _escapes.TargetOf(f);
-            int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? f : escape);
+            // A plane paints beside the element that establishes its 3D rendering context, not inside it.
+            int plane = _planeRoot[f] > 0 ? _planeRoot[f] : f;
+            int context = IsTopLayer(f) ? 0 : ContextOf(escape < 0 ? plane : escape);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
     }
+
+    // Makes the fragment a plane of its 3D rendering context and returns the z-order step it paints at: the establishing element's.
+    // A context established by the root element has nothing to paint beside, so its planes stay where they are.
+    private int JoinContext(int f, int z)
+    {
+        int root = ThreeDimensional.Root(this, f);
+        if (root <= 0 || (_flags[root] & FlagStackingContext) == 0 || (_phaseOf[root] >> 40) != 1)
+        {
+            return z;
+        }
+
+        if (_planeRoot[root] == 0)
+        {
+            _planeRoot[root] = root;
+            _planeDepth[root] = DepthOfPlane(root);
+        }
+
+        _planeRoot[f] = root;
+        _planeDepth[f] = DepthOfPlane(f);
+        return (int)(uint)_phaseOf[root];
+    }
+
+    private int DepthOfPlane(int f)
+    {
+        if (!ThreeDimensional.Accumulated(this, f, out System.Numerics.Matrix4x4 m))
+        {
+            return 0;
+        }
+
+        Rect bb = _tree.BorderBoxOf(f);
+        return ThreeDimensional.Depth(in m, _absX[f] + (bb.Width / 2), _absY[f] + (bb.Height / 2));
+    }
+
+    // Transforms 2 §4.1.2: back to front, coplanar planes in painting order. Planes that cross each other are not split: each is placed by
+    // its centre.
+    private void SortPlanes()
+    {
+        for (int start = 0, end = 1; end <= _sortCount; end++)
+        {
+            if (end == _sortCount || _sortKeys[end] != _sortKeys[start])
+            {
+                if (end - start > 1 && _planeRoot[_sortFrags[start]] > 0)
+                {
+                    _planeOrder.Depth = _planeDepth;
+                    Array.Sort(_sortFrags, start, end - start, _planeOrder);
+                }
+
+                start = end;
+            }
+        }
+    }
+
+    private readonly PlaneOrder _planeOrder = new();
 
     // CSS Position 4 top layer (a modal dialog, a showing popover, the open drop-down list): painted last in the root stacking context, outside
     // the clips of its ancestors. The ranking orders them among themselves (TopLayerRank).
@@ -1714,7 +1803,7 @@ public sealed partial class Painter
             _stack[top].Outer = true;
         }
 
-        if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
+        if ((v.CreatesEffectContext || v.BackfaceHidden) && (_flags[f] & FlagStackingContext) != 0)
         {
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
@@ -2472,7 +2561,7 @@ public sealed partial class Painter
     private int PatchScrollChecked(DisplayList list, DamageRegion? damage)
     {
         ArgumentNullException.ThrowIfNull(list);
-        if (_trimmed && _patchCount > 0)
+        if (_scrollingPerspective || (_trimmed && _patchCount > 0))
         {
             // The fragment positions the scroll entries read were freed with the painter's arrays; a paint rebuilds them.
             return -1;
@@ -2736,6 +2825,12 @@ public sealed partial class Painter
             }
             else if (e.Kind == PatchAnimTransformKind)
             {
+                if (_has3D)
+                {
+                    needsRepaint = true;
+                    continue;
+                }
+
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;
                 if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m, !perspective))
@@ -2873,7 +2968,7 @@ public sealed partial class Painter
     {
         for (int a = f; a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && (_boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext || _boxes.Make(_tree.BoxOf(a)).Values.WillChangeContainingBlock))
             {
                 return true;
             }

@@ -67,7 +67,7 @@ internal static class SvgSerializer
                     if (written is not null)
                     {
                         var defs = new StringBuilder();
-                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId))
+                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId, styles))
                         {
                             sb.Append("<defs>").Append(defs).Append("</defs>");
                             shapeClip = "url(#" + clipId + ")";
@@ -133,7 +133,7 @@ internal static class SvgSerializer
                 List<(string Name, string Value)>? geometry = null;
                 if (cascaded is not null && n.Index != rootIndex)
                 {
-                    cssTransformDeclared = CssTransform(cascaded, refW, refH, out cssTransform, out originApplied);
+                    cssTransformDeclared = CssTransform(cascaded, n.GetAttribute("transform"), refW, refH, out cssTransform, out originApplied);
                     geometry = CssGeometry(cascaded, n.LocalName);
                 }
 
@@ -214,6 +214,12 @@ internal static class SvgSerializer
                     }
 
                     // The attribute is the box's transform too (CSS Transforms 1 section 7), so the painter has it already.
+                    // SVG 2 section 8.5: a transform attribute that does not follow the grammar is ignored; the renderer of the markup reads it loosely.
+                    if (a.QualifiedName == "transform" && !SvgTransformSyntax.IsValid(a.Value.ToString()))
+                    {
+                        continue;
+                    }
+
                     if ((cssTransformDeclared || (boxed && cascaded is not null)) && a.QualifiedName == "transform")
                     {
                         continue;
@@ -629,7 +635,7 @@ internal static class SvgSerializer
 
     // CSS Transforms 1: the transform property as an SVG matrix. The origin is 0 0 unless transform-origin gives two lengths in px (SVG elements
     // have no CSS box, so the reference box is the view box and its origin is the user space origin). null with true means transform: none.
-    private static bool CssTransform(ComputedStyle style, double refW, double refH, out string? matrix, out bool originApplied)
+    private static bool CssTransform(ComputedStyle style, string? attribute, double refW, double refH, out string? matrix, out bool originApplied)
     {
         matrix = null;
         originApplied = false;
@@ -639,6 +645,12 @@ internal static class SvgSerializer
         }
 
         string text = v.Text.Trim();
+        // The attribute reaches the cascade as a presentation hint; one that does not follow the grammar declares nothing.
+        if (attribute is not null && !SvgTransformSyntax.IsValid(attribute) && SvgTransformSyntax.SameNumbers(text, attribute))
+        {
+            return false;
+        }
+
         if (text.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             return true;

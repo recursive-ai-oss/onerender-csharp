@@ -8,6 +8,8 @@ internal sealed partial class StyleComputer
 {
     private static readonly string[] ShapeCommandWords = ["move", "line", "hline", "vline", "curve", "smooth", "arc", "close"];
 
+    internal static string ShapeCommandName(ShapeOp op) => ShapeCommandWords[(int)op];
+
     // Masking 1 Appendix A: clip: auto | rect( <top>, <right>, <bottom>, <left> ), each a length or auto. The legacy form without commas is accepted too,
     // but a mixture is not.
     private bool ParseClipRect(ComponentValueList v, out ClipRectSpec? spec)

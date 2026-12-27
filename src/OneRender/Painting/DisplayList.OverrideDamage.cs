@@ -119,7 +119,7 @@ public sealed partial class DisplayList
             int found = 0;
             for (int i = 0; i < _count; i++)
             {
-                if (Draws(in _items[i], image.Value))
+                if (Draws(i, image.Value))
                 {
                     into?.Add(shown[i].Device);
                     found++;

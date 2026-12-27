@@ -41,7 +41,14 @@ public sealed partial class Painter
     private byte EnterTransform(int f, in ComputedValues v)
     {
         byte fx = 0;
-        if (v.CreatesTransformContext || ParentHasPerspective(f))
+        if (!_boxes.Make(_tree.BoxOf(f)).IsTransformable)
+        {
+            return fx;
+        }
+
+        int parent = ThreeDimensional.ParentOf(this, f);
+        bool participates = _planeRoot[f] > 0 && _planeRoot[f] != f;
+        if (v.CreatesTransformContext || participates || (parent >= 0 && _boxes.Make(_tree.BoxOf(parent)).Values.Perspective > 0))
         {
             bool has = ComputeBoxMatrix(f, in v, out Matrix4x4 m);
             // Inside another projection the list drops this matrix's perspective (see DisplayList.PushTransform3D), so it is planar there too.
@@ -58,11 +65,6 @@ public sealed partial class Painter
 
             if (has && ScopeRoom(1))
             {
-                if (m.M14 != 0f || m.M24 != 0f)
-                {
-                    Diagnostics.Add(DiagnosticKind.Unsupported, "transform-style: preserve-3d is flattened; perspective projects each element on its own plane");
-                }
-
                 ItemId tid = Id2(f, PartTransform, 0);
                 _list.PushTransform3D(tid, m);
                 _scopes++;
@@ -74,9 +76,10 @@ public sealed partial class Painter
                     _patch[_patchCount - 1].LastX = m.M14 != 0f || m.M24 != 0f ? 1f : 0f;
                 }
 
-                if (v.BackfaceHidden && TransformGeometry.FacesAway(in m, new RectF(C(_absX[f]), C(_absY[f]), C(_tree.BorderBoxOf(f).Width), C(_tree.BorderBoxOf(f).Height))) && _scopes < MaxScopes)
+                if (ShowsNothing(f, in v, participates) && _scopes < MaxScopes)
                 {
-                    // Transforms 2 §11: a box whose back faces the viewer is not painted; an empty clip hides it and its descendants.
+                    // Transforms 2 §4.1.5: a box whose back faces the viewer is not painted, nor is one whose own transform cannot be inverted
+                    // (Transforms 1 §6); an empty clip hides what is in its plane.
                     _list.PushClipRect(Id2(f, PartHidden, 0), RectF.Empty);
                     _scopes++;
                     fx |= FxHidden;
@@ -85,6 +88,22 @@ public sealed partial class Painter
         }
 
         return fx;
+    }
+
+    private bool ShowsNothing(int f, in ComputedValues v, bool participates)
+    {
+        if (v.HasTransform && ComputeRawBoxMatrix(f, in v, out Matrix4x4 own) && own.GetDeterminant() == 0f)
+        {
+            return true;
+        }
+
+        if (!v.BackfaceHidden)
+        {
+            return false;
+        }
+
+        bool has = participates ? ThreeDimensional.Accumulated(this, f, out Matrix4x4 m) : ComputeRawBoxMatrix(f, in v, out m);
+        return has && ThreeDimensional.FacesAway(in m);
     }
 
     // Whether PushTransform3D / PatchTransform3D accept the matrix: every entry finite and within the list's coordinate range and, when it
@@ -112,118 +131,60 @@ public sealed partial class Painter
             && Math.Abs(m.M41 / w) <= Limit && Math.Abs(m.M42 / w) <= Limit;
     }
 
-    // The matrix of the box's transform properties, in root space, with the parent's perspective folded in. False when the box has neither.
+    // The matrix the box is drawn through, in root space, flattened onto its containing plane (Transforms 2 §4): for a participant in a 3D
+    // rendering context the accumulated matrix, since participants are drawn beside each other and not inside their ancestors' scopes;
+    // otherwise the box's own transform followed by its parent's perspective. False when the box has neither.
     private bool ComputeBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)
     {
-        bool has = ComputeRawBoxMatrix(f, in v, out m);
-        if (has && m.M14 == 0f && m.M24 == 0f && InPreserve3DContext(f))
+        bool has;
+        if (_planeRoot[f] > 0 && _planeRoot[f] != f)
         {
-            ComposeInContext(f, ref m);
+            has = ThreeDimensional.Accumulated(this, f, out m);
+        }
+        else
+        {
+            has = ComputeRawBoxMatrix(f, in v, out m);
+            int p = ThreeDimensional.ParentOf(this, f);
+            if (p >= 0 && ((IBoxMatrixSource)this).ChildPerspective(p, out Matrix4x4 perspective))
+            {
+                m = has ? m * perspective : perspective;
+                has = true;
+            }
+        }
+
+        if (has)
+        {
+            m = ThreeDimensional.Flatten(in m);
         }
 
         return has;
     }
 
-    // Transforms 2 §8 (3D rendering contexts): an element whose parent has transform-style: preserve-3d lives in the parent's 3D space, so its
-    // matrix and its ancestors' compose in 3D before the result is flattened onto the screen. The list nests scopes and flattens each one
-    // as it is pushed, so the matrix pushed for the element is the one that, applied inside its ancestors' flattened scopes, gives the
-    // flattened 3D composition: flatten(own * ancestors) * flatten(ancestors)^-1. Contexts with perspective stay flattened per element.
-    private bool InPreserve3DContext(int f)
+    FragmentTree IBoxMatrixSource.Fragments => _tree;
+
+    BoxTree IBoxMatrixSource.Boxes => _boxes;
+
+    bool IBoxMatrixSource.OwnMatrix(int fragment, out Matrix4x4 m)
     {
-        int p = PerspectiveParent(f);
-        return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.UsesPreserve3D;
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(fragment)).Values;
+        m = Matrix4x4.Identity;
+        return v.HasTransform && _boxes.Make(_tree.BoxOf(fragment)).IsTransformable && ComputeRawBoxMatrix(fragment, in v, out m);
     }
 
-    // Transforms 2 section 8 (3D rendering contexts): the planes of a preserve-3d context are painted back to front. Each element's plane is
-    // ranked by the depth of its center once its own matrix and those of its preserve-3d ancestors are composed, in whole px; planes at the
-    // same depth keep the usual paint order. Planes that intersect are not split, so this is exact for planes parallel to the screen.
-    private int Depth3D(int f, in ComputedValues v)
+    bool IBoxMatrixSource.ChildPerspective(int fragment, out Matrix4x4 m)
     {
-        if (!ComputeRawBoxMatrix(f, in v, out Matrix4x4 m))
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(fragment)).Values;
+        Rect bb = _tree.BorderBoxOf(fragment);
+        double x = _absX[fragment], y = _absY[fragment];
+        if (_scroll is not null && v.IsScrollContainer)
         {
-            return 0;
+            // Transforms 2 section 5: the origin stays with the box while its content, where the matrix lives, scrolls under it.
+            ScrollRange range = ScrollRange.Of(_tree, fragment, in v);
+            x += range.ClampX(_scroll.RequestedX(_tree.Boxes, _tree.BoxOf(fragment)));
+            y += range.ClampY(_scroll.RequestedY(_tree.Boxes, _tree.BoxOf(fragment)));
         }
 
-        Matrix4x4 a = Matrix4x4.Identity;
-        int cur = f;
-        for (int guard = 0; guard < 4096; guard++)
-        {
-            int p = PerspectiveParent(cur);
-            if (p < 0)
-            {
-                break;
-            }
-
-            ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
-            if (!pv.UsesPreserve3D)
-            {
-                break;
-            }
-
-            if (pv.CreatesTransformContext && ComputeRawBoxMatrix(p, in pv, out Matrix4x4 pm))
-            {
-                a *= pm;
-            }
-
-            cur = p;
-        }
-
-        Matrix4x4 full = m * a;
-        Rect bb = _tree.BorderBoxOf(f);
-        double z = (_absX[f] + (bb.Width / 2)) * full.M13 + (_absY[f] + (bb.Height / 2)) * full.M23 + full.M43;
-        return double.IsFinite(z) ? (int)Math.Clamp(Math.Round(z), -1e6, 1e6) : 0;
-    }
-
-    private void ComposeInContext(int f, ref Matrix4x4 m)
-    {
-        Matrix4x4 a = Matrix4x4.Identity;
-        int cur = f;
-        for (int guard = 0; guard < 4096; guard++)
-        {
-            int p = PerspectiveParent(cur);
-            if (p < 0)
-            {
-                break;
-            }
-
-            ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
-            if (!pv.UsesPreserve3D)
-            {
-                break;
-            }
-
-            if (pv.CreatesTransformContext)
-            {
-                if (!ComputeRawBoxMatrix(p, in pv, out Matrix4x4 pm) || pm.M14 != 0f || pm.M24 != 0f)
-                {
-                    return;
-                }
-
-                a = a * pm;
-            }
-
-            cur = p;
-        }
-
-        if (a.IsIdentity)
-        {
-            return;
-        }
-
-        Matrix4x4 full = m * a;
-        if (!(a.M44 > 0f) || !(full.M44 > 0f) || full.M14 != 0f || full.M24 != 0f)
-        {
-            return;
-        }
-
-        var fa = new Matrix3x2(a.M11 / a.M44, a.M12 / a.M44, a.M21 / a.M44, a.M22 / a.M44, a.M41 / a.M44, a.M42 / a.M44);
-        var ff = new Matrix3x2(full.M11 / full.M44, full.M12 / full.M44, full.M21 / full.M44, full.M22 / full.M44, full.M41 / full.M44, full.M42 / full.M44);
-        if (!Matrix3x2.Invert(fa, out Matrix3x2 inv))
-        {
-            return;
-        }
-
-        m = new Matrix4x4(ff * inv);
+        return TransformGeometry.Perspective(in v, new RectF(C(x), C(y), C(bb.Width), C(bb.Height)), out m);
     }
 
     private bool ComputeRawBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)
@@ -238,60 +199,13 @@ public sealed partial class Painter
             C(Math.Max(0, bb.Width - bw.Left - bw.Right - pd.Left - pd.Right)),
             C(Math.Max(0, bb.Height - bw.Top - bw.Bottom - pd.Top - pd.Bottom)));
         MotionContext motion = v.HasOffsetPath ? MotionContextOf(f, in v) : default;
-        bool has = TransformGeometry.Compute(in v, in border, in content, in motion, _motionScratch, out m);
-        if (TryParentPerspective(f, out Matrix4x4 pm))
-        {
-            m = m * pm;
-            has = true;
-        }
-
-        return has;
+        return TransformGeometry.Compute(in v, in border, in content, in motion, _motionScratch, out m);
     }
 
     private void AddAnimEntry(byte kind, int f, ItemId id)
     {
         int k = AddEntry(kind, _tree.BoxOf(f), id.Value);
         _patch[k].Fragment = f;
-    }
-
-    private bool ParentHasPerspective(int f)
-    {
-        int p = PerspectiveParent(f);
-        return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.Perspective > 0;
-    }
-
-    private bool TryParentPerspective(int f, out Matrix4x4 m)
-    {
-        m = Matrix4x4.Identity;
-        int p = PerspectiveParent(f);
-        if (p < 0)
-        {
-            return false;
-        }
-
-        ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
-        Rect bb = _tree.BorderBoxOf(p);
-        return TransformGeometry.Perspective(in pv, new RectF(C(_absX[p]), C(_absY[p]), C(bb.Width), C(bb.Height)), out m);
-    }
-
-    // The nearest ancestor fragment that is a box with a box of its own: the element whose children the perspective applies to.
-    private int PerspectiveParent(int f)
-    {
-        for (int p = _tree.ParentOf(f); p >= 0; p = _tree.ParentOf(p))
-        {
-            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
-            {
-                continue;
-            }
-
-            Box b = _boxes.Make(_tree.BoxOf(p));
-            if (!b.IsAnonymous)
-            {
-                return p;
-            }
-        }
-
-        return -1;
     }
 
     // ------------------------------------------------------------------ mask, clip-path, filter
@@ -477,7 +391,7 @@ public sealed partial class Painter
         }
 
         var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
-        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
+        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height)) { Pictures = SvgPictureArray(markup) };
         return true;
 
         static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
@@ -699,7 +613,7 @@ public sealed partial class Painter
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.
     private void PaintBackdropFilter(int f, in ComputedValues v, int through)
     {
-        int n = FillOps(in v, v.BackdropFilter, out _);
+        int n = FillOps(in v, v.BackdropFilter, out _, f);
         if (n == 0)
         {
             return;
@@ -712,12 +626,12 @@ public sealed partial class Painter
             {
                 // The backdrop is clipped to the shaped border box.
                 PushShapeClip(f, in g, EdgeKind.Border, Id2(f, PartShapeClip, 0x20));
-                _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, CornerRadii.Zero, _ops.AsSpan(0, n), through);
+                _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, CornerRadii.Zero, _ops.AsSpan(0, n), through, CollectionsMarshalSpan(_filterRefs));
                 _list.PopClip();
                 return;
             }
 
-            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through);
+            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through, CollectionsMarshalSpan(_filterRefs));
         }
     }
 

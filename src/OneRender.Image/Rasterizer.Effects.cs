@@ -149,9 +149,17 @@ internal sealed partial class Rasterizer
             }
         }
 
+        // What is drawn through a perspective inside the layer is recorded flat, in its own plane; where it lands is in the items' bounds.
+        int projectedEnd = 0;
         for (int j = index + 1; j < match; j++)
         {
-            RectF b = InPlane(Moved(j, _list[j].LayerBounds), newPlane, in toPlane);
+            DisplayItem inner = _list[j];
+            if (inner.Kind == ItemKind.PushTransform3D && !_in3D && !projection)
+            {
+                projectedEnd = Math.Max(projectedEnd, inner.MatchIndex);
+            }
+
+            RectF b = InPlane(Moved(j, j < projectedEnd ? _list.DeviceBoundsOf(j) : inner.LayerBounds), newPlane, in toPlane);
             if (b.IsEmpty)
             {
                 continue;
@@ -339,7 +347,7 @@ internal sealed partial class Rasterizer
                     _ct.ThrowIfCancellationRequested();
                     FilterOp op = push.GetFilterOp(i);
                     px = op.Kind == FilterOpKind.Url
-                        ? ApplySvgFilter(px, in f, in push, i)
+                        ? ApplySvgFilter(px, f.Region, f.Ctm, in push, i)
                         : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
                 }
             }
@@ -509,7 +517,10 @@ internal sealed partial class Rasterizer
 
         for (int i = 0; i < n; i++)
         {
-            px = ApplyOp(px, region.Width, region.Height, it.GetFilterOp(i), scale, mirror: true);
+            FilterOp op = it.GetFilterOp(i);
+            px = op.Kind == FilterOpKind.Url
+                ? ApplySvgFilter(px, region, _ctm, in it, i)
+                : ApplyOp(px, region.Width, region.Height, op, scale, mirror: true);
         }
 
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
@@ -535,7 +546,9 @@ internal sealed partial class Rasterizer
             }
             else
             {
-                work += area * (op.Kind == FilterOpKind.DropShadow ? EffectBudget.Blur : EffectBudget.ColorOp);
+                work += area * (op.Kind == FilterOpKind.DropShadow ? EffectBudget.Blur
+                    : op.Kind == FilterOpKind.Url ? EffectBudget.SvgPrimitive * (long)EffectBudget.Primitives(it.GetFilterReference(i, out _, out _, out _, out _, out _))
+                    : EffectBudget.ColorOp);
             }
         }
 
@@ -1053,10 +1066,10 @@ internal sealed partial class Rasterizer
 
     // Filter Effects 1 §4.2: a url() step runs the SVG filter element on the layer. The layer becomes the source graphic of a small
     // SVG document, and OneImage.Svg renders the filter chain over it; user space is the filtered box's, as the spec asks for HTML.
-    private float[] ApplySvgFilter(float[] px, in Frame f, in DisplayItem push, int index)
+    private float[] ApplySvgFilter(float[] px, RectI layer, Matrix3x2 ctm, in DisplayItem item, int index)
     {
-        string? filter = push.GetFilterReference(index, out RectF region, out float ox, out float oy, out float bw, out float bh);
-        int w = f.Region.Width, h = f.Region.Height;
+        string? filter = item.GetFilterReference(index, out RectF region, out float ox, out float oy, out float bw, out float bh);
+        int w = layer.Width, h = layer.Height;
         if (filter is null || region.IsEmpty || w < 1 || h < 1 || w > 8192 || h > 8192)
         {
             return px;
@@ -1066,10 +1079,20 @@ internal sealed partial class Rasterizer
         {
             filter = store.EmbedSvgImages(filter);
         }
+        else if (_options.Images is { } pictures && item.GetFilterImageCount(index) is > 0 and var count)
+        {
+            var handles = new ImageHandle?[count];
+            for (int i = 0; i < count; i++)
+            {
+                handles[i] = item.GetFilterImage(index, i);
+            }
+
+            filter = SvgResolvedImages.Embed(filter, handles, pictures);
+        }
 
         int idAt = filter.IndexOf(" id=\"", StringComparison.Ordinal);
         int idEnd = idAt < 0 ? -1 : filter.IndexOf('"', idAt + 5);
-        Matrix3x2 userToLayer = Matrix3x2.CreateTranslation(ox, oy) * f.Ctm * Matrix3x2.CreateTranslation(-f.Region.X, -f.Region.Y);
+        Matrix3x2 userToLayer = Matrix3x2.CreateTranslation(ox, oy) * ctm * Matrix3x2.CreateTranslation(-layer.X, -layer.Y);
         if (idEnd < 0 || !Matrix3x2.Invert(userToLayer, out Matrix3x2 inv))
         {
             return px;
@@ -1136,10 +1159,15 @@ internal sealed partial class Rasterizer
             // The previous result is what a first primitive without an input reads, so it must be the source again.
             "<feOffset in=\"__src\" dx=\"0\" dy=\"0\" color-interpolation-filters=\"sRGB\"/>");
         string m = string.Concat("matrix(", N(userToLayer.M11), " ", N(userToLayer.M12), " ", N(userToLayer.M21), " ", N(userToLayer.M22), " ", N(userToLayer.M31), " ", N(userToLayer.M32), ")");
+
+        // Filter Effects 1 §15.7: a percentage in a primitive's subregion refers to the filtered element's box, so that box is the
+        // viewport the filter is read in.
+        string open2 = bw > 0 && bh > 0 ? string.Concat("<svg width=\"", N(bw), "\" height=\"", N(bh), "\" overflow=\"visible\">") : string.Empty;
+        string close2 = open2.Length > 0 ? "</svg>" : string.Empty;
         return string.Concat(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"", w.ToString(CultureInfo.InvariantCulture),
             "\" height=\"", h.ToString(CultureInfo.InvariantCulture), "\" viewBox=\"0 0 ", w.ToString(CultureInfo.InvariantCulture), " ", h.ToString(CultureInfo.InvariantCulture),
-            "\"><g transform=\"", m, "\">", head, inserted, tail, "<g filter=\"url(#", id, ")\"><rect x=\"0\" y=\"0\" width=\"", N(bw), "\" height=\"", N(bh), "\" fill=\"#000\" fill-opacity=\"0\"/></g></g></svg>");
+            "\"><g transform=\"", m, "\">", open2, head, inserted, tail, "<g filter=\"url(#", id, ")\"><rect x=\"0\" y=\"0\" width=\"", N(bw), "\" height=\"", N(bh), "\" fill=\"#000\" fill-opacity=\"0\"/></g>", close2, "</g></svg>");
     }
 
     // Premultiplied channels lie in [0, alpha]; a blur can leave alpha a hair below zero, which Math.Clamp rejects.
