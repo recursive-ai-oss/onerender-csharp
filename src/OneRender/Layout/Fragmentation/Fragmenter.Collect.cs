@@ -35,6 +35,19 @@ internal sealed partial class Fragmenter
         public bool PastLastSpanner;
         public int LastSpanner;
         public bool AvoidUp;
+
+        /// <summary>Inside an avoid box that is itself inside another, so a break here breaks both rules.</summary>
+        public bool AvoidTwice;
+
+        /// <summary>
+        /// Inside an avoid box that fits a fragmentainer, which is never cut through its content. One too tall for any only ranks the
+        /// breaks inside it (CSS Fragmentation 3 section 4.4: a rule that cannot be kept is dropped).
+        /// </summary>
+        public bool KeptWhole;
+
+        /// <summary>Inside an avoid box too tall for any page, and where the outermost such box starts.</summary>
+        public bool InTall;
+        public double TallTop;
         public double CloneTop;
         public double CloneBottom;
         public int Orphans;
@@ -105,6 +118,13 @@ internal sealed partial class Fragmenter
         /// <summary>The filler is the room after the last child of a box (see EndGap): a break may fall at its very top, right after that child.</summary>
         public bool TailGap;
 
+        /// <summary>
+        /// The room is inside an avoid box too tall for any page: a break before that box is still preferred to a cut in it, so the box
+        /// first starts a new page.
+        /// </summary>
+        public bool InTall;
+        public double TallTop;
+
         /// <summary>For a <see cref="TailGap"/> filler, the strip offset of the box's top.</summary>
         public double BoxTop;
 
@@ -131,6 +151,7 @@ internal sealed partial class Fragmenter
     private int _cn;
     private int[] _last0 = new int[64];
     private int[] _last1 = new int[64];
+    private int[] _last2 = new int[64];
     private int[] _nextForced = new int[65];
     private Filler[] _fillers = new Filler[16];
 
@@ -181,6 +202,30 @@ internal sealed partial class Fragmenter
     // each to the rows. For pages the limit is only known once the page sizes are, so the collection remembers the tallest group it repeats and the
     // shortest it leaves alone, and PlanPages collects again when the limit falls on the other side of either.
     private double _repeatLimit = double.PositiveInfinity;
+
+    // As for repeated groups: the tallest page decides which break-inside: avoid boxes can be kept whole.
+    private double _avoidLimit = double.PositiveInfinity;
+    private double _tallestKept;
+    private double _shortestTooTall = double.PositiveInfinity;
+
+    private static int AvoidLevel(in Walk w) => w.AvoidTwice ? 3 : w.AvoidUp || w.RowUp ? 2 : 0;
+
+    private bool FitsAPage(double height)
+    {
+        if (_kind != FragmentationKind.Page)
+        {
+            return true;
+        }
+
+        if (height > _avoidLimit + Eps)
+        {
+            _shortestTooTall = Math.Min(_shortestTooTall, height);
+            return false;
+        }
+
+        _tallestKept = Math.Max(_tallestKept, height);
+        return true;
+    }
     private double _tallestRepeated;
     private double _shortestNotRepeated = double.PositiveInfinity;
 
@@ -243,7 +288,7 @@ internal sealed partial class Fragmenter
             int c = _walk[top].Next;
             if (c < 0)
             {
-                if (!_walk[top].IsRoot && _kind == FragmentationKind.Column && _walk[top].FloatReach > double.NegativeInfinity)
+                if (!_walk[top].IsRoot && _walk[top].FloatReach > double.NegativeInfinity)
                 {
                     double reach = _walk[top].FloatReach;
                     if (reach > _walk[top].Top + _t.BorderBoxOf(_walk[top].Frag).Height + Eps)
@@ -294,8 +339,8 @@ internal sealed partial class Fragmenter
 
         Box box = _boxes.Make(_t.BoxOf(w.Frag));
         bool avoidSelf = AvoidInside(box.Values.BreakInside);
-        bool ancestorAvoids = wi > 0 && _walk[wi - 1].AvoidUp;
-        if (ancestorAvoids || (w.AvoidUp && !(avoidSelf && _kind == FragmentationKind.Column)) || (w.PlainRow && box.Context == FormattingContext.TableCell && !avoidSelf))
+        bool ancestorAvoids = wi > 0 && _walk[wi - 1].KeptWhole;
+        if (ancestorAvoids || (w.KeptWhole && !(avoidSelf && _kind == FragmentationKind.Column)) || (w.PlainRow && box.Context == FormattingContext.TableCell && !avoidSelf))
         {
             return;
         }
@@ -341,7 +386,7 @@ internal sealed partial class Fragmenter
             trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
         }
 
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end + tail, EdgeBottom = tail, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true, BoxTop = w.Top };
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end + tail, EdgeBottom = tail, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true, BoxTop = w.Top, InTall = w.InTall, TallTop = w.TallTop };
     }
 
     private void ResetRow(int r)
@@ -549,7 +594,12 @@ internal sealed partial class Fragmenter
         if (!isRoot)
         {
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
-            w.AvoidUp = parent.AvoidUp || AvoidInside(v.BreakInside);
+            bool avoids = AvoidInside(v.BreakInside);
+            w.AvoidTwice = parent.AvoidTwice || (parent.AvoidUp && avoids);
+            w.AvoidUp = parent.AvoidUp || avoids;
+            bool fits = avoids && FitsAPage(bb.Height);
+            w.KeptWhole = parent.KeptWhole || fits;
+            (w.InTall, w.TallTop) = !parent.InTall && avoids && !fits ? (true, top) : (parent.InTall, parent.TallTop);
             w.RowUp = parent.RowUp || box.Context == FormattingContext.TableRow;
             w.PlainRow = box.Context == FormattingContext.TableRow ? !SpannedFromAbove(frag) && PlainContent(frag) : parent.PlainRow;
             w.RowBottom = box.Context == FormattingContext.TableRow ? top + bb.Height : parent.RowBottom;
@@ -823,10 +873,7 @@ internal sealed partial class Fragmenter
                     level = 1;
                 }
 
-                if (lw.AvoidUp || lw.RowUp)
-                {
-                    level = 2;
-                }
+                level = Math.Max(level, AvoidLevel(in lw));
 
                 // Trimmed edges of the lines at a column break are not part of the columns: the column above ends at the earlier line's
                 // text-box-edge and the next one starts at the later line's, as truncated margins do.
@@ -920,7 +967,7 @@ internal sealed partial class Fragmenter
 
                 NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop, !isFloat);
             }
-            else if (isFloat && _kind == FragmentationKind.Column && !AvoidInside(v.BreakInside))
+            else if (isFloat && (_kind == FragmentationKind.Page || !AvoidInside(v.BreakInside)))
             {
                 // A float that may break reaches the fragmentainers below its block's end, so the block's fragmentainer range must
                 // reach them too (Fragmentation 3 section 5.1); one that must stay whole is moved as a unit and needs no reach.
@@ -941,7 +988,7 @@ internal sealed partial class Fragmenter
                 bool breakBefore = fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps;
                 if (breakBefore)
                 {
-                    Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
+                    Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, AvoidLevel(in fw), false, false, BreakBits.None);
                     _c[_cn - 1].FloatTop = true;
                 }
 
@@ -994,7 +1041,7 @@ internal sealed partial class Fragmenter
             NoteRowChild(cTop, cBot);
         }
 
-        if (_walk[wi].PrevFrag < 0 && _walk[wi].Overlapping && !_walk[wi].IsRoot && _boxes.Make(_t.BoxOf(_walk[wi].Frag)).Context == FormattingContext.Flex && !_walk[wi].AvoidUp && !_walk[wi].RowUp)
+        if (_walk[wi].PrevFrag < 0 && _walk[wi].Overlapping && !_walk[wi].IsRoot && _boxes.Make(_t.BoxOf(_walk[wi].Frag)).Context == FormattingContext.Flex && !_walk[wi].KeptWhole && !_walk[wi].RowUp)
         {
             // Flexbox section 12.1: the room before the first item (auto margins, alignment, padding-free offsets)
             // holds no content, so the first item can move to the next fragmentainer past it.
@@ -1017,7 +1064,7 @@ internal sealed partial class Fragmenter
         // CSS Tables 3 §2: the table grid box sits between the top captions and the bottom ones; with no rows to fill it, the room it
         // takes (a specified block size) holds no content and can be cut anywhere, like the room after the last child of a block.
         double gapTop = double.NaN, gapEnd = 0;
-        if (!_walk[wi].IsRoot && box.Context == FormattingContext.TableCaption && !overflowing && !_walk[wi].AvoidUp && !(wi > 0 && _walk[wi - 1].AvoidUp)
+        if (!_walk[wi].IsRoot && box.Context == FormattingContext.TableCaption && !overflowing && !_walk[wi].KeptWhole && !(wi > 0 && _walk[wi - 1].KeptWhole)
             && _boxes.Make(_t.BoxOf(_walk[wi].Frag)).Context == FormattingContext.Table)
         {
             ref Walk tw = ref _walk[wi];
@@ -1091,14 +1138,14 @@ internal sealed partial class Fragmenter
         {
             // Break 3 section 4.1 class C: a box that clears the floats before it (with nothing in flow between) starts below them; the
             // room the floats occupy can be cut off here, leaving them in the fragmentainer that ends and the box in the next one.
-            Add(_walk[wi].FloatBottom, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+            Add(_walk[wi].FloatBottom, cTop, in _walk[wi], AvoidLevel(in _walk[wi]), false, false, BreakBits.None);
         }
 
         else if (!_walk[wi].IsRoot && !_walk[wi].Overlapping && _kind == FragmentationKind.Column && _flN > 0 && v.Clear != ClearKind.None && cBot - cTop > Eps && FloatEndsAt(cTop, out double endOfFloat))
         {
             // Break 3 section 4.1 class C, for a box that clears a float outside its own parent (the parent holds nothing before it): the
             // clearance is the room the float occupies, which can be cut off here, leaving the float in the fragmentainer that ends.
-            Add(endOfFloat, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+            Add(endOfFloat, cTop, in _walk[wi], AvoidLevel(in _walk[wi]), false, false, BreakBits.None);
         }
 
         _walk[wi].FloatBottom = double.NegativeInfinity;
@@ -1114,7 +1161,7 @@ internal sealed partial class Fragmenter
             // A multi-column container in this one is cut between its rows of columns, which were made to end where this one's columns do.
             PlanRecord np = _plans[_nm[c] - 1];
             ref Walk nw = ref _walk[wi];
-            int nlevel = nw.AvoidUp || nw.RowUp || AvoidInside(v.BreakInside) ? 2 : 0;
+            int nlevel = Math.Max(AvoidLevel(in nw), AvoidInside(v.BreakInside) ? nw.AvoidUp ? 3 : 2 : 0);
             for (int j = np.Lead > 0 ? 0 : 1; j < np.SubRows; j++)
             {
                 double y = cTop + np.ContentTop + np.Lead + (j == 0 ? 0 : np.FirstH + ((j - 1) * np.RestH));
@@ -1165,7 +1212,7 @@ internal sealed partial class Fragmenter
         {
             Walk parent = _walk[wi];
             PushWalk(c, cTop, false, in parent, _t.FirstChildOf(c));
-            if (box.Context == FormattingContext.TableRow && _walk[_wsp - 1].PlainRow && !_walk[_wsp - 1].AvoidUp)
+            if (box.Context == FormattingContext.TableRow && _walk[_wsp - 1].PlainRow && !_walk[_wsp - 1].KeptWhole)
             {
                 RowGaps(_wsp - 1);
             }
@@ -1178,7 +1225,7 @@ internal sealed partial class Fragmenter
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
             // CSS Break 3 section 3.3: break-inside: avoid is honoured only while the box fits a fragmentainer; one that cannot fit is cut
             // like monolithic content that is too tall, so it is a filler that is used only when it is taller than the fragmentainer.
-            bool avoid = w.AvoidUp || AvoidInside(v.BreakInside);
+            bool avoid = w.KeptWhole || AvoidInside(v.BreakInside);
             if ((!avoid || !w.Overlapping) && (avoid || !w.PlainRow || box.Context != FormattingContext.TableCell))
             {
                 if (_fn == _fillers.Length)
@@ -1197,6 +1244,8 @@ internal sealed partial class Fragmenter
                     Mono = v.HasSizeContainment || avoid,
                     Avoidable = !v.HasSizeContainment,
                     InRow = w.RowUp,
+                    InTall = w.InTall,
+                    TallTop = w.TallTop,
                     RowBottom = w.RowBottom,
                     EdgeTop = border.Top + pad.Top,
                     EdgeBottom = border.Bottom + pad.Bottom,
@@ -1213,7 +1262,7 @@ internal sealed partial class Fragmenter
     {
         PlanRecord np = _plans[-_nm[c] - 1];
         ref Walk w = ref _walk[wi];
-        int level = w.AvoidUp || w.RowUp ? 2 : 0;
+        int level = AvoidLevel(in w);
         double baseY = cTop + np.ContentTop;
         bool first = true;
         double bottom = baseY;
@@ -1303,7 +1352,7 @@ internal sealed partial class Fragmenter
     private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false, bool breakable = false, bool wholeGroup = false)
     {
         ref Walk w = ref _walk[wi];
-        if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || (!wholeGroup && AvoidInside(v.BreakInside)))
+        if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.KeptWhole || (!wholeGroup && AvoidInside(v.BreakInside)))
         {
             return;
         }
@@ -1502,7 +1551,7 @@ internal sealed partial class Fragmenter
         }
         else if ((bits & AvoidMask) != 0 || w.AvoidUp || w.RowUp || (_kind == FragmentationKind.Page && _boxes.Make(_t.BoxOf(w.PrevFrag)).Context == FormattingContext.TableHeaderGroup))
         {
-            level = 2; // a break right after a repeated header would leave a page of header and nothing else
+            level = Math.Max(AvoidLevel(in w), 2); // a break right after a repeated header would leave a page of header and nothing else
         }
 
         // Text-box-trim: the lines on either side of a break between blocks lose their trimmed edges to the break, as lines do at one
@@ -1712,9 +1761,10 @@ internal sealed partial class Fragmenter
         }
 
         _last0 = Grown(_last0, _cn + 1);
+        _last2 = Grown(_last2, _cn + 1);
         _last1 = Grown(_last1, _cn + 1);
         _nextForced = Grown(_nextForced, _cn + 2);
-        int l0 = -1, l1 = -1;
+        int l0 = -1, l1 = -1, l2 = -1;
         for (int i = 0; i < _cn; i++)
         {
             if (_c[i].Level == 0)
@@ -1727,7 +1777,13 @@ internal sealed partial class Fragmenter
                 l1 = i;
             }
 
+            if (_c[i].Level <= 2)
+            {
+                l2 = i;
+            }
+
             _last0[i] = l0;
+            _last2[i] = l2;
             _last1[i] = l1;
         }
 
